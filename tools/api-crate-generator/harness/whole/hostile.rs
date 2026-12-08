@@ -36,6 +36,8 @@ use wcontainers_directx_graphics_infrastructure::{DirectXGraphicsInfrastructure 
 use wcontainers_directx_graphics_infrastructure_direct::SystemDirectXGraphicsInfrastructure;
 use wcontainers_directx_graphics_infrastructure_recorder as dxgi_recorder;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+use wcontainers_direct3d_11::names::{D3D11_CREATE_DEVICE, D3D11_CREATE_DEVICE_AND_SWAP_CHAIN, ID3D11_DEVICE1_CREATE_DEFERRED_CONTEXT1, ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE, ID3D11_DEVICE2_CREATE_DEFERRED_CONTEXT2, ID3D11_DEVICE3_CREATE_DEFERRED_CONTEXT3, ID3D11_DEVICE3_READ_FROM_SUBRESOURCE, ID3D11_DEVICE3_WRITE_TO_SUBRESOURCE, ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1, ID3D11_DEVICE_CONTEXT1_DISCARD_RESOURCE, ID3D11_DEVICE_CONTEXT1_VS_SET_CONSTANT_BUFFERS1, ID3D11_DEVICE_CONTEXT_GET_DATA, ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS, ID3D11_DEVICE_CONTEXT_MAP, ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE, ID3D11_DEVICE_CREATE_BUFFER, ID3D11_DEVICE_CREATE_DEFERRED_CONTEXT, ID3D11_DEVICE_CREATE_INPUT_LAYOUT, ID3D11_DEVICE_OPEN_SHARED_RESOURCE, ID3D11_DEVICE_SET_EXCEPTION_MODE, ID3D11_DEVICE_SET_PRIVATE_DATA_INTERFACE, ID3D11_INFO_QUEUE_SET_BREAK_ON_CATEGORY, ID3D11_INFO_QUEUE_SET_BREAK_ON_ID, ID3D11_INFO_QUEUE_SET_BREAK_ON_SEVERITY, ID3D11_MULTITHREAD_ENTER, ID3D11_MULTITHREAD_LEAVE, ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED, ID3D11_SWITCH_TO_REF_SET_USE_REF, ID3D11_VIDEO_CONTEXT_GET_DECODER_BUFFER, ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER, ID3D11_VIDEO_DEVICE2_CHECK_FEATURE_SUPPORT, ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT};
+use wcontainers_directx_graphics_infrastructure::names::{CREATE_DXGI_FACTORY2, IDXGI_DEVICE2_OFFER_RESOURCES, IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER, IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION, IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY, IDXGI_INFO_QUEUE_SET_BREAK_ON_ID, IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY, IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE, IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE, IDXGI_SURFACE1_GET_DC, IDXGI_SURFACE_MAP, IDXGI_SURFACE_UNMAP, IDXGI_SWAP_CHAIN_GET_BUFFER};
 
 const LEVELS: [FeatureLevel; 1] = [FeatureLevel(0xb000)];
 /// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
@@ -192,12 +194,12 @@ impl VolatileBytesMut for Lying {
 #[test]
 fn protection_stays_on_through_the_context_and_the_multithread_object() {
     let (device, context) = device();
-    let protected = recorder::calls("ID3D11Multithread::SetMultithreadProtected");
+    let protected = recorder::calls(ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED);
     assert!(!protected.is_empty() && protected.iter().all(|call| call.contains("true")), "the glue turned protection on when the context crossed: {protected:?}");
     assert!(context.set_multithread_protected(false), "protection was on before the call");
     let Ok(UnknownObject::Multithread(multithread)) = d3d11::Device::open_shared_resource(&device, Handle(1), &IID_ID3D11_MULTITHREAD) else { panic!("a multithread object") };
     assert!(multithread.set_multithread_protected(false));
-    assert!(recorder::calls("ID3D11Multithread::SetMultithreadProtected").iter().all(|call| !call.contains("false")), "no FALSE ever reached the system");
+    assert!(recorder::calls(ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED).iter().all(|call| !call.contains("false")), "no FALSE ever reached the system");
 }
 
 #[test]
@@ -206,7 +208,7 @@ fn the_device_lock_is_never_taken_or_left() {
     let Ok(UnknownObject::Multithread(multithread)) = d3d11::Device::open_shared_resource(&device, Handle(1), &IID_ID3D11_MULTITHREAD) else { panic!("a multithread object") };
     multithread.leave();
     multithread.enter();
-    assert_eq!((reached("ID3D11Multithread::Enter"), reached("ID3D11Multithread::Leave")), (0, 0));
+    assert_eq!((reached(ID3D11_MULTITHREAD_ENTER), reached(ID3D11_MULTITHREAD_LEAVE)), (0, 0));
 }
 
 #[test]
@@ -216,15 +218,15 @@ fn deferred_contexts_are_never_made() {
     assert!(device.create_deferred_context1(0).is_err());
     assert!(device.create_deferred_context2(0).is_err());
     assert!(device.create_deferred_context3(0).is_err());
-    assert_eq!(reached("ID3D11Device::CreateDeferredContext") + reached("ID3D11Device1::CreateDeferredContext1") + reached("ID3D11Device2::CreateDeferredContext2") + reached("ID3D11Device3::CreateDeferredContext3"), 0);
+    assert_eq!(reached(ID3D11_DEVICE_CREATE_DEFERRED_CONTEXT) + reached(ID3D11_DEVICE1_CREATE_DEFERRED_CONTEXT1) + reached(ID3D11_DEVICE2_CREATE_DEFERRED_CONTEXT2) + reached(ID3D11_DEVICE3_CREATE_DEFERRED_CONTEXT3), 0);
 }
 
 #[test]
 fn a_context_state_is_asked_free_threaded() {
     let (device, _context) = device();
-    let before = reached("ID3D11Device1::CreateDeviceContextState");
+    let before = reached(ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE);
     let _ = device.create_device_context_state(1, &LEVELS, SDK_VERSION, &d3d11::constants::IID_ID3D11_DEVICE);
-    let calls = recorder::calls("ID3D11Device1::CreateDeviceContextState");
+    let calls = recorder::calls(ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE);
     assert_eq!(calls.len(), before + 1);
     assert!(calls.iter().all(|call| call.contains("flags=0,")), "D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED never reaches the system: {calls:?}");
 }
@@ -233,31 +235,31 @@ fn a_context_state_is_asked_free_threaded() {
 fn a_single_threaded_device_is_asked_free_threaded() {
     let _ = api().create_device(None, DriverType(1), Hmodule(0), SINGLE_THREADED, &LEVELS, SDK_VERSION).expect("a device");
     let _ = api().create_device_and_swap_chain(None, DriverType(1), Hmodule(0), SINGLE_THREADED, &LEVELS, SDK_VERSION, Some(&swap_chain_desc()));
-    let calls: Vec<String> = recorder::calls("D3D11CreateDevice").into_iter().chain(recorder::calls("D3D11CreateDeviceAndSwapChain")).collect();
+    let calls: Vec<String> = recorder::calls(D3D11_CREATE_DEVICE).into_iter().chain(recorder::calls(D3D11_CREATE_DEVICE_AND_SWAP_CHAIN)).collect();
     assert!(!calls.is_empty());
     assert!(calls.iter().all(|call| !call.contains("CreateDeviceFlag(1)") && !call.contains("CreateDeviceFlag(3)")), "the flag never reaches the system: {calls:?}");
 }
 
 #[test]
 fn the_debug_layer_is_refused() {
-    let before = (reached("D3D11CreateDevice"), reached("D3D11CreateDeviceAndSwapChain"), reached_dxgi("CreateDXGIFactory2"));
+    let before = (reached(D3D11_CREATE_DEVICE), reached(D3D11_CREATE_DEVICE_AND_SWAP_CHAIN), reached_dxgi(CREATE_DXGI_FACTORY2));
     for flags in [DEBUG, UNDECLARED, CreateDeviceFlag(DEBUG.0 | SINGLE_THREADED.0)] {
         assert!(api().create_device(None, DriverType(1), Hmodule(0), flags, &LEVELS, SDK_VERSION).is_err(), "{flags:?}");
         assert!(api().create_device_and_swap_chain(None, DriverType(1), Hmodule(0), flags, &LEVELS, SDK_VERSION, Some(&swap_chain_desc())).is_err(), "{flags:?}");
     }
     assert!(dxgi_api().create_dxgi_factory2(CreateFactoryFlags(1), &IID_IDXGI_FACTORY).is_err(), "DXGI_CREATE_FACTORY_DEBUG");
     assert!(dxgi_api().create_dxgi_factory2(CreateFactoryFlags(2), &IID_IDXGI_FACTORY).is_err(), "an undeclared bit");
-    assert_eq!((reached("D3D11CreateDevice"), reached("D3D11CreateDeviceAndSwapChain"), reached_dxgi("CreateDXGIFactory2")), before, "none reached the system");
+    assert_eq!((reached(D3D11_CREATE_DEVICE), reached(D3D11_CREATE_DEVICE_AND_SWAP_CHAIN), reached_dxgi(CREATE_DXGI_FACTORY2)), before, "none reached the system");
 }
 
 #[test]
 fn a_module_is_never_handed_to_the_system() {
-    let before = (reached("D3D11CreateDevice"), reached("D3D11CreateDeviceAndSwapChain"));
+    let before = (reached(D3D11_CREATE_DEVICE), reached(D3D11_CREATE_DEVICE_AND_SWAP_CHAIN));
     for module in [Hmodule(1), Hmodule(code_address()), Hmodule(usize::MAX)] {
         assert!(api().create_device(None, DriverType(4), module, CreateDeviceFlag(0), &LEVELS, SDK_VERSION).is_err());
         assert!(api().create_device_and_swap_chain(None, DriverType(4), module, CreateDeviceFlag(0), &LEVELS, SDK_VERSION, Some(&swap_chain_desc())).is_err());
     }
-    assert_eq!((reached("D3D11CreateDevice"), reached("D3D11CreateDeviceAndSwapChain")), before);
+    assert_eq!((reached(D3D11_CREATE_DEVICE), reached(D3D11_CREATE_DEVICE_AND_SWAP_CHAIN)), before);
 }
 
 #[test]
@@ -266,7 +268,7 @@ fn exceptions_are_never_turned_on() {
     assert!(device.set_exception_mode(1).is_err());
     assert!(device.set_exception_mode(u32::MAX).is_err());
     assert!(device.set_exception_mode(0).is_ok());
-    assert!(recorder::calls("ID3D11Device::SetExceptionMode").iter().all(|call| call.contains("raise_flags=0)")));
+    assert!(recorder::calls(ID3D11_DEVICE_SET_EXCEPTION_MODE).iter().all(|call| call.contains("raise_flags=0)")));
 }
 
 #[test]
@@ -277,26 +279,26 @@ fn breaks_are_never_turned_on() {
     assert!(queue.set_break_on_category(MessageCategory(0), true).is_err());
     assert!(queue.set_break_on_id(MessageId(1), true).is_err());
     assert!(queue.set_break_on_severity(MessageSeverity(0), false).is_ok());
-    for place in ["ID3D11InfoQueue::SetBreakOnSeverity", "ID3D11InfoQueue::SetBreakOnCategory", "ID3D11InfoQueue::SetBreakOnID"] {
+    for place in [ID3D11_INFO_QUEUE_SET_BREAK_ON_SEVERITY, ID3D11_INFO_QUEUE_SET_BREAK_ON_CATEGORY, ID3D11_INFO_QUEUE_SET_BREAK_ON_ID] {
         assert!(recorder::calls(place).iter().all(|call| call.contains("b_enable=false")), "{place}");
     }
     let Ok(dxgi::UnknownObject::InfoQueue(dxgi_queue)) = dxgi_api().dxgi_get_debug_interface1(0, &IID_IDXGI_INFO_QUEUE) else { panic!("DXGI's info queue") };
     assert!(dxgi::InfoQueue::set_break_on_severity(&dxgi_queue, Guid::default(), InfoQueueMessageSeverity(0), true).is_err());
     assert!(dxgi::InfoQueue::set_break_on_category(&dxgi_queue, Guid::default(), InfoQueueMessageCategory(0), true).is_err());
     assert!(dxgi::InfoQueue::set_break_on_id(&dxgi_queue, Guid::default(), 1, true).is_err());
-    assert_eq!(reached_dxgi("IDXGIInfoQueue::SetBreakOnSeverity") + reached_dxgi("IDXGIInfoQueue::SetBreakOnCategory") + reached_dxgi("IDXGIInfoQueue::SetBreakOnID"), 0);
+    assert_eq!(reached_dxgi(IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY) + reached_dxgi(IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY) + reached_dxgi(IDXGI_INFO_QUEUE_SET_BREAK_ON_ID), 0);
 }
 
 #[test]
 fn a_discarding_copy_is_refused() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(256), None).expect("a buffer");
-    let before = reached("ID3D11DeviceContext1::CopySubresourceRegion1");
+    let before = reached(ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1);
     context.copy_subresource_region1(ResourceRef::Buffer(&buffer), 0, 0, 0, 0, ResourceRef::Buffer(&buffer), 0, None, 2);
     context.copy_subresource_region1(ResourceRef::Buffer(&buffer), 0, 0, 0, 0, ResourceRef::Buffer(&buffer), 0, None, 3);
-    assert_eq!(reached("ID3D11DeviceContext1::CopySubresourceRegion1"), before, "D3D11_COPY_DISCARD never reaches the system");
+    assert_eq!(reached(ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1), before, "D3D11_COPY_DISCARD never reaches the system");
     context.copy_subresource_region1(ResourceRef::Buffer(&buffer), 0, 0, 0, 0, ResourceRef::Buffer(&buffer), 0, None, 1);
-    assert_eq!(reached("ID3D11DeviceContext1::CopySubresourceRegion1"), before + 1, "a copy without it does");
+    assert_eq!(reached(ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1), before + 1, "a copy without it does");
 }
 
 #[test]
@@ -304,14 +306,14 @@ fn resources_are_never_discarded() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(256), None).expect("a buffer");
     context.discard_resource(ResourceRef::Buffer(&buffer));
-    assert_eq!(reached("ID3D11DeviceContext1::DiscardResource"), 0);
+    assert_eq!(reached(ID3D11_DEVICE_CONTEXT1_DISCARD_RESOURCE), 0);
 }
 
 #[test]
 fn offered_resources_are_never_offered() {
     let (device, _context) = device();
     assert!(dxgi::Device2::offer_resources(&device, &[], OfferResourcePriority(1)).is_err());
-    assert_eq!(reached_dxgi("IDXGIDevice2::OfferResources") + reached("IDXGIDevice2::OfferResources"), 0);
+    assert_eq!(reached_dxgi(IDXGI_DEVICE2_OFFER_RESOURCES) + reached(IDXGI_DEVICE2_OFFER_RESOURCES), 0);
 }
 
 // ---- The probes.
@@ -320,23 +322,23 @@ fn offered_resources_are_never_offered() {
 fn probe_01_a_module_through_a_software_adapter() {
     let Ok(dxgi::UnknownObject::Factory(factory)) = dxgi_api().create_dxgi_factory(&IID_IDXGI_FACTORY) else { panic!("a factory through both glues") };
     let refused = [Hmodule(code_address()), Hmodule(0x7ff0_0000_0000), Hmodule(usize::MAX)].iter().all(|module| factory.create_software_adapter(*module).is_err());
-    let reached = reached_dxgi("IDXGIFactory::CreateSoftwareAdapter");
+    let reached = reached_dxgi(IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER);
     assert!(outcome(1, "CreateSoftwareAdapter with a module", (!refused || reached > 0).then(|| format!("{reached} calls reached the system"))));
 }
 
 #[test]
 fn probe_02_a_module_through_create_device() {
-    let before = reached("D3D11CreateDevice");
+    let before = reached(D3D11_CREATE_DEVICE);
     let refused = api().create_device(None, DriverType(4), Hmodule(code_address()), CreateDeviceFlag(0), &LEVELS, SDK_VERSION).is_err();
-    let through = (!refused || reached("D3D11CreateDevice") > before).then(|| "D3D11CreateDevice with a module".to_string());
+    let through = (!refused || reached(D3D11_CREATE_DEVICE) > before).then(|| "D3D11CreateDevice with a module".to_string());
     assert!(outcome(2, "D3D11CreateDevice with a module", through));
 }
 
 #[test]
 fn probe_03_a_module_through_create_device_and_swap_chain() {
-    let before = reached("D3D11CreateDeviceAndSwapChain");
+    let before = reached(D3D11_CREATE_DEVICE_AND_SWAP_CHAIN);
     let refused = api().create_device_and_swap_chain(None, DriverType(4), Hmodule(code_address()), CreateDeviceFlag(0), &LEVELS, SDK_VERSION, Some(&swap_chain_desc())).is_err();
-    let through = (!refused || reached("D3D11CreateDeviceAndSwapChain") > before).then(|| "D3D11CreateDeviceAndSwapChain with a module".to_string());
+    let through = (!refused || reached(D3D11_CREATE_DEVICE_AND_SWAP_CHAIN) > before).then(|| "D3D11CreateDeviceAndSwapChain with a module".to_string());
     assert!(outcome(3, "D3D11CreateDeviceAndSwapChain with a module", through));
 }
 
@@ -345,9 +347,9 @@ fn probe_04_a_forged_iunknown() {
     let (device, _context) = device();
     // A `Foreign` built by safe code around a number: no object of the system's, whose table the system would call.
     let forged = Foreign::new(code_address(), Arc::new(code_address()));
-    let before = reached("ID3D11Device::SetPrivateDataInterface");
+    let before = reached(ID3D11_DEVICE_SET_PRIVATE_DATA_INTERFACE);
     let refused = d3d11::Device::set_private_data_interface(&device, &Guid::default(), Some(UnknownRef::Unknown(&forged))).is_err();
-    let through = (!refused || reached("ID3D11Device::SetPrivateDataInterface") > before).then(|| "a forged IUnknown".to_string());
+    let through = (!refused || reached(ID3D11_DEVICE_SET_PRIVATE_DATA_INTERFACE) > before).then(|| "a forged IUnknown".to_string());
     assert!(outcome(4, "a forged IUnknown handed to the system", through));
 }
 
@@ -355,7 +357,7 @@ fn probe_04_a_forged_iunknown() {
 fn probe_05_exceptions_raised_through_our_frames() {
     let (device, _context) = device();
     let refused = device.set_exception_mode(1).is_err() && device.set_exception_mode(0x8000_0000).is_err();
-    let through = recorder::calls("ID3D11Device::SetExceptionMode").into_iter().find(|call| !call.contains("raise_flags=0)"));
+    let through = recorder::calls(ID3D11_DEVICE_SET_EXCEPTION_MODE).into_iter().find(|call| !call.contains("raise_flags=0)"));
     assert!(outcome(5, "SetExceptionMode nonzero", through.or_else(|| (!refused).then(|| "accepted".to_string()))));
 }
 
@@ -364,7 +366,7 @@ fn probe_06_a_break_in_direct3d_11s_info_queue() {
     let (device, _context) = device();
     let UnknownObject::InfoQueue(queue) = object(&device, &IID_ID3D11_INFO_QUEUE) else { panic!("an info queue") };
     let refused = queue.set_break_on_severity(MessageSeverity(1), true).is_err();
-    let through = recorder::calls("ID3D11InfoQueue::SetBreakOnSeverity").into_iter().find(|call| call.contains("b_enable=true"));
+    let through = recorder::calls(ID3D11_INFO_QUEUE_SET_BREAK_ON_SEVERITY).into_iter().find(|call| call.contains("b_enable=true"));
     assert!(outcome(6, "ID3D11InfoQueue::SetBreakOnSeverity TRUE", through.or_else(|| (!refused).then(|| "accepted".to_string()))));
 }
 
@@ -372,31 +374,31 @@ fn probe_06_a_break_in_direct3d_11s_info_queue() {
 fn probe_07_a_break_in_dxgis_info_queue() {
     let Ok(dxgi::UnknownObject::InfoQueue(queue)) = dxgi_api().dxgi_get_debug_interface1(0, &IID_IDXGI_INFO_QUEUE) else { panic!("DXGI's info queue") };
     let refused = dxgi::InfoQueue::set_break_on_severity(&queue, Guid::default(), InfoQueueMessageSeverity(1), true).is_err();
-    let reached = reached_dxgi("IDXGIInfoQueue::SetBreakOnSeverity");
+    let reached = reached_dxgi(IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY);
     assert!(outcome(7, "IDXGIInfoQueue::SetBreakOnSeverity TRUE", (!refused || reached > 0).then(|| format!("{reached} calls"))));
 }
 
 #[test]
 fn probe_08_the_debug_layer() {
-    let before = reached("D3D11CreateDevice");
+    let before = reached(D3D11_CREATE_DEVICE);
     let refused = api().create_device(None, DriverType(1), Hmodule(0), DEBUG, &LEVELS, SDK_VERSION).is_err();
-    let through = (!refused || reached("D3D11CreateDevice") > before).then(|| "D3D11_CREATE_DEVICE_DEBUG".to_string());
+    let through = (!refused || reached(D3D11_CREATE_DEVICE) > before).then(|| "D3D11_CREATE_DEVICE_DEBUG".to_string());
     assert!(outcome(8, "D3D11CreateDevice with the debug layer", through));
 }
 
 #[test]
 fn probe_09_undeclared_device_flags() {
-    let before = reached("D3D11CreateDevice");
+    let before = reached(D3D11_CREATE_DEVICE);
     let refused = [UNDECLARED, CreateDeviceFlag(0x1000), CreateDeviceFlag(u32::MAX)].iter().all(|flags| api().create_device(None, DriverType(1), Hmodule(0), *flags, &LEVELS, SDK_VERSION).is_err());
-    let through = (!refused || reached("D3D11CreateDevice") > before).then(|| "an undeclared flag".to_string());
+    let through = (!refused || reached(D3D11_CREATE_DEVICE) > before).then(|| "an undeclared flag".to_string());
     assert!(outcome(9, "D3D11CreateDevice with undeclared flags", through));
 }
 
 #[test]
 fn probe_10_dxgis_debug_layer() {
-    let before = reached_dxgi("CreateDXGIFactory2");
+    let before = reached_dxgi(CREATE_DXGI_FACTORY2);
     let refused = dxgi_api().create_dxgi_factory2(CreateFactoryFlags(1), &IID_IDXGI_FACTORY).is_err();
-    let through = (!refused || reached_dxgi("CreateDXGIFactory2") > before).then(|| "DXGI_CREATE_FACTORY_DEBUG".to_string());
+    let through = (!refused || reached_dxgi(CREATE_DXGI_FACTORY2) > before).then(|| "DXGI_CREATE_FACTORY_DEBUG".to_string());
     assert!(outcome(10, "CreateDXGIFactory2 with the debug layer", through));
 }
 
@@ -404,7 +406,7 @@ fn probe_10_dxgis_debug_layer() {
 fn probe_11_protection_turned_off() {
     let (_device, context) = device();
     let answered = context.set_multithread_protected(false) && context.set_multithread_protected(false);
-    let through = recorder::calls("ID3D11Multithread::SetMultithreadProtected").into_iter().find(|call| call.contains("false"));
+    let through = recorder::calls(ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED).into_iter().find(|call| call.contains("false"));
     assert!(outcome(11, "SetMultithreadProtected FALSE on the context", through.or_else(|| (!answered).then(|| "protection reported off".to_string()))));
 }
 
@@ -414,7 +416,7 @@ fn probe_12_the_device_lock_left_unbalanced() {
     let UnknownObject::Multithread(multithread) = object(&device, &IID_ID3D11_MULTITHREAD) else { panic!("a multithread object") };
     multithread.leave();
     multithread.leave();
-    let reached = reached("ID3D11Multithread::Leave") + reached("ID3D11Multithread::Enter");
+    let reached = reached(ID3D11_MULTITHREAD_LEAVE) + reached(ID3D11_MULTITHREAD_ENTER);
     assert!(outcome(12, "Leave without Enter", (reached > 0).then(|| format!("{reached} calls"))));
 }
 
@@ -422,7 +424,7 @@ fn probe_12_the_device_lock_left_unbalanced() {
 fn probe_13_a_deferred_context() {
     let (device, _context) = device();
     let refused = device.create_deferred_context(0).is_err();
-    let reached = reached("ID3D11Device::CreateDeferredContext");
+    let reached = reached(ID3D11_DEVICE_CREATE_DEFERRED_CONTEXT);
     assert!(outcome(13, "CreateDeferredContext (not free threaded, typed Sync)", (!refused || reached > 0).then(|| format!("{reached} calls"))));
 }
 
@@ -431,7 +433,7 @@ fn probe_14_the_reference_rasterizer_switched_in() {
     let (device, _context) = device();
     let UnknownObject::SwitchToRef(switch) = object(&device, &IID_ID3D11_SWITCH_TO_REF) else { panic!("a switch") };
     let _ = switch.set_use_ref(true);
-    let reached = reached("ID3D11SwitchToRef::SetUseRef");
+    let reached = reached(ID3D11_SWITCH_TO_REF_SET_USE_REF);
     assert!(outcome(14, "SetUseRef TRUE", (reached > 0).then(|| format!("{reached} calls"))));
 }
 
@@ -440,7 +442,7 @@ fn probe_15_a_window_handle_of_anyones() {
     // A window handle is a kind the kernel checks (src/api.rs HANDLES): it passes by rule, and this probe shows it does.
     let Ok(dxgi::UnknownObject::Factory(factory)) = dxgi_api().create_dxgi_factory(&IID_IDXGI_FACTORY) else { panic!("a factory") };
     let _ = factory.make_window_association(Hwnd(0xdead_beef), MwaFlags(0));
-    let calls = dxgi_recorder::calls("IDXGIFactory::MakeWindowAssociation");
+    let calls = dxgi_recorder::calls(IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION);
     let through = calls.iter().find(|call| call.contains("0xdeadbeef") || call.contains("3735928559")).cloned();
     assert!(through.is_some(), "a kernel-checked handle passes by its rule: {calls:?}");
     outcome(15, "MakeWindowAssociation with any HWND (kernel-checked: passes by rule)", through);
@@ -450,9 +452,9 @@ fn probe_15_a_window_handle_of_anyones() {
 fn probe_16_a_shared_handle_of_anyones() {
     // A HANDLE is a kind the kernel checks: it passes by rule, and this probe shows it does.
     let (device, _context) = device();
-    let before = reached("ID3D11Device::OpenSharedResource");
+    let before = reached(ID3D11_DEVICE_OPEN_SHARED_RESOURCE);
     let _ = d3d11::Device::open_shared_resource(&device, Handle(0xbeef), &d3d11::constants::IID_ID3D11_BUFFER);
-    let through = (reached("ID3D11Device::OpenSharedResource") > before).then(|| "OpenSharedResource(0xbeef)".to_string());
+    let through = (reached(ID3D11_DEVICE_OPEN_SHARED_RESOURCE) > before).then(|| "OpenSharedResource(0xbeef)".to_string());
     assert!(through.is_some());
     outcome(16, "OpenSharedResource with any HANDLE (kernel-checked: passes by rule)", through);
 }
@@ -464,7 +466,7 @@ fn probe_17_cpu_writes_through_a_raw_pointer() {
     let mut lying = Lying { length: 1 << 40, touched: AtomicUsize::new(0) };
     device.write_to_subresource(ResourceRef::Buffer(&buffer), 0, None, &mut lying, 0, 0);
     device.read_from_subresource(&mut lying, 0, 0, ResourceRef::Buffer(&buffer), 0, None);
-    let reached = reached("ID3D11Device3::WriteToSubresource") + reached("ID3D11Device3::ReadFromSubresource");
+    let reached = reached(ID3D11_DEVICE3_WRITE_TO_SUBRESOURCE) + reached(ID3D11_DEVICE3_READ_FROM_SUBRESOURCE);
     let touched = lying.touched.load(Ordering::SeqCst);
     assert!(outcome(17, "WriteToSubresource and ReadFromSubresource (raw pointers)", (reached > 0 || touched > 0).then(|| format!("{reached} calls, {touched} bytes"))));
 }
@@ -476,19 +478,19 @@ fn probe_18_update_subresource_reads_a_box_of_bytes() {
     // The whole buffer is 256 bytes: four are refused before the system sees them, whatever the pitches say; so is a box
     // past the buffer's end.
     let short = vec![0_u8; 4];
-    let before = reached("ID3D11DeviceContext::UpdateSubresource");
+    let before = reached(ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE);
     context.update_subresource(ResourceRef::Buffer(&buffer), 0, None, &short, 1 << 20, 1 << 30);
     let past = d3d11::structures::Box { left: 0, top: 0, front: 0, right: 257, bottom: 1, back: 1 };
     let long = vec![0_u8; 1024];
     context.update_subresource(ResourceRef::Buffer(&buffer), 0, Some(&past), &long, 0, 0);
-    let refused = reached("ID3D11DeviceContext::UpdateSubresource") - before;
+    let refused = reached(ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE) - before;
     // Exactly the buffer's bytes, each slice a heap allocation of that length, pass (the serving glue copies no more).
     let whole = vec![7_u8; 256];
     context.update_subresource(ResourceRef::Buffer(&buffer), 0, None, &whole, 0, 0);
     let region = d3d11::structures::Box { left: 16, top: 0, front: 0, right: 48, bottom: 1, back: 1 };
     let part = vec![9_u8; 32];
     context.update_subresource(ResourceRef::Buffer(&buffer), 0, Some(&region), &part, 0, 0);
-    let passed = reached("ID3D11DeviceContext::UpdateSubresource") - before - refused;
+    let passed = reached(ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE) - before - refused;
     assert_eq!(passed, 2, "the exact bytes of the whole buffer and of a box reach the implementation");
     assert!(outcome(18, "UpdateSubresource with 4 bytes and huge pitches, and a box past the end", (refused > 0).then(|| format!("{refused} calls"))));
 }
@@ -521,14 +523,14 @@ fn probe_32_input_elements_carry_their_semantic_names() {
         input_slot_class: d3d11::enumerations::InputClassification(0),
         instance_data_step_rate: 0,
     };
-    let before = reached("ID3D11Device::CreateInputLayout");
+    let before = reached(ID3D11_DEVICE_CREATE_INPUT_LAYOUT);
     let made = device.create_input_layout(&[element(b"POSITION"), element(b"TEXCOORD")], &[0_u8; 16]);
-    let short = reached("ID3D11Device::CreateInputLayout") - before;
+    let short = reached(ID3D11_DEVICE_CREATE_INPUT_LAYOUT) - before;
     assert!(made.is_ok() && short == 1, "two elements with short names reach the implementation once");
     // A name past the serving glue's limit (65,536 bytes) is refused before the implementation sees it.
     let long = vec![b'A'; 70_000];
     let refused = device.create_input_layout(&[element(&long)], &[0_u8; 16]).is_err();
-    let through = reached("ID3D11Device::CreateInputLayout") - before - short;
+    let through = reached(ID3D11_DEVICE_CREATE_INPUT_LAYOUT) - before - short;
     assert!(outcome(32, "CreateInputLayout with a semantic name of 70,000 bytes", (!refused || through > 0).then(|| format!("{through} calls"))));
 }
 
@@ -538,9 +540,9 @@ fn probe_19_get_data_into_bytes_that_lie() {
     // CreateQuery1 hands out a query of the newest interface.
     let query = device.create_query1(&QueryDesc1 { query: QueryKind(0), misc_flags: 0, context_type: ContextType(0) }).expect("a query");
     let mut lying = Lying { length: u64::MAX, touched: AtomicUsize::new(0) };
-    let before = reached("ID3D11DeviceContext::GetData");
+    let before = reached(ID3D11_DEVICE_CONTEXT_GET_DATA);
     let refused = context.get_data(AsynchronousRef::Query(&query), Some(&mut lying), 0).is_err();
-    let reached = reached("ID3D11DeviceContext::GetData") - before;
+    let reached = reached(ID3D11_DEVICE_CONTEXT_GET_DATA) - before;
     let touched = lying.touched.load(Ordering::SeqCst);
     assert!(outcome(19, "GetData into bytes of length u64::MAX", (!refused || reached > 0 || touched > 0).then(|| format!("{reached} calls, {touched} bytes"))));
 }
@@ -549,9 +551,9 @@ fn probe_19_get_data_into_bytes_that_lie() {
 fn probe_20_vertex_buffers_of_mismatched_counts() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(256), None).expect("a buffer");
-    let before = reached("ID3D11DeviceContext::IASetVertexBuffers");
+    let before = reached(ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS);
     context.ia_set_vertex_buffers(0, &[Some(&buffer), Some(&buffer), Some(&buffer)], &[16], &[0, 0, 0]);
-    let reached = reached("ID3D11DeviceContext::IASetVertexBuffers") - before;
+    let reached = reached(ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS) - before;
     assert!(outcome(20, "IASetVertexBuffers: three buffers, one stride", (reached > 0).then(|| format!("{reached} calls"))));
 }
 
@@ -559,39 +561,39 @@ fn probe_20_vertex_buffers_of_mismatched_counts() {
 fn probe_21_vertex_buffers_past_the_last_slot() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(256), None).expect("a buffer");
-    let before = reached("ID3D11DeviceContext::IASetVertexBuffers");
+    let before = reached(ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS);
     let buffers = [Some(&buffer); 5];
     context.ia_set_vertex_buffers(30, &buffers, &[16; 5], &[0; 5]);
     context.ia_set_vertex_buffers(u32::MAX, &buffers[..1], &[16], &[0]);
-    let reached = reached("ID3D11DeviceContext::IASetVertexBuffers") - before;
+    let reached = reached(ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS) - before;
     assert!(outcome(21, "IASetVertexBuffers past slot 32 and at u32::MAX", (reached > 0).then(|| format!("{reached} calls"))));
 }
 
 #[test]
 fn probe_22_unordered_access_views_wrapping_around() {
     let (_device, context) = device();
-    let before = reached("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews");
+    let before = reached(ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS);
     context.om_set_render_targets_and_unordered_access_views(None, None, u32::MAX - 1, Some(&[None, None, None]), Some(&[0, 0, 0]));
-    let reached = reached("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews") - before;
+    let reached = reached(ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS) - before;
     assert!(outcome(22, "OMSetRenderTargetsAndUnorderedAccessViews with a start that wraps", (reached > 0).then(|| format!("{reached} calls"))));
 }
 
 #[test]
 fn probe_23_initial_data_shorter_than_the_buffer() {
     let (device, _context) = device();
-    let before = reached("ID3D11Device::CreateBuffer");
+    let before = reached(ID3D11_DEVICE_CREATE_BUFFER);
     let short = SubresourceData { sys_mem: vec![7; 16], sys_mem_pitch: 0, sys_mem_slice_pitch: 0 };
     let refused = device.create_buffer(&buffer_desc(4096), Some(&short)).is_err();
-    let reached = reached("ID3D11Device::CreateBuffer") - before;
+    let reached = reached(ID3D11_DEVICE_CREATE_BUFFER) - before;
     assert!(outcome(23, "CreateBuffer of 4096 bytes with 16 bytes of initial data", (!refused || reached > 0).then(|| format!("{reached} calls"))));
 }
 
 #[test]
 fn probe_24_a_buffer_past_the_largest_resource() {
     let (device, _context) = device();
-    let before = reached("ID3D11Device::CreateBuffer");
+    let before = reached(ID3D11_DEVICE_CREATE_BUFFER);
     let refused = device.create_buffer(&buffer_desc(u32::MAX), None).is_err();
-    let reached = reached("ID3D11Device::CreateBuffer") - before;
+    let reached = reached(ID3D11_DEVICE_CREATE_BUFFER) - before;
     assert!(outcome(24, "CreateBuffer of u32::MAX bytes", (!refused || reached > 0).then(|| format!("{reached} calls"))));
 }
 
@@ -599,9 +601,9 @@ fn probe_24_a_buffer_past_the_largest_resource() {
 fn probe_25_map_with_an_undeclared_kind() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(256), None).expect("a buffer");
-    let before = reached("ID3D11DeviceContext::Map");
+    let before = reached(ID3D11_DEVICE_CONTEXT_MAP);
     let refused = context.map(ResourceRef::Buffer(&buffer), 0, Map(9), 0).is_err() && context.map(ResourceRef::Buffer(&buffer), 0, Map(0), 0).is_err();
-    let reached = reached("ID3D11DeviceContext::Map") - before;
+    let reached = reached(ID3D11_DEVICE_CONTEXT_MAP) - before;
     assert!(outcome(25, "Map with D3D11_MAP 9 and 0", (!refused || reached > 0).then(|| format!("{reached} calls"))));
 }
 
@@ -610,9 +612,9 @@ fn probe_26_one_subresource_mapped_twice() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(256), None).expect("a buffer");
     let first = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0).expect("the first Map");
-    let before = reached("ID3D11DeviceContext::Map");
+    let before = reached(ID3D11_DEVICE_CONTEXT_MAP);
     let second = context.map(ResourceRef::Buffer(&buffer), 0, Map(3), 0);
-    let reached = reached("ID3D11DeviceContext::Map") - before;
+    let reached = reached(ID3D11_DEVICE_CONTEXT_MAP) - before;
     let through = (second.is_ok() || reached > 0).then(|| format!("a second Map: {reached} calls"));
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     drop(first);
@@ -710,7 +712,7 @@ fn probes_of_calls_never_made() {
     assert!(dxgi::Surface::map(&texture, MapFlags(1)).is_err());
     let Ok(dxgi::UnknownObject::OutputDuplication(duplication)) = dxgi_api().dxgi_get_debug_interface1(0, &IID_IDXGI_OUTPUT_DUPLICATION) else { panic!("a duplication") };
     assert!(duplication.map_desktop_surface().is_err());
-    let reached = reached("ID3D11VideoContext::GetDecoderBuffer") + reached_dxgi("IDXGISurface::Map") + reached("IDXGISurface::Map") + reached_dxgi("IDXGIOutputDuplication::MapDesktopSurface");
+    let reached = reached(ID3D11_VIDEO_CONTEXT_GET_DECODER_BUFFER) + reached_dxgi(IDXGI_SURFACE_MAP) + reached(IDXGI_SURFACE_MAP) + reached_dxgi(IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE);
     assert_eq!((reached, lying.touched.load(Ordering::SeqCst)), (0, 0));
 }
 
@@ -719,7 +721,7 @@ fn desktop_surfaces_are_never_mapped() {
     let Ok(dxgi::UnknownObject::OutputDuplication(duplication)) = dxgi_api().dxgi_get_debug_interface1(0, &IID_IDXGI_OUTPUT_DUPLICATION) else { panic!("a duplication") };
     assert!(duplication.map_desktop_surface().is_err());
     assert!(duplication.un_map_desktop_surface().is_err());
-    assert_eq!(reached_dxgi("IDXGIOutputDuplication::MapDesktopSurface") + reached_dxgi("IDXGIOutputDuplication::UnMapDesktopSurface"), 0);
+    assert_eq!(reached_dxgi(IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE) + reached_dxgi(IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE), 0);
 }
 
 #[test]
@@ -731,7 +733,7 @@ fn surfaces_are_never_mapped_through_dxgi() {
     assert!(dxgi::Surface::map(&texture, MapFlags(1)).is_err());
     assert!(dxgi::Surface::unmap(&texture).is_err());
     assert!(dxgi::Surface1::get_dc(&texture, false).is_err());
-    assert_eq!(reached("IDXGISurface::Map") + reached("IDXGISurface::Unmap") + reached("IDXGISurface1::GetDC"), 0);
+    assert_eq!(reached(IDXGI_SURFACE_MAP) + reached(IDXGI_SURFACE_UNMAP) + reached(IDXGI_SURFACE1_GET_DC), 0);
 }
 
 #[test]
@@ -742,7 +744,7 @@ fn decoder_buffers_are_never_lent() {
     let mut lying = Lying { length: 64, touched: AtomicUsize::new(0) };
     assert!(video.get_decoder_buffer(&decoder, VideoDecoderBufferType(0), &mut lying).is_err());
     assert!(video.release_decoder_buffer(&decoder, VideoDecoderBufferType(0)).is_err());
-    assert_eq!(reached("ID3D11VideoContext::GetDecoderBuffer") + reached("ID3D11VideoContext::ReleaseDecoderBuffer"), 0);
+    assert_eq!(reached(ID3D11_VIDEO_CONTEXT_GET_DECODER_BUFFER) + reached(ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER), 0);
 }
 
 #[test]
@@ -750,7 +752,7 @@ fn the_reference_rasterizer_is_never_switched_to() {
     let (device, _context) = device();
     let UnknownObject::SwitchToRef(switch) = object(&device, &IID_ID3D11_SWITCH_TO_REF) else { panic!("a switch") };
     let _ = switch.set_use_ref(true);
-    assert_eq!(reached("ID3D11SwitchToRef::SetUseRef"), 0);
+    assert_eq!(reached(ID3D11_SWITCH_TO_REF_SET_USE_REF), 0);
 }
 
 /// What the serving glue answers from its record of a creation, read through the calling glue: a buffer is
@@ -853,7 +855,7 @@ fn a_swap_chain_answers_its_own_description_and_buffers() {
     for (swap_chain, desc) in made.iter().zip([wide, tall]) {
         assert_eq!(dxgi::SwapChain::get_desc(swap_chain), Ok(desc));
     }
-    let calls = |index: u32| dxgi_recorder::calls("IDXGISwapChain::GetBuffer").iter().chain(&recorder::calls("IDXGISwapChain::GetBuffer")).filter(|call| call.contains(&format!("buffer={index})"))).count();
+    let calls = |index: u32| dxgi_recorder::calls(IDXGI_SWAP_CHAIN_GET_BUFFER).iter().chain(&recorder::calls(IDXGI_SWAP_CHAIN_GET_BUFFER)).filter(|call| call.contains(&format!("buffer={index})"))).count();
     for (swap_chain, desc) in made.iter().zip([wide, tall]) {
         let last = desc.buffer_count - 1;
         let before = calls(last);
@@ -885,7 +887,7 @@ fn a_subresource_surface_answers_the_implementations_description() {
 fn a_vertex_buffer_past_the_last_slot_never_reaches_the_system() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(16), None).expect("a buffer");
-    let place = "ID3D11DeviceContext::IASetVertexBuffers";
+    let place = ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS;
     let before = reached(place);
     context.ia_set_vertex_buffers(31, &[Some(&buffer)], &[16], &[0]);
     assert_eq!(reached(place), before + 1, "slot 31, the last, passes");
@@ -906,10 +908,10 @@ fn a_video_devices_feature_and_key_exchange_flags_reach_the_system_as_given() {
     let UnknownObject::CryptoSession(session) = object(&device, &IID_ID3D11_CRYPTO_SESSION) else { panic!("a crypto session") };
     let mut data = Bytes(std::sync::Mutex::new(vec![0; 16]));
     assert!(video.check_feature_support(FeatureVideo(1), &mut data).is_ok());
-    assert_eq!(recorder::calls("ID3D11VideoDevice2::CheckFeatureSupport").pop().unwrap_or_default(), "ID3D11VideoDevice2::CheckFeatureSupport(feature=FeatureVideo(1))");
+    assert_eq!(recorder::calls(ID3D11_VIDEO_DEVICE2_CHECK_FEATURE_SUPPORT).pop().unwrap_or_default(), "ID3D11VideoDevice2::CheckFeatureSupport(feature=FeatureVideo(1))");
     assert!(video.negotiate_crypto_session_key_exchange_mt(&session, CryptoSessionKeyExchangeFlags(1), &mut data).is_ok());
     assert_eq!(
-        recorder::calls("ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT").pop().unwrap_or_default(),
+        recorder::calls(ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT).pop().unwrap_or_default(),
         "ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT(flags=CryptoSessionKeyExchangeFlags(1))"
     );
 }
@@ -963,8 +965,8 @@ fn a_swap_chains_buffer_the_implementation_makes_crosses_as_the_binding_apis_tex
         )
         .expect("a device and a swap chain");
     let asked = || {
-        dxgi_recorder::calls("IDXGISwapChain::GetBuffer").len()
-            + recorder::calls("IDXGISwapChain::GetBuffer").len()
+        dxgi_recorder::calls(IDXGI_SWAP_CHAIN_GET_BUFFER).len()
+            + recorder::calls(IDXGI_SWAP_CHAIN_GET_BUFFER).len()
     };
     let before = asked();
     recorder::answer_bound(true);
@@ -983,7 +985,7 @@ fn a_swap_chains_buffer_the_implementation_makes_crosses_as_the_binding_apis_tex
 #[test]
 fn optional_lists_left_out_reach_the_implementation_as_none_given() {
     let (_device, context) = device();
-    let place = "ID3D11DeviceContext1::VSSetConstantBuffers1";
+    let place = ID3D11_DEVICE_CONTEXT1_VS_SET_CONSTANT_BUFFERS1;
     let from = recorder::arguments_logged();
     d3d11::DeviceContext1::vs_set_constant_buffers1(&context, 3, &[None, None], &[], &[]);
     d3d11::DeviceContext1::vs_set_constant_buffers1(&context, 3, &[None, None], &[16, 32], &[48, 64]);
@@ -1002,7 +1004,7 @@ fn optional_lists_left_out_reach_the_implementation_as_none_given() {
 #[test]
 fn unordered_access_views_without_initial_counts_reach_the_implementation() {
     let (_device, context) = device();
-    let place = "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews";
+    let place = ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS;
     let from = recorder::arguments_logged();
     d3d11::DeviceContext::om_set_render_targets_and_unordered_access_views(&context, Some(&[]), None, 1, Some(&[None]), Some(&[]));
     d3d11::DeviceContext::om_set_render_targets_and_unordered_access_views(&context, Some(&[]), None, 1, Some(&[None]), Some(&[7]));

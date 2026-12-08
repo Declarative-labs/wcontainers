@@ -1061,10 +1061,13 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let _ = writeln!(lib, "/// What one run counts, in the order the C writes them.\npub const COUNTED: [&str; {}] = [{}];\n", COUNTED.len(), names.join(", "));
     let _ = writeln!(lib, "/// How many exports the C takes.\npub const EXPORTS: usize = {};\n", exports.len());
     let _ = writeln!(lib, "/// How many table entries and exports the C calls.\npub const CALLED: usize = {called};\n");
-    let quoted = |names: &mut dyn Iterator<Item = String>| names.map(|name| format!("    \"{name}\",")).collect::<Vec<_>>().join("\n");
+    // A method's or an export's text by its constant in its API's `names` module (src/emit.rs `text_path`), any other
+    // text as itself.
+    let named = |text: &str| g.text_path(text).map_or_else(|| format!("\"{text}\""), |path| format!("wcontainers_{path}"));
+    let quoted = |names: &mut dyn Iterator<Item = String>| names.map(|name| format!("    {},", named(&name))).collect::<Vec<_>>().join("\n");
     let _ = writeln!(lib, "/// Each case of the C, by its place: the table entry it calls, as `Interface::Method`.\npub const CASES: [&str; {}] = [\n{}\n];\n", case_names.len(), quoted(&mut case_names.iter().cloned()));
     let _ = writeln!(lib, "/// Each export the C calls, by its place after the cases.\npub const EXPORT_NAMES: [&str; {}] = [\n{}\n];\n", exports.len(), quoted(&mut exports.iter().map(|(_, name)| name.clone())));
-    let unreachable_rows: Vec<String> = unreachable.iter().map(|(name, why)| format!("    (\"{name}\", \"{why}\"),")).collect();
+    let unreachable_rows: Vec<String> = unreachable.iter().map(|(name, why)| format!("    ({}, \"{why}\"),", named(name))).collect();
     let _ = writeln!(
         lib,
         "/// The cases no object the caller can hold answers, by name, each with why (src/api.rs): never reached, whatever the\n/// run. Every other case and export must be reached.\npub const UNREACHABLE: [(&str, &str); {}] = [\n{}\n];\n",
@@ -1082,7 +1085,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let rows: Vec<String> = entries
         .iter()
         .zip(&optional_outs)
-        .flat_map(|(name, outs)| outs.iter().map(move |(position, kind)| format!("    (\"{name}\", {position}, \"{}\"),", kind.name())))
+        .flat_map(|(name, outs)| outs.iter().map(move |(position, kind)| format!("    ({}, {position}, \"{}\"),", named(name), kind.name())))
         .collect();
     let kinds: Vec<String> = OutKind::ALL.iter().map(|kind| format!("\"{}\"", kind.name())).collect();
     let _ = writeln!(lib, "/// The kinds of out-pointer the header's annotation gives (src/glue_c_caller.rs `OutKind`).\npub const OUT_KINDS: [&str; {}] = [{}];\n", kinds.len(), kinds.join(", "));
@@ -1160,8 +1163,8 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let _ = writeln!(lib, "    let status = unsafe {{ hostile_c_compare(seed, calls, exports.as_ptr(), exports.len(), counts.as_mut_ptr(), compared.as_mut_ptr(), dropped.as_mut_ptr(), compared.len(), recorders_asked) }};\n    (status == 0).then_some(Compared {{ counts, compared, dropped }})\n}}");
     // The limit sweep: every limit of the serving glue on a count or a text the C side draws, each the case (or export) by
     // its number, its name, the pick's number in its call, the limit and what is drawn.
-    let limit_rows: Vec<String> = limits.iter().map(|limit| format!("    ({}, \"{}\", {}, {}, \"{}\"),", limit.which, limit.name, limit.pick, limit.most, limit.what)).collect();
-    let not_swept: Vec<String> = crate::api::LIMITS_NOT_SWEPT.iter().map(|(name, why)| format!("    (\"{name}\", \"{why}\"),")).collect();
+    let limit_rows: Vec<String> = limits.iter().map(|limit| format!("    ({}, {}, {}, {}, \"{}\"),", limit.which, named(&limit.name), limit.pick, limit.most, limit.what)).collect();
+    let not_swept: Vec<String> = crate::api::LIMITS_NOT_SWEPT.iter().map(|(name, why)| format!("    ({}, \"{why}\"),", named(name))).collect();
     let _ = writeln!(lib, "/// The limits the limit sweep cannot reach at their value, each with why (src/api.rs `LIMITS_NOT_SWEPT`): each is still\n/// refused one past it.\npub const LIMITS_NOT_SWEPT: [(&str, &str); {}] = [\n{}\n];\n", not_swept.len(), not_swept.join("\n"));
     let _ = writeln!(
         lib,

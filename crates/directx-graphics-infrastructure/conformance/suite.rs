@@ -342,6 +342,51 @@ impl Answers {
     }
 }
 
+/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
+/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
+/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+#[allow(dead_code, reason = "a file of no known value draws none")]
+struct KnownValues(u8);
+
+#[allow(dead_code, reason = "a file of no known value draws none")]
+impl KnownValues {
+    /// A source at its seed: its first value is 1.
+    fn new() -> KnownValues {
+        KnownValues(u8::MIN)
+    }
+
+    /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
+    fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
+        self.0 = self.0 % i8::MAX.unsigned_abs() + 1;
+        T::try_from(self.0).unwrap_or_default()
+    }
+
+    /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
+    fn draw_half<T: From<f32>>(&mut self) -> T {
+        let whole = f32::from(self.draw::<u8>());
+        T::from((whole * 2.0 + 1.0) / 2.0)
+    }
+}
+
+#[cfg(test)]
+mod known_values_tests {
+    use super::KnownValues;
+
+    /// A source's values are 1, 2 and on to `i8::MAX`, then 1 again, each as the type asked, as `KnownValues` says.
+    #[test]
+    fn a_source_counts_from_one_to_the_largest_i8_then_from_one_again() {
+        let mut drawn = KnownValues::new();
+        let first: Vec<u8> = (0..i8::MAX).map(|_| drawn.draw::<u8>()).collect();
+        assert_eq!(first, (1..=127).collect::<Vec<u8>>());
+        assert_eq!(drawn.draw::<i8>(), 1);
+        assert_eq!(drawn.draw::<u64>(), 2);
+        assert_eq!(drawn.draw_half::<f32>(), 3.5);
+        assert_eq!(drawn.draw_half::<f64>(), 4.5);
+        let mut again = KnownValues::new();
+        assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
+    }
+}
+
 /// One object of each kind the suite made, by kind (`k`), and a second of each kind a creation makes (`s`), so that a
 /// glue passing one object of a kind for another is seen.
 struct Objects<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> {
@@ -479,6 +524,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
                         let v1 = (if let Some(x) = o.k61.as_ref() {
                             Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -519,7 +565,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         } else {
                             None
                         })?;
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(98), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 87_u32, denominator: 94_u32 }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -534,6 +580,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
                         let v1 = (if let Some(x) = o.k61.as_ref() {
                             Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -613,7 +660,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         } else {
                             None
                         })?;
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -628,6 +675,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
                         let v1 = (if let Some(x) = o.k61.as_ref() {
                             Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -668,7 +716,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         } else {
                             None
                         })?;
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -683,6 +731,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
                         let v1 = (if let Some(x) = o.k61.as_ref() {
                             Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -723,7 +772,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         } else {
                             None
                         })?;
-                        let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 65_u32, height: 72_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 86_u32, denominator: 93_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 72_u32, quality: 79_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 79_u32, output_window: component_object_model::structures::Hwnd(86), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: 107_u32 });
+                        let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
                         answer.ok()
                     })
                 };
@@ -758,6 +807,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k67.as_ref()?;
                         let v1 = (if let Some(x) = o.k61.as_ref() {
                             Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -798,7 +848,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         } else {
                             None
                         })?;
-                        let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -813,6 +863,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k67.as_ref()?;
                         let v1 = (if let Some(x) = o.k61.as_ref() {
                             Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -854,7 +905,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                             None
                         })?;
                         let v2 = o.k72.as_ref()?;
-                        let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: 58_u32 }, v2, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: drawn.draw::<u32>() }, v2, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -869,10 +920,12 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k72.as_ref()?;
                         let answer =
                             directx_graphics_infrastructure::Resource1::create_subresource_surface(
-                                this, 35_u32,
+                                this,
+                                drawn.draw::<u32>(),
                             );
                         answer.ok()
                     })
@@ -888,9 +941,12 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k61.as_ref()?;
-                        let answer =
-                            directx_graphics_infrastructure::Adapter::enum_outputs(this, 22_u32);
+                        let answer = directx_graphics_infrastructure::Adapter::enum_outputs(
+                            this,
+                            drawn.draw::<u32>(),
+                        );
                         answer.ok()
                     })
                 };
@@ -921,9 +977,12 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer =
-                            directx_graphics_infrastructure::Factory1::enum_adapters1(this, 9_u32);
+                        let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(
+                            this,
+                            drawn.draw::<u32>(),
+                        );
                         answer.ok()
                     })
                 };
@@ -938,9 +997,12 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer =
-                            directx_graphics_infrastructure::Factory::enum_adapters(this, 9_u32);
+                        let answer = directx_graphics_infrastructure::Factory::enum_adapters(
+                            this,
+                            drawn.draw::<u32>(),
+                        );
                         answer.ok()
                     })
                 };
@@ -955,6 +1017,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k70.as_ref()?;
                         let v1 = (if let Some(x) = o.k61.as_ref() {
                             Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -995,7 +1058,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         } else {
                             None
                         })?;
-                        let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
+                        let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
                         answer.ok()
                     })
                 };
@@ -1066,10 +1129,12 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k71.as_ref()?;
                         let answer =
                             directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(
-                                this, 24_u32,
+                                this,
+                                drawn.draw::<u32>(),
                             );
                         answer.ok()
                     })
@@ -1727,8 +1792,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
                         answer.ok()
                     })
                 };
@@ -1743,8 +1809,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
                         answer.ok()
                     })
                 };
@@ -1759,8 +1826,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
                         answer.ok()
                     })
                 };
@@ -1776,8 +1844,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
                         answer.ok()
                     })
                 };
@@ -1792,8 +1861,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
                         answer.ok()
                     })
                 };
@@ -1809,8 +1879,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
                         answer.ok()
                     })
                 };
@@ -1825,8 +1896,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
                         answer.ok()
                     })
                 };
@@ -1842,8 +1914,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
                         answer.ok()
                     })
                 };
@@ -1858,8 +1931,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
                         answer.ok()
                     })
                 };
@@ -1874,8 +1948,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
                         answer.ok()
                     })
                 };
@@ -1890,8 +1965,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
                         answer.ok()
                     })
                 };
@@ -1907,8 +1983,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
                         answer.ok()
                     })
                 };
@@ -1923,8 +2000,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
                         answer.ok()
                     })
                 };
@@ -1939,8 +2017,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
                         answer.ok()
                     })
                 };
@@ -1955,8 +2034,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
                         answer.ok()
                     })
                 };
@@ -1972,8 +2052,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let this = o.k66.as_ref()?;
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
                         answer.ok()
                     })
                 };
@@ -6679,7 +6760,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
                         answer.ok()
                     })
                 };
@@ -6694,7 +6776,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
                         answer.ok()
                     })
                 };
@@ -6709,7 +6792,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
                         answer.ok()
                     })
                 };
@@ -6725,7 +6809,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
                         answer.ok()
                     })
                 };
@@ -6740,7 +6825,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
                         answer.ok()
                     })
                 };
@@ -6756,7 +6842,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
                         answer.ok()
                     })
                 };
@@ -6771,7 +6858,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
                         answer.ok()
                     })
                 };
@@ -6787,7 +6875,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
                         answer.ok()
                     })
                 };
@@ -6802,7 +6891,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
                         answer.ok()
                     })
                 };
@@ -6817,7 +6907,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
                         answer.ok()
                     })
                 };
@@ -6832,7 +6923,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
                         answer.ok()
                     })
                 };
@@ -6848,7 +6940,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
                         answer.ok()
                     })
                 };
@@ -6863,7 +6956,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
                         answer.ok()
                     })
                 };
@@ -6878,7 +6972,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
                         answer.ok()
                     })
                 };
@@ -6893,7 +6988,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
                         answer.ok()
                     })
                 };
@@ -6909,7 +7005,8 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                        let mut drawn = KnownValues::new();
+                        let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
                         answer.ok()
                     })
                 };
@@ -6930,6 +7027,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
                 let v1 = (if let Some(x) = o.k61.as_ref() {
                     Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -6970,7 +7068,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 } else {
                     None
                 })?;
-                let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(98), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 87_u32, denominator: 94_u32 }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
+                let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
                 answer.ok()
             })
         };
@@ -6983,6 +7081,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
                 let v1 = (if let Some(x) = o.k61.as_ref() {
                     Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -7062,7 +7161,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 } else {
                     None
                 })?;
-                let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+                let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                 answer.ok()
             })
         };
@@ -7075,6 +7174,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
                 let v1 = (if let Some(x) = o.k61.as_ref() {
                     Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -7115,7 +7215,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 } else {
                     None
                 })?;
-                let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+                let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                 answer.ok()
             })
         };
@@ -7128,6 +7228,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
                 let v1 = (if let Some(x) = o.k61.as_ref() {
                     Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -7168,7 +7269,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 } else {
                     None
                 })?;
-                let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 65_u32, height: 72_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 86_u32, denominator: 93_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 72_u32, quality: 79_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 79_u32, output_window: component_object_model::structures::Hwnd(86), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: 107_u32 });
+                let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
                 answer.ok()
             })
         };
@@ -7181,6 +7282,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k67.as_ref()?;
                 let v1 = (if let Some(x) = o.k61.as_ref() {
                     Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -7221,7 +7323,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 } else {
                     None
                 })?;
-                let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+                let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                 answer.ok()
             })
         };
@@ -7234,6 +7336,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k67.as_ref()?;
                 let v1 = (if let Some(x) = o.k61.as_ref() {
                     Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -7275,7 +7378,7 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     None
                 })?;
                 let v2 = o.k72.as_ref()?;
-                let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: 58_u32 }, v2, o.k70.as_ref());
+                let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: drawn.draw::<u32>() }, v2, o.k70.as_ref());
                 answer.ok()
             })
         };
@@ -7288,9 +7391,11 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k72.as_ref()?;
                 let answer = directx_graphics_infrastructure::Resource1::create_subresource_surface(
-                    this, 35_u32,
+                    this,
+                    drawn.draw::<u32>(),
                 );
                 answer.ok()
             })
@@ -7304,8 +7409,12 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k61.as_ref()?;
-                let answer = directx_graphics_infrastructure::Adapter::enum_outputs(this, 22_u32);
+                let answer = directx_graphics_infrastructure::Adapter::enum_outputs(
+                    this,
+                    drawn.draw::<u32>(),
+                );
                 answer.ok()
             })
         };
@@ -7318,8 +7427,12 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(this, 9_u32);
+                let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(
+                    this,
+                    drawn.draw::<u32>(),
+                );
                 answer.ok()
             })
         };
@@ -7332,8 +7445,12 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory::enum_adapters(this, 9_u32);
+                let answer = directx_graphics_infrastructure::Factory::enum_adapters(
+                    this,
+                    drawn.draw::<u32>(),
+                );
                 answer.ok()
             })
         };
@@ -7346,8 +7463,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
                 answer.ok()
             })
         };
@@ -7360,8 +7478,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
                 answer.ok()
             })
         };
@@ -7374,8 +7493,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
                 answer.ok()
             })
         };
@@ -7388,8 +7508,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
                 answer.ok()
             })
         };
@@ -7402,8 +7523,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
                 answer.ok()
             })
         };
@@ -7416,8 +7538,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
                 answer.ok()
             })
         };
@@ -7430,8 +7553,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
                 answer.ok()
             })
         };
@@ -7444,8 +7568,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
                 answer.ok()
             })
         };
@@ -7458,8 +7583,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
                 answer.ok()
             })
         };
@@ -7472,8 +7598,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
                 answer.ok()
             })
         };
@@ -7486,8 +7613,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
                 answer.ok()
             })
         };
@@ -7501,8 +7629,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
                 answer.ok()
             })
         };
@@ -7515,8 +7644,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
                 answer.ok()
             })
         };
@@ -7529,8 +7659,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
                 answer.ok()
             })
         };
@@ -7543,8 +7674,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
                 answer.ok()
             })
         };
@@ -7557,8 +7689,9 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let answer = {
             let o = &*o;
             made(|| {
+                let mut drawn = KnownValues::new();
                 let this = o.k66.as_ref()?;
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
                 answer.ok()
             })
         };
@@ -8476,8 +8609,13 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
     answers: &Answers,
 ) -> Driven {
     let mut driven = Driven::default();
-    // IDXGIAdapter4::GetDesc3 on Adapter
+    // IDXGIAdapter4::GetDesc3 on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -8489,142 +8627,125 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Adapter4::get_desc3(this);
-                    answers.every(format!(
-                        "IDXGIAdapter4::GetDesc3 on Adapter -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIAdapter4::GetDesc3 -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIAdapter4::GetDesc3 on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter4::GetDesc3 on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent on Adapter
+    // IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT, directx_graphics_infrastructure::names::ADAPTER_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::register_hardware_content_protection_teardown_status_event(this, component_object_model::structures::Handle(82)); answers.every(format!("IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent on Adapter -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::register_hardware_content_protection_teardown_status_event(this, component_object_model::structures::Handle(drawn.draw())); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent on Adapter",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus on Adapter
+    // IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, directx_graphics_infrastructure::names::ADAPTER_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::unregister_hardware_content_protection_teardown_status(this, 87_u32); answers.every("IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus on Adapter -> nothing".to_string()); answer }; answers.push("IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::unregister_hardware_content_protection_teardown_status(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS)); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus on Adapter",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter3::QueryVideoMemoryInfo on Adapter
+    // IDXGIAdapter3::QueryVideoMemoryInfo on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::query_video_memory_info(this, 72_u32, directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL); answers.every(format!("IDXGIAdapter3::QueryVideoMemoryInfo on Adapter -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIAdapter3::QueryVideoMemoryInfo -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::query_video_memory_info(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIAdapter3::QueryVideoMemoryInfo on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter3::QueryVideoMemoryInfo on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter3::SetVideoMemoryReservation on Adapter
+    // IDXGIAdapter3::SetVideoMemoryReservation on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::set_video_memory_reservation(this, 72_u32, directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, 73_u64); answers.every(format!("IDXGIAdapter3::SetVideoMemoryReservation on Adapter -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIAdapter3::SetVideoMemoryReservation -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::set_video_memory_reservation(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, drawn.draw::<u64>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIAdapter3::SetVideoMemoryReservation on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter3::SetVideoMemoryReservation on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent on Adapter
+    // IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION_EVENT, directx_graphics_infrastructure::names::ADAPTER_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::register_video_memory_budget_change_notification_event(this, component_object_model::structures::Handle(82)); answers.every(format!("IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent on Adapter -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::register_video_memory_budget_change_notification_event(this, component_object_model::structures::Handle(drawn.draw())); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION_EVENT, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent on Adapter",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification on Adapter
+    // IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, directx_graphics_infrastructure::names::ADAPTER_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::unregister_video_memory_budget_change_notification(this, 87_u32); answers.every("IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification on Adapter -> nothing".to_string()); answer }; answers.push("IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification -> nothing".to_string()); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::Adapter3::unregister_video_memory_budget_change_notification(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION)); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification on Adapter",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter2::GetDesc2 on Adapter
+    // IDXGIAdapter2::GetDesc2 on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER2_GET_DESC2,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -8636,28 +8757,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Adapter2::get_desc2(this);
-                    answers.every(format!(
-                        "IDXGIAdapter2::GetDesc2 on Adapter -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIAdapter2::GetDesc2 -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_ADAPTER2_GET_DESC2,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIAdapter2::GetDesc2 on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter2::GetDesc2 on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter1::GetDesc1 on Adapter
+    // IDXGIAdapter1::GetDesc1 on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER1_GET_DESC1,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -8669,42 +8789,44 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Adapter1::get_desc1(this);
-                    answers.every(format!(
-                        "IDXGIAdapter1::GetDesc1 on Adapter -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIAdapter1::GetDesc1 -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_ADAPTER1_GET_DESC1,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIAdapter1::GetDesc1 on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter1::GetDesc1 on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter::EnumOutputs on Adapter
+    // IDXGIAdapter::EnumOutputs on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
             failure_is_negative({
                 let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Adapter::enum_outputs(this, 22_u32);
+                    let answer = directx_graphics_infrastructure::Adapter::enum_outputs(
+                        this,
+                        drawn.draw::<u32>(),
+                    );
                     answers.every(format!(
-                        "IDXGIAdapter::EnumOutputs on Adapter -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -8713,7 +8835,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIAdapter::EnumOutputs -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -8722,15 +8845,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIAdapter::EnumOutputs on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter::EnumOutputs on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter::GetDesc on Adapter
+    // IDXGIAdapter::GetDesc on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_GET_DESC,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -8742,33 +8866,33 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Adapter::get_desc(this);
-                    answers.every(format!(
-                        "IDXGIAdapter::GetDesc on Adapter -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIAdapter::GetDesc -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_ADAPTER_GET_DESC,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIAdapter::GetDesc on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter::GetDesc on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIAdapter::CheckInterfaceSupport on Adapter
+    // IDXGIAdapter::CheckInterfaceSupport on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
@@ -8777,39 +8901,39 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Adapter::check_interface_support(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 117_u32,
-                            data2: 124_u16,
-                            data3: 5_u16,
-                            data4: core::array::from_fn(|_| 12_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                     );
-                    answers.every(format!(
-                        "IDXGIAdapter::CheckInterfaceSupport on Adapter -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIAdapter::CheckInterfaceSupport -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIAdapter::CheckInterfaceSupport on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIAdapter::CheckInterfaceSupport on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateData on Adapter
+    // IDXGIObject::SetPrivateData on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
@@ -8818,40 +8942,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Object::set_private_data(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 5_u32,
-                            data2: 12_u16,
-                            data3: 19_u16,
-                            data4: core::array::from_fn(|_| 26_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &[115_u8],
+                        &[drawn.draw::<u8>()],
                     );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateData on Adapter -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateData on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateDataInterface on Adapter
+    // IDXGIObject::SetPrivateDataInterface on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
@@ -8900,38 +9024,38 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Object::set_private_data_interface(
                             this,
                             &component_object_model::structures::Guid {
-                                data1: 5_u32,
-                                data2: 12_u16,
-                                data3: 19_u16,
-                                data4: core::array::from_fn(|_| 26_u8),
+                                data1: drawn.draw::<u32>(),
+                                data2: drawn.draw::<u16>(),
+                                data3: drawn.draw::<u16>(),
+                                data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                             },
                             v1,
                         );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateDataInterface on Adapter -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateDataInterface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateDataInterface on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateDataInterface on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetPrivateData on Adapter
+    // IDXGIObject::GetPrivateData on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
@@ -8940,28 +9064,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIObject::GetPrivateData on Adapter -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetPrivateData on Adapter",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetParent on Adapter
+    // IDXGIObject::GetParent on directx_graphics_infrastructure::Adapter
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            directx_graphics_infrastructure::names::ADAPTER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -8977,7 +9099,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIObject::GetParent on Adapter -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -8986,7 +9108,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::GetParent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -8995,104 +9118,72 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::GetParent on Adapter");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetParent on Adapter",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDebug1::EnableLeakTrackingForThread on Debug
+    // IDXGIDebug1::EnableLeakTrackingForThread on directx_graphics_infrastructure::Debug
     {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k62.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Debug1::enable_leak_tracking_for_thread(
-                            this,
-                        );
-                    answers.every(
-                        "IDXGIDebug1::EnableLeakTrackingForThread on Debug -> nothing".to_string(),
-                    );
-                    answer
-                };
-                answers.push("IDXGIDebug1::EnableLeakTrackingForThread -> nothing".to_string());
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIDebug1::EnableLeakTrackingForThread on Debug");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDebug1::EnableLeakTrackingForThread on Debug",
-            driven.panicked > panics,
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEBUG1_ENABLE_LEAK_TRACKING_FOR_THREAD,
+            directx_graphics_infrastructure::names::DEBUG_KIND
         );
-    }
-    // IDXGIDebug1::DisableLeakTrackingForThread on Debug
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k62.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Debug1::disable_leak_tracking_for_thread(
-                            this,
-                        );
-                    answers.every(
-                        "IDXGIDebug1::DisableLeakTrackingForThread on Debug -> nothing".to_string(),
-                    );
-                    answer
-                };
-                answers.push("IDXGIDebug1::DisableLeakTrackingForThread -> nothing".to_string());
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIDebug1::DisableLeakTrackingForThread on Debug");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDebug1::DisableLeakTrackingForThread on Debug",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIDebug1::IsLeakTrackingEnabledForThread on Debug
-    {
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k62.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::Debug1::is_leak_tracking_enabled_for_thread(this); answers.every(format!("IDXGIDebug1::IsLeakTrackingEnabledForThread on Debug -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIDebug1::IsLeakTrackingEnabledForThread -> {}", format!("{:?}", &answer))); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::Debug1::enable_leak_tracking_for_thread(this); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", directx_graphics_infrastructure::names::IDXGI_DEBUG1_ENABLE_LEAK_TRACKING_FOR_THREAD)); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIDebug1::IsLeakTrackingEnabledForThread on Debug",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDebug1::IsLeakTrackingEnabledForThread on Debug",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDebug::ReportLiveObjects on Debug
+    // IDXGIDebug1::DisableLeakTrackingForThread on directx_graphics_infrastructure::Debug
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEBUG1_DISABLE_LEAK_TRACKING_FOR_THREAD,
+            directx_graphics_infrastructure::names::DEBUG_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let Some(this) = o.k62.as_ref() else { return false; };
+        answered({ let answer = { let answer = directx_graphics_infrastructure::Debug1::disable_leak_tracking_for_thread(this); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", directx_graphics_infrastructure::names::IDXGI_DEBUG1_DISABLE_LEAK_TRACKING_FOR_THREAD)); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIDebug1::IsLeakTrackingEnabledForThread on directx_graphics_infrastructure::Debug
+    {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_DEBUG1_IS_LEAK_TRACKING_ENABLED_FOR_THREAD, directx_graphics_infrastructure::names::DEBUG_KIND);
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k62.as_ref() else { return false; };
+        answered({ let answer = { let answer = directx_graphics_infrastructure::Debug1::is_leak_tracking_enabled_for_thread(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_DEBUG1_IS_LEAK_TRACKING_ENABLED_FOR_THREAD, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIDebug::ReportLiveObjects on directx_graphics_infrastructure::Debug
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
+            directx_graphics_infrastructure::names::DEBUG_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k62.as_ref() else {
                 return false;
             };
@@ -9101,40 +9192,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Debug::report_live_objects(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 61_u32,
-                            data2: 68_u16,
-                            data3: 75_u16,
-                            data4: core::array::from_fn(|_| 82_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                         directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_SUMMARY,
                     );
-                    answers.every(format!(
-                        "IDXGIDebug::ReportLiveObjects on Debug -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDebug::ReportLiveObjects -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDebug::ReportLiveObjects on Debug");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDebug::ReportLiveObjects on Debug",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDecodeSwapChain::PresentBuffer on DecodeSwapChain
+    // IDXGIDecodeSwapChain::PresentBuffer on directx_graphics_infrastructure::DecodeSwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
                 return false;
             };
@@ -9142,40 +9233,37 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer = directx_graphics_infrastructure::DecodeSwapChain::present_buffer(
                         this,
-                        61_u32,
-                        46_u32,
+                        drawn.draw::<u32>(),
+                        drawn.draw::<u32>(),
                         directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST,
                     );
-                    answers.every(format!(
-                        "IDXGIDecodeSwapChain::PresentBuffer on DecodeSwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDecodeSwapChain::PresentBuffer -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIDecodeSwapChain::PresentBuffer on DecodeSwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDecodeSwapChain::PresentBuffer on DecodeSwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDecodeSwapChain::SetSourceRect on DecodeSwapChain
+    // IDXGIDecodeSwapChain::SetSourceRect on directx_graphics_infrastructure::DecodeSwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
                 return false;
             };
@@ -9184,42 +9272,39 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::DecodeSwapChain::set_source_rect(
                         this,
                         &component_object_model::structures::Rect {
-                            left: 37_i32,
-                            top: 44_i32,
-                            right: 51_i32,
-                            bottom: 58_i32,
+                            left: drawn.draw::<i32>(),
+                            top: drawn.draw::<i32>(),
+                            right: drawn.draw::<i32>(),
+                            bottom: drawn.draw::<i32>(),
                         },
                     );
-                    answers.every(format!(
-                        "IDXGIDecodeSwapChain::SetSourceRect on DecodeSwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDecodeSwapChain::SetSourceRect -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIDecodeSwapChain::SetSourceRect on DecodeSwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDecodeSwapChain::SetSourceRect on DecodeSwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDecodeSwapChain::SetTargetRect on DecodeSwapChain
+    // IDXGIDecodeSwapChain::SetTargetRect on directx_graphics_infrastructure::DecodeSwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
                 return false;
             };
@@ -9228,75 +9313,70 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::DecodeSwapChain::set_target_rect(
                         this,
                         &component_object_model::structures::Rect {
-                            left: 37_i32,
-                            top: 44_i32,
-                            right: 51_i32,
-                            bottom: 58_i32,
+                            left: drawn.draw::<i32>(),
+                            top: drawn.draw::<i32>(),
+                            right: drawn.draw::<i32>(),
+                            bottom: drawn.draw::<i32>(),
                         },
                     );
-                    answers.every(format!(
-                        "IDXGIDecodeSwapChain::SetTargetRect on DecodeSwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDecodeSwapChain::SetTargetRect -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIDecodeSwapChain::SetTargetRect on DecodeSwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDecodeSwapChain::SetTargetRect on DecodeSwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDecodeSwapChain::SetDestSize on DecodeSwapChain
+    // IDXGIDecodeSwapChain::SetDestSize on directx_graphics_infrastructure::DecodeSwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
                 return false;
             };
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::DecodeSwapChain::set_dest_size(
-                        this, 120_u32, 44_u32,
+                        this,
+                        drawn.draw::<u32>(),
+                        drawn.draw::<u32>(),
                     );
-                    answers.every(format!(
-                        "IDXGIDecodeSwapChain::SetDestSize on DecodeSwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDecodeSwapChain::SetDestSize -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIDecodeSwapChain::SetDestSize on DecodeSwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDecodeSwapChain::SetDestSize on DecodeSwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDecodeSwapChain::GetSourceRect on DecodeSwapChain
+    // IDXGIDecodeSwapChain::GetSourceRect on directx_graphics_infrastructure::DecodeSwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_SOURCE_RECT,
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -9309,31 +9389,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::DecodeSwapChain::get_source_rect(this);
-                    answers.every(format!(
-                        "IDXGIDecodeSwapChain::GetSourceRect on DecodeSwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDecodeSwapChain::GetSourceRect -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_SOURCE_RECT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIDecodeSwapChain::GetSourceRect on DecodeSwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDecodeSwapChain::GetSourceRect on DecodeSwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDecodeSwapChain::GetTargetRect on DecodeSwapChain
+    // IDXGIDecodeSwapChain::GetTargetRect on directx_graphics_infrastructure::DecodeSwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_TARGET_RECT,
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -9346,31 +9422,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::DecodeSwapChain::get_target_rect(this);
-                    answers.every(format!(
-                        "IDXGIDecodeSwapChain::GetTargetRect on DecodeSwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDecodeSwapChain::GetTargetRect -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_TARGET_RECT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIDecodeSwapChain::GetTargetRect on DecodeSwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDecodeSwapChain::GetTargetRect on DecodeSwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDecodeSwapChain::GetDestSize on DecodeSwapChain
+    // IDXGIDecodeSwapChain::GetDestSize on directx_graphics_infrastructure::DecodeSwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_DEST_SIZE,
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -9383,51 +9455,45 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::DecodeSwapChain::get_dest_size(this);
-                    answers.every(format!(
-                        "IDXGIDecodeSwapChain::GetDestSize on DecodeSwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDecodeSwapChain::GetDestSize -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_DEST_SIZE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIDecodeSwapChain::GetDestSize on DecodeSwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDecodeSwapChain::GetDestSize on DecodeSwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDecodeSwapChain::SetColorSpace on DecodeSwapChain
+    // IDXGIDecodeSwapChain::SetColorSpace on directx_graphics_infrastructure::DecodeSwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE,
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k63.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DecodeSwapChain::set_color_space(this, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_NOMINAL_RANGE); answers.every(format!("IDXGIDecodeSwapChain::SetColorSpace on DecodeSwapChain -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIDecodeSwapChain::SetColorSpace -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DecodeSwapChain::set_color_space(this, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_NOMINAL_RANGE); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIDecodeSwapChain::SetColorSpace on DecodeSwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDecodeSwapChain::SetColorSpace on DecodeSwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDecodeSwapChain::GetColorSpace on DecodeSwapChain
+    // IDXGIDecodeSwapChain::GetColorSpace on directx_graphics_infrastructure::DecodeSwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_COLOR_SPACE,
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -9440,34 +9506,31 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::DecodeSwapChain::get_color_space(this);
-                    answers.every(format!(
-                        "IDXGIDecodeSwapChain::GetColorSpace on DecodeSwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDecodeSwapChain::GetColorSpace -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_COLOR_SPACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIDecodeSwapChain::GetColorSpace on DecodeSwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDecodeSwapChain::GetColorSpace on DecodeSwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice4::OfferResources1 on Device
+    // IDXGIDevice4::OfferResources1 on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
@@ -9476,33 +9539,48 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     this,
                     &[o.k72.as_ref()],
                     directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-                    31_u32,
+                    drawn.draw::<u32>(),
                 );
-                answers.every(format!(
-                    "IDXGIDevice4::OfferResources1 on Device -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice4::OfferResources1 on Device",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice4::OfferResources1 on Device with every object element and optional list none
+    // IDXGIDevice4::OfferResources1 on directx_graphics_infrastructure::Device with every object element and optional list none
     {
+        let call_label = format!(
+            "{} on {} with every object element and optional list none",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-        let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::offer_resources1(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, 31_u32); answers.every(format!("IDXGIDevice4::OfferResources1 on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
-    });
-        answers.every_not_called_since(every, "IDXGIDevice4::OfferResources1 on Device with every object element and optional list none", driven.panicked > panics);
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k64.as_ref() else {
+                return false;
+            };
+            failure_is_negative({
+                let answer = directx_graphics_infrastructure::Device4::offer_resources1(
+                    this,
+                    &[None],
+                    directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
+                    drawn.draw::<u32>(),
+                );
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
+                answer
+            })
+        });
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice4::ReclaimResources1 on Device
+    // IDXGIDevice4::ReclaimResources1 on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -9514,31 +9592,41 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     this,
                     &[o.k72.as_ref()],
                 );
-                answers.every(format!(
-                    "IDXGIDevice4::ReclaimResources1 on Device -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice4::ReclaimResources1 on Device",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice4::ReclaimResources1 on Device with every object element and optional list none
+    // IDXGIDevice4::ReclaimResources1 on directx_graphics_infrastructure::Device with every object element and optional list none
     {
+        let call_label = format!(
+            "{} on {} with every object element and optional list none",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-        let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device4::reclaim_resources1(this, &[None]); answers.every(format!("IDXGIDevice4::ReclaimResources1 on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
-    });
-        answers.every_not_called_since(every, "IDXGIDevice4::ReclaimResources1 on Device with every object element and optional list none", driven.panicked > panics);
+            let Some(this) = o.k64.as_ref() else {
+                return false;
+            };
+            failure_is_negative({
+                let answer =
+                    directx_graphics_infrastructure::Device4::reclaim_resources1(this, &[None]);
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
+                answer
+            })
+        });
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice3::Trim on Device
+    // IDXGIDevice3::Trim on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -9550,22 +9638,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             answered({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Device3::trim(this);
-                    answers.every("IDXGIDevice3::Trim on Device -> nothing".to_string());
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
-                answers.push("IDXGIDevice3::Trim -> nothing".to_string());
+                answers.push(format!(
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM
+                ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDevice3::Trim on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice3::Trim on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice2::OfferResources on Device
+    // IDXGIDevice2::OfferResources on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -9578,31 +9670,44 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     &[o.k72.as_ref()],
                     directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
                 );
-                answers.every(format!(
-                    "IDXGIDevice2::OfferResources on Device -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice2::OfferResources on Device",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice2::OfferResources on Device with every object element and optional list none
+    // IDXGIDevice2::OfferResources on directx_graphics_infrastructure::Device with every object element and optional list none
     {
+        let call_label = format!(
+            "{} on {} with every object element and optional list none",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-        let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::offer_resources(this, &[None], directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW); answers.every(format!("IDXGIDevice2::OfferResources on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
-    });
-        answers.every_not_called_since(every, "IDXGIDevice2::OfferResources on Device with every object element and optional list none", driven.panicked > panics);
+            let Some(this) = o.k64.as_ref() else {
+                return false;
+            };
+            failure_is_negative({
+                let answer = directx_graphics_infrastructure::Device2::offer_resources(
+                    this,
+                    &[None],
+                    directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
+                );
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
+                answer
+            })
+        });
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice2::ReclaimResources on Device
+    // IDXGIDevice2::ReclaimResources on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -9614,36 +9719,47 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     this,
                     &[o.k72.as_ref()],
                 );
-                answers.every(format!(
-                    "IDXGIDevice2::ReclaimResources on Device -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice2::ReclaimResources on Device",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice2::ReclaimResources on Device with every object element and optional list none
+    // IDXGIDevice2::ReclaimResources on directx_graphics_infrastructure::Device with every object element and optional list none
     {
+        let call_label = format!(
+            "{} on {} with every object element and optional list none",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-        let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::Device2::reclaim_resources(this, &[None]); answers.every(format!("IDXGIDevice2::ReclaimResources on Device with every object element and optional list none -> {}", format!("{:?}", &answer))); answer })
-    });
-        answers.every_not_called_since(every, "IDXGIDevice2::ReclaimResources on Device with every object element and optional list none", driven.panicked > panics);
+            let Some(this) = o.k64.as_ref() else {
+                return false;
+            };
+            failure_is_negative({
+                let answer =
+                    directx_graphics_infrastructure::Device2::reclaim_resources(this, &[None]);
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
+                answer
+            })
+        });
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice2::EnqueueSetEvent on Device
+    // IDXGIDevice2::EnqueueSetEvent on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
@@ -9651,35 +9767,35 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer = directx_graphics_infrastructure::Device2::enqueue_set_event(
                         this,
-                        component_object_model::structures::Handle(82),
+                        component_object_model::structures::Handle(drawn.draw()),
                     );
-                    answers.every(format!(
-                        "IDXGIDevice2::EnqueueSetEvent on Device -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDevice2::EnqueueSetEvent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDevice2::EnqueueSetEvent on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice2::EnqueueSetEvent on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice1::SetMaximumFrameLatency on Device
+    // IDXGIDevice1::SetMaximumFrameLatency on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
@@ -9687,30 +9803,30 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Device1::set_maximum_frame_latency(
-                            this, 63_u32,
+                            this,
+                            drawn.draw::<u32>(),
                         );
-                    answers.every(format!(
-                        "IDXGIDevice1::SetMaximumFrameLatency on Device -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDevice1::SetMaximumFrameLatency -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDevice1::SetMaximumFrameLatency on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice1::SetMaximumFrameLatency on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice1::GetMaximumFrameLatency on Device
+    // IDXGIDevice1::GetMaximumFrameLatency on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -9723,28 +9839,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Device1::get_maximum_frame_latency(this);
-                    answers.every(format!(
-                        "IDXGIDevice1::GetMaximumFrameLatency on Device -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDevice1::GetMaximumFrameLatency -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDevice1::GetMaximumFrameLatency on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice1::GetMaximumFrameLatency on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice::GetAdapter on Device
+    // IDXGIDevice::GetAdapter on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -9757,7 +9872,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer = directx_graphics_infrastructure::Device::get_adapter(this);
                     answers.every(format!(
-                        "IDXGIDevice::GetAdapter on Device -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -9766,7 +9881,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDevice::GetAdapter -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -9775,32 +9891,35 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDevice::GetAdapter on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice::GetAdapter on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice::CreateSurface on Device
+    // IDXGIDevice::CreateSurface on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k64.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, 116_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.every(format!("IDXGIDevice::CreateSurface on Device -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) })); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(noted, "IDXGIDevice::CreateSurface on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice::CreateSurface on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice::QueryResourceResidency on Device
+    // IDXGIDevice::QueryResourceResidency on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -9850,56 +9969,55 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         None
                     }],
                 );
-                answers.every(format!(
-                    "IDXGIDevice::QueryResourceResidency on Device -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice::QueryResourceResidency on Device",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice::SetGPUThreadPriority on Device
+    // IDXGIDevice::SetGPUThreadPriority on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Device::set_gpu_thread_priority(
-                        this, 14_i32,
+                        this,
+                        drawn.draw::<i32>(),
                     );
-                    answers.every(format!(
-                        "IDXGIDevice::SetGPUThreadPriority on Device -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDevice::SetGPUThreadPriority -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDevice::SetGPUThreadPriority on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice::SetGPUThreadPriority on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDevice::GetGPUThreadPriority on Device
+    // IDXGIDevice::GetGPUThreadPriority on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -9912,33 +10030,33 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Device::get_gpu_thread_priority(this);
-                    answers.every(format!(
-                        "IDXGIDevice::GetGPUThreadPriority on Device -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDevice::GetGPUThreadPriority -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDevice::GetGPUThreadPriority on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDevice::GetGPUThreadPriority on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateData on Device
+    // IDXGIObject::SetPrivateData on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
@@ -9947,40 +10065,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Object::set_private_data(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 5_u32,
-                            data2: 12_u16,
-                            data3: 19_u16,
-                            data4: core::array::from_fn(|_| 26_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &[115_u8],
+                        &[drawn.draw::<u8>()],
                     );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateData on Device -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateData on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateDataInterface on Device
+    // IDXGIObject::SetPrivateDataInterface on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
@@ -10029,38 +10147,38 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Object::set_private_data_interface(
                             this,
                             &component_object_model::structures::Guid {
-                                data1: 5_u32,
-                                data2: 12_u16,
-                                data3: 19_u16,
-                                data4: core::array::from_fn(|_| 26_u8),
+                                data1: drawn.draw::<u32>(),
+                                data2: drawn.draw::<u16>(),
+                                data3: drawn.draw::<u16>(),
+                                data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                             },
                             v1,
                         );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateDataInterface on Device -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateDataInterface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateDataInterface on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateDataInterface on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetPrivateData on Device
+    // IDXGIObject::GetPrivateData on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
@@ -10069,28 +10187,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIObject::GetPrivateData on Device -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetPrivateData on Device",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetParent on Device
+    // IDXGIObject::GetParent on directx_graphics_infrastructure::Device
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            directx_graphics_infrastructure::names::DEVICE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -10106,7 +10222,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIObject::GetParent on Device -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -10115,7 +10231,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::GetParent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -10124,15 +10241,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::GetParent on Device");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetParent on Device",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDisplayControl::IsStereoEnabled on DisplayControl
+    // IDXGIDisplayControl::IsStereoEnabled on directx_graphics_infrastructure::DisplayControl
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_IS_STEREO_ENABLED,
+            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -10145,147 +10263,98 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::DisplayControl::is_stereo_enabled(this);
-                    answers.every(format!(
-                        "IDXGIDisplayControl::IsStereoEnabled on DisplayControl -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDisplayControl::IsStereoEnabled -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_IS_STEREO_ENABLED,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIDisplayControl::IsStereoEnabled on DisplayControl",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDisplayControl::IsStereoEnabled on DisplayControl",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDisplayControl::SetStereoEnabled on DisplayControl
+    // IDXGIDisplayControl::SetStereoEnabled on directx_graphics_infrastructure::DisplayControl
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED,
+            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k65.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::DisplayControl::set_stereo_enabled(
-                            this, true,
-                        );
-                    answers.every(
-                        "IDXGIDisplayControl::SetStereoEnabled on DisplayControl -> nothing"
-                            .to_string(),
-                    );
-                    answer
-                };
-                answers.push("IDXGIDisplayControl::SetStereoEnabled -> nothing".to_string());
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIDisplayControl::SetStereoEnabled on DisplayControl",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIDisplayControl::SetStereoEnabled on DisplayControl",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIFactory7::RegisterAdaptersChangedEvent on Factory
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k66.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory7::register_adapters_changed_event(
-                            this,
-                            component_object_model::structures::Handle(82),
-                        );
-                    answers.every(format!(
-                        "IDXGIFactory7::RegisterAdaptersChangedEvent on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIFactory7::RegisterAdaptersChangedEvent -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactory7::RegisterAdaptersChangedEvent on Factory",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory7::RegisterAdaptersChangedEvent on Factory",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIFactory7::UnregisterAdaptersChangedEvent on Factory
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-        let Some(this) = o.k66.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory7::unregister_adapters_changed_event(this, 87_u32); answers.every(format!("IDXGIFactory7::UnregisterAdaptersChangedEvent on Factory -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIFactory7::UnregisterAdaptersChangedEvent -> {}", format!("{:?}", &answer))); answer })
+        let Some(this) = o.k65.as_ref() else { return false; };
+        answered({ let answer = { let answer = directx_graphics_infrastructure::DisplayControl::set_stereo_enabled(this, true); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED)); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactory7::UnregisterAdaptersChangedEvent on Factory",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory7::UnregisterAdaptersChangedEvent on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory6::EnumAdapterByGpuPreference on Factory
+    // IDXGIFactory7::RegisterAdaptersChangedEvent on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY7_REGISTER_ADAPTERS_CHANGED_EVENT,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("IDXGIFactory6::EnumAdapterByGpuPreference on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory6::EnumAdapterByGpuPreference -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory7::register_adapters_changed_event(this, component_object_model::structures::Handle(drawn.draw())); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY7_REGISTER_ADAPTERS_CHANGED_EVENT, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactory6::EnumAdapterByGpuPreference on Factory",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory6::EnumAdapterByGpuPreference on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory5::CheckFeatureSupport on Factory
+    // IDXGIFactory7::UnregisterAdaptersChangedEvent on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, directx_graphics_infrastructure::names::FACTORY_KIND);
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory7::unregister_adapters_changed_event(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference on directx_graphics_infrastructure::Factory
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIFactory5::CheckFeatureSupport on directx_graphics_infrastructure::Factory
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -10302,32 +10371,35 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::enumerations::Feature(1),
                         &mut lying,
                     );
-                    answers.every(format!(
-                        "IDXGIFactory5::CheckFeatureSupport on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIFactory5::CheckFeatureSupport -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
                     format!("{:?}", &answer)
                 ));
-                answers.bytes("IDXGIFactory5::CheckFeatureSupport", &lying);
+                answers.bytes(
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
+                    &lying,
+                );
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIFactory5::CheckFeatureSupport on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory5::CheckFeatureSupport on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory4::EnumAdapterByLuid on Factory
+    // IDXGIFactory4::EnumAdapterByLuid on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
@@ -10335,18 +10407,18 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Factory4::enum_adapter_by_luid(
                     this,
                     component_object_model::structures::Luid {
-                        low_part: 5_u32,
-                        high_part: 12_i32,
+                        low_part: drawn.draw::<u32>(),
+                        high_part: drawn.draw::<i32>(),
                     },
                     &component_object_model::structures::Guid {
-                        data1: 3_u32,
-                        data2: 10_u16,
-                        data3: 17_u16,
-                        data4: core::array::from_fn(|_| 24_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                 );
                 answers.every(format!(
-                    "IDXGIFactory4::EnumAdapterByLuid on Factory -> {}",
+                    "{call_label} -> {}",
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -10355,14 +10427,15 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory4::EnumAdapterByLuid on Factory",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory4::EnumWarpAdapter on Factory
+    // IDXGIFactory4::EnumWarpAdapter on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -10378,7 +10451,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIFactory4::EnumWarpAdapter on Factory -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -10387,7 +10460,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIFactory4::EnumWarpAdapter -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -10396,15 +10470,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIFactory4::EnumWarpAdapter on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory4::EnumWarpAdapter on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory3::GetCreationFlags on Factory
+    // IDXGIFactory3::GetCreationFlags on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY3_GET_CREATION_FLAGS,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -10417,225 +10492,145 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Factory3::get_creation_flags(this);
-                    answers.every(format!(
-                        "IDXGIFactory3::GetCreationFlags on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIFactory3::GetCreationFlags -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY3_GET_CREATION_FLAGS,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIFactory3::GetCreationFlags on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory3::GetCreationFlags on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory2::IsWindowedStereoEnabled on Factory
+    // IDXGIFactory2::IsWindowedStereoEnabled on directx_graphics_infrastructure::Factory
     {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k66.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory2::is_windowed_stereo_enabled(this);
-                    answers.every(format!(
-                        "IDXGIFactory2::IsWindowedStereoEnabled on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIFactory2::IsWindowedStereoEnabled -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIFactory2::IsWindowedStereoEnabled on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::IsWindowedStereoEnabled on Factory",
-            driven.panicked > panics,
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_IS_WINDOWED_STEREO_ENABLED,
+            directx_graphics_infrastructure::names::FACTORY_KIND
         );
-    }
-    // IDXGIFactory2::CreateSwapChainForHwnd on Factory
-    {
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(98), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 87_u32, denominator: 94_u32 }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForHwnd on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForHwnd -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::Factory2::is_windowed_stereo_enabled(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_IS_WINDOWED_STEREO_ENABLED, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIFactory2::CreateSwapChainForHwnd on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::CreateSwapChainForHwnd on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory2::CreateSwapChainForCoreWindow on Factory
+    // IDXGIFactory2::CreateSwapChainForHwnd on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return false; };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIFactory2::CreateSwapChainForCoreWindow on directx_graphics_infrastructure::Factory
+    {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, directx_graphics_infrastructure::names::FACTORY_KIND);
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
         let Some(v2) = (if let Some(x) = o.s61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.s62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.s63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.s64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.s65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.s66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.s67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.s68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.s69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.s70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.s71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.s72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.s73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.s74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.s75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.s76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForCoreWindow on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForCoreWindow -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactory2::CreateSwapChainForCoreWindow on Factory",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::CreateSwapChainForCoreWindow on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory2::GetSharedResourceAdapterLuid on Factory
+    // IDXGIFactory2::GetSharedResourceAdapterLuid on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k66.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory2::get_shared_resource_adapter_luid(
-                            this,
-                            component_object_model::structures::Handle(68),
-                        );
-                    answers.every(format!(
-                        "IDXGIFactory2::GetSharedResourceAdapterLuid on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIFactory2::GetSharedResourceAdapterLuid -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactory2::GetSharedResourceAdapterLuid on Factory",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::GetSharedResourceAdapterLuid on Factory",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::get_shared_resource_adapter_luid(this, component_object_model::structures::Handle(drawn.draw())); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory2::RegisterStereoStatusWindow on Factory
+    // IDXGIFactory2::RegisterStereoStatusWindow on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k66.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory2::register_stereo_status_window(
-                            this,
-                            component_object_model::structures::Hwnd(95),
-                            29_u32,
-                        );
-                    answers.every(format!(
-                        "IDXGIFactory2::RegisterStereoStatusWindow on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIFactory2::RegisterStereoStatusWindow -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactory2::RegisterStereoStatusWindow on Factory",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::RegisterStereoStatusWindow on Factory",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::register_stereo_status_window(this, component_object_model::structures::Hwnd(drawn.draw()), drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory2::RegisterStereoStatusEvent on Factory
+    // IDXGIFactory2::RegisterStereoStatusEvent on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k66.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory2::register_stereo_status_event(
-                            this,
-                            component_object_model::structures::Handle(82),
-                        );
-                    answers.every(format!(
-                        "IDXGIFactory2::RegisterStereoStatusEvent on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIFactory2::RegisterStereoStatusEvent -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIFactory2::RegisterStereoStatusEvent on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::RegisterStereoStatusEvent on Factory",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::register_stereo_status_event(this, component_object_model::structures::Handle(drawn.draw())); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory2::UnregisterStereoStatus on Factory
+    // IDXGIFactory2::UnregisterStereoStatus on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
@@ -10643,175 +10638,119 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Factory2::unregister_stereo_status(
-                            this, 87_u32,
-                        );
-                    answers.every(
-                        "IDXGIFactory2::UnregisterStereoStatus on Factory -> nothing".to_string(),
-                    );
-                    answer
-                };
-                answers.push("IDXGIFactory2::UnregisterStereoStatus -> nothing".to_string());
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIFactory2::UnregisterStereoStatus on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::UnregisterStereoStatus on Factory",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIFactory2::RegisterOcclusionStatusWindow on Factory
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k66.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory2::register_occlusion_status_window(
                             this,
-                            component_object_model::structures::Hwnd(95),
-                            29_u32,
+                            drawn.draw::<u32>(),
                         );
-                    answers.every(format!(
-                        "IDXGIFactory2::RegisterOcclusionStatusWindow on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIFactory2::RegisterOcclusionStatusWindow -> {}",
-                    format!("{:?}", &answer)
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactory2::RegisterOcclusionStatusWindow on Factory",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::RegisterOcclusionStatusWindow on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory2::RegisterOcclusionStatusEvent on Factory
+    // IDXGIFactory2::RegisterOcclusionStatusWindow on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k66.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory2::register_occlusion_status_event(
-                            this,
-                            component_object_model::structures::Handle(82),
-                        );
-                    answers.every(format!(
-                        "IDXGIFactory2::RegisterOcclusionStatusEvent on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIFactory2::RegisterOcclusionStatusEvent -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactory2::RegisterOcclusionStatusEvent on Factory",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::RegisterOcclusionStatusEvent on Factory",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::register_occlusion_status_window(this, component_object_model::structures::Hwnd(drawn.draw()), drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory2::UnregisterOcclusionStatus on Factory
+    // IDXGIFactory2::RegisterOcclusionStatusEvent on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k66.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory2::unregister_occlusion_status(
-                            this, 87_u32,
-                        );
-                    answers.every(
-                        "IDXGIFactory2::UnregisterOcclusionStatus on Factory -> nothing"
-                            .to_string(),
-                    );
-                    answer
-                };
-                answers.push("IDXGIFactory2::UnregisterOcclusionStatus -> nothing".to_string());
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIFactory2::UnregisterOcclusionStatus on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::UnregisterOcclusionStatus on Factory",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::register_occlusion_status_event(this, component_object_model::structures::Handle(drawn.draw())); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory2::CreateSwapChainForComposition on Factory
+    // IDXGIFactory2::UnregisterOcclusionStatus on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return false; };
+        answered({ let answer = { let answer = directx_graphics_infrastructure::Factory2::unregister_occlusion_status(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS)); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIFactory2::CreateSwapChainForComposition on directx_graphics_infrastructure::Factory
+    {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, directx_graphics_infrastructure::names::FACTORY_KIND);
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactory2::CreateSwapChainForComposition on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory2::CreateSwapChainForComposition -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactory2::CreateSwapChainForComposition on Factory",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory2::CreateSwapChainForComposition on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory1::EnumAdapters1 on Factory
+    // IDXGIFactory1::EnumAdapters1 on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             failure_is_negative({
                 let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory1::enum_adapters1(this, 9_u32);
+                    let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(
+                        this,
+                        drawn.draw::<u32>(),
+                    );
                     answers.every(format!(
-                        "IDXGIFactory1::EnumAdapters1 on Factory -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -10820,7 +10759,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIFactory1::EnumAdapters1 -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -10829,15 +10769,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIFactory1::EnumAdapters1 on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory1::EnumAdapters1 on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory1::IsCurrent on Factory
+    // IDXGIFactory1::IsCurrent on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_IS_CURRENT,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -10849,42 +10790,44 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             answered({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Factory1::is_current(this);
-                    answers.every(format!(
-                        "IDXGIFactory1::IsCurrent on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIFactory1::IsCurrent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY1_IS_CURRENT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIFactory1::IsCurrent on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory1::IsCurrent on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory::EnumAdapters on Factory
+    // IDXGIFactory::EnumAdapters on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             failure_is_negative({
                 let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Factory::enum_adapters(this, 9_u32);
+                    let answer = directx_graphics_infrastructure::Factory::enum_adapters(
+                        this,
+                        drawn.draw::<u32>(),
+                    );
                     answers.every(format!(
-                        "IDXGIFactory::EnumAdapters on Factory -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -10893,7 +10836,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIFactory::EnumAdapters -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -10902,20 +10846,22 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIFactory::EnumAdapters on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory::EnumAdapters on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory::MakeWindowAssociation on Factory
+    // IDXGIFactory::MakeWindowAssociation on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
@@ -10923,31 +10869,30 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer = directx_graphics_infrastructure::Factory::make_window_association(
                         this,
-                        component_object_model::structures::Hwnd(95),
+                        component_object_model::structures::Hwnd(drawn.draw()),
                         directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_WINDOW_CHANGES,
                     );
-                    answers.every(format!(
-                        "IDXGIFactory::MakeWindowAssociation on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIFactory::MakeWindowAssociation -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIFactory::MakeWindowAssociation on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory::MakeWindowAssociation on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory::GetWindowAssociation on Factory
+    // IDXGIFactory::GetWindowAssociation on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -10960,46 +10905,47 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Factory::get_window_association(this);
-                    answers.every(format!(
-                        "IDXGIFactory::GetWindowAssociation on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIFactory::GetWindowAssociation -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIFactory::GetWindowAssociation on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory::GetWindowAssociation on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory::CreateSwapChain on Factory
+    // IDXGIFactory::CreateSwapChain on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 65_u32, height: 72_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 86_u32, denominator: 93_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 72_u32, quality: 79_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 79_u32, output_window: component_object_model::structures::Hwnd(86), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: 107_u32 }); answers.every(format!("IDXGIFactory::CreateSwapChain on Factory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactory::CreateSwapChain -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() }); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(noted, "IDXGIFactory::CreateSwapChain on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory::CreateSwapChain on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactory::CreateSoftwareAdapter on Factory
+    // IDXGIFactory::CreateSoftwareAdapter on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -11012,7 +10958,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     component_object_model::structures::Hmodule(0),
                 );
                 answers.every(format!(
-                    "IDXGIFactory::CreateSoftwareAdapter on Factory -> {}",
+                    "{call_label} -> {}",
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -11021,19 +10967,21 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactory::CreateSoftwareAdapter on Factory",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateData on Factory
+    // IDXGIObject::SetPrivateData on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
@@ -11042,40 +10990,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Object::set_private_data(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 5_u32,
-                            data2: 12_u16,
-                            data3: 19_u16,
-                            data4: core::array::from_fn(|_| 26_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &[115_u8],
+                        &[drawn.draw::<u8>()],
                     );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateData on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateData on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateDataInterface on Factory
+    // IDXGIObject::SetPrivateDataInterface on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
@@ -11124,38 +11072,38 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Object::set_private_data_interface(
                             this,
                             &component_object_model::structures::Guid {
-                                data1: 5_u32,
-                                data2: 12_u16,
-                                data3: 19_u16,
-                                data4: core::array::from_fn(|_| 26_u8),
+                                data1: drawn.draw::<u32>(),
+                                data2: drawn.draw::<u16>(),
+                                data3: drawn.draw::<u16>(),
+                                data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                             },
                             v1,
                         );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateDataInterface on Factory -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateDataInterface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateDataInterface on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateDataInterface on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetPrivateData on Factory
+    // IDXGIObject::GetPrivateData on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
@@ -11164,28 +11112,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIObject::GetPrivateData on Factory -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetPrivateData on Factory",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetParent on Factory
+    // IDXGIObject::GetParent on directx_graphics_infrastructure::Factory
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            directx_graphics_infrastructure::names::FACTORY_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -11201,7 +11147,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIObject::GetParent on Factory -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -11210,7 +11156,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::GetParent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -11219,106 +11166,74 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::GetParent on Factory");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetParent on Factory",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on FactoryMedia
+    // IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on directx_graphics_infrastructure::FactoryMedia
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k67.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on FactoryMedia -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on FactoryMedia",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on FactoryMedia",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on FactoryMedia
+    // IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on directx_graphics_infrastructure::FactoryMedia
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k67.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
         let Some(v2) = o.s72.as_ref().or(o.k72.as_ref()) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: 58_u32 }, v2, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on FactoryMedia -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: drawn.draw::<u32>() }, v2, o.s70.as_ref().or(o.k70.as_ref())); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on FactoryMedia",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on FactoryMedia",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::SetMessageCountLimit on InfoQueue
+    // IDXGIInfoQueue::SetMessageCountLimit on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::set_message_count_limit(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                            110_u64,
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::SetMessageCountLimit on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::SetMessageCountLimit -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIInfoQueue::SetMessageCountLimit on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::SetMessageCountLimit on InfoQueue",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::set_message_count_limit(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.draw::<u64>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::ClearStoredMessages on InfoQueue
+    // IDXGIInfoQueue::ClearStoredMessages on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -11327,33 +11242,36 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::InfoQueue::clear_stored_messages(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 84_u32,
-                            data2: 91_u16,
-                            data3: 98_u16,
-                            data4: core::array::from_fn(|_| 105_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                     );
-                    answers.every(
-                        "IDXGIInfoQueue::ClearStoredMessages on InfoQueue -> nothing".to_string(),
-                    );
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
-                answers.push("IDXGIInfoQueue::ClearStoredMessages -> nothing".to_string());
+                answers.push(format!(
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES
+                ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIInfoQueue::ClearStoredMessages on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::ClearStoredMessages on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetMessage on InfoQueue
+    // IDXGIInfoQueue::GetMessage on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -11362,210 +11280,145 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::InfoQueue::get_message(
                     this,
                     component_object_model::structures::Guid {
-                        data1: 84_u32,
-                        data2: 91_u16,
-                        data3: 98_u16,
-                        data4: core::array::from_fn(|_| 105_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    115_u64,
+                    drawn.draw::<u64>(),
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIInfoQueue::GetMessage on InfoQueue -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetMessage on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters on InfoQueue
+    // IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, directx_graphics_infrastructure::names::INFO_QUEUE_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_num_stored_messages_allowed_by_retrieval_filters(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }); answers.every(format!("IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters -> {}", format!("{:?}", &answer))); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_num_stored_messages_allowed_by_retrieval_filters(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetNumStoredMessages on InfoQueue
+    // IDXGIInfoQueue::GetNumStoredMessages on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::get_num_stored_messages(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::GetNumStoredMessages on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::GetNumStoredMessages -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIInfoQueue::GetNumStoredMessages on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetNumStoredMessages on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit on InfoQueue
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_num_messages_discarded_by_message_count_limit(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }); answers.every(format!("IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit -> {}", format!("{:?}", &answer))); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_num_stored_messages(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetMessageCountLimit on InfoQueue
+    // IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, directx_graphics_infrastructure::names::INFO_QUEUE_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::get_message_count_limit(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::GetMessageCountLimit on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::GetMessageCountLimit -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIInfoQueue::GetMessageCountLimit on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetMessageCountLimit on InfoQueue",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_num_messages_discarded_by_message_count_limit(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter on InfoQueue
+    // IDXGIInfoQueue::GetMessageCountLimit on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_num_messages_allowed_by_storage_filter(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }); answers.every(format!("IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter -> {}", format!("{:?}", &answer))); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_message_count_limit(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter on InfoQueue
+    // IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, directx_graphics_infrastructure::names::INFO_QUEUE_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_num_messages_denied_by_storage_filter(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }); answers.every(format!("IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter -> {}", format!("{:?}", &answer))); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_num_messages_allowed_by_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::AddStorageFilterEntries on InfoQueue
+    // IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, directx_graphics_infrastructure::names::INFO_QUEUE_KIND);
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_num_messages_denied_by_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::AddStorageFilterEntries on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::InfoQueue::add_storage_filter_entries(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: 9_u32, category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: 23_u32, severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: 37_u32, id_list: vec![44_i32] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: 16_u32, category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: 30_u32, severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: 44_u32, id_list: vec![51_i32] } }); answers.every(format!("IDXGIInfoQueue::AddStorageFilterEntries on InfoQueue -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::InfoQueue::add_storage_filter_entries(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: drawn.draw::<u32>(), severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: drawn.draw::<u32>(), severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>()] } }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::AddStorageFilterEntries on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetStorageFilter on InfoQueue
+    // IDXGIInfoQueue::GetStorageFilter on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -11574,33 +11427,32 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::InfoQueue::get_storage_filter(
                     this,
                     component_object_model::structures::Guid {
-                        data1: 84_u32,
-                        data2: 91_u16,
-                        data3: 98_u16,
-                        data4: core::array::from_fn(|_| 105_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIInfoQueue::GetStorageFilter on InfoQueue -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetStorageFilter on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::ClearStorageFilter on InfoQueue
+    // IDXGIInfoQueue::ClearStorageFilter on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -11609,181 +11461,111 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::InfoQueue::clear_storage_filter(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 84_u32,
-                            data2: 91_u16,
-                            data3: 98_u16,
-                            data4: core::array::from_fn(|_| 105_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                     );
-                    answers.every(
-                        "IDXGIInfoQueue::ClearStorageFilter on InfoQueue -> nothing".to_string(),
-                    );
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
-                answers.push("IDXGIInfoQueue::ClearStorageFilter -> nothing".to_string());
+                answers.push(format!(
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER
+                ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIInfoQueue::ClearStorageFilter on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::ClearStorageFilter on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::PushEmptyStorageFilter on InfoQueue
+    // IDXGIInfoQueue::PushEmptyStorageFilter on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::push_empty_storage_filter(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::PushEmptyStorageFilter on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::PushEmptyStorageFilter -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIInfoQueue::PushEmptyStorageFilter on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PushEmptyStorageFilter on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::PushDenyAllStorageFilter on InfoQueue
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::push_deny_all_storage_filter(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::PushDenyAllStorageFilter on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::PushDenyAllStorageFilter -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::PushDenyAllStorageFilter on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PushDenyAllStorageFilter on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::PushCopyOfStorageFilter on InfoQueue
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::push_copy_of_storage_filter(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::PushCopyOfStorageFilter on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::PushCopyOfStorageFilter -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::PushCopyOfStorageFilter on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PushCopyOfStorageFilter on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::PushStorageFilter on InfoQueue
-    {
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::InfoQueue::push_storage_filter(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: 9_u32, category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: 23_u32, severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: 37_u32, id_list: vec![44_i32] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: 16_u32, category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: 30_u32, severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: 44_u32, id_list: vec![51_i32] } }); answers.every(format!("IDXGIInfoQueue::PushStorageFilter on InfoQueue -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::push_empty_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER, format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PushStorageFilter on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::PopStorageFilter on InfoQueue
+    // IDXGIInfoQueue::PushDenyAllStorageFilter on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::push_deny_all_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::PushCopyOfStorageFilter on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::push_copy_of_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::PushStorageFilter on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::InfoQueue::push_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: drawn.draw::<u32>(), severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: drawn.draw::<u32>(), severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>()] } }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::PopStorageFilter on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -11792,92 +11574,71 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::InfoQueue::pop_storage_filter(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 84_u32,
-                            data2: 91_u16,
-                            data3: 98_u16,
-                            data4: core::array::from_fn(|_| 105_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                     );
-                    answers.every(
-                        "IDXGIInfoQueue::PopStorageFilter on InfoQueue -> nothing".to_string(),
-                    );
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
-                answers.push("IDXGIInfoQueue::PopStorageFilter -> nothing".to_string());
+                answers.push(format!(
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER
+                ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIInfoQueue::PopStorageFilter on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PopStorageFilter on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetStorageFilterStackSize on InfoQueue
+    // IDXGIInfoQueue::GetStorageFilterStackSize on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::get_storage_filter_stack_size(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::GetStorageFilterStackSize on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::GetStorageFilterStackSize -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::GetStorageFilterStackSize on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetStorageFilterStackSize on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::AddRetrievalFilterEntries on InfoQueue
-    {
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::InfoQueue::add_retrieval_filter_entries(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: 9_u32, category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: 23_u32, severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: 37_u32, id_list: vec![44_i32] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: 16_u32, category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: 30_u32, severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: 44_u32, id_list: vec![51_i32] } }); answers.every(format!("IDXGIInfoQueue::AddRetrievalFilterEntries on InfoQueue -> {}", format!("{:?}", &answer))); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_storage_filter_stack_size(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE, format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::AddRetrievalFilterEntries on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetRetrievalFilter on InfoQueue
+    // IDXGIInfoQueue::AddRetrievalFilterEntries on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::InfoQueue::add_retrieval_filter_entries(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: drawn.draw::<u32>(), severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: drawn.draw::<u32>(), severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>()] } }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::GetRetrievalFilter on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -11886,33 +11647,32 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::InfoQueue::get_retrieval_filter(
                     this,
                     component_object_model::structures::Guid {
-                        data1: 84_u32,
-                        data2: 91_u16,
-                        data3: 98_u16,
-                        data4: core::array::from_fn(|_| 105_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIInfoQueue::GetRetrievalFilter on InfoQueue -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetRetrievalFilter on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::ClearRetrievalFilter on InfoQueue
+    // IDXGIInfoQueue::ClearRetrievalFilter on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -11921,184 +11681,111 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::InfoQueue::clear_retrieval_filter(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 84_u32,
-                            data2: 91_u16,
-                            data3: 98_u16,
-                            data4: core::array::from_fn(|_| 105_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                     );
-                    answers.every(
-                        "IDXGIInfoQueue::ClearRetrievalFilter on InfoQueue -> nothing".to_string(),
-                    );
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
-                answers.push("IDXGIInfoQueue::ClearRetrievalFilter -> nothing".to_string());
+                answers.push(format!(
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER
+                ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIInfoQueue::ClearRetrievalFilter on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::ClearRetrievalFilter on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::PushEmptyRetrievalFilter on InfoQueue
+    // IDXGIInfoQueue::PushEmptyRetrievalFilter on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::push_empty_retrieval_filter(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::PushEmptyRetrievalFilter on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::PushEmptyRetrievalFilter -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::PushEmptyRetrievalFilter on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PushEmptyRetrievalFilter on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::PushDenyAllRetrievalFilter on InfoQueue
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::push_deny_all_retrieval_filter(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::PushDenyAllRetrievalFilter on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::PushDenyAllRetrievalFilter -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::PushDenyAllRetrievalFilter on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PushDenyAllRetrievalFilter on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::PushCopyOfRetrievalFilter on InfoQueue
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::push_copy_of_retrieval_filter(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::PushCopyOfRetrievalFilter on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIInfoQueue::PushCopyOfRetrievalFilter -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::PushCopyOfRetrievalFilter on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PushCopyOfRetrievalFilter on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::PushRetrievalFilter on InfoQueue
-    {
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::InfoQueue::push_retrieval_filter(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: 9_u32, category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: 23_u32, severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: 37_u32, id_list: vec![44_i32] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: 16_u32, category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: 30_u32, severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: 44_u32, id_list: vec![51_i32] } }); answers.every(format!("IDXGIInfoQueue::PushRetrievalFilter on InfoQueue -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::push_empty_retrieval_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER, format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PushRetrievalFilter on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::PopRetrievalFilter on InfoQueue
+    // IDXGIInfoQueue::PushDenyAllRetrievalFilter on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::push_deny_all_retrieval_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::PushCopyOfRetrievalFilter on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::push_copy_of_retrieval_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::PushRetrievalFilter on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        failure_is_negative({ let answer = directx_graphics_infrastructure::InfoQueue::push_retrieval_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: drawn.draw::<u32>(), severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS], num_severities: drawn.draw::<u32>(), severity_list: vec![directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>()] } }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer })
+    });
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::PopRetrievalFilter on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -12107,148 +11794,128 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::InfoQueue::pop_retrieval_filter(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 84_u32,
-                            data2: 91_u16,
-                            data3: 98_u16,
-                            data4: core::array::from_fn(|_| 105_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                     );
-                    answers.every(
-                        "IDXGIInfoQueue::PopRetrievalFilter on InfoQueue -> nothing".to_string(),
-                    );
-                    answer
-                };
-                answers.push("IDXGIInfoQueue::PopRetrievalFilter -> nothing".to_string());
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIInfoQueue::PopRetrievalFilter on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::PopRetrievalFilter on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::GetRetrievalFilterStackSize on InfoQueue
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k68.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::InfoQueue::get_retrieval_filter_stack_size(
-                            this,
-                            component_object_model::structures::Guid {
-                                data1: 84_u32,
-                                data2: 91_u16,
-                                data3: 98_u16,
-                                data4: core::array::from_fn(|_| 105_u8),
-                            },
-                        );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::GetRetrievalFilterStackSize on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIInfoQueue::GetRetrievalFilterStackSize -> {}",
-                    format!("{:?}", &answer)
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIInfoQueue::GetRetrievalFilterStackSize on InfoQueue",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetRetrievalFilterStackSize on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::AddMessage on InfoQueue
+    // IDXGIInfoQueue::GetRetrievalFilterStackSize on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, directx_graphics_infrastructure::names::INFO_QUEUE_KIND);
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_retrieval_filter_stack_size(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::AddMessage on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k68.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::add_message(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, drawn.draw::<i32>(), c"known"); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIInfoQueue::AddApplicationMessage on directx_graphics_infrastructure::InfoQueue
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k68.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::add_message(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, 101_i32, c"known"); answers.every(format!("IDXGIInfoQueue::AddMessage on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::AddMessage -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::add_application_message(this, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, c"known"); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIInfoQueue::AddMessage on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::AddMessage on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::AddApplicationMessage on InfoQueue
+    // IDXGIInfoQueue::SetBreakOnCategory on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::add_application_message(this, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, c"known"); answers.every(format!("IDXGIInfoQueue::AddApplicationMessage on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::AddApplicationMessage -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::set_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, false); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIInfoQueue::AddApplicationMessage on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::AddApplicationMessage on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::SetBreakOnCategory on InfoQueue
+    // IDXGIInfoQueue::SetBreakOnSeverity on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::set_break_on_category(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, false); answers.every(format!("IDXGIInfoQueue::SetBreakOnCategory on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::SetBreakOnCategory -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::set_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, false); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIInfoQueue::SetBreakOnCategory on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::SetBreakOnCategory on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::SetBreakOnSeverity on InfoQueue
+    // IDXGIInfoQueue::SetBreakOnID on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        let Some(this) = o.k68.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::set_break_on_severity(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, false); answers.every(format!("IDXGIInfoQueue::SetBreakOnSeverity on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::SetBreakOnSeverity -> {}", format!("{:?}", &answer))); answer })
-    });
-        answers.not_called_since(noted, "IDXGIInfoQueue::SetBreakOnSeverity on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::SetBreakOnSeverity on InfoQueue",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIInfoQueue::SetBreakOnID on InfoQueue
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -12257,75 +11924,79 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::InfoQueue::set_break_on_id(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 84_u32,
-                            data2: 91_u16,
-                            data3: 98_u16,
-                            data4: core::array::from_fn(|_| 105_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        101_i32,
+                        drawn.draw::<i32>(),
                         false,
                     );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::SetBreakOnID on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIInfoQueue::SetBreakOnID -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIInfoQueue::SetBreakOnID on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::SetBreakOnID on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetBreakOnCategory on InfoQueue
+    // IDXGIInfoQueue::GetBreakOnCategory on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_break_on_category(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS); answers.every(format!("IDXGIInfoQueue::GetBreakOnCategory on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::GetBreakOnCategory -> {}", format!("{:?}", &answer))); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_CATEGORY, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIInfoQueue::GetBreakOnCategory on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetBreakOnCategory on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetBreakOnSeverity on InfoQueue
+    // IDXGIInfoQueue::GetBreakOnSeverity on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_break_on_severity(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR); answers.every(format!("IDXGIInfoQueue::GetBreakOnSeverity on InfoQueue -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIInfoQueue::GetBreakOnSeverity -> {}", format!("{:?}", &answer))); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::get_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_SEVERITY, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIInfoQueue::GetBreakOnSeverity on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetBreakOnSeverity on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetBreakOnID on InfoQueue
+    // IDXGIInfoQueue::GetBreakOnID on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -12334,40 +12005,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::InfoQueue::get_break_on_id(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 84_u32,
-                            data2: 91_u16,
-                            data3: 98_u16,
-                            data4: core::array::from_fn(|_| 105_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        101_i32,
+                        drawn.draw::<i32>(),
                     );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::GetBreakOnID on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIInfoQueue::GetBreakOnID -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIInfoQueue::GetBreakOnID on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetBreakOnID on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::SetMuteDebugOutput on InfoQueue
+    // IDXGIInfoQueue::SetMuteDebugOutput on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -12376,36 +12047,39 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::InfoQueue::set_mute_debug_output(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 84_u32,
-                            data2: 91_u16,
-                            data3: 98_u16,
-                            data4: core::array::from_fn(|_| 105_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                         true,
                     );
-                    answers.every(
-                        "IDXGIInfoQueue::SetMuteDebugOutput on InfoQueue -> nothing".to_string(),
-                    );
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
-                answers.push("IDXGIInfoQueue::SetMuteDebugOutput -> nothing".to_string());
+                answers.push(format!(
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT
+                ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIInfoQueue::SetMuteDebugOutput on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::SetMuteDebugOutput on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIInfoQueue::GetMuteDebugOutput on InfoQueue
+    // IDXGIInfoQueue::GetMuteDebugOutput on directx_graphics_infrastructure::InfoQueue
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
@@ -12414,103 +12088,106 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::InfoQueue::get_mute_debug_output(
                         this,
                         component_object_model::structures::Guid {
-                            data1: 84_u32,
-                            data2: 91_u16,
-                            data3: 98_u16,
-                            data4: core::array::from_fn(|_| 105_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                     );
-                    answers.every(format!(
-                        "IDXGIInfoQueue::GetMuteDebugOutput on InfoQueue -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIInfoQueue::GetMuteDebugOutput -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIInfoQueue::GetMuteDebugOutput on InfoQueue");
-        answers.every_not_called_since(
-            every,
-            "IDXGIInfoQueue::GetMuteDebugOutput on InfoQueue",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIKeyedMutex::AcquireSync on KeyedMutex
+    // IDXGIKeyedMutex::AcquireSync on directx_graphics_infrastructure::KeyedMutex
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
+            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::KeyedMutex::acquire_sync(
-                        this, 35_u64, 45_u32,
+                        this,
+                        drawn.draw::<u64>(),
+                        drawn.draw::<u32>(),
                     );
-                    answers.every(format!(
-                        "IDXGIKeyedMutex::AcquireSync on KeyedMutex -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIKeyedMutex::AcquireSync -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIKeyedMutex::AcquireSync on KeyedMutex");
-        answers.every_not_called_since(
-            every,
-            "IDXGIKeyedMutex::AcquireSync on KeyedMutex",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIKeyedMutex::ReleaseSync on KeyedMutex
+    // IDXGIKeyedMutex::ReleaseSync on directx_graphics_infrastructure::KeyedMutex
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
+            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
             failure_is_negative({
                 let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::KeyedMutex::release_sync(this, 35_u64);
-                    answers.every(format!(
-                        "IDXGIKeyedMutex::ReleaseSync on KeyedMutex -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    let answer = directx_graphics_infrastructure::KeyedMutex::release_sync(
+                        this,
+                        drawn.draw::<u64>(),
+                    );
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIKeyedMutex::ReleaseSync -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIKeyedMutex::ReleaseSync on KeyedMutex");
-        answers.every_not_called_since(
-            every,
-            "IDXGIKeyedMutex::ReleaseSync on KeyedMutex",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDeviceSubObject::GetDevice on KeyedMutex
+    // IDXGIDeviceSubObject::GetDevice on directx_graphics_infrastructure::KeyedMutex
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -12526,7 +12203,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIDeviceSubObject::GetDevice on KeyedMutex -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -12535,7 +12212,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDeviceSubObject::GetDevice -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -12544,20 +12222,22 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDeviceSubObject::GetDevice on KeyedMutex");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDeviceSubObject::GetDevice on KeyedMutex",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateData on KeyedMutex
+    // IDXGIObject::SetPrivateData on directx_graphics_infrastructure::KeyedMutex
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
@@ -12566,40 +12246,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Object::set_private_data(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 5_u32,
-                            data2: 12_u16,
-                            data3: 19_u16,
-                            data4: core::array::from_fn(|_| 26_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &[115_u8],
+                        &[drawn.draw::<u8>()],
                     );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateData on KeyedMutex -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData on KeyedMutex");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateData on KeyedMutex",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateDataInterface on KeyedMutex
+    // IDXGIObject::SetPrivateDataInterface on directx_graphics_infrastructure::KeyedMutex
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
@@ -12648,38 +12328,38 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Object::set_private_data_interface(
                             this,
                             &component_object_model::structures::Guid {
-                                data1: 5_u32,
-                                data2: 12_u16,
-                                data3: 19_u16,
-                                data4: core::array::from_fn(|_| 26_u8),
+                                data1: drawn.draw::<u32>(),
+                                data2: drawn.draw::<u16>(),
+                                data3: drawn.draw::<u16>(),
+                                data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                             },
                             v1,
                         );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateDataInterface on KeyedMutex -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateDataInterface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateDataInterface on KeyedMutex");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateDataInterface on KeyedMutex",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetPrivateData on KeyedMutex
+    // IDXGIObject::GetPrivateData on directx_graphics_infrastructure::KeyedMutex
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
@@ -12688,28 +12368,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIObject::GetPrivateData on KeyedMutex -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetPrivateData on KeyedMutex",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetParent on KeyedMutex
+    // IDXGIObject::GetParent on directx_graphics_infrastructure::KeyedMutex
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -12725,7 +12403,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIObject::GetParent on KeyedMutex -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -12734,7 +12412,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::GetParent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -12743,15 +12422,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::GetParent on KeyedMutex");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetParent on KeyedMutex",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput6::GetDesc1 on Output
+    // IDXGIOutput6::GetDesc1 on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT6_GET_DESC1,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -12763,48 +12443,61 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Output6::get_desc1(this);
-                    answers.every(format!(
-                        "IDXGIOutput6::GetDesc1 on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput6::GetDesc1 -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT6_GET_DESC1,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput6::GetDesc1 on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput6::GetDesc1 on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput6::CheckHardwareCompositionSupport on Output
+    // IDXGIOutput6::CheckHardwareCompositionSupport on directx_graphics_infrastructure::Output
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT, directx_graphics_infrastructure::names::OUTPUT_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output6::check_hardware_composition_support(this); answers.every(format!("IDXGIOutput6::CheckHardwareCompositionSupport on Output -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIOutput6::CheckHardwareCompositionSupport -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output6::check_hardware_composition_support(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIOutput6::CheckHardwareCompositionSupport on Output",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput6::CheckHardwareCompositionSupport on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput5::DuplicateOutput1 on Output
+    // IDXGIOutput5::DuplicateOutput1 on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k70.as_ref() else { return false; };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIOutput4::CheckOverlayColorSpaceSupport on directx_graphics_infrastructure::Output
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -12812,17 +12505,18 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]); answers.every(format!("IDXGIOutput5::DuplicateOutput1 on Output -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("IDXGIOutput5::DuplicateOutput1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output4::check_overlay_color_space_support(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, v1); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIOutput5::DuplicateOutput1 on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput5::DuplicateOutput1 on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput4::CheckOverlayColorSpaceSupport on Output
+    // IDXGIOutput3::CheckOverlaySupport on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -12830,38 +12524,18 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output4::check_overlay_color_space_support(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, v1); answers.every(format!("IDXGIOutput4::CheckOverlayColorSpaceSupport on Output -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIOutput4::CheckOverlayColorSpaceSupport -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output3::check_overlay_support(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, v1); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGIOutput4::CheckOverlayColorSpaceSupport on Output",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput4::CheckOverlayColorSpaceSupport on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput3::CheckOverlaySupport on Output
+    // IDXGIOutput2::SupportsOverlays on directx_graphics_infrastructure::Output
     {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-        let Some(this) = o.k70.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output3::check_overlay_support(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, v1); answers.every(format!("IDXGIOutput3::CheckOverlaySupport on Output -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIOutput3::CheckOverlaySupport -> {}", format!("{:?}", &answer))); answer })
-    });
-        answers.not_called_since(noted, "IDXGIOutput3::CheckOverlaySupport on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput3::CheckOverlaySupport on Output",
-            driven.panicked > panics,
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT2_SUPPORTS_OVERLAYS,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
         );
-    }
-    // IDXGIOutput2::SupportsOverlays on Output
-    {
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -12873,63 +12547,65 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             answered({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Output2::supports_overlays(this);
-                    answers.every(format!(
-                        "IDXGIOutput2::SupportsOverlays on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput2::SupportsOverlays -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT2_SUPPORTS_OVERLAYS,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput2::SupportsOverlays on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput2::SupportsOverlays on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput1::GetDisplayModeList1 on Output
+    // IDXGIOutput1::GetDisplayModeList1 on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.every(format!("IDXGIOutput1::GetDisplayModeList1 on Output -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIOutput1::GetDisplayModeList1 -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIOutput1::GetDisplayModeList1 on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput1::GetDisplayModeList1 on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput1::FindClosestMatchingMode1 on Output
+    // IDXGIOutput1::FindClosestMatchingMode1 on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return false; };
         let v1 = if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output1::find_closest_matching_mode1(this, &directx_graphics_infrastructure::structures::ModeDesc1 { width: 4_u32, height: 11_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 25_u32, denominator: 32_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, stereo: true }, v1); answers.every(format!("IDXGIOutput1::FindClosestMatchingMode1 on Output -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIOutput1::FindClosestMatchingMode1 -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output1::find_closest_matching_mode1(this, &directx_graphics_infrastructure::structures::ModeDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, stereo: true }, v1); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIOutput1::FindClosestMatchingMode1 on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput1::FindClosestMatchingMode1 on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput1::GetDisplaySurfaceData1 on Output
+    // IDXGIOutput1::GetDisplaySurfaceData1 on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -12947,28 +12623,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Output1::get_display_surface_data1(
                             this, v1,
                         );
-                    answers.every(format!(
-                        "IDXGIOutput1::GetDisplaySurfaceData1 on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput1::GetDisplaySurfaceData1 -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput1::GetDisplaySurfaceData1 on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput1::GetDisplaySurfaceData1 on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput1::DuplicateOutput on Output
+    // IDXGIOutput1::DuplicateOutput on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13023,7 +12698,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer =
                         directx_graphics_infrastructure::Output1::duplicate_output(this, v1);
                     answers.every(format!(
-                        "IDXGIOutput1::DuplicateOutput on Output -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -13032,7 +12707,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput1::DuplicateOutput -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -13041,15 +12717,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput1::DuplicateOutput on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput1::DuplicateOutput on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::GetDesc on Output
+    // IDXGIOutput::GetDesc on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DESC,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13061,63 +12738,65 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Output::get_desc(this);
-                    answers.every(format!(
-                        "IDXGIOutput::GetDesc on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput::GetDesc -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DESC,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput::GetDesc on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::GetDesc on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::GetDisplayModeList on Output
+    // IDXGIOutput::GetDisplayModeList on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.every(format!("IDXGIOutput::GetDisplayModeList on Output -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIOutput::GetDisplayModeList -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIOutput::GetDisplayModeList on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::GetDisplayModeList on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::FindClosestMatchingMode on Output
+    // IDXGIOutput::FindClosestMatchingMode on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return false; };
         let v1 = if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output::find_closest_matching_mode(this, &directx_graphics_infrastructure::structures::ModeDesc { width: 4_u32, height: 11_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 25_u32, denominator: 32_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, v1); answers.every(format!("IDXGIOutput::FindClosestMatchingMode on Output -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIOutput::FindClosestMatchingMode -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output::find_closest_matching_mode(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, v1); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIOutput::FindClosestMatchingMode on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::FindClosestMatchingMode on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::WaitForVBlank on Output
+    // IDXGIOutput::WaitForVBlank on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13129,28 +12808,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Output::wait_for_v_blank(this);
-                    answers.every(format!(
-                        "IDXGIOutput::WaitForVBlank on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput::WaitForVBlank -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput::WaitForVBlank on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::WaitForVBlank on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::TakeOwnership on Output
+    // IDXGIOutput::TakeOwnership on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13204,28 +12882,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Output::take_ownership(this, v1, true);
-                    answers.every(format!(
-                        "IDXGIOutput::TakeOwnership on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput::TakeOwnership -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput::TakeOwnership on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::TakeOwnership on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::ReleaseOwnership on Output
+    // IDXGIOutput::ReleaseOwnership on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_RELEASE_OWNERSHIP,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13237,63 +12914,50 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             answered({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Output::release_ownership(this);
-                    answers.every("IDXGIOutput::ReleaseOwnership on Output -> nothing".to_string());
-                    answer
-                };
-                answers.push("IDXGIOutput::ReleaseOwnership -> nothing".to_string());
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGIOutput::ReleaseOwnership on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::ReleaseOwnership on Output",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGIOutput::GetGammaControlCapabilities on Output
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k70.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Output::get_gamma_control_capabilities(
-                            this,
-                        );
-                    answers.every(format!(
-                        "IDXGIOutput::GetGammaControlCapabilities on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput::GetGammaControlCapabilities -> {}",
-                    format!("{:?}", &answer)
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_RELEASE_OWNERSHIP
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput::GetGammaControlCapabilities on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::GetGammaControlCapabilities on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::SetGammaControl on Output
+    // IDXGIOutput::GetGammaControlCapabilities on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let Some(this) = o.k70.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output::get_gamma_control_capabilities(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGIOutput::SetGammaControl on directx_graphics_infrastructure::Output
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return false;
             };
@@ -13303,46 +12967,45 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         this,
                         &directx_graphics_infrastructure::structures::GammaControl {
                             scale: directx_graphics_infrastructure::structures::Rgb {
-                                red: 126.5_f32,
-                                green: 7.5_f32,
-                                blue: 14.5_f32,
+                                red: drawn.draw_half::<f32>(),
+                                green: drawn.draw_half::<f32>(),
+                                blue: drawn.draw_half::<f32>(),
                             },
                             offset: directx_graphics_infrastructure::structures::Rgb {
-                                red: 7.5_f32,
-                                green: 14.5_f32,
-                                blue: 21.5_f32,
+                                red: drawn.draw_half::<f32>(),
+                                green: drawn.draw_half::<f32>(),
+                                blue: drawn.draw_half::<f32>(),
                             },
                             gamma_curve: core::array::from_fn(|_| {
                                 directx_graphics_infrastructure::structures::Rgb {
-                                    red: 14.5_f32,
-                                    green: 21.5_f32,
-                                    blue: 28.5_f32,
+                                    red: drawn.draw_half::<f32>(),
+                                    green: drawn.draw_half::<f32>(),
+                                    blue: drawn.draw_half::<f32>(),
                                 }
                             }),
                         },
                     );
-                    answers.every(format!(
-                        "IDXGIOutput::SetGammaControl on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput::SetGammaControl -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput::SetGammaControl on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::SetGammaControl on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::GetGammaControl on Output
+    // IDXGIOutput::GetGammaControl on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13354,28 +13017,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Output::get_gamma_control(this);
-                    answers.every(format!(
-                        "IDXGIOutput::GetGammaControl on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput::GetGammaControl -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput::GetGammaControl on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::GetGammaControl on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::SetDisplaySurface on Output
+    // IDXGIOutput::SetDisplaySurface on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_DISPLAY_SURFACE,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13391,28 +13053,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Output::set_display_surface(this, v1);
-                    answers.every(format!(
-                        "IDXGIOutput::SetDisplaySurface on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput::SetDisplaySurface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_DISPLAY_SURFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput::SetDisplaySurface on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::SetDisplaySurface on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::GetDisplaySurfaceData on Output
+    // IDXGIOutput::GetDisplaySurfaceData on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_SURFACE_DATA,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13428,28 +13089,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Output::get_display_surface_data(this, v1);
-                    answers.every(format!(
-                        "IDXGIOutput::GetDisplaySurfaceData on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput::GetDisplaySurfaceData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_SURFACE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput::GetDisplaySurfaceData on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::GetDisplaySurfaceData on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutput::GetFrameStatistics on Output
+    // IDXGIOutput::GetFrameStatistics on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_FRAME_STATISTICS,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13462,33 +13122,33 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Output::get_frame_statistics(this);
-                    answers.every(format!(
-                        "IDXGIOutput::GetFrameStatistics on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutput::GetFrameStatistics -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_FRAME_STATISTICS,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIOutput::GetFrameStatistics on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutput::GetFrameStatistics on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateData on Output
+    // IDXGIObject::SetPrivateData on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return false;
             };
@@ -13497,40 +13157,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Object::set_private_data(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 5_u32,
-                            data2: 12_u16,
-                            data3: 19_u16,
-                            data4: core::array::from_fn(|_| 26_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &[115_u8],
+                        &[drawn.draw::<u8>()],
                     );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateData on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateData on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateDataInterface on Output
+    // IDXGIObject::SetPrivateDataInterface on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return false;
             };
@@ -13579,38 +13239,38 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Object::set_private_data_interface(
                             this,
                             &component_object_model::structures::Guid {
-                                data1: 5_u32,
-                                data2: 12_u16,
-                                data3: 19_u16,
-                                data4: core::array::from_fn(|_| 26_u8),
+                                data1: drawn.draw::<u32>(),
+                                data2: drawn.draw::<u16>(),
+                                data3: drawn.draw::<u16>(),
+                                data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                             },
                             v1,
                         );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateDataInterface on Output -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateDataInterface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateDataInterface on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateDataInterface on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetPrivateData on Output
+    // IDXGIObject::GetPrivateData on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return false;
             };
@@ -13619,28 +13279,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIObject::GetPrivateData on Output -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetPrivateData on Output",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetParent on Output
+    // IDXGIObject::GetParent on directx_graphics_infrastructure::Output
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            directx_graphics_infrastructure::names::OUTPUT_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13656,7 +13314,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIObject::GetParent on Output -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -13665,7 +13323,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::GetParent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -13674,15 +13333,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::GetParent on Output");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetParent on Output",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutputDuplication::GetDesc on OutputDuplication
+    // IDXGIOutputDuplication::GetDesc on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_DESC,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13694,205 +13354,99 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             answered({
                 let answer = {
                     let answer = directx_graphics_infrastructure::OutputDuplication::get_desc(this);
-                    answers.every(format!(
-                        "IDXGIOutputDuplication::GetDesc on OutputDuplication -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutputDuplication::GetDesc -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_DESC,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIOutputDuplication::GetDesc on OutputDuplication",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutputDuplication::GetDesc on OutputDuplication",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutputDuplication::AcquireNextFrame on OutputDuplication
+    // IDXGIOutputDuplication::AcquireNextFrame on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k71.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(
-                            this, 24_u32,
-                        );
-                    answers.every(format!(
-                        "IDXGIOutputDuplication::AcquireNextFrame on OutputDuplication -> {}",
-                        match &answer {
-                            Ok(v0) => ok({
-                                let (v0t0, v0t1) = v0;
-                                tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()])
-                            }),
-                            Err(v0) => err(v0.0),
-                        }
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIOutputDuplication::AcquireNextFrame -> {}",
-                    match &answer {
-                        Ok(v0) => ok({
-                            let (v0t0, v0t1) = v0;
-                            tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()])
-                        }),
-                        Err(v0) => err(v0.0),
-                    }
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIOutputDuplication::AcquireNextFrame on OutputDuplication",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutputDuplication::AcquireNextFrame on OutputDuplication",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k71.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok({ let (v0t0, v0t1) = v0; tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME, match &answer { Ok(v0) => ok({ let (v0t0, v0t1) = v0; tuple(vec![format!("{:?}", v0t0), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutputDuplication::GetFrameDirtyRects on OutputDuplication
+    // IDXGIOutputDuplication::GetFrameDirtyRects on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k71.as_ref() else {
-                return false;
-            };
-            let mut lying = bytes();
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(
-                            this, &mut lying,
-                        );
-                    answers.every(format!(
-                        "IDXGIOutputDuplication::GetFrameDirtyRects on OutputDuplication -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIOutputDuplication::GetFrameDirtyRects -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answers.bytes("IDXGIOutputDuplication::GetFrameDirtyRects", &lying);
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIOutputDuplication::GetFrameDirtyRects on OutputDuplication",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutputDuplication::GetFrameDirtyRects on OutputDuplication",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k71.as_ref() else { return false; };
+        let mut lying = bytes();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(this, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, &lying); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutputDuplication::GetFrameMoveRects on OutputDuplication
+    // IDXGIOutputDuplication::GetFrameMoveRects on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k71.as_ref() else {
-                return false;
-            };
-            let mut lying = bytes();
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(
-                            this, &mut lying,
-                        );
-                    answers.every(format!(
-                        "IDXGIOutputDuplication::GetFrameMoveRects on OutputDuplication -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIOutputDuplication::GetFrameMoveRects -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answers.bytes("IDXGIOutputDuplication::GetFrameMoveRects", &lying);
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIOutputDuplication::GetFrameMoveRects on OutputDuplication",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutputDuplication::GetFrameMoveRects on OutputDuplication",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k71.as_ref() else { return false; };
+        let mut lying = bytes();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(this, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, &lying); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutputDuplication::GetFramePointerShape on OutputDuplication
+    // IDXGIOutputDuplication::GetFramePointerShape on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k71.as_ref() else {
-                return false;
-            };
-            let mut lying = bytes();
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(
-                            this, &mut lying,
-                        );
-                    answers.every(format!(
-                        "IDXGIOutputDuplication::GetFramePointerShape on OutputDuplication -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIOutputDuplication::GetFramePointerShape -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answers.bytes("IDXGIOutputDuplication::GetFramePointerShape", &lying);
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIOutputDuplication::GetFramePointerShape on OutputDuplication",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutputDuplication::GetFramePointerShape on OutputDuplication",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k71.as_ref() else { return false; };
+        let mut lying = bytes();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(this, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, &lying); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutputDuplication::MapDesktopSurface on OutputDuplication
+    // IDXGIOutputDuplication::MapDesktopSurface on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -13902,21 +13456,19 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer =
                     directx_graphics_infrastructure::OutputDuplication::map_desktop_surface(this);
-                answers.every(format!(
-                    "IDXGIOutputDuplication::MapDesktopSurface on OutputDuplication -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutputDuplication::MapDesktopSurface on OutputDuplication",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutputDuplication::UnMapDesktopSurface on OutputDuplication
+    // IDXGIOutputDuplication::UnMapDesktopSurface on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -13928,21 +13480,19 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     directx_graphics_infrastructure::OutputDuplication::un_map_desktop_surface(
                         this,
                     );
-                answers.every(format!(
-                    "IDXGIOutputDuplication::UnMapDesktopSurface on OutputDuplication -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutputDuplication::UnMapDesktopSurface on OutputDuplication",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIOutputDuplication::ReleaseFrame on OutputDuplication
+    // IDXGIOutputDuplication::ReleaseFrame on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_RELEASE_FRAME,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -13955,36 +13505,33 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::OutputDuplication::release_frame(this);
-                    answers.every(format!(
-                        "IDXGIOutputDuplication::ReleaseFrame on OutputDuplication -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIOutputDuplication::ReleaseFrame -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_RELEASE_FRAME,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIOutputDuplication::ReleaseFrame on OutputDuplication",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIOutputDuplication::ReleaseFrame on OutputDuplication",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateData on OutputDuplication
+    // IDXGIObject::SetPrivateData on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
@@ -13993,40 +13540,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Object::set_private_data(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 5_u32,
-                            data2: 12_u16,
-                            data3: 19_u16,
-                            data4: core::array::from_fn(|_| 26_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &[115_u8],
+                        &[drawn.draw::<u8>()],
                     );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateData on OutputDuplication -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData on OutputDuplication");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateData on OutputDuplication",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateDataInterface on OutputDuplication
+    // IDXGIObject::SetPrivateDataInterface on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
@@ -14075,41 +13622,38 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Object::set_private_data_interface(
                             this,
                             &component_object_model::structures::Guid {
-                                data1: 5_u32,
-                                data2: 12_u16,
-                                data3: 19_u16,
-                                data4: core::array::from_fn(|_| 26_u8),
+                                data1: drawn.draw::<u32>(),
+                                data2: drawn.draw::<u16>(),
+                                data3: drawn.draw::<u16>(),
+                                data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                             },
                             v1,
                         );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateDataInterface on OutputDuplication -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateDataInterface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGIObject::SetPrivateDataInterface on OutputDuplication",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateDataInterface on OutputDuplication",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetPrivateData on OutputDuplication
+    // IDXGIObject::GetPrivateData on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
@@ -14118,28 +13662,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIObject::GetPrivateData on OutputDuplication -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetPrivateData on OutputDuplication",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetParent on OutputDuplication
+    // IDXGIObject::GetParent on directx_graphics_infrastructure::OutputDuplication
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -14155,7 +13697,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIObject::GetParent on OutputDuplication -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -14164,7 +13706,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::GetParent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -14173,63 +13716,39 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::GetParent on OutputDuplication");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetParent on OutputDuplication",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIResource1::CreateSubresourceSurface on Resource
+    // IDXGIResource1::CreateSubresourceSurface on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k72.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::Resource1::create_subresource_surface(
-                            this, 35_u32,
-                        );
-                    answers.every(format!(
-                        "IDXGIResource1::CreateSubresourceSurface on Resource -> {}",
-                        match &answer {
-                            Ok(v0) => ok(AN_OBJECT.to_string()),
-                            Err(v0) => err(v0.0),
-                        }
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGIResource1::CreateSubresourceSurface -> {}",
-                    match &answer {
-                        Ok(v0) => ok(AN_OBJECT.to_string()),
-                        Err(v0) => err(v0.0),
-                    }
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGIResource1::CreateSubresourceSurface on Resource",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGIResource1::CreateSubresourceSurface on Resource",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k72.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource1::create_subresource_surface(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIResource1::CreateSharedHandle on Resource
+    // IDXGIResource1::CreateSharedHandle on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
@@ -14237,28 +13756,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Resource1::create_shared_handle(
                     this,
                     Some(&component_object_model::structures::SecurityAttributes {
-                        n_length: 1_u32,
-                        lp_security_descriptor: vec![8_u8],
+                        n_length: drawn.draw::<u32>(),
+                        lp_security_descriptor: vec![drawn.draw::<u8>()],
                         b_inherit_handle: true,
                     }),
-                    93_u32,
-                    Some(&[95_u16]),
+                    drawn.draw::<u32>(),
+                    Some(&[drawn.draw::<u16>()]),
                 );
-                answers.every(format!(
-                    "IDXGIResource1::CreateSharedHandle on Resource -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIResource1::CreateSharedHandle on Resource",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIResource::GetSharedHandle on Resource
+    // IDXGIResource::GetSharedHandle on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -14270,28 +13787,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Resource::get_shared_handle(this);
-                    answers.every(format!(
-                        "IDXGIResource::GetSharedHandle on Resource -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIResource::GetSharedHandle -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIResource::GetSharedHandle on Resource");
-        answers.every_not_called_since(
-            every,
-            "IDXGIResource::GetSharedHandle on Resource",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIResource::GetUsage on Resource
+    // IDXGIResource::GetUsage on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -14303,45 +13819,45 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Resource::get_usage(this);
-                    answers.every(format!(
-                        "IDXGIResource::GetUsage on Resource -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIResource::GetUsage -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIResource::GetUsage on Resource");
-        answers.every_not_called_since(
-            every,
-            "IDXGIResource::GetUsage on Resource",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIResource::SetEvictionPriority on Resource
+    // IDXGIResource::SetEvictionPriority on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k72.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource::set_eviction_priority(this, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM); answers.every(format!("IDXGIResource::SetEvictionPriority on Resource -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGIResource::SetEvictionPriority -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource::set_eviction_priority(this, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGIResource::SetEvictionPriority on Resource");
-        answers.every_not_called_since(
-            every,
-            "IDXGIResource::SetEvictionPriority on Resource",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIResource::GetEvictionPriority on Resource
+    // IDXGIResource::GetEvictionPriority on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -14354,28 +13870,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::Resource::get_eviction_priority(this);
-                    answers.every(format!(
-                        "IDXGIResource::GetEvictionPriority on Resource -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIResource::GetEvictionPriority -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIResource::GetEvictionPriority on Resource");
-        answers.every_not_called_since(
-            every,
-            "IDXGIResource::GetEvictionPriority on Resource",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDeviceSubObject::GetDevice on Resource
+    // IDXGIDeviceSubObject::GetDevice on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -14391,7 +13906,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIDeviceSubObject::GetDevice on Resource -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -14400,7 +13915,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDeviceSubObject::GetDevice -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -14409,20 +13925,22 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDeviceSubObject::GetDevice on Resource");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDeviceSubObject::GetDevice on Resource",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateData on Resource
+    // IDXGIObject::SetPrivateData on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
@@ -14431,40 +13949,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Object::set_private_data(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 5_u32,
-                            data2: 12_u16,
-                            data3: 19_u16,
-                            data4: core::array::from_fn(|_| 26_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &[115_u8],
+                        &[drawn.draw::<u8>()],
                     );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateData on Resource -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData on Resource");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateData on Resource",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateDataInterface on Resource
+    // IDXGIObject::SetPrivateDataInterface on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
@@ -14513,38 +14031,38 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Object::set_private_data_interface(
                             this,
                             &component_object_model::structures::Guid {
-                                data1: 5_u32,
-                                data2: 12_u16,
-                                data3: 19_u16,
-                                data4: core::array::from_fn(|_| 26_u8),
+                                data1: drawn.draw::<u32>(),
+                                data2: drawn.draw::<u16>(),
+                                data3: drawn.draw::<u16>(),
+                                data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                             },
                             v1,
                         );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateDataInterface on Resource -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateDataInterface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateDataInterface on Resource");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateDataInterface on Resource",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetPrivateData on Resource
+    // IDXGIObject::GetPrivateData on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
@@ -14553,28 +14071,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIObject::GetPrivateData on Resource -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetPrivateData on Resource",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetParent on Resource
+    // IDXGIObject::GetParent on directx_graphics_infrastructure::Resource
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            directx_graphics_infrastructure::names::RESOURCE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -14590,7 +14106,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIObject::GetParent on Resource -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -14599,7 +14115,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::GetParent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -14608,20 +14125,22 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::GetParent on Resource");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetParent on Resource",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISurface2::GetResource on Surface
+    // IDXGISurface2::GetResource on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
@@ -14630,14 +14149,14 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Surface2::get_resource(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 3_u32,
-                            data2: 10_u16,
-                            data3: 17_u16,
-                            data4: core::array::from_fn(|_| 24_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                     );
                     answers.every(format!(
-                        "IDXGISurface2::GetResource on Surface -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok({
                                 let (v0t0, v0t1) = v0;
@@ -14649,7 +14168,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISurface2::GetResource -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
                     match &answer {
                         Ok(v0) => ok({
                             let (v0t0, v0t1) = v0;
@@ -14661,15 +14181,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISurface2::GetResource on Surface");
-        answers.every_not_called_since(
-            every,
-            "IDXGISurface2::GetResource on Surface",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISurface1::GetDC on Surface
+    // IDXGISurface1::GetDC on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -14678,24 +14199,23 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Surface1::get_dc(this, true);
-                answers.every(format!(
-                    "IDXGISurface1::GetDC on Surface -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGISurface1::GetDC on Surface",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISurface1::ReleaseDC on Surface
+    // IDXGISurface1::ReleaseDC on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
@@ -14703,27 +14223,25 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Surface1::release_dc(
                     this,
                     Some(&component_object_model::structures::Rect {
-                        left: 1_i32,
-                        top: 8_i32,
-                        right: 15_i32,
-                        bottom: 22_i32,
+                        left: drawn.draw::<i32>(),
+                        top: drawn.draw::<i32>(),
+                        right: drawn.draw::<i32>(),
+                        bottom: drawn.draw::<i32>(),
                     }),
                 );
-                answers.every(format!(
-                    "IDXGISurface1::ReleaseDC on Surface -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGISurface1::ReleaseDC on Surface",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISurface::GetDesc on Surface
+    // IDXGISurface::GetDesc on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -14732,21 +14250,19 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Surface::get_desc(this);
-                answers.every(format!(
-                    "IDXGISurface::GetDesc on Surface -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGISurface::GetDesc on Surface",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISurface::Map on Surface
+    // IDXGISurface::Map on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -14758,21 +14274,19 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     this,
                     directx_graphics_infrastructure::enumerations::DXGI_MAP_READ,
                 );
-                answers.every(format!(
-                    "IDXGISurface::Map on Surface -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGISurface::Map on Surface",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISurface::Unmap on Surface
+    // IDXGISurface::Unmap on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -14781,21 +14295,19 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Surface::unmap(this);
-                answers.every(format!(
-                    "IDXGISurface::Unmap on Surface -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGISurface::Unmap on Surface",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDeviceSubObject::GetDevice on Surface
+    // IDXGIDeviceSubObject::GetDevice on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -14811,7 +14323,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIDeviceSubObject::GetDevice on Surface -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -14820,7 +14332,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDeviceSubObject::GetDevice -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -14829,20 +14342,22 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDeviceSubObject::GetDevice on Surface");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDeviceSubObject::GetDevice on Surface",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateData on Surface
+    // IDXGIObject::SetPrivateData on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
@@ -14851,40 +14366,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Object::set_private_data(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 5_u32,
-                            data2: 12_u16,
-                            data3: 19_u16,
-                            data4: core::array::from_fn(|_| 26_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &[115_u8],
+                        &[drawn.draw::<u8>()],
                     );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateData on Surface -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData on Surface");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateData on Surface",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateDataInterface on Surface
+    // IDXGIObject::SetPrivateDataInterface on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
@@ -14933,38 +14448,38 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Object::set_private_data_interface(
                             this,
                             &component_object_model::structures::Guid {
-                                data1: 5_u32,
-                                data2: 12_u16,
-                                data3: 19_u16,
-                                data4: core::array::from_fn(|_| 26_u8),
+                                data1: drawn.draw::<u32>(),
+                                data2: drawn.draw::<u16>(),
+                                data3: drawn.draw::<u16>(),
+                                data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                             },
                             v1,
                         );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateDataInterface on Surface -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateDataInterface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateDataInterface on Surface");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateDataInterface on Surface",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetPrivateData on Surface
+    // IDXGIObject::GetPrivateData on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
@@ -14973,28 +14488,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIObject::GetPrivateData on Surface -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetPrivateData on Surface",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetParent on Surface
+    // IDXGIObject::GetParent on directx_graphics_infrastructure::Surface
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            directx_graphics_infrastructure::names::SURFACE_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15010,7 +14523,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIObject::GetParent on Surface -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -15019,7 +14532,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::GetParent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -15028,15 +14542,53 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::GetParent on Surface");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetParent on Surface",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain4::SetHDRMetaData on SwapChain
+    // IDXGISwapChain4::SetHDRMetaData on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k74.as_ref() else {
+                return false;
+            };
+            failure_is_negative({
+                let answer = {
+                    let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(
+                        this,
+                        directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
+                        Some(&[drawn.draw::<u8>()]),
+                    );
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
+                    answer
+                };
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            })
+        });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGISwapChain4::SetHDRMetaData on directx_graphics_infrastructure::SwapChain with every object element and optional list none
+    {
+        let call_label = format!(
+            "{} on {} with every object element and optional list none",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15050,168 +14602,136 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(
                         this,
                         directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
-                        Some(&[45_u8]),
+                        None,
                     );
-                    answers.every(format!(
-                        "IDXGISwapChain4::SetHDRMetaData on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain4::SetHDRMetaData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain4::SetHDRMetaData on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain4::SetHDRMetaData on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain4::SetHDRMetaData on SwapChain with every object element and optional list none
+    // IDXGISwapChain3::GetCurrentBackBufferIndex on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_GET_CURRENT_BACK_BUFFER_INDEX,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(this, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, None); answers.every(format!("IDXGISwapChain4::SetHDRMetaData on SwapChain with every object element and optional list none -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGISwapChain4::SetHDRMetaData -> {}", format!("{:?}", &answer))); answer })
+        answered({ let answer = { let answer = directx_graphics_infrastructure::SwapChain3::get_current_back_buffer_index(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_GET_CURRENT_BACK_BUFFER_INDEX, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGISwapChain4::SetHDRMetaData on SwapChain with every object element and optional list none");
-        answers.every_not_called_since(every, "IDXGISwapChain4::SetHDRMetaData on SwapChain with every object element and optional list none", driven.panicked > panics);
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain3::GetCurrentBackBufferIndex on SwapChain
+    // IDXGISwapChain3::CheckColorSpaceSupport on directx_graphics_infrastructure::SwapChain
     {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k74.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::SwapChain3::get_current_back_buffer_index(
-                            this,
-                        );
-                    answers.every(format!(
-                        "IDXGISwapChain3::GetCurrentBackBufferIndex on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGISwapChain3::GetCurrentBackBufferIndex -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGISwapChain3::GetCurrentBackBufferIndex on SwapChain",
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
         );
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain3::GetCurrentBackBufferIndex on SwapChain",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGISwapChain3::CheckColorSpaceSupport on SwapChain
-    {
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain3::check_color_space_support(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709); answers.every(format!("IDXGISwapChain3::CheckColorSpaceSupport on SwapChain -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGISwapChain3::CheckColorSpaceSupport -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain3::check_color_space_support(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGISwapChain3::CheckColorSpaceSupport on SwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain3::CheckColorSpaceSupport on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain3::SetColorSpace1 on SwapChain
+    // IDXGISwapChain3::SetColorSpace1 on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain3::set_color_space1(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709); answers.every(format!("IDXGISwapChain3::SetColorSpace1 on SwapChain -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGISwapChain3::SetColorSpace1 -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain3::set_color_space1(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGISwapChain3::SetColorSpace1 on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain3::SetColorSpace1 on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain3::ResizeBuffers1 on SwapChain
+    // IDXGISwapChain3::ResizeBuffers1 on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = directx_graphics_infrastructure::SwapChain3::resize_buffers1(this, 120_u32, 44_u32, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, 5_u32, &[117_u32], &[if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }]); answers.every(format!("IDXGISwapChain3::ResizeBuffers1 on SwapChain -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = directx_graphics_infrastructure::SwapChain3::resize_buffers1(this, drawn.draw::<u32>(), drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, drawn.draw::<u32>(), &[drawn.draw::<u32>()], &[if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }]); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer })
     });
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain3::ResizeBuffers1 on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain2::SetSourceSize on SwapChain
+    // IDXGISwapChain2::SetSourceSize on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::SwapChain2::set_source_size(
-                        this, 120_u32, 44_u32,
+                        this,
+                        drawn.draw::<u32>(),
+                        drawn.draw::<u32>(),
                     );
-                    answers.every(format!(
-                        "IDXGISwapChain2::SetSourceSize on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain2::SetSourceSize -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain2::SetSourceSize on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain2::SetSourceSize on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain2::GetSourceSize on SwapChain
+    // IDXGISwapChain2::GetSourceSize on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_SOURCE_SIZE,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15223,131 +14743,84 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::SwapChain2::get_source_size(this);
-                    answers.every(format!(
-                        "IDXGISwapChain2::GetSourceSize on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain2::GetSourceSize -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_SOURCE_SIZE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain2::GetSourceSize on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain2::GetSourceSize on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain2::SetMaximumFrameLatency on SwapChain
+    // IDXGISwapChain2::SetMaximumFrameLatency on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k74.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::SwapChain2::set_maximum_frame_latency(
-                            this, 63_u32,
-                        );
-                    answers.every(format!(
-                        "IDXGISwapChain2::SetMaximumFrameLatency on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGISwapChain2::SetMaximumFrameLatency -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGISwapChain2::SetMaximumFrameLatency on SwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain2::SetMaximumFrameLatency on SwapChain",
-            driven.panicked > panics,
-        );
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k74.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain2::set_maximum_frame_latency(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain2::GetMaximumFrameLatency on SwapChain
+    // IDXGISwapChain2::GetMaximumFrameLatency on directx_graphics_infrastructure::SwapChain
     {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k74.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::SwapChain2::get_maximum_frame_latency(
-                            this,
-                        );
-                    answers.every(format!(
-                        "IDXGISwapChain2::GetMaximumFrameLatency on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGISwapChain2::GetMaximumFrameLatency -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGISwapChain2::GetMaximumFrameLatency on SwapChain",
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
         );
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain2::GetMaximumFrameLatency on SwapChain",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGISwapChain2::GetFrameLatencyWaitableObject on SwapChain
-    {
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
-        answered({ let answer = { let answer = directx_graphics_infrastructure::SwapChain2::get_frame_latency_waitable_object(this); answers.every(format!("IDXGISwapChain2::GetFrameLatencyWaitableObject on SwapChain -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGISwapChain2::GetFrameLatencyWaitableObject -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain2::get_maximum_frame_latency(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGISwapChain2::GetFrameLatencyWaitableObject on SwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain2::GetFrameLatencyWaitableObject on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain2::SetMatrixTransform on SwapChain
+    // IDXGISwapChain2::GetFrameLatencyWaitableObject on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_FRAME_LATENCY_WAITABLE_OBJECT, directx_graphics_infrastructure::names::SWAP_CHAIN_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let Some(this) = o.k74.as_ref() else { return false; };
+        answered({ let answer = { let answer = directx_graphics_infrastructure::SwapChain2::get_frame_latency_waitable_object(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_FRAME_LATENCY_WAITABLE_OBJECT, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGISwapChain2::SetMatrixTransform on directx_graphics_infrastructure::SwapChain
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MATRIX_TRANSFORM,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
@@ -15356,36 +14829,35 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::SwapChain2::set_matrix_transform(
                         this,
                         &directx_graphics_infrastructure::structures::Matrix3x2F {
-                            _11: 3.5_f32,
-                            _12: 10.5_f32,
-                            _21: 17.5_f32,
-                            _22: 24.5_f32,
-                            _31: 31.5_f32,
-                            _32: 38.5_f32,
+                            _11: drawn.draw_half::<f32>(),
+                            _12: drawn.draw_half::<f32>(),
+                            _21: drawn.draw_half::<f32>(),
+                            _22: drawn.draw_half::<f32>(),
+                            _31: drawn.draw_half::<f32>(),
+                            _32: drawn.draw_half::<f32>(),
                         },
                     );
-                    answers.every(format!(
-                        "IDXGISwapChain2::SetMatrixTransform on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain2::SetMatrixTransform -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MATRIX_TRANSFORM,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain2::SetMatrixTransform on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain2::SetMatrixTransform on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain2::GetMatrixTransform on SwapChain
+    // IDXGISwapChain2::GetMatrixTransform on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MATRIX_TRANSFORM,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15398,28 +14870,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::SwapChain2::get_matrix_transform(this);
-                    answers.every(format!(
-                        "IDXGISwapChain2::GetMatrixTransform on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain2::GetMatrixTransform -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MATRIX_TRANSFORM,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain2::GetMatrixTransform on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain2::GetMatrixTransform on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::GetDesc1 on SwapChain
+    // IDXGISwapChain1::GetDesc1 on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_DESC1,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15431,28 +14902,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::SwapChain1::get_desc1(this);
-                    answers.every(format!(
-                        "IDXGISwapChain1::GetDesc1 on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain1::GetDesc1 -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_DESC1,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain1::GetDesc1 on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::GetDesc1 on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::GetFullscreenDesc on SwapChain
+    // IDXGISwapChain1::GetFullscreenDesc on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_FULLSCREEN_DESC,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15465,28 +14935,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::SwapChain1::get_fullscreen_desc(this);
-                    answers.every(format!(
-                        "IDXGISwapChain1::GetFullscreenDesc on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain1::GetFullscreenDesc -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_FULLSCREEN_DESC,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain1::GetFullscreenDesc on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::GetFullscreenDesc on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::GetHwnd on SwapChain
+    // IDXGISwapChain1::GetHwnd on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_HWND,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15498,28 +14967,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::SwapChain1::get_hwnd(this);
-                    answers.every(format!(
-                        "IDXGISwapChain1::GetHwnd on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain1::GetHwnd -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_HWND,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain1::GetHwnd on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::GetHwnd on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::GetCoreWindow on SwapChain
+    // IDXGISwapChain1::GetCoreWindow on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15535,7 +15003,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGISwapChain1::GetCoreWindow on SwapChain -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -15544,7 +15012,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain1::GetCoreWindow -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -15553,151 +15022,103 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain1::GetCoreWindow on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::GetCoreWindow on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::Present1 on SwapChain
+    // IDXGISwapChain1::Present1 on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::SwapChain1::present1(
                     this,
-                    46_u32,
+                    drawn.draw::<u32>(),
                     directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST,
                     &directx_graphics_infrastructure::structures::PresentParameters {
-                        dirty_rects_count: 123_u32,
+                        dirty_rects_count: drawn.draw::<u32>(),
                         dirty_rects: vec![component_object_model::structures::Rect {
-                            left: 11_i32,
-                            top: 18_i32,
-                            right: 25_i32,
-                            bottom: 32_i32,
+                            left: drawn.draw::<i32>(),
+                            top: drawn.draw::<i32>(),
+                            right: drawn.draw::<i32>(),
+                            bottom: drawn.draw::<i32>(),
                         }],
                         scroll_rect: vec![component_object_model::structures::Rect {
-                            left: 18_i32,
-                            top: 25_i32,
-                            right: 32_i32,
-                            bottom: 39_i32,
+                            left: drawn.draw::<i32>(),
+                            top: drawn.draw::<i32>(),
+                            right: drawn.draw::<i32>(),
+                            bottom: drawn.draw::<i32>(),
                         }],
                         scroll_offset: vec![component_object_model::structures::Point {
-                            x: 25_i32,
-                            y: 32_i32,
+                            x: drawn.draw::<i32>(),
+                            y: drawn.draw::<i32>(),
                         }],
                     },
                 );
-                answers.every(format!(
-                    "IDXGISwapChain1::Present1 on SwapChain -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::Present1 on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::IsTemporaryMonoSupported on SwapChain
+    // IDXGISwapChain1::IsTemporaryMonoSupported on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_IS_TEMPORARY_MONO_SUPPORTED,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k74.as_ref() else {
-                return false;
-            };
-            answered({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::SwapChain1::is_temporary_mono_supported(
-                            this,
-                        );
-                    answers.every(format!(
-                        "IDXGISwapChain1::IsTemporaryMonoSupported on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGISwapChain1::IsTemporaryMonoSupported -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGISwapChain1::IsTemporaryMonoSupported on SwapChain",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::IsTemporaryMonoSupported on SwapChain",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k74.as_ref() else { return false; };
+        answered({ let answer = { let answer = directx_graphics_infrastructure::SwapChain1::is_temporary_mono_supported(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_IS_TEMPORARY_MONO_SUPPORTED, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::GetRestrictToOutput on SwapChain
+    // IDXGISwapChain1::GetRestrictToOutput on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-            let Some(this) = o.k74.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::SwapChain1::get_restrict_to_output(this);
-                    answers.every(format!(
-                        "IDXGISwapChain1::GetRestrictToOutput on SwapChain -> {}",
-                        match &answer {
-                            Ok(v0) => ok(match v0 {
-                                Some(v00) => some(AN_OBJECT.to_string()),
-                                None => NONE.to_string(),
-                            }),
-                            Err(v0) => err(v0.0),
-                        }
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGISwapChain1::GetRestrictToOutput -> {}",
-                    match &answer {
-                        Ok(v0) => ok(match v0 {
-                            Some(v00) => some(AN_OBJECT.to_string()),
-                            None => NONE.to_string(),
-                        }),
-                        Err(v0) => err(v0.0),
-                    }
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(noted, "IDXGISwapChain1::GetRestrictToOutput on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::GetRestrictToOutput on SwapChain",
-            driven.panicked > panics,
-        );
+        let Some(this) = o.k74.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain1::get_restrict_to_output(this); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(match v0 { Some(v00) => some(AN_OBJECT.to_string()), None => NONE.to_string() }), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT, match &answer { Ok(v0) => ok(match v0 { Some(v00) => some(AN_OBJECT.to_string()), None => NONE.to_string() }), Err(v0) => err(v0.0) })); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::SetBackgroundColor on SwapChain
+    // IDXGISwapChain1::SetBackgroundColor on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_BACKGROUND_COLOR,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
@@ -15706,34 +15127,33 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::SwapChain1::set_background_color(
                         this,
                         &directx_graphics_infrastructure::structures::Rgba {
-                            r: 79.5_f32,
-                            g: 86.5_f32,
-                            b: 93.5_f32,
-                            a: 100.5_f32,
+                            r: drawn.draw_half::<f32>(),
+                            g: drawn.draw_half::<f32>(),
+                            b: drawn.draw_half::<f32>(),
+                            a: drawn.draw_half::<f32>(),
                         },
                     );
-                    answers.every(format!(
-                        "IDXGISwapChain1::SetBackgroundColor on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain1::SetBackgroundColor -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_BACKGROUND_COLOR,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain1::SetBackgroundColor on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::SetBackgroundColor on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::GetBackgroundColor on SwapChain
+    // IDXGISwapChain1::GetBackgroundColor on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_BACKGROUND_COLOR,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15746,28 +15166,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::SwapChain1::get_background_color(this);
-                    answers.every(format!(
-                        "IDXGISwapChain1::GetBackgroundColor on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain1::GetBackgroundColor -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_BACKGROUND_COLOR,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain1::GetBackgroundColor on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::GetBackgroundColor on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::SetRotation on SwapChain
+    // IDXGISwapChain1::SetRotation on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_ROTATION,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15782,28 +15201,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         this,
                         directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_IDENTITY,
                     );
-                    answers.every(format!(
-                        "IDXGISwapChain1::SetRotation on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain1::SetRotation -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_ROTATION,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain1::SetRotation on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::SetRotation on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain1::GetRotation on SwapChain
+    // IDXGISwapChain1::GetRotation on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_ROTATION,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15815,33 +15233,33 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::SwapChain1::get_rotation(this);
-                    answers.every(format!(
-                        "IDXGISwapChain1::GetRotation on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain1::GetRotation -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_ROTATION,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain1::GetRotation on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain1::GetRotation on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::Present on SwapChain
+    // IDXGISwapChain::Present on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
@@ -15849,31 +15267,30 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer = directx_graphics_infrastructure::SwapChain::present(
                         this,
-                        46_u32,
+                        drawn.draw::<u32>(),
                         directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST,
                     );
-                    answers.every(format!(
-                        "IDXGISwapChain::Present on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain::Present -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain::Present on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::Present on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::GetBuffer on SwapChain
+    // IDXGISwapChain::GetBuffer on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15887,7 +15304,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer =
                         directx_graphics_infrastructure::SwapChain::get_buffer(this, 0_u32);
                     answers.every(format!(
-                        "IDXGISwapChain::GetBuffer on SwapChain -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -15896,7 +15313,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain::GetBuffer -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -15905,15 +15323,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain::GetBuffer on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::GetBuffer on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::SetFullscreenState on SwapChain
+    // IDXGISwapChain::SetFullscreenState on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15929,28 +15348,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         true,
                         o.k70.as_ref(),
                     );
-                    answers.every(format!(
-                        "IDXGISwapChain::SetFullscreenState on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain::SetFullscreenState -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain::SetFullscreenState on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::SetFullscreenState on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::GetFullscreenState on SwapChain
+    // IDXGISwapChain::GetFullscreenState on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FULLSCREEN_STATE,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -15964,7 +15382,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer =
                         directx_graphics_infrastructure::SwapChain::get_fullscreen_state(this);
                     answers.every(format!(
-                        "IDXGISwapChain::GetFullscreenState on SwapChain -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok({
                                 let (v0t0, v0t1) = v0;
@@ -15976,7 +15394,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain::GetFullscreenState -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FULLSCREEN_STATE,
                     match &answer {
                         Ok(v0) => ok({
                             let (v0t0, v0t1) = v0;
@@ -15988,15 +15407,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain::GetFullscreenState on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::GetFullscreenState on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::GetDesc on SwapChain
+    // IDXGISwapChain::GetDesc on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -16005,55 +15425,57 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::SwapChain::get_desc(this);
-                answers.every(format!(
-                    "IDXGISwapChain::GetDesc on SwapChain -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::GetDesc on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::ResizeBuffers on SwapChain
+    // IDXGISwapChain::ResizeBuffers on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain::resize_buffers(this, 107_u32, 120_u32, 44_u32, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, 5_u32); answers.every(format!("IDXGISwapChain::ResizeBuffers on SwapChain -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGISwapChain::ResizeBuffers -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain::resize_buffers(this, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGISwapChain::ResizeBuffers on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::ResizeBuffers on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::ResizeTarget on SwapChain
+    // IDXGISwapChain::ResizeTarget on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain::resize_target(this, &directx_graphics_infrastructure::structures::ModeDesc { width: 118_u32, height: 125_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 13_u32, denominator: 20_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }); answers.every(format!("IDXGISwapChain::ResizeTarget on SwapChain -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGISwapChain::ResizeTarget -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain::resize_target(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "IDXGISwapChain::ResizeTarget on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::ResizeTarget on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::GetContainingOutput on SwapChain
+    // IDXGISwapChain::GetContainingOutput on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_CONTAINING_OUTPUT,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -16067,7 +15489,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer =
                         directx_graphics_infrastructure::SwapChain::get_containing_output(this);
                     answers.every(format!(
-                        "IDXGISwapChain::GetContainingOutput on SwapChain -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -16076,7 +15498,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain::GetContainingOutput -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_CONTAINING_OUTPUT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -16085,15 +15508,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain::GetContainingOutput on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::GetContainingOutput on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::GetFrameStatistics on SwapChain
+    // IDXGISwapChain::GetFrameStatistics on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FRAME_STATISTICS,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -16106,28 +15530,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::SwapChain::get_frame_statistics(this);
-                    answers.every(format!(
-                        "IDXGISwapChain::GetFrameStatistics on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain::GetFrameStatistics -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FRAME_STATISTICS,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain::GetFrameStatistics on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::GetFrameStatistics on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChain::GetLastPresentCount on SwapChain
+    // IDXGISwapChain::GetLastPresentCount on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_LAST_PRESENT_COUNT,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -16140,28 +15563,27 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::SwapChain::get_last_present_count(this);
-                    answers.every(format!(
-                        "IDXGISwapChain::GetLastPresentCount on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGISwapChain::GetLastPresentCount -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_LAST_PRESENT_COUNT,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGISwapChain::GetLastPresentCount on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChain::GetLastPresentCount on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIDeviceSubObject::GetDevice on SwapChain
+    // IDXGIDeviceSubObject::GetDevice on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -16177,7 +15599,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIDeviceSubObject::GetDevice on SwapChain -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -16186,7 +15608,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIDeviceSubObject::GetDevice -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -16195,20 +15618,22 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIDeviceSubObject::GetDevice on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGIDeviceSubObject::GetDevice on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateData on SwapChain
+    // IDXGIObject::SetPrivateData on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
@@ -16217,40 +15642,40 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     let answer = directx_graphics_infrastructure::Object::set_private_data(
                         this,
                         &component_object_model::structures::Guid {
-                            data1: 5_u32,
-                            data2: 12_u16,
-                            data3: 19_u16,
-                            data4: core::array::from_fn(|_| 26_u8),
+                            data1: drawn.draw::<u32>(),
+                            data2: drawn.draw::<u16>(),
+                            data3: drawn.draw::<u16>(),
+                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &[115_u8],
+                        &[drawn.draw::<u8>()],
                     );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateData on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateData on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::SetPrivateDataInterface on SwapChain
+    // IDXGIObject::SetPrivateDataInterface on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
@@ -16299,38 +15724,38 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         directx_graphics_infrastructure::Object::set_private_data_interface(
                             this,
                             &component_object_model::structures::Guid {
-                                data1: 5_u32,
-                                data2: 12_u16,
-                                data3: 19_u16,
-                                data4: core::array::from_fn(|_| 26_u8),
+                                data1: drawn.draw::<u32>(),
+                                data2: drawn.draw::<u16>(),
+                                data3: drawn.draw::<u16>(),
+                                data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                             },
                             v1,
                         );
-                    answers.every(format!(
-                        "IDXGIObject::SetPrivateDataInterface on SwapChain -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateDataInterface -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateDataInterface on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::SetPrivateDataInterface on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetPrivateData on SwapChain
+    // IDXGIObject::GetPrivateData on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
@@ -16339,28 +15764,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(&mut lying),
                 );
-                answers.every(format!(
-                    "IDXGIObject::GetPrivateData on SwapChain -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetPrivateData on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGIObject::GetParent on SwapChain
+    // IDXGIObject::GetParent on directx_graphics_infrastructure::SwapChain
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -16376,7 +15799,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
-                        "IDXGIObject::GetParent on SwapChain -> {}",
+                        "{call_label} -> {}",
                         match &answer {
                             Ok(v0) => ok(AN_OBJECT.to_string()),
                             Err(v0) => err(v0.0),
@@ -16385,7 +15808,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                     answer
                 };
                 answers.push(format!(
-                    "IDXGIObject::GetParent -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     match &answer {
                         Ok(v0) => ok(AN_OBJECT.to_string()),
                         Err(v0) => err(v0.0),
@@ -16394,113 +15818,64 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGIObject::GetParent on SwapChain");
-        answers.every_not_called_since(
-            every,
-            "IDXGIObject::GetParent on SwapChain",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGISwapChainMedia::GetFrameStatisticsMedia on SwapChainMedia
+    // IDXGISwapChainMedia::GetFrameStatisticsMedia on directx_graphics_infrastructure::SwapChainMedia
     {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k75.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::SwapChainMedia::get_frame_statistics_media(
-                            this,
-                        );
-                    answers.every(format!(
-                        "IDXGISwapChainMedia::GetFrameStatisticsMedia on SwapChainMedia -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGISwapChainMedia::GetFrameStatisticsMedia -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGISwapChainMedia::GetFrameStatisticsMedia on SwapChainMedia",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChainMedia::GetFrameStatisticsMedia on SwapChainMedia",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGISwapChainMedia::SetPresentDuration on SwapChainMedia
-    {
-        let noted = answers.len();
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start();
-        driven.attempt(|| {
-            let Some(this) = o.k75.as_ref() else {
-                return false;
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer =
-                        directx_graphics_infrastructure::SwapChainMedia::set_present_duration(
-                            this, 59_u32,
-                        );
-                    answers.every(format!(
-                        "IDXGISwapChainMedia::SetPresentDuration on SwapChainMedia -> {}",
-                        format!("{:?}", &answer)
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "IDXGISwapChainMedia::SetPresentDuration -> {}",
-                    format!("{:?}", &answer)
-                ));
-                answer
-            })
-        });
-        answers.not_called_since(
-            noted,
-            "IDXGISwapChainMedia::SetPresentDuration on SwapChainMedia",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChainMedia::SetPresentDuration on SwapChainMedia",
-            driven.panicked > panics,
-        );
-    }
-    // IDXGISwapChainMedia::CheckPresentDurationSupport on SwapChainMedia
-    {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA, directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND);
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k75.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChainMedia::check_present_duration_support(this, 101_u32); answers.every(format!("IDXGISwapChainMedia::CheckPresentDurationSupport on SwapChainMedia -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("IDXGISwapChainMedia::CheckPresentDurationSupport -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChainMedia::get_frame_statistics_media(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "IDXGISwapChainMedia::CheckPresentDurationSupport on SwapChainMedia",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGISwapChainMedia::CheckPresentDurationSupport on SwapChainMedia",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGraphicsAnalysis::BeginCapture on GraphicsAnalysis
+    // IDXGISwapChainMedia::SetPresentDuration on directx_graphics_infrastructure::SwapChainMedia
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
+            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND
+        );
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k75.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChainMedia::set_present_duration(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGISwapChainMedia::CheckPresentDurationSupport on directx_graphics_infrastructure::SwapChainMedia
+    {
+        let call_label = format!("{} on {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND);
+        let noted = answers.len();
+        let every = answers.every_len();
+        let panics = driven.panicked;
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k75.as_ref() else { return false; };
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChainMedia::check_present_duration_support(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, format!("{:?}", &answer))); answer })
+    });
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
+    }
+    // IDXGraphicsAnalysis::BeginCapture on directx_graphics_infrastructure::GraphicsAnalysis
+    {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_BEGIN_CAPTURE,
+            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -16513,28 +15888,26 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::GraphicsAnalysis::begin_capture(this);
-                    answers.every(
-                        "IDXGraphicsAnalysis::BeginCapture on GraphicsAnalysis -> nothing"
-                            .to_string(),
-                    );
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
-                answers.push("IDXGraphicsAnalysis::BeginCapture -> nothing".to_string());
+                answers.push(format!(
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_BEGIN_CAPTURE
+                ));
                 answer
             })
         });
-        answers.not_called_since(
-            noted,
-            "IDXGraphicsAnalysis::BeginCapture on GraphicsAnalysis",
-        );
-        answers.every_not_called_since(
-            every,
-            "IDXGraphicsAnalysis::BeginCapture on GraphicsAnalysis",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // IDXGraphicsAnalysis::EndCapture on GraphicsAnalysis
+    // IDXGraphicsAnalysis::EndCapture on directx_graphics_infrastructure::GraphicsAnalysis
     {
+        let call_label = format!(
+            "{} on {}",
+            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_END_CAPTURE,
+            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -16547,102 +15920,101 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 let answer = {
                     let answer =
                         directx_graphics_infrastructure::GraphicsAnalysis::end_capture(this);
-                    answers.every(
-                        "IDXGraphicsAnalysis::EndCapture on GraphicsAnalysis -> nothing"
-                            .to_string(),
-                    );
+                    answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
-                answers.push("IDXGraphicsAnalysis::EndCapture -> nothing".to_string());
+                answers.push(format!(
+                    "{} -> nothing",
+                    directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_END_CAPTURE
+                ));
                 answer
             })
         });
-        answers.not_called_since(noted, "IDXGraphicsAnalysis::EndCapture on GraphicsAnalysis");
-        answers.every_not_called_since(
-            every,
-            "IDXGraphicsAnalysis::EndCapture on GraphicsAnalysis",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
     // CreateDXGIFactory
     {
+        let call_label = directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY.to_string();
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("CreateDXGIFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("CreateDXGIFactory -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(noted, "CreateDXGIFactory");
-        answers.every_not_called_since(every, "CreateDXGIFactory", driven.panicked > panics);
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
     // CreateDXGIFactory1
     {
+        let call_label = directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1.to_string();
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("CreateDXGIFactory1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("CreateDXGIFactory1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(noted, "CreateDXGIFactory1");
-        answers.every_not_called_since(every, "CreateDXGIFactory1", driven.panicked > panics);
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
     // CreateDXGIFactory2
     {
+        let call_label = directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2.to_string();
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("CreateDXGIFactory2 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("CreateDXGIFactory2 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(noted, "CreateDXGIFactory2");
-        answers.every_not_called_since(every, "CreateDXGIFactory2", driven.panicked > panics);
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
     // DXGIDeclareAdapterRemovalSupport
     {
+        let call_label =
+            directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT
+                .to_string();
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_declare_adapter_removal_support(&o.api); answers.every(format!("DXGIDeclareAdapterRemovalSupport -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("DXGIDeclareAdapterRemovalSupport -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_declare_adapter_removal_support(&o.api); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "DXGIDeclareAdapterRemovalSupport");
-        answers.every_not_called_since(
-            every,
-            "DXGIDeclareAdapterRemovalSupport",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
     // DXGIDisableVBlankVirtualization
     {
+        let call_label =
+            directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION.to_string();
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_disable_v_blank_virtualization(&o.api); answers.every(format!("DXGIDisableVBlankVirtualization -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("DXGIDisableVBlankVirtualization -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_disable_v_blank_virtualization(&o.api); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(noted, "DXGIDisableVBlankVirtualization");
-        answers.every_not_called_since(
-            every,
-            "DXGIDisableVBlankVirtualization",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
     // DXGIGetDebugInterface1
     {
+        let call_label =
+            directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1.to_string();
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("DXGIGetDebugInterface1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("DXGIGetDebugInterface1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        let mut drawn = KnownValues::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
-        answers.not_called_since(noted, "DXGIGetDebugInterface1");
-        answers.every_not_called_since(every, "DXGIGetDebugInterface1", driven.panicked > panics);
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
     driven
 }
@@ -16664,6 +16036,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
@@ -16671,22 +16044,29 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::Object::set_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                 );
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
     }
     // IDXGIDevice::CreateSurface count NumSurfaces
     {
@@ -16695,11 +16075,18 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k64.as_ref() else { return false; };
-        let _ = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, at_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer };
+        let _ = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, at_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) })); answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer };
         true
         });
-        answers.not_called_since(noted, "IDXGIDevice::CreateSurface count NumSurfaces");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+                "count NumSurfaces",
+            ),
+        );
     }
     // IDXGIObject::SetPrivateData count DataSize
     {
@@ -16708,6 +16095,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
@@ -16715,22 +16103,29 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::Object::set_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                 );
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
     }
     // IDXGIObject::SetPrivateData count DataSize
     {
@@ -16739,6 +16134,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
@@ -16746,22 +16142,29 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::Object::set_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                 );
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
     }
     // IDXGIObject::SetPrivateData count DataSize
     {
@@ -16770,6 +16173,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
@@ -16777,22 +16181,29 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::Object::set_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                 );
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
     }
     // IDXGIOutput5::DuplicateOutput1 count SupportedFormatsCount
     {
@@ -16801,14 +16212,18 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let _ = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &(0..at).map(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS).collect::<Vec<_>>()[..]); answers.push(format!("IDXGIOutput5::DuplicateOutput1 -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
+        let _ = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &(0..at).map(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS).collect::<Vec<_>>()[..]); answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
         answers.not_called_since(
             noted,
-            "IDXGIOutput5::DuplicateOutput1 count SupportedFormatsCount",
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
+                "count SupportedFormatsCount",
+            ),
         );
     }
     // IDXGIOutput1::GetDisplayModeList1 count pNumModes
@@ -16820,11 +16235,17 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
-        let _ = { let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.push(format!("IDXGIOutput1::GetDisplayModeList1 -> {}", format!("{:?}", &answer))); answer };
+        let _ = { let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1, format!("{:?}", &answer))); answer };
         true
         });
         lists(None);
-        answers.not_called_since(noted, "IDXGIOutput1::GetDisplayModeList1 count pNumModes");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
+                "count pNumModes",
+            ),
+        );
     }
     // IDXGIOutput::GetDisplayModeList count pNumModes
     {
@@ -16835,11 +16256,17 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         answers.start();
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
-        let _ = { let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.push(format!("IDXGIOutput::GetDisplayModeList -> {}", format!("{:?}", &answer))); answer };
+        let _ = { let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST, format!("{:?}", &answer))); answer };
         true
         });
         lists(None);
-        answers.not_called_since(noted, "IDXGIOutput::GetDisplayModeList count pNumModes");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
+                "count pNumModes",
+            ),
+        );
     }
     // IDXGIObject::SetPrivateData count DataSize
     {
@@ -16848,6 +16275,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return false;
             };
@@ -16855,22 +16283,29 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::Object::set_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                 );
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
     }
     // IDXGIObject::SetPrivateData count DataSize
     {
@@ -16879,6 +16314,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
@@ -16886,22 +16322,29 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::Object::set_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                 );
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
     }
     // IDXGIObject::SetPrivateData count DataSize
     {
@@ -16910,6 +16353,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
@@ -16917,22 +16361,29 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::Object::set_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                 );
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
     }
     // IDXGIObject::SetPrivateData count DataSize
     {
@@ -16941,6 +16392,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
@@ -16948,22 +16400,29 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::Object::set_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                 );
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
     }
     // IDXGISwapChain4::SetHDRMetaData count Size
     {
@@ -16972,6 +16431,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
@@ -16979,17 +16439,24 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(
                     this,
                     directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
-                    Some(&(0..at).map(|_| 45_u8).collect::<Vec<_>>()[..]),
+                    Some(&(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..]),
                 );
                 answers.push(format!(
-                    "IDXGISwapChain4::SetHDRMetaData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGISwapChain4::SetHDRMetaData count Size");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+                "count Size",
+            ),
+        );
     }
     // IDXGIObject::SetPrivateData count DataSize
     {
@@ -16998,6 +16465,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
         let noted = answers.len();
         answers.start();
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
@@ -17005,123 +16473,147 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                 let answer = directx_graphics_infrastructure::Object::set_private_data(
                     this,
                     &component_object_model::structures::Guid {
-                        data1: 5_u32,
-                        data2: 12_u16,
-                        data3: 19_u16,
-                        data4: core::array::from_fn(|_| 26_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                 );
                 answers.push(format!(
-                    "IDXGIObject::SetPrivateData -> {}",
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     format!("{:?}", &answer)
                 ));
                 answer
             };
             true
         });
-        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
     }
     driven
 }
 
-/// The limit drive's calls, in its order: the label each notes what the implementation received under, the method, and
+/// The limit drive's calls, in its order: the method and what is limited (its label is the two, `limit_label`), and
 /// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation
 /// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).
 const LIMITS: [(&str, &str, Option<&str>, bool); 14] = [
     (
-        "IDXGIObject::SetPrivateData count DataSize",
-        "IDXGIObject::SetPrivateData",
+        directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        "count DataSize",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
     (
-        "IDXGIDevice::CreateSurface count NumSurfaces",
-        "IDXGIDevice::CreateSurface",
+        directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+        "count NumSurfaces",
         Some("Err(0x80070057)"),
         false,
     ),
     (
-        "IDXGIObject::SetPrivateData count DataSize",
-        "IDXGIObject::SetPrivateData",
+        directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        "count DataSize",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
     (
-        "IDXGIObject::SetPrivateData count DataSize",
-        "IDXGIObject::SetPrivateData",
+        directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        "count DataSize",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
     (
-        "IDXGIObject::SetPrivateData count DataSize",
-        "IDXGIObject::SetPrivateData",
+        directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        "count DataSize",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
     (
-        "IDXGIOutput5::DuplicateOutput1 count SupportedFormatsCount",
-        "IDXGIOutput5::DuplicateOutput1",
+        directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
+        "count SupportedFormatsCount",
         Some("Err(0x80070057)"),
         false,
     ),
     (
-        "IDXGIOutput1::GetDisplayModeList1 count pNumModes",
-        "IDXGIOutput1::GetDisplayModeList1",
+        directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
+        "count pNumModes",
         Some("Err(HResult(-2147024809))"),
         true,
     ),
     (
-        "IDXGIOutput::GetDisplayModeList count pNumModes",
-        "IDXGIOutput::GetDisplayModeList",
+        directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
+        "count pNumModes",
         Some("Err(HResult(-2147024809))"),
         true,
     ),
     (
-        "IDXGIObject::SetPrivateData count DataSize",
-        "IDXGIObject::SetPrivateData",
+        directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        "count DataSize",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
     (
-        "IDXGIObject::SetPrivateData count DataSize",
-        "IDXGIObject::SetPrivateData",
+        directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        "count DataSize",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
     (
-        "IDXGIObject::SetPrivateData count DataSize",
-        "IDXGIObject::SetPrivateData",
+        directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        "count DataSize",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
     (
-        "IDXGIObject::SetPrivateData count DataSize",
-        "IDXGIObject::SetPrivateData",
+        directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        "count DataSize",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
     (
-        "IDXGISwapChain4::SetHDRMetaData count Size",
-        "IDXGISwapChain4::SetHDRMetaData",
+        directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+        "count Size",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
     (
-        "IDXGIObject::SetPrivateData count DataSize",
-        "IDXGIObject::SetPrivateData",
+        directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        "count DataSize",
         Some("Err(HResult(-2147024809))"),
         false,
     ),
 ];
 
-/// The counts a glue limits that the limit drive does not reach, each with why (the C caller's limit sweep reaches the
-/// serving glue's).
-pub const LIMITS_NOT_DRIVEN: [&str; 4] = [
-    "IDXGIDevice4::OfferResources1 count NumResources: answered by a glue, not compared",
-    "IDXGIDevice4::ReclaimResources1 count NumResources: no argument of the trait carries it",
-    "IDXGIDevice2::OfferResources count NumResources: answered by a glue, not compared",
-    "IDXGIDevice2::ReclaimResources count NumResources: no argument of the trait carries it",
+/// The label a call of the limit drive notes what the implementation received under: its method, then what is limited.
+fn limit_label(place: &str, what: &str) -> String {
+    format!("{place} {what}")
+}
+
+/// The counts a glue limits that the limit drive does not reach: each by its method, then what is limited and why (the C
+/// caller's limit sweep reaches the serving glue's).
+pub const LIMITS_NOT_DRIVEN: [(&str, &str); 4] = [
+    (
+        directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
+        "count NumResources: answered by a glue, not compared",
+    ),
+    (
+        directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
+        "count NumResources: no argument of the trait carries it",
+    ),
+    (
+        directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
+        "count NumResources: answered by a glue, not compared",
+    ),
+    (
+        directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
+        "count NumResources: no argument of the trait carries it",
+    ),
 ];
 
 /// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call
@@ -17165,9 +16657,9 @@ pub fn every_limit_holds_through_both_glues<
             .split(": the implementation received ")
             .next()
             .unwrap_or_default();
-        let differs_by_design = LIMITS
-            .iter()
-            .any(|(limit, place, _, _)| *limit == label && refused.contains(place));
+        let differs_by_design = LIMITS.iter().any(|(place, what, _, _)| {
+            limit_label(place, what) == label && refused.contains(place)
+        });
         if got_line != wanted_line && !differs_by_design {
             differing.push(format!(
                 "{at}: through both glues {}, directly {}",
@@ -17178,27 +16670,29 @@ pub fn every_limit_holds_through_both_glues<
     }
     // A call the suite cannot make for want of an object (as the drive skips it) is not driven; every other reaches the
     // implementation at the limit.
-    let not_made: Vec<&str> = LIMITS
+    let not_made: Vec<String> = LIMITS
         .iter()
-        .filter(|(label, _, _, _)| wanted.contains(&format!("{label}: not called, or panicked")))
-        .map(|(label, _, _, _)| *label)
+        .map(|(place, what, _, _)| limit_label(place, what))
+        .filter(|label| wanted.contains(&format!("{label}: not called, or panicked")))
         .collect();
-    let unreached: Vec<&str> = LIMITS
+    let unreached: Vec<String> = LIMITS
         .iter()
-        .filter(|(label, place, _, _)| {
-            !not_made.contains(label)
+        .filter(|(place, what, _, _)| {
+            let label = limit_label(place, what);
+            !not_made.contains(&label)
                 && !got.iter().any(|line| {
                     line.starts_with(&format!("{label}: the implementation received [\"{place}("))
                 })
         })
-        .map(|(label, _, _, _)| *label)
+        .map(|(place, what, _, _)| limit_label(place, what))
         .collect();
     let mut wrong_past = Vec::new();
     // Each call's own lines: what the implementation received under its label, and its answer the line before it.
-    for (label, place, answer, asked_first) in LIMITS
-        .iter()
-        .filter(|(label, _, _, _)| !not_made.contains(label))
-    {
+    for (place, what, answer, asked_first) in &LIMITS {
+        let label = limit_label(place, what);
+        if not_made.contains(&label) {
+            continue;
+        }
         let Some(at) = past
             .iter()
             .position(|line| line.starts_with(&format!("{label}: the implementation received ")))
@@ -17257,7 +16751,7 @@ pub fn every_limit_holds_through_both_glues<
     );
     assert_eq!(
         unreached,
-        Vec::<&str>::new(),
+        Vec::<String>::new(),
         "at the limit, a call never reached the implementation"
     );
     assert_eq!(

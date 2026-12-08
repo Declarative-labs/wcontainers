@@ -178,6 +178,12 @@ fn record_arguments(call: String) {
     ARGUMENTS.lock().unwrap_or_else(PoisonError::into_inner).push(call);
 }
 
+/// The log line of a call passing no value by value: its place, then an empty list.
+#[allow(dead_code, reason = "a recorder whose every method passes a value by value writes none")]
+fn called(place: &str) -> String {
+    format!("{place}()")
+}
+
 /// An object's kind and identity as the log of arguments shows them: `#`, the kind, `@`, the identity.
 #[allow(dead_code, reason = "a recorder whose methods take no object names none")]
 fn named(kind: &str, identity: u64) -> String {
@@ -480,8 +486,9 @@ impl Writer<'_, '_> {
 
     /// The recorder's known answer of type `ty`: never the type's default where the type has another value, so that a
     /// glue dropping, zeroing or mixing up what the implementation gave is seen (the conformance suite compares every
-    /// answer through both glues with the recorder's own). Made of literals only (src/glue_hostile.rs `Shapes`), never
-    /// of the glue's own decoders, so that the answer the glues are compared with shares no code with them.
+    /// answer through both glues with the recorder's own). Made of the recorder file's own source of known values and the
+    /// interface crates' constants (src/glue_hostile.rs `Shapes`, `KNOWN_VALUES`), never of the glue's own decoders, so
+    /// that the answer the glues are compared with shares no code with them.
     pub(super) fn known_value(&self, ty: &str, salt: usize) -> Option<String> {
         // A tuple's parts are asked one by one (`recorded_method`), each with a salt of its own.
         let ty = ty.trim();
@@ -537,7 +544,7 @@ impl Writer<'_, '_> {
         if let Some((top, kind)) = ty.strip_prefix("&<Self::Api as ").or_else(|| ty.strip_prefix("&<Self as ")).and_then(|rest| rest.split_once(">::")) {
             // The kind by its API's alias and name (two APIs may each have a kind of one name).
             let api = top.split("::").next().unwrap_or(top);
-            return Some(format!("named(\"{api}::{kind}\", {name}.identity())"));
+            return Some(format!("named({}, {name}.identity())", Self::kind_constant(api, kind)));
         }
         if let Some(one) = self.descriptor_identity(name, ty) {
             return Some(one);
@@ -550,11 +557,11 @@ impl Writer<'_, '_> {
         let mut arms: Vec<String> = if path.ends_with("::UnknownRef") {
             let prefix = path.trim_end_matches("::UnknownRef");
             let api = self.g.apis.iter().position(|spec| alias(spec) == prefix)?;
-            let mut arms: Vec<String> = (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api).map(|k| format!("{path}::{}(x) => named(\"{prefix}::{}\", x.identity())", self.g.kinds[k].name, self.g.kinds[k].name)).collect();
+            let mut arms: Vec<String> = (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api).map(|k| format!("{path}::{}(x) => named({}, x.identity())", self.g.kinds[k].name, Self::kind_constant(prefix, &self.g.kinds[k].name))).collect();
             arms.push(format!("{path}::Unknown(_) => \"foreign\".to_string()"));
             arms
         } else {
-            self.g.kinds_deriving(&self.enum_interface(path)).iter().map(|&k| format!("{path}::{}(x) => named(\"{}::{}\", x.identity())", self.g.kinds[k].name, alias(self.g.apis[self.g.kinds[k].api]), self.g.kinds[k].name)).collect()
+            self.g.kinds_deriving(&self.enum_interface(path)).iter().map(|&k| format!("{path}::{}(x) => named({}, x.identity())", self.g.kinds[k].name, self.g.kind_path(k))).collect()
         };
         if arms.is_empty() {
             return None;
@@ -575,7 +582,7 @@ impl Writer<'_, '_> {
         }
         let Some(crate::api::Exception::Addresses { resource, .. }) = self.g.addresses_line() else { return None };
         let kind = self.g.interface_api.keys().find(|k| k.1 == *resource).and_then(|k| self.g.kind_of.get(k)).copied()?;
-        let one = |value: &str| format!("format!(\"{{}} at byte {{}}\", named(\"{}::{}\", {value}.resource.identity()), {value}.offset)", alias(self.g.apis[api]), self.g.kinds[kind].name);
+        let one = |value: &str| format!("format!(\"{{}} at byte {{}}\", named({}, {value}.resource.identity()), {value}.offset)", self.g.kind_path(kind));
         if ty.starts_with(&address) {
             return Some(one(name));
         }
@@ -634,11 +641,12 @@ impl Writer<'_, '_> {
             match object {
                 Some((top, kind)) => {
                     let api = top.split("::").next().unwrap_or(top);
+                    let kind_constant = Self::kind_constant(api, kind);
                     let one = if self.hostile.get() {
                         self.object_paths.borrow_mut().push(format!("{at}{field}"));
-                        format!("named_at(\"{at}{field}\", \"{api}::{kind}\", object.identity())")
+                        format!("named_at(\"{at}{field}\", {kind_constant}, object.identity())")
                     } else {
-                        format!("named(\"{api}::{kind}\", object.identity())")
+                        format!("named({kind_constant}, object.identity())")
                     };
                     values.push(format!("{name}.{field}.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})"));
                 }
@@ -679,7 +687,7 @@ impl Writer<'_, '_> {
         }
         let Some(crate::api::Exception::Descriptors { heap, .. }) = self.g.descriptors_line() else { return None };
         let kind = self.g.interface_api.keys().find(|k| k.1 == *heap).and_then(|k| self.g.kind_of.get(k)).copied()?;
-        Some(format!("format!(\"{{}} at {{}}\", named(\"{}::{}\", {name}.heap.identity()), {name}.index)", alias(self.g.apis[api]), self.g.kinds[kind].name))
+        Some(format!("format!(\"{{}} at {{}}\", named({}, {name}.heap.identity()), {name}.index)", self.g.kind_path(kind)))
     }
 
     /// The recorder's type of a kind, named from the recorder crate of API `from`.
@@ -688,9 +696,20 @@ impl Writer<'_, '_> {
         if k.api == from { format!("Recorded{}", k.name) } else { format!("{}::Recorded{}", recorder_alias(self.g.apis[k.api].folder), k.name) }
     }
 
-    /// One recorded method: logs the call, then answers.
+    /// One recorded method: logs the call, then answers; its body binds a fresh source of known values first where it
+    /// draws any (src/glue_hostile.rs `with_known`).
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
     fn recorded_method(&self, method: &Method, glued: Option<&Glued>, rust_name: &str, inputs: &[(String, String)], result: &str, place: &str, from: usize) -> String {
+        let text = self.recorded_method_text(method, glued, rust_name, inputs, result, place, from);
+        match text.split_once('\n') {
+            Some((signature, body)) => format!("{signature}\n{}", super::hostile::with_known(body.to_string(), "")),
+            None => text,
+        }
+    }
+
+    /// `recorded_method`'s text before its source of known values is bound.
+    #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
+    fn recorded_method_text(&self, method: &Method, glued: Option<&Glued>, rust_name: &str, inputs: &[(String, String)], result: &str, place: &str, from: usize) -> String {
         let mut text = String::new();
         let parameters: String = inputs.iter().map(|(name, ty)| format!(", {name}: {ty}")).collect();
         let returns = if result == "()" { String::new() } else { format!(" -> {result}") };
@@ -708,10 +727,12 @@ impl Writer<'_, '_> {
         if !self.hostile.get() && self.g.exceptions().any(|exception| matches!(exception, Exception::Lent { until, .. } | Exception::Mapped { until, .. } if *until == place)) {
             let _ = writeln!(text, "        RecordedBytes::unmapped();");
         }
+        // The place by its constant in its API's `names` module (src/emit.rs `text_path`).
+        let named_place = self.text_constant(place);
         if value_names.is_empty() {
-            let _ = writeln!(text, "        record(\"{place}()\".to_string());");
+            let _ = writeln!(text, "        record(called({named_place}));");
         } else {
-            let _ = writeln!(text, "        record(format!(\"{place}({})\", {}));", values.join(", "), value_names.join(", "));
+            let _ = writeln!(text, "        record(format!(\"{{}}({})\", {named_place}, {}));", values.join(", "), value_names.join(", "));
         }
         // The hostile implementation counts the objects present in each list it receives (an element left out, or an object
         // field left out, counts none), so that a fuzz can show objects in lists reach it.
@@ -729,7 +750,7 @@ impl Writer<'_, '_> {
                 if ty.trim().starts_with("&[")
                     && let Some(shown) = self.identity_of(name, ty)
                 {
-                    let _ = writeln!(text, "        record_objects(\"{place}\", &format!(\"{{:?}}\", {shown}));");
+                    let _ = writeln!(text, "        record_objects({named_place}, &format!(\"{{:?}}\", {shown}));");
                     let mut paths = std::mem::take(&mut *self.object_paths.borrow_mut());
                     if paths.is_empty() {
                         paths.push(ELEMENT_PATH.to_string());
@@ -764,10 +785,10 @@ impl Writer<'_, '_> {
                 }
             }
             let values = shown_values.iter().map(|value| format!(", {value}")).collect::<String>();
-            if values.is_empty() {
-                let _ = writeln!(text, "        record_arguments(\"{place}({})\".to_string());", shown.join(", "));
+            if values.is_empty() && shown.is_empty() {
+                let _ = writeln!(text, "        record_arguments(called({named_place}));");
             } else {
-                let _ = writeln!(text, "        record_arguments(format!(\"{place}({})\"{values}));", shown.join(", "));
+                let _ = writeln!(text, "        record_arguments(format!(\"{{}}({})\", {named_place}{values}));", shown.join(", "));
             }
         }
         // The hostile implementation uses every byte lent to it, as the system writes and reads all it is told of.
@@ -810,10 +831,13 @@ impl Writer<'_, '_> {
         let mut fills = String::new();
         if known {
             for (name, ty) in inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")) {
+                // The bytes' salt is the method's next known value, drawn whether or not the bytes are given, so that the
+                // values the method answers after it are the same either way.
+                let salt = format!("{}.draw::<usize>()", super::hostile::KNOWN_SOURCE);
                 if ty.trim_start().starts_with("Option<") {
-                    let _ = writeln!(fills, "        if let Some(bytes) = {name} {{ known_fill(bytes, {}); }}", salt + KNOWN_STEP);
+                    let _ = writeln!(fills, "        let {name}_salt = {salt};\n        if let Some(bytes) = {name} {{ known_fill(bytes, {name}_salt); }}");
                 } else {
-                    let _ = writeln!(fills, "        known_fill({name}, {});", salt + KNOWN_STEP);
+                    let _ = writeln!(fills, "        known_fill({name}, {salt});");
                 }
             }
         }
@@ -1008,6 +1032,7 @@ impl Writer<'_, '_> {
         let hostile = self.hostile.get();
         self.listed_paths.borrow_mut().clear();
         text.push_str(if hostile { super::hostile::HOSTILE_BASE } else { RECORDER_BASE });
+        text.push_str(super::hostile::KNOWN_VALUES);
         let lies = hostile && super::hostile::lies_tested(spec.folder);
         if lies {
             text.push_str(super::hostile::HOSTILE_IDENTITY);
@@ -1208,7 +1233,7 @@ impl Writer<'_, '_> {
                     listed.push(pair.clone());
                 }
             }
-            let rows: String = listed.iter().map(|(place, path)| format!("    (\"{place}\", \"{path}\"),\n")).collect();
+            let rows: String = listed.iter().map(|(place, path)| format!("    ({}, \"{path}\"),\n", self.text_constant(place))).collect();
             let _ = writeln!(
                 text,
                 "/// Each list that can hold objects, taken by a method of this API the calling glue calls through to the implementation\n/// (not refused by its form, not pinned), by its place, with each path an object in it is held at (`ELEMENT`, or a field\n/// of the element from it down, a union's member as `field.Member.`): a fuzz shows objects reach the implementation at\n/// exactly these (`object_paths_reached`).\npub const OBJECT_PATHS: [(&str, &str); {}] = [\n{rows}];\n",
@@ -1220,19 +1245,7 @@ impl Writer<'_, '_> {
 
     /// The exports of API `api` its top-level trait carries, by name.
     pub(super) fn exported(&self, api: usize) -> Vec<&Method> {
-        let spec = self.g.apis[api];
-        let mut listed: Vec<&Method> = self
-            .g
-            .read
-            .functions
-            .iter()
-            .filter(|((namespace, _), _)| spec.namespaces.contains(&namespace.as_str()))
-            .map(|(_, function)| function)
-            .filter(|function| spec.library.is_some_and(|library| function.library.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(library))))
-            .filter(|function| spec.only.is_empty() || spec.only.contains(&function.name.as_str()))
-            .collect();
-        listed.sort_by(|a, b| a.name.cmp(&b.name));
-        listed
+        self.g.exports(api)
     }
 }
 

@@ -79,6 +79,7 @@ enum Module {
     Structures,
     Enumerations,
     Constants,
+    Names,
 }
 
 impl Module {
@@ -87,6 +88,7 @@ impl Module {
             Module::Structures => "structures",
             Module::Enumerations => "enumerations",
             Module::Constants => "constants",
+            Module::Names => "names",
         }
     }
 }
@@ -135,6 +137,8 @@ struct Generator<'a> {
     classified: RefCell<Option<kinds::Classified>>,
     /// Every ask of the other party the emitted functions make, by value (src/trust.rs).
     asked: RefCell<crate::trust::Ledger>,
+    /// The path of the constant of each text of every API's `names` module, by the text, once worked out (`text_path`).
+    text_paths: std::cell::OnceCell<HashMap<String, String>>,
 }
 
 fn alias(api: &Api) -> String {
@@ -342,6 +346,7 @@ impl<'a> Generator<'a> {
             all_methods,
             classified: RefCell::new(None),
             asked: RefCell::new(crate::trust::Ledger::default()),
+            text_paths: std::cell::OnceCell::new(),
         };
         generator.find_kinds();
         generator
@@ -1800,6 +1805,86 @@ fn guid_text(guid: metadata::Guid, path: &str) -> String {
 }
 
 /// Adds the `use` lines a file's text needs for the other crates of the set it names.
+impl Generator<'_> {
+    /// The exports of API `api` its top-level trait carries, by name.
+    fn exports(&self, api: usize) -> Vec<&Method> {
+        let spec = self.apis[api];
+        let mut listed: Vec<&Method> = self
+            .read
+            .functions
+            .iter()
+            .filter(|((namespace, _), _)| spec.namespaces.contains(&namespace.as_str()))
+            .map(|(_, function)| function)
+            .filter(|function| spec.library.is_some_and(|library| function.library.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(library))))
+            .filter(|function| spec.only.is_empty() || spec.only.contains(&function.name.as_str()))
+            .collect();
+        listed.sort_by(|a, b| a.name.cmp(&b.name));
+        listed
+    }
+
+    /// The texts of API `api`'s methods (`Interface::Method`), exports and object kinds (`alias::Kind`), each by its
+    /// constant (src/names.rs `text_name`, `kind_name`), in the order of their constants.
+    fn names(&self, api: usize) -> BTreeMap<String, (String, &'static str)> {
+        let mut texts: Vec<(String, &'static str)> = Vec::new();
+        for (interface_key, _) in self.interface_api.iter().filter(|(_, a)| **a == api) {
+            // Every method as the metadata has it, before a slice: a C table keeps every entry.
+            for method in self.all_methods.get(interface_key).unwrap_or(&self.read.interfaces[interface_key].methods) {
+                texts.push((format!("{}::{}", interface_key.1, method.name), "method"));
+            }
+        }
+        for function in self.exports(api) {
+            texts.push((function.name.clone(), "export"));
+        }
+        let mut named = BTreeMap::new();
+        for (text, what) in texts {
+            named.insert(names::text_name(&text), (text, what));
+        }
+        for kind in self.kinds.iter().filter(|kind| kind.api == api) {
+            named.insert(names::kind_name(&kind.name), (format!("{}::{}", alias(self.apis[api]), kind.name), "object kind"));
+        }
+        named
+    }
+
+    /// The `names` module of API `api`: one constant per text of `names`; an error where two texts would share a
+    /// constant.
+    fn names_text(&self, api: usize) -> Result<String, String> {
+        let named = self.names(api);
+        let mut seen: HashMap<&str, &str> = HashMap::new();
+        let mut text = String::new();
+        for (name, (value, what)) in &named {
+            if let Some(other) = seen.insert(value.as_str(), name.as_str()) {
+                return Err(format!("{}: the text {value} has two constants, {other} and {name}", self.apis[api].folder));
+            }
+            let _ = writeln!(text, "/// The {what} `{value}` by its name, as every log and answer of the set writes it.\npub const {name}: &str = \"{value}\";\n");
+        }
+        let expected: usize = self.interface_api.iter().filter(|(_, a)| **a == api).map(|(k, _)| self.all_methods.get(k).unwrap_or(&self.read.interfaces[k].methods).len()).sum::<usize>()
+            + self.exports(api).len()
+            + self.kinds.iter().filter(|kind| kind.api == api).count();
+        if named.len() != expected {
+            return Err(format!("{}: {} texts share a constant with another", self.apis[api].folder, expected - named.len()));
+        }
+        Ok(text)
+    }
+
+    /// The path, from a file of the set, of the constant holding `text`: a method's (`Interface::Method`), an export's or
+    /// a kind's (`alias::Kind`) of any API of the set (`names`); none for any other text.
+    pub(crate) fn text_path(&self, text: &str) -> Option<String> {
+        self.text_paths
+            .get_or_init(|| {
+                (0..self.apis.len())
+                    .flat_map(|api| self.names(api).into_iter().map(move |(name, (text, _))| (text, format!("{}::names::{name}", alias(self.apis[api])))))
+                    .collect()
+            })
+            .get(text)
+            .cloned()
+    }
+
+    /// The path, from a file of the set, of the constant holding the text of kind `kind` (`alias::Kind`).
+    pub(crate) fn kind_path(&self, kind: usize) -> String {
+        format!("{}::names::{}", alias(self.apis[self.kinds[kind].api]), names::kind_name(&self.kinds[kind].name))
+    }
+}
+
 fn with_imports(apis: &[&Api], own: usize, header: &str, body: &str) -> String {
     let mut text = String::new();
     let _ = writeln!(text, "//! {HEADER}");
@@ -1937,7 +2022,8 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
         std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         let mut interface = String::new();
         let mut modules = Vec::new();
-        for (module, body) in [(Module::Constants, &constants[api]), (Module::Enumerations, &enumerations[api]), (Module::Structures, &structures[api])] {
+        let names = generator.names_text(api)?;
+        for (module, body) in [(Module::Constants, &constants[api]), (Module::Enumerations, &enumerations[api]), (Module::Structures, &structures[api]), (Module::Names, &names)] {
             if !body.is_empty() {
                 modules.push(module.file());
                 let text = with_imports(apis, api, "", body);

@@ -18,6 +18,7 @@ use wcontainers_direct3d_11::{ClassInstance as _, ClassLinkage as _, Device as _
 use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDirect3D11, served};
 use wcontainers_direct3d_11_recorder::{self as recorder, RecordedDeviceContextState, RecordedRasterizerState, Recorder};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
+use wcontainers_direct3d_11::names::{ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE, ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1, ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2, ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3, ID3D11_DEVICE_CHILD_GET_DEVICE, ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE, ID3D11_DEVICE_CONTEXT_IA_GET_INPUT_LAYOUT, ID3D11_DEVICE_CONTEXT_RS_GET_STATE, ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT};
 
 /// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
 /// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
@@ -56,7 +57,7 @@ fn every_swap_of_the_context_state_reaches_the_implementation() {
     let (device, context) = device();
     let state = || device.create_device_context_state(0, &[LEVEL_11_0], SDK_VERSION, &IID_DEVICE).expect("a context state").1.expect("a state made");
     let (one, two) = (state(), state());
-    let swaps = reached("ID3D11DeviceContext1::SwapDeviceContextState", || {
+    let swaps = reached(ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE, || {
         // Each swap hands back the state it swapped out: every one is the implementation's answer to that swap.
         let answers = [context.swap_device_context_state(&one), context.swap_device_context_state(&two), context.swap_device_context_state(&one)];
         assert_eq!(answers.iter().filter(|answer| answer.is_some()).count(), 3, "every swap hands back a state");
@@ -70,7 +71,7 @@ fn every_get_of_the_rasterizer_state_reaches_the_implementation() {
     let desc = |cull: i32| RasterizerDesc { fill_mode: FillMode(3), cull_mode: CullMode(cull), front_counter_clockwise: false, depth_bias: 0, depth_bias_clamp: 0.0, slope_scaled_depth_bias: 0.0, depth_clip_enable: true, scissor_enable: false, multisample_enable: false, antialiased_line_enable: false };
     let one = device.create_rasterizer_state(&desc(1)).expect("state one");
     let two = device.create_rasterizer_state(&desc(3)).expect("state two");
-    let gets = reached("ID3D11DeviceContext::RSGetState", || {
+    let gets = reached(ID3D11_DEVICE_CONTEXT_RS_GET_STATE, || {
         // The state bound changes between the gets: each must be asked of the implementation.
         context.rs_set_state(Some(&one));
         let first = context.rs_get_state();
@@ -86,7 +87,7 @@ fn every_get_of_the_rasterizer_state_reaches_the_implementation() {
 #[test]
 fn every_get_of_the_input_layout_reaches_the_implementation() {
     let (_device, context) = device();
-    let gets = reached("ID3D11DeviceContext::IAGetInputLayout", || {
+    let gets = reached(ID3D11_DEVICE_CONTEXT_IA_GET_INPUT_LAYOUT, || {
         for _ in 0..3 {
             assert!(context.ia_get_input_layout().is_some(), "the implementation answered a layout");
         }
@@ -102,7 +103,7 @@ fn the_device_that_made_an_object_is_answered_without_asking_the_implementation(
     let state = device
         .create_rasterizer_state(&RasterizerDesc { fill_mode: FillMode(3), cull_mode: CullMode(1), front_counter_clockwise: false, depth_bias: 0, depth_bias_clamp: 0.0, slope_scaled_depth_bias: 0.0, depth_clip_enable: true, scissor_enable: false, multisample_enable: false, antialiased_line_enable: false })
         .expect("a state");
-    let gets = reached("ID3D11DeviceChild::GetDevice", || {
+    let gets = reached(ID3D11_DEVICE_CHILD_GET_DEVICE, || {
         for _ in 0..3 {
             assert!(state.get_device() == Some(device.clone()), "the device that made the state");
         }
@@ -116,7 +117,7 @@ fn the_class_linkage_that_made_an_instance_is_answered_without_asking_the_implem
     let (device, _context) = device();
     let linkage = device.create_class_linkage().expect("a class linkage");
     let instance = linkage.create_class_instance(c"Light", 0, 0, 0, 0).expect("a class instance");
-    let gets = reached("ID3D11ClassInstance::GetClassLinkage", || {
+    let gets = reached(ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE, || {
         for _ in 0..3 {
             assert!(instance.get_class_linkage() == Some(linkage.clone()), "the class linkage that made the instance");
         }
@@ -130,10 +131,10 @@ fn the_class_linkage_that_made_an_instance_is_answered_without_asking_the_implem
 fn every_get_immediate_context_answers_the_devices_context_without_asking_the_implementation() {
     let (device, context) = device();
     for (place, get) in [
-        ("ID3D11Device::GetImmediateContext", (|device: &SystemDevice<SystemDirect3D11>| device.get_immediate_context()) as fn(&SystemDevice<SystemDirect3D11>) -> Option<SystemDeviceContext<SystemDirect3D11>>),
-        ("ID3D11Device1::GetImmediateContext1", |device| device.get_immediate_context1()),
-        ("ID3D11Device2::GetImmediateContext2", |device| device.get_immediate_context2()),
-        ("ID3D11Device3::GetImmediateContext3", |device| device.get_immediate_context3()),
+        (ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT, (|device: &SystemDevice<SystemDirect3D11>| device.get_immediate_context()) as fn(&SystemDevice<SystemDirect3D11>) -> Option<SystemDeviceContext<SystemDirect3D11>>),
+        (ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1, |device| device.get_immediate_context1()),
+        (ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2, |device| device.get_immediate_context2()),
+        (ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3, |device| device.get_immediate_context3()),
     ] {
         let gets = reached(place, || {
             for _ in 0..3 {

@@ -6,6 +6,7 @@ use wcontainers_component_object_model::structures::HResult;
 
 pub mod constants;
 pub mod enumerations;
+pub mod names;
 pub mod structures;
 
 /// The part of Direct3D that versions 10, 11 and 12 share, from d3dcommon.h.

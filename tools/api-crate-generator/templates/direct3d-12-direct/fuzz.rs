@@ -9,6 +9,7 @@
 use wcontainers_direct3d_12_hostile::{
     OBJECT_PATHS, Objects, Rng, fuzz, live, make_all, object_paths_reached, objects_reached, objects_reached_at, reached,
 };
+use wcontainers_direct3d_12::names::{ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS, ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW, ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS, ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS, ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE, ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS};
 
 /// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
 /// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
@@ -23,38 +24,38 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 
 /// The methods that take descriptors (src/api.rs `DescriptorOf`), which the fuzz must reach with a descriptor both glues pass.
 const TAKING_DESCRIPTORS: [&str; 5] = [
-    "ID3D12Device::CreateShaderResourceView",
-    "ID3D12Device::CreateRenderTargetView",
-    "ID3D12GraphicsCommandList::ClearRenderTargetView",
-    "ID3D12GraphicsCommandList::OMSetRenderTargets",
-    "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable",
+    ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+    ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+    ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+    ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+    ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE,
 ];
 
 /// The methods that take GPU addresses (src/api.rs `AddressOf`), which the fuzz must reach with addresses both glues pass.
 const TAKING_ADDRESSES: [&str; 6] = [
-    "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView",
-    "ID3D12GraphicsCommandList::SetComputeRootConstantBufferView",
-    "ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView",
-    "ID3D12GraphicsCommandList::IASetVertexBuffers",
-    "ID3D12GraphicsCommandList::IASetIndexBuffer",
-    "ID3D12GraphicsCommandList::SOSetTargets",
+    ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
+    ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW,
+    ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
+    ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+    ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+    ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
 ];
 
 /// The methods that take a description pointing at memory of its own or holding an object (src/glue.rs `Indirect`), which
 /// the fuzz must reach with a description both glues pass.
 const TAKING_DESCRIPTIONS: [&str; 3] = [
-    "ID3D12Device::CreateGraphicsPipelineState",
-    "ID3D12Device::CreateComputePipelineState",
-    "ID3D12GraphicsCommandList::CopyTextureRegion",
+    ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+    ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+    ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
 ];
 
 /// The methods that take a list of objects, or of descriptions holding objects (src/api.rs `Selected`), which the fuzz must
 /// reach with objects in them both glues pass: the calling glue's path for each object, not only for an empty list or a
 /// list whose every object is left out.
 const TAKING_OBJECT_LISTS: [&str; 3] = [
-    "ID3D12CommandQueue::ExecuteCommandLists",
-    "ID3D12GraphicsCommandList::ResourceBarrier",
-    "ID3D12GraphicsCommandList::SetDescriptorHeaps",
+    ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+    ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+    ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
 ];
 
 fn number(name: &str, default: u64) -> u64 {

@@ -50,6 +50,7 @@ use wcontainers_directx_graphics_infrastructure_interface::constants::{
     DXGI_ERROR_SDK_COMPONENT_MISSING, DXGI_ERROR_UNSUPPORTED,
 };
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+use wcontainers_direct3d_11::names::{BUFFER_KIND, D3D11_CREATE_DEVICE, DEPTH_STENCIL_VIEW_KIND, DEVICE_CONTEXT_KIND, DEVICE_KIND, ID3D11_BUFFER_GET_DESC, ID3D11_DEPTH_STENCIL_VIEW_GET_DESC, ID3D11_DEVICE_CHILD_GET_DEVICE, ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE, ID3D11_DEVICE_CONTEXT4_SIGNAL, ID3D11_DEVICE_CONTEXT4_WAIT, ID3D11_DEVICE_CONTEXT_BEGIN, ID3D11_DEVICE_CONTEXT_CLEAR_DEPTH_STENCIL_VIEW, ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW, ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_FLOAT, ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_UINT, ID3D11_DEVICE_CONTEXT_COPY_RESOURCE, ID3D11_DEVICE_CONTEXT_COPY_STRUCTURE_COUNT, ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION, ID3D11_DEVICE_CONTEXT_END, ID3D11_DEVICE_CONTEXT_EXECUTE_COMMAND_LIST, ID3D11_DEVICE_CONTEXT_GENERATE_MIPS, ID3D11_DEVICE_CONTEXT_GET_DATA, ID3D11_DEVICE_CONTEXT_MAP, ID3D11_DEVICE_CONTEXT_OM_GET_BLEND_STATE, ID3D11_DEVICE_CONTEXT_RS_GET_VIEWPORTS, ID3D11_DEVICE_CONTEXT_UNMAP, ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE, ID3D11_DEVICE_CREATE_BUFFER, ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW, ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW, ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW, ID3D11_DEVICE_CREATE_TEXTURE_1D, ID3D11_DEVICE_CREATE_TEXTURE_2D, ID3D11_DEVICE_CREATE_TEXTURE_3D, ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW, ID3D11_DEVICE_GET_CREATION_FLAGS, ID3D11_DEVICE_GET_FEATURE_LEVEL, ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT, ID3D11_RENDER_TARGET_VIEW_GET_DESC, ID3D11_RESOURCE_GET_TYPE, ID3D11_SHADER_RESOURCE_VIEW_GET_DESC, ID3D11_TEXTURE_1D_GET_DESC, ID3D11_TEXTURE_2D1_GET_DESC1, ID3D11_TEXTURE_2D_GET_DESC, ID3D11_TEXTURE_3D1_GET_DESC1, ID3D11_TEXTURE_3D_GET_DESC, ID3D11_UNORDERED_ACCESS_VIEW_GET_DESC, ID3D11_VIEW_GET_RESOURCE, RENDER_TARGET_VIEW_KIND, TEXTURE_1D_KIND, TEXTURE_2D_KIND, TEXTURE_3D_KIND};
 
 type Api = Served<Translated<Recorder>>;
 type Made = (ServedDevice<Translated<Recorder>>, FeatureLevel, ServedDeviceContext<Translated<Recorder>>);
@@ -287,40 +288,40 @@ fn mapped_bytes_read_and_write_only_inside_their_length() {
 
 /// The methods this front serves; every other answers as a method left out of the served form answers.
 const SERVED: [&str; 34] = [
-    "D3D11CreateDevice",
-    "ID3D11Device::CreateShaderResourceView",
-    "ID3D11ShaderResourceView::GetDesc",
-    "ID3D11Device::CreateUnorderedAccessView",
-    "ID3D11UnorderedAccessView::GetDesc",
-    "ID3D11DeviceContext::ClearUnorderedAccessViewUint",
-    "ID3D11DeviceContext::ClearUnorderedAccessViewFloat",
-    "ID3D11Device::CreateDepthStencilView",
-    "ID3D11DepthStencilView::GetDesc",
-    "ID3D11DeviceContext::ClearDepthStencilView",
-    "ID3D11Device::CreateRenderTargetView",
-    "ID3D11RenderTargetView::GetDesc",
-    "ID3D11View::GetResource",
-    "ID3D11DeviceContext::ClearRenderTargetView",
-    "ID3D11Device::CreateBuffer",
-    "ID3D11Device::CreateTexture1D",
-    "ID3D11Device::CreateTexture2D",
-    "ID3D11Device::CreateTexture3D",
-    "ID3D11Texture1D::GetDesc",
-    "ID3D11Texture2D::GetDesc",
-    "ID3D11Texture2D1::GetDesc1",
-    "ID3D11Texture3D::GetDesc",
-    "ID3D11Texture3D1::GetDesc1",
-    "ID3D11Device::GetFeatureLevel",
-    "ID3D11Device::GetCreationFlags",
-    "ID3D11Device::GetImmediateContext",
-    "ID3D11DeviceChild::GetDevice",
-    "ID3D11DeviceContext::Map",
-    "ID3D11DeviceContext::Unmap",
-    "ID3D11DeviceContext::UpdateSubresource",
-    "ID3D11DeviceContext::CopyResource",
-    "ID3D11DeviceContext::CopySubresourceRegion",
-    "ID3D11Buffer::GetDesc",
-    "ID3D11Resource::GetType",
+    D3D11_CREATE_DEVICE,
+    ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+    ID3D11_SHADER_RESOURCE_VIEW_GET_DESC,
+    ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
+    ID3D11_UNORDERED_ACCESS_VIEW_GET_DESC,
+    ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_UINT,
+    ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_FLOAT,
+    ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
+    ID3D11_DEPTH_STENCIL_VIEW_GET_DESC,
+    ID3D11_DEVICE_CONTEXT_CLEAR_DEPTH_STENCIL_VIEW,
+    ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
+    ID3D11_RENDER_TARGET_VIEW_GET_DESC,
+    ID3D11_VIEW_GET_RESOURCE,
+    ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW,
+    ID3D11_DEVICE_CREATE_BUFFER,
+    ID3D11_DEVICE_CREATE_TEXTURE_1D,
+    ID3D11_DEVICE_CREATE_TEXTURE_2D,
+    ID3D11_DEVICE_CREATE_TEXTURE_3D,
+    ID3D11_TEXTURE_1D_GET_DESC,
+    ID3D11_TEXTURE_2D_GET_DESC,
+    ID3D11_TEXTURE_2D1_GET_DESC1,
+    ID3D11_TEXTURE_3D_GET_DESC,
+    ID3D11_TEXTURE_3D1_GET_DESC1,
+    ID3D11_DEVICE_GET_FEATURE_LEVEL,
+    ID3D11_DEVICE_GET_CREATION_FLAGS,
+    ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+    ID3D11_DEVICE_CHILD_GET_DEVICE,
+    ID3D11_DEVICE_CONTEXT_MAP,
+    ID3D11_DEVICE_CONTEXT_UNMAP,
+    ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
+    ID3D11_DEVICE_CONTEXT_COPY_RESOURCE,
+    ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
+    ID3D11_BUFFER_GET_DESC,
+    ID3D11_RESOURCE_GET_TYPE,
 ];
 
 /// The methods of the kinds this front makes that the suite cannot call on it, sorted.
@@ -330,24 +331,24 @@ const SERVED: [&str; 34] = [
 /// render target or depth stencil view (two clears, CopyStructureCount, GenerateMips: the suite's own descriptions of
 /// shader resource and unordered access views name no view this front makes) or a command list (ExecuteCommandList).
 const UNCALLABLE: [&str; 11] = [
-    "ID3D11DeviceContext1::SwapDeviceContextState on DeviceContext",
-    "ID3D11DeviceContext4::Signal on DeviceContext",
-    "ID3D11DeviceContext4::Wait on DeviceContext",
-    "ID3D11DeviceContext::Begin on DeviceContext",
-    "ID3D11DeviceContext::ClearUnorderedAccessViewFloat on DeviceContext",
-    "ID3D11DeviceContext::ClearUnorderedAccessViewUint on DeviceContext",
-    "ID3D11DeviceContext::CopyStructureCount on DeviceContext",
-    "ID3D11DeviceContext::End on DeviceContext",
-    "ID3D11DeviceContext::ExecuteCommandList on DeviceContext",
-    "ID3D11DeviceContext::GenerateMips on DeviceContext",
-    "ID3D11DeviceContext::GetData on DeviceContext",
+    ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE,
+    ID3D11_DEVICE_CONTEXT4_SIGNAL,
+    ID3D11_DEVICE_CONTEXT4_WAIT,
+    ID3D11_DEVICE_CONTEXT_BEGIN,
+    ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_FLOAT,
+    ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_UINT,
+    ID3D11_DEVICE_CONTEXT_COPY_STRUCTURE_COUNT,
+    ID3D11_DEVICE_CONTEXT_END,
+    ID3D11_DEVICE_CONTEXT_EXECUTE_COMMAND_LIST,
+    ID3D11_DEVICE_CONTEXT_GENERATE_MIPS,
+    ID3D11_DEVICE_CONTEXT_GET_DATA,
 ];
 
 /// The arrays of a length the API fixes among the answers of methods not served, by method.
 ///
 /// An answer holding one holds its elements, each of which must hold nothing; `OMGetBlendState`'s BlendFactor is a
 /// FLOAT[4].
-const FIXED_ARRAYS: [(&str, usize); 1] = [("ID3D11DeviceContext::OMGetBlendState", 4)];
+const FIXED_ARRAYS: [(&str, usize); 1] = [(ID3D11_DEVICE_CONTEXT_OM_GET_BLEND_STATE, 4)];
 
 /// Whether the answer of `method` holds nothing, as the served crate documents a refusal (its first lines).
 ///
@@ -385,9 +386,9 @@ fn a_refusal_holds_nothing_and_any_value_is_seen() {
     // The documented refusals, as the suite writes them, hold nothing; one element, a count of 1, a flag set, an object
     // or a success each hold something.
     for refusal in ["nothing", "[]", "0", "0.0", "false", "None", "([], [], [])", "(None, [])", "(None, Format(0), 0)", "CounterInfo { last_device_dependent_counter: CounterKind(0), num_simultaneous_counters: 0, num_detectable_parallel_units: 0 }"] {
-        assert!(holds_nothing("ID3D11DeviceContext::RSGetViewports", refusal), "{refusal}");
+        assert!(holds_nothing(ID3D11_DEVICE_CONTEXT_RS_GET_VIEWPORTS, refusal), "{refusal}");
     }
-    assert!(holds_nothing("ID3D11DeviceContext::OMGetBlendState", "(None, [0.0, 0.0, 0.0, 0.0], 0)"));
+    assert!(holds_nothing(ID3D11_DEVICE_CONTEXT_OM_GET_BLEND_STATE, "(None, [0.0, 0.0, 0.0, 0.0], 0)"));
     for value in [
         "[Viewport { top_left_x: 0.0, top_left_y: 0.0, width: 0.0, height: 0.0, min_depth: 0.0, max_depth: 0.0 }]",
         "[Rect { left: 0, top: 0, right: 0, bottom: 0 }]",
@@ -413,9 +414,9 @@ fn a_refusal_holds_nothing_and_any_value_is_seen() {
         "(None, [0.0, 0.0, 0.0, 0.0], -0)",
         "CounterInfo { last_device_dependent_counter: CounterKind(0), num_simultaneous_counters: inf, num_detectable_parallel_units: 0 }",
     ] {
-        assert!(!holds_nothing("ID3D11DeviceContext::OMGetBlendState", value), "{value}");
+        assert!(!holds_nothing(ID3D11_DEVICE_CONTEXT_OM_GET_BLEND_STATE, value), "{value}");
     }
-    assert!(!holds_nothing("ID3D11DeviceContext::RSGetViewports", "[0.0, 0.0, 0.0, 0.0]"));
+    assert!(!holds_nothing(ID3D11_DEVICE_CONTEXT_RS_GET_VIEWPORTS, "[0.0, 0.0, 0.0, 0.0]"));
 }
 
 #[test]
@@ -423,9 +424,9 @@ fn every_method_not_served_refuses_on_every_kind_made() {
     // The suite writes an HRESULT in hexadecimal where the answer holds an object, as its Debug form where not.
     let refused = [format!("Err({:#x})", E_NOTIMPL.0.cast_unsigned()), format!("Err({E_NOTIMPL:?})")];
     let answers = wcontainers_direct3d_11_conformance::every_answer_of(api());
-    // The kinds this front makes; every method of each is called but one that takes an object of a kind no front of
+    // The kinds this front makes (each by its text in the API's `names` module); every method of each is called but one that takes an object of a kind no front of
     // ours makes (its type has no value, so no program can call it either), and none panics.
-    let made = ["Device", "DeviceContext", "Buffer", "Texture1D", "Texture2D", "Texture3D", "RenderTargetView", "DepthStencilView"];
+    let made = [DEVICE_KIND, DEVICE_CONTEXT_KIND, BUFFER_KIND, TEXTURE_1D_KIND, TEXTURE_2D_KIND, TEXTURE_3D_KIND, RENDER_TARGET_VIEW_KIND, DEPTH_STENCIL_VIEW_KIND];
     let mut asked = [0_usize; 8];
     let mut uncallable = Vec::new();
     for line in &answers {
@@ -451,7 +452,8 @@ fn every_method_not_served_refuses_on_every_kind_made() {
     println!("METHODS CALLED on the device, its context, a buffer, a texture of each dimension and a render target view and a depth stencil view {asked:?}: {}", asked.iter().sum::<usize>());
     println!("METHODS NOT CALLABLE on them, an argument's kind never made: {} {uncallable:?}", uncallable.len());
     uncallable.sort_unstable();
-    assert_eq!(uncallable, UNCALLABLE);
+    let wanted: Vec<String> = UNCALLABLE.iter().map(|method| format!("{method} on {DEVICE_CONTEXT_KIND}")).collect();
+    assert_eq!(uncallable, wanted);
     assert!(asked.iter().all(|count| *count > 0), "{asked:?}");
     // The suite's own D3D11CreateDevice made the device: it answered.
     assert!(answers.iter().any(|line| line.starts_with("D3D11CreateDevice -> Ok(")), "{answers:?}");

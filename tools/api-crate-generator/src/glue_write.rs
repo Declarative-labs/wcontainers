@@ -1812,7 +1812,9 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             let _ = writeln!(exports_fn, "    #[expect(unsafe_code, reason = \"our own serving glue's exports, which take what the metadata gives\")]");
             let _ = writeln!(exports_fn, "    // SAFETY: each entry of `library` is this crate's serving export of that name, written from the same metadata.");
             let _ = writeln!(exports_fn, "    unsafe {{ crate::System{top_name}::new(library) }}\n}}\n");
-            modules_tests = Some(modules_test(top_name, &package(spec).replace('-', "_"), &system_entries, &absent));
+            // Each export by its constant in its API's `names` module, as the test's crate names that crate.
+            let named = |c_name: &str| g.text_path(c_name).map_or_else(|| format!("\"{c_name}\""), |path| format!("wcontainers_{path}"));
+            modules_tests = Some(modules_test(top_name, &package(spec).replace('-', "_"), &system_entries, &absent, &named));
             if let Some(dll) = spec.library {
                 exports_fn.push_str(&system_library(top_name, dll, &system_entries));
             }
@@ -2274,7 +2276,7 @@ fn may_be_absent(part: &Part) -> bool {
 /// for a value): each answer is the first module's.
 /// The test of `exports`'s promise, the whole of a test binary of the direct crate `crate_name`: no other test of the
 /// binary serves a module of the type before it does.
-fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], absent: &[Vec<bool>]) -> String {
+fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], absent: &[Vec<bool>], named: &dyn Fn(&str) -> String) -> String {
     let mut text = String::new();
     let _ = writeln!(text, "//! `exports`: \"A module of a type already served is not replaced\". The modules served are one table for the whole\n//! program, so this test is a binary of its own: no other test serves a module of the type before it does.\n");
     let _ = writeln!(text, "#[cfg(test)]\nmod modules_tests {{\n    use wcontainers_component_object_model::structures::HResult;\n    use wcontainers_component_object_model_direct::Raw;\n    use {crate_name}_direct::{{Library, System{top_name}, exports}};\n");
@@ -2326,7 +2328,7 @@ fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], abse
         let _ = writeln!(text, "                // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours");
         let _ = writeln!(text, "                // that outlives the call.");
         let _ = writeln!(text, "                let answer = unsafe {{ (library.{field})({}) }};", arguments.join(", "));
-        let _ = writeln!(text, "                answers.push((\"{c_name}\", answer));\n                wanted.push((\"{c_name}\", FIRST.0));\n            }}");
+        let _ = writeln!(text, "                answers.push(({}, answer));\n                wanted.push(({}, FIRST.0));\n            }}", named(c_name), named(c_name));
     }
     let _ = writeln!(text, "        }}\n        assert_eq!(answers, wanted, \"every export reaches the first module served\");\n    }}\n}}\n");
     text

@@ -342,6 +342,51 @@ impl Answers {
     }
 }
 
+/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
+/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
+/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+#[allow(dead_code, reason = "a file of no known value draws none")]
+struct KnownValues(u8);
+
+#[allow(dead_code, reason = "a file of no known value draws none")]
+impl KnownValues {
+    /// A source at its seed: its first value is 1.
+    fn new() -> KnownValues {
+        KnownValues(u8::MIN)
+    }
+
+    /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
+    fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
+        self.0 = self.0 % i8::MAX.unsigned_abs() + 1;
+        T::try_from(self.0).unwrap_or_default()
+    }
+
+    /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
+    fn draw_half<T: From<f32>>(&mut self) -> T {
+        let whole = f32::from(self.draw::<u8>());
+        T::from((whole * 2.0 + 1.0) / 2.0)
+    }
+}
+
+#[cfg(test)]
+mod known_values_tests {
+    use super::KnownValues;
+
+    /// A source's values are 1, 2 and on to `i8::MAX`, then 1 again, each as the type asked, as `KnownValues` says.
+    #[test]
+    fn a_source_counts_from_one_to_the_largest_i8_then_from_one_again() {
+        let mut drawn = KnownValues::new();
+        let first: Vec<u8> = (0..i8::MAX).map(|_| drawn.draw::<u8>()).collect();
+        assert_eq!(first, (1..=127).collect::<Vec<u8>>());
+        assert_eq!(drawn.draw::<i8>(), 1);
+        assert_eq!(drawn.draw::<u64>(), 2);
+        assert_eq!(drawn.draw_half::<f32>(), 3.5);
+        assert_eq!(drawn.draw_half::<f64>(), 4.5);
+        let mut again = KnownValues::new();
+        assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
+    }
+}
+
 /// One object of each kind the suite made, by kind (`k`), and a second of each kind a creation makes (`s`), so that a
 /// glue passing one object of a kind for another is seen.
 struct Objects<A: direct3d_common::Direct3DCommon> {
@@ -389,8 +434,13 @@ fn make_all<A: direct3d_common::Direct3DCommon>(o: &mut Objects<A>) -> usize {
 /// method both glues carry to the implementation answered.
 fn drive<A: direct3d_common::Direct3DCommon>(o: &Objects<A>, answers: &Answers) -> Driven {
     let mut driven = Driven::default();
-    // ID3DBlob::GetBufferPointer on Blob
+    // ID3DBlob::GetBufferPointer on direct3d_common::Blob
     {
+        let call_label = format!(
+            "{} on {}",
+            direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER,
+            direct3d_common::names::BLOB_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
@@ -399,21 +449,19 @@ fn drive<A: direct3d_common::Direct3DCommon>(o: &Objects<A>, answers: &Answers) 
             };
             answered({
                 let answer = direct3d_common::Blob::get_buffer_pointer(this);
-                answers.every(format!(
-                    "ID3DBlob::GetBufferPointer on Blob -> {}",
-                    format!("{:?}", &answer)
-                ));
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
         });
-        answers.every_not_called_since(
-            every,
-            "ID3DBlob::GetBufferPointer on Blob",
-            driven.panicked > panics,
-        );
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // ID3DBlob::GetBufferSize on Blob
+    // ID3DBlob::GetBufferSize on direct3d_common::Blob
     {
+        let call_label = format!(
+            "{} on {}",
+            direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
+            direct3d_common::names::BLOB_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
@@ -425,60 +473,65 @@ fn drive<A: direct3d_common::Direct3DCommon>(o: &Objects<A>, answers: &Answers) 
             answered({
                 let answer = {
                     let answer = direct3d_common::Blob::get_buffer_size(this);
-                    answers.every(format!(
-                        "ID3DBlob::GetBufferSize on Blob -> {}",
-                        format!("{:?}", &answer)
-                    ));
+                    answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
                 answers.push(format!(
-                    "ID3DBlob::GetBufferSize -> {}",
+                    "{} -> {}",
+                    direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
                     format!("{:?}", &answer)
                 ));
                 answer
             })
         });
-        answers.not_called_since(noted, "ID3DBlob::GetBufferSize on Blob");
-        answers.every_not_called_since(
-            every,
-            "ID3DBlob::GetBufferSize on Blob",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // ID3DDestructionNotifier::RegisterDestructionCallback on DestructionNotifier
+    // ID3DDestructionNotifier::RegisterDestructionCallback on direct3d_common::DestructionNotifier
     {
+        let call_label = format!(
+            "{} on {}",
+            direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
+            direct3d_common::names::DESTRUCTION_NOTIFIER_KIND
+        );
         let every = answers.every_len();
         let panics = driven.panicked;
         driven.attempt(|| {
-        let Some(this) = o.k1.as_ref() else { return false; };
-        let mut lying = bytes();
-        failure_is_negative({ let answer = direct3d_common::DestructionNotifier::register_destruction_callback(this, 97_usize, &mut lying); answers.every(format!("ID3DDestructionNotifier::RegisterDestructionCallback on DestructionNotifier -> {}", format!("{:?}", &answer))); answer })
-    });
-        answers.every_not_called_since(
-            every,
-            "ID3DDestructionNotifier::RegisterDestructionCallback on DestructionNotifier",
-            driven.panicked > panics,
-        );
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k1.as_ref() else {
+                return false;
+            };
+            let mut lying = bytes();
+            failure_is_negative({
+                let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
+                    this,
+                    drawn.draw::<usize>(),
+                    &mut lying,
+                );
+                answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
+                answer
+            })
+        });
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
-    // ID3DDestructionNotifier::UnregisterDestructionCallback on DestructionNotifier
+    // ID3DDestructionNotifier::UnregisterDestructionCallback on direct3d_common::DestructionNotifier
     {
+        let call_label = format!(
+            "{} on {}",
+            direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+            direct3d_common::names::DESTRUCTION_NOTIFIER_KIND
+        );
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
         answers.start();
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k1.as_ref() else { return false; };
-        failure_is_negative({ let answer = { let answer = direct3d_common::DestructionNotifier::unregister_destruction_callback(this, 35_u32); answers.every(format!("ID3DDestructionNotifier::UnregisterDestructionCallback on DestructionNotifier -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("ID3DDestructionNotifier::UnregisterDestructionCallback -> {}", format!("{:?}", &answer))); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_common::DestructionNotifier::unregister_destruction_callback(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK, format!("{:?}", &answer))); answer })
     });
-        answers.not_called_since(
-            noted,
-            "ID3DDestructionNotifier::UnregisterDestructionCallback on DestructionNotifier",
-        );
-        answers.every_not_called_since(
-            every,
-            "ID3DDestructionNotifier::UnregisterDestructionCallback on DestructionNotifier",
-            driven.panicked > panics,
-        );
+        answers.not_called_since(noted, &call_label);
+        answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
     driven
 }
@@ -495,14 +548,19 @@ fn drive_limits<A: direct3d_common::Direct3DCommon>(
     Driven::default()
 }
 
-/// The limit drive's calls, in its order: the label each notes what the implementation received under, the method, and
+/// The limit drive's calls, in its order: the method and what is limited (its label is the two, `limit_label`), and
 /// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation
 /// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).
 const LIMITS: [(&str, &str, Option<&str>, bool); 0] = [];
 
-/// The counts a glue limits that the limit drive does not reach, each with why (the C caller's limit sweep reaches the
-/// serving glue's).
-pub const LIMITS_NOT_DRIVEN: [&str; 0] = [];
+/// The label a call of the limit drive notes what the implementation received under: its method, then what is limited.
+fn limit_label(place: &str, what: &str) -> String {
+    format!("{place} {what}")
+}
+
+/// The counts a glue limits that the limit drive does not reach: each by its method, then what is limited and why (the C
+/// caller's limit sweep reaches the serving glue's).
+pub const LIMITS_NOT_DRIVEN: [(&str, &str); 0] = [];
 
 /// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call
 /// answered and what the implementation received, in the order called.
@@ -545,9 +603,9 @@ pub fn every_limit_holds_through_both_glues<
             .split(": the implementation received ")
             .next()
             .unwrap_or_default();
-        let differs_by_design = LIMITS
-            .iter()
-            .any(|(limit, place, _, _)| *limit == label && refused.contains(place));
+        let differs_by_design = LIMITS.iter().any(|(place, what, _, _)| {
+            limit_label(place, what) == label && refused.contains(place)
+        });
         if got_line != wanted_line && !differs_by_design {
             differing.push(format!(
                 "{at}: through both glues {}, directly {}",
@@ -558,27 +616,29 @@ pub fn every_limit_holds_through_both_glues<
     }
     // A call the suite cannot make for want of an object (as the drive skips it) is not driven; every other reaches the
     // implementation at the limit.
-    let not_made: Vec<&str> = LIMITS
+    let not_made: Vec<String> = LIMITS
         .iter()
-        .filter(|(label, _, _, _)| wanted.contains(&format!("{label}: not called, or panicked")))
-        .map(|(label, _, _, _)| *label)
+        .map(|(place, what, _, _)| limit_label(place, what))
+        .filter(|label| wanted.contains(&format!("{label}: not called, or panicked")))
         .collect();
-    let unreached: Vec<&str> = LIMITS
+    let unreached: Vec<String> = LIMITS
         .iter()
-        .filter(|(label, place, _, _)| {
-            !not_made.contains(label)
+        .filter(|(place, what, _, _)| {
+            let label = limit_label(place, what);
+            !not_made.contains(&label)
                 && !got.iter().any(|line| {
                     line.starts_with(&format!("{label}: the implementation received [\"{place}("))
                 })
         })
-        .map(|(label, _, _, _)| *label)
+        .map(|(place, what, _, _)| limit_label(place, what))
         .collect();
     let mut wrong_past = Vec::new();
     // Each call's own lines: what the implementation received under its label, and its answer the line before it.
-    for (label, place, answer, asked_first) in LIMITS
-        .iter()
-        .filter(|(label, _, _, _)| !not_made.contains(label))
-    {
+    for (place, what, answer, asked_first) in &LIMITS {
+        let label = limit_label(place, what);
+        if not_made.contains(&label) {
+            continue;
+        }
         let Some(at) = past
             .iter()
             .position(|line| line.starts_with(&format!("{label}: the implementation received ")))
@@ -637,7 +697,7 @@ pub fn every_limit_holds_through_both_glues<
     );
     assert_eq!(
         unreached,
-        Vec::<&str>::new(),
+        Vec::<String>::new(),
         "at the limit, a call never reached the implementation"
     );
     assert_eq!(

@@ -81,8 +81,8 @@ mod modules_tests {
                         &raw mut place_3,
                     )
                 };
-                answers.push(("D3D12CreateDevice", answer));
-                wanted.push(("D3D12CreateDevice", FIRST.0));
+                answers.push((wcontainers_direct3d_12::names::D3D12_CREATE_DEVICE, answer));
+                wanted.push((wcontainers_direct3d_12::names::D3D12_CREATE_DEVICE, FIRST.0));
             }
         }
         assert_eq!(

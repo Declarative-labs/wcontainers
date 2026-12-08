@@ -23,6 +23,7 @@ use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+use wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP;
 
 /// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
 /// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
@@ -505,7 +506,7 @@ fn a_call_and_the_held_values_drop_panic_at_once() {
     let buffer = device.create_buffer(&buffer_desc(), None).expect("a buffer");
     let failed = Err(wcontainers_component_object_model::constants::E_FAIL);
     let drops = Lie { site: Site::Drop, way: Way::Panic, when: When::Every(1) };
-    let unmaps = || hostile::reached("ID3D11DeviceContext::Unmap");
+    let unmaps = || hostile::reached(ID3D11_DEVICE_CONTEXT_UNMAP);
     // Map: the Mapped's `len`, then its `read` (a reading Map fills the memory lent from it), each with its drop. A pitch
     // the hostile implementation lies about may refuse the lending before `read`: tried until `read` is reached.
     for (at, what, map_type) in [(0, "len", Map(2)), (1, "read", Map(1))] {

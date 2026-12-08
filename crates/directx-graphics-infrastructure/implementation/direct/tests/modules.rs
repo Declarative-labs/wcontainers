@@ -143,8 +143,14 @@ mod modules_tests {
                 // that outlives the call.
                 let answer =
                     unsafe { (library.create_dxgi_factory)(place_0.as_ptr(), &raw mut place_1) };
-                answers.push(("CreateDXGIFactory", answer));
-                wanted.push(("CreateDXGIFactory", FIRST.0));
+                answers.push((
+                    wcontainers_directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
+                    answer,
+                ));
+                wanted.push((
+                    wcontainers_directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
+                    FIRST.0,
+                ));
             }
             {
                 let place_0 = [<u8>::default(); ROOM];
@@ -157,8 +163,14 @@ mod modules_tests {
                 // that outlives the call.
                 let answer =
                     unsafe { (library.create_dxgi_factory1)(place_0.as_ptr(), &raw mut place_1) };
-                answers.push(("CreateDXGIFactory1", answer));
-                wanted.push(("CreateDXGIFactory1", FIRST.0));
+                answers.push((
+                    wcontainers_directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
+                    answer,
+                ));
+                wanted.push((
+                    wcontainers_directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
+                    FIRST.0,
+                ));
             }
             {
                 let place_1 = [<u8>::default(); ROOM];
@@ -176,8 +188,14 @@ mod modules_tests {
                         &raw mut place_2,
                     )
                 };
-                answers.push(("CreateDXGIFactory2", answer));
-                wanted.push(("CreateDXGIFactory2", FIRST.0));
+                answers.push((
+                    wcontainers_directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
+                    answer,
+                ));
+                wanted.push((
+                    wcontainers_directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
+                    FIRST.0,
+                ));
             }
             {
                 #[expect(
@@ -187,8 +205,8 @@ mod modules_tests {
                 // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
                 // that outlives the call.
                 let answer = unsafe { (library.dxgi_declare_adapter_removal_support)() };
-                answers.push(("DXGIDeclareAdapterRemovalSupport", answer));
-                wanted.push(("DXGIDeclareAdapterRemovalSupport", FIRST.0));
+                answers.push((wcontainers_directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT, answer));
+                wanted.push((wcontainers_directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT, FIRST.0));
             }
             {
                 #[expect(
@@ -198,8 +216,8 @@ mod modules_tests {
                 // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
                 // that outlives the call.
                 let answer = unsafe { (library.dxgi_disable_v_blank_virtualization)() };
-                answers.push(("DXGIDisableVBlankVirtualization", answer));
-                wanted.push(("DXGIDisableVBlankVirtualization", FIRST.0));
+                answers.push((wcontainers_directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION, answer));
+                wanted.push((wcontainers_directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION, FIRST.0));
             }
             {
                 let place_1 = [<u8>::default(); ROOM];
@@ -217,8 +235,14 @@ mod modules_tests {
                         &raw mut place_2,
                     )
                 };
-                answers.push(("DXGIGetDebugInterface1", answer));
-                wanted.push(("DXGIGetDebugInterface1", FIRST.0));
+                answers.push((
+                    wcontainers_directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
+                    answer,
+                ));
+                wanted.push((
+                    wcontainers_directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
+                    FIRST.0,
+                ));
             }
         }
         assert_eq!(

@@ -138,8 +138,8 @@ mod modules_tests {
                         &raw mut place_9,
                     )
                 };
-                answers.push(("D3D11CreateDevice", answer));
-                wanted.push(("D3D11CreateDevice", FIRST.0));
+                answers.push((wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE, answer));
+                wanted.push((wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE, FIRST.0));
             }
             {
                 let mut place_8: Raw = core::ptr::null_mut();
@@ -168,8 +168,14 @@ mod modules_tests {
                         &raw mut place_11,
                     )
                 };
-                answers.push(("D3D11CreateDeviceAndSwapChain", answer));
-                wanted.push(("D3D11CreateDeviceAndSwapChain", FIRST.0));
+                answers.push((
+                    wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
+                    answer,
+                ));
+                wanted.push((
+                    wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
+                    FIRST.0,
+                ));
             }
         }
         assert_eq!(

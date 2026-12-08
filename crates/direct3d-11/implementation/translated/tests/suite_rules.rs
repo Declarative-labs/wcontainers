@@ -3,6 +3,7 @@
 
 use wcontainers_component_object_model::structures::{HResult, Hmodule};
 use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
+use wcontainers_direct3d_11::names::{DEVICE_KIND, ID3D11_DEVICE_GET_EXCEPTION_MODE, ID3D11_DEVICE_GET_FEATURE_LEVEL};
 use wcontainers_direct3d_11_served::{Served, ServedDevice, ServedDeviceContext};
 use wcontainers_direct3d_11_translated::served::MappedBytes;
 use wcontainers_direct3d_common::enumerations::{D3D_FEATURE_LEVEL_11_0, DriverType, FeatureLevel};
@@ -101,6 +102,8 @@ impl wcontainers_direct3d_11_served::Serve for Panicking {
 #[test]
 fn the_suite_notes_a_call_that_panicked_as_one() {
     let answers = wcontainers_direct3d_11_conformance::every_answer_of(Served(Panicking));
-    assert!(answers.iter().any(|line| line == "ID3D11Device::GetExceptionMode on Device: panicked"), "{answers:?}");
-    assert!(answers.iter().any(|line| line.starts_with("ID3D11Device::GetFeatureLevel on Device -> ")), "{answers:?}");
+    let panicked = format!("{ID3D11_DEVICE_GET_EXCEPTION_MODE} on {DEVICE_KIND}: panicked");
+    let answered = format!("{ID3D11_DEVICE_GET_FEATURE_LEVEL} on {DEVICE_KIND} -> ");
+    assert!(answers.iter().any(|line| *line == panicked), "{answers:?}");
+    assert!(answers.iter().any(|line| line.starts_with(&answered)), "{answers:?}");
 }

@@ -491,6 +491,15 @@ fn record(call: String) {
     lie(Site::Method, &call);
 }
 
+/// The log line of a call passing no value by value: its place, then an empty list.
+#[allow(
+    dead_code,
+    reason = "a hostile crate whose every method passes a value by value writes none"
+)]
+fn called(place: &str) -> String {
+    format!("{place}()")
+}
+
 /// Uses every byte lent and breaks the owner's requirement on purpose, as code nothing verifies may: writes as many as
 /// the length says and one past it, reads them back, and the last word and the word past the end by value. The glue's
 /// view must cut every request past the end.
@@ -648,6 +657,51 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
 
     /// Copies nothing.
     fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
+}
+
+/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
+/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
+/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+#[allow(dead_code, reason = "a file of no known value draws none")]
+struct KnownValues(u8);
+
+#[allow(dead_code, reason = "a file of no known value draws none")]
+impl KnownValues {
+    /// A source at its seed: its first value is 1.
+    fn new() -> KnownValues {
+        KnownValues(u8::MIN)
+    }
+
+    /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
+    fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
+        self.0 = self.0 % i8::MAX.unsigned_abs() + 1;
+        T::try_from(self.0).unwrap_or_default()
+    }
+
+    /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
+    fn draw_half<T: From<f32>>(&mut self) -> T {
+        let whole = f32::from(self.draw::<u8>());
+        T::from((whole * 2.0 + 1.0) / 2.0)
+    }
+}
+
+#[cfg(test)]
+mod known_values_tests {
+    use super::KnownValues;
+
+    /// A source's values are 1, 2 and on to `i8::MAX`, then 1 again, each as the type asked, as `KnownValues` says.
+    #[test]
+    fn a_source_counts_from_one_to_the_largest_i8_then_from_one_again() {
+        let mut drawn = KnownValues::new();
+        let first: Vec<u8> = (0..i8::MAX).map(|_| drawn.draw::<u8>()).collect();
+        assert_eq!(first, (1..=127).collect::<Vec<u8>>());
+        assert_eq!(drawn.draw::<i8>(), 1);
+        assert_eq!(drawn.draw::<u64>(), 2);
+        assert_eq!(drawn.draw_half::<f32>(), 3.5);
+        assert_eq!(drawn.draw_half::<f64>(), 4.5);
+        let mut again = KnownValues::new();
+        assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
+    }
 }
 
 std::thread_local! {
@@ -1499,7 +1553,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter4 for HostileAdapter<A>
         directx_graphics_infrastructure::structures::AdapterDesc3,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIAdapter4::GetDesc3()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -1511,18 +1567,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter3 for HostileAdapter<A>
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &h_event;
-        record(format!(
-            "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent(h_event={:?})",
-            h_event
-        ));
+        record(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT, h_event));
         Ok(Default::default())
     }
     fn unregister_hardware_content_protection_teardown_status(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
-        record(format!(
-            "IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus(dw_cookie={:?})",
-            dw_cookie
-        ));
+        record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, dw_cookie));
     }
     fn query_video_memory_info(
         &self,
@@ -1535,8 +1585,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter3 for HostileAdapter<A>
         let _ = &node_index;
         let _ = &memory_segment_group;
         record(format!(
-            "IDXGIAdapter3::QueryVideoMemoryInfo(node_index={:?}, memory_segment_group={:?})",
-            node_index, memory_segment_group
+            "{}(node_index={:?}, memory_segment_group={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO,
+            node_index,
+            memory_segment_group
         ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
@@ -1551,8 +1603,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter3 for HostileAdapter<A>
         let _ = &memory_segment_group;
         let _ = &reservation;
         record(format!(
-            "IDXGIAdapter3::SetVideoMemoryReservation(node_index={:?}, memory_segment_group={:?}, reservation={:?})",
-            node_index, memory_segment_group, reservation
+            "{}(node_index={:?}, memory_segment_group={:?}, reservation={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION,
+            node_index,
+            memory_segment_group,
+            reservation
         ));
         Ok(())
     }
@@ -1561,18 +1616,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter3 for HostileAdapter<A>
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &h_event;
-        record(format!(
-            "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent(h_event={:?})",
-            h_event
-        ));
+        record(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION_EVENT, h_event));
         Ok(Default::default())
     }
     fn unregister_video_memory_budget_change_notification(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
-        record(format!(
-            "IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification(dw_cookie={:?})",
-            dw_cookie
-        ));
+        record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, dw_cookie));
     }
 }
 
@@ -1583,7 +1632,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter2 for HostileAdapter<A>
         directx_graphics_infrastructure::structures::AdapterDesc2,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIAdapter2::GetDesc2()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER2_GET_DESC2,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -1596,7 +1647,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter1 for HostileAdapter<A>
         directx_graphics_infrastructure::structures::AdapterDesc1,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIAdapter1::GetDesc1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER1_GET_DESC1,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -1611,7 +1664,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter for HostileAdapter<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &output;
-        record(format!("IDXGIAdapter::EnumOutputs(output={:?})", output));
+        record(format!(
+            "{}(output={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
+            output
+        ));
         Ok(HostileOutput::new())
     }
     fn get_desc(
@@ -1620,7 +1677,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter for HostileAdapter<A> 
         directx_graphics_infrastructure::structures::AdapterDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIAdapter::GetDesc()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_GET_DESC,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -1629,7 +1688,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter for HostileAdapter<A> 
         interface_name: &component_object_model::structures::Guid,
     ) -> Result<i64, component_object_model::structures::HResult> {
         let _ = &interface_name;
-        record("IDXGIAdapter::CheckInterfaceSupport()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
+        ));
         Ok(Default::default())
     }
 }
@@ -1644,7 +1705,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         Ok(())
     }
     fn set_private_data_interface(
@@ -1654,7 +1717,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         Ok(())
     }
     fn get_private_data(
@@ -1664,7 +1729,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         if let Some(bytes) = data {
             touch(bytes);
         }
@@ -1678,7 +1745,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -1827,13 +1896,17 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
 
 impl<A: Hostile> directx_graphics_infrastructure::Debug1 for HostileDebug<A> {
     fn enable_leak_tracking_for_thread(&self) {
-        record("IDXGIDebug1::EnableLeakTrackingForThread()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEBUG1_ENABLE_LEAK_TRACKING_FOR_THREAD,
+        ));
     }
     fn disable_leak_tracking_for_thread(&self) {
-        record("IDXGIDebug1::DisableLeakTrackingForThread()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEBUG1_DISABLE_LEAK_TRACKING_FOR_THREAD,
+        ));
     }
     fn is_leak_tracking_enabled_for_thread(&self) -> bool {
-        record("IDXGIDebug1::IsLeakTrackingEnabledForThread()".to_string());
+        record(called(directx_graphics_infrastructure::names::IDXGI_DEBUG1_IS_LEAK_TRACKING_ENABLED_FOR_THREAD));
         Default::default()
     }
 }
@@ -1847,8 +1920,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Debug for HostileDebug<A> {
         let _ = &apiid;
         let _ = &flags;
         record(format!(
-            "IDXGIDebug::ReportLiveObjects(apiid={:?}, flags={:?})",
-            apiid, flags
+            "{}(apiid={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
+            apiid,
+            flags
         ));
         Ok(())
     }
@@ -1865,8 +1940,11 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
         let _ = &sync_interval;
         let _ = &flags;
         record(format!(
-            "IDXGIDecodeSwapChain::PresentBuffer(buffer_to_present={:?}, sync_interval={:?}, flags={:?})",
-            buffer_to_present, sync_interval, flags
+            "{}(buffer_to_present={:?}, sync_interval={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
+            buffer_to_present,
+            sync_interval,
+            flags
         ));
         Ok(())
     }
@@ -1875,7 +1953,9 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
         rect: &component_object_model::structures::Rect,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &rect;
-        record("IDXGIDecodeSwapChain::SetSourceRect()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
+        ));
         Ok(())
     }
     fn set_target_rect(
@@ -1883,7 +1963,9 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
         rect: &component_object_model::structures::Rect,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &rect;
-        record("IDXGIDecodeSwapChain::SetTargetRect()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
+        ));
         Ok(())
     }
     fn set_dest_size(
@@ -1894,8 +1976,10 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
         let _ = &width;
         let _ = &height;
         record(format!(
-            "IDXGIDecodeSwapChain::SetDestSize(width={:?}, height={:?})",
-            width, height
+            "{}(width={:?}, height={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
+            width,
+            height
         ));
         Ok(())
     }
@@ -1903,7 +1987,9 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
         &self,
     ) -> Result<component_object_model::structures::Rect, component_object_model::structures::HResult>
     {
-        record("IDXGIDecodeSwapChain::GetSourceRect()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_SOURCE_RECT,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -1911,12 +1997,16 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
         &self,
     ) -> Result<component_object_model::structures::Rect, component_object_model::structures::HResult>
     {
-        record("IDXGIDecodeSwapChain::GetTargetRect()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_TARGET_RECT,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
     fn get_dest_size(&self) -> Result<(u32, u32), component_object_model::structures::HResult> {
-        record("IDXGIDecodeSwapChain::GetDestSize()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_DEST_SIZE,
+        ));
         Ok((Default::default(), Default::default()))
     }
     fn set_color_space(
@@ -1925,7 +2015,8 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &color_space;
         record(format!(
-            "IDXGIDecodeSwapChain::SetColorSpace(color_space={:?})",
+            "{}(color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE,
             color_space
         ));
         Ok(())
@@ -1933,7 +2024,9 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
     fn get_color_space(
         &self,
     ) -> directx_graphics_infrastructure::enumerations::MultiplaneOverlayYcbcrFlags {
-        record("IDXGIDecodeSwapChain::GetColorSpace()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_COLOR_SPACE,
+        ));
         Default::default()
     }
 }
@@ -1949,11 +2042,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Device4 for HostileDevice<A> {
         let _ = &priority;
         let _ = &flags;
         record(format!(
-            "IDXGIDevice4::OfferResources1(priority={:?}, flags={:?})",
-            priority, flags
+            "{}(priority={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
+            priority,
+            flags
         ));
         record_objects(
-            "IDXGIDevice4::OfferResources1",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
             &format!(
                 "{:?}",
                 resources
@@ -1961,7 +2056,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Device4 for HostileDevice<A> {
                     .map(|item| item.as_ref().map_or_else(
                         || "none".to_string(),
                         |object| named(
-                            "directx_graphics_infrastructure::Resource",
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
                             object.identity()
                         )
                     ))
@@ -1978,9 +2073,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Device4 for HostileDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &resources;
-        record("IDXGIDevice4::ReclaimResources1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
+        ));
         record_objects(
-            "IDXGIDevice4::ReclaimResources1",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
             &format!(
                 "{:?}",
                 resources
@@ -1988,7 +2085,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Device4 for HostileDevice<A> {
                     .map(|item| item.as_ref().map_or_else(
                         || "none".to_string(),
                         |object| named(
-                            "directx_graphics_infrastructure::Resource",
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
                             object.identity()
                         )
                     ))
@@ -2001,7 +2098,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Device4 for HostileDevice<A> {
 
 impl<A: Hostile> directx_graphics_infrastructure::Device3 for HostileDevice<A> {
     fn trim(&self) {
-        record("IDXGIDevice3::Trim()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM,
+        ));
     }
 }
 
@@ -2014,11 +2113,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Device2 for HostileDevice<A> {
         let _ = &resources;
         let _ = &priority;
         record(format!(
-            "IDXGIDevice2::OfferResources(priority={:?})",
+            "{}(priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
             priority
         ));
         record_objects(
-            "IDXGIDevice2::OfferResources",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
             &format!(
                 "{:?}",
                 resources
@@ -2026,7 +2126,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Device2 for HostileDevice<A> {
                     .map(|item| item.as_ref().map_or_else(
                         || "none".to_string(),
                         |object| named(
-                            "directx_graphics_infrastructure::Resource",
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
                             object.identity()
                         )
                     ))
@@ -2040,9 +2140,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Device2 for HostileDevice<A> {
         resources: &[Option<&<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>],
     ) -> Result<Vec<bool>, component_object_model::structures::HResult> {
         let _ = &resources;
-        record("IDXGIDevice2::ReclaimResources()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
+        ));
         record_objects(
-            "IDXGIDevice2::ReclaimResources",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
             &format!(
                 "{:?}",
                 resources
@@ -2050,7 +2152,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Device2 for HostileDevice<A> {
                     .map(|item| item.as_ref().map_or_else(
                         || "none".to_string(),
                         |object| named(
-                            "directx_graphics_infrastructure::Resource",
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
                             object.identity()
                         )
                     ))
@@ -2065,7 +2167,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Device2 for HostileDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &h_event;
         record(format!(
-            "IDXGIDevice2::EnqueueSetEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
             h_event
         ));
         Ok(())
@@ -2079,7 +2182,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Device1 for HostileDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &max_latency;
         record(format!(
-            "IDXGIDevice1::SetMaximumFrameLatency(max_latency={:?})",
+            "{}(max_latency={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
         Ok(())
@@ -2087,7 +2191,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Device1 for HostileDevice<A> {
     fn get_maximum_frame_latency(
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        record("IDXGIDevice1::GetMaximumFrameLatency()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
+        ));
         Ok(Default::default())
     }
 }
@@ -2099,7 +2205,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
         <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIDevice::GetAdapter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
+        ));
         Ok(HostileAdapter::new())
     }
     fn create_surface(&self, desc: &directx_graphics_infrastructure::structures::SurfaceDesc, num_surfaces: u32, usage: directx_graphics_infrastructure::enumerations::Usage, shared_resource: Option<&directx_graphics_infrastructure::structures::SharedResource>) -> Result<Vec<Option<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>>, component_object_model::structures::HResult>{
@@ -2108,8 +2216,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
         let _ = &usage;
         let _ = &shared_resource;
         record(format!(
-            "IDXGIDevice::CreateSurface(num_surfaces={:?}, usage={:?})",
-            num_surfaces, usage
+            "{}(num_surfaces={:?}, usage={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+            num_surfaces,
+            usage
         ));
         Ok((0..num_surfaces)
             .map(|_| Some(HostileSurface::new()))
@@ -2123,9 +2233,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &resources;
-        record("IDXGIDevice::QueryResourceResidency()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
+        ));
         record_objects(
-            "IDXGIDevice::QueryResourceResidency",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
             &format!(
                 "{:?}",
                 resources
@@ -2133,53 +2245,73 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
                     .map(|item| item.as_ref().map_or_else(
                         || "none".to_string(),
                         |object| match &object {
-                            directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                                named("directx_graphics_infrastructure::Adapter", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                                named("directx_graphics_infrastructure::Debug", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) =>
-                                named(
-                                    "directx_graphics_infrastructure::DecodeSwapChain",
-                                    x.identity()
-                                ),
-                            directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                                named("directx_graphics_infrastructure::Device", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::DisplayControl(x) =>
-                                named(
-                                    "directx_graphics_infrastructure::DisplayControl",
-                                    x.identity()
-                                ),
-                            directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                                named("directx_graphics_infrastructure::Factory", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                                "directx_graphics_infrastructure::FactoryMedia",
+                            directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                                directx_graphics_infrastructure::names::ADAPTER_KIND,
                                 x.identity()
                             ),
-                            directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                                named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                                named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                                named("directx_graphics_infrastructure::Output", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) =>
+                            directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                                directx_graphics_infrastructure::names::DEBUG_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) =>
                                 named(
-                                    "directx_graphics_infrastructure::OutputDuplication",
+                                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                                     x.identity()
                                 ),
-                            directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                                named("directx_graphics_infrastructure::Resource", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                                named("directx_graphics_infrastructure::Surface", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                                named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                                directx_graphics_infrastructure::names::DEVICE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::DisplayControl(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                                directx_graphics_infrastructure::names::FACTORY_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                                directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                                directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                                directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                                directx_graphics_infrastructure::names::OUTPUT_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                                directx_graphics_infrastructure::names::RESOURCE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                                directx_graphics_infrastructure::names::SURFACE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                                directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                                x.identity()
+                            ),
                             directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) =>
                                 named(
-                                    "directx_graphics_infrastructure::SwapChainMedia",
+                                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                                     x.identity()
                                 ),
                             directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) =>
                                 named(
-                                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                                     x.identity()
                                 ),
                             directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -2197,13 +2329,16 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &priority;
         record(format!(
-            "IDXGIDevice::SetGPUThreadPriority(priority={:?})",
+            "{}(priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
             priority
         ));
         Ok(())
     }
     fn get_gpu_thread_priority(&self) -> Result<i32, component_object_model::structures::HResult> {
-        record("IDXGIDevice::GetGPUThreadPriority()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
+        ));
         Ok(Default::default())
     }
 }
@@ -2218,7 +2353,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         Ok(())
     }
     fn set_private_data_interface(
@@ -2228,7 +2365,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         Ok(())
     }
     fn get_private_data(
@@ -2238,7 +2377,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         if let Some(bytes) = data {
             touch(bytes);
         }
@@ -2252,7 +2393,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -2401,13 +2544,16 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
 
 impl<A: Hostile> directx_graphics_infrastructure::DisplayControl for HostileDisplayControl<A> {
     fn is_stereo_enabled(&self) -> bool {
-        record("IDXGIDisplayControl::IsStereoEnabled()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_IS_STEREO_ENABLED,
+        ));
         Default::default()
     }
     fn set_stereo_enabled(&self, enabled: bool) {
         let _ = &enabled;
         record(format!(
-            "IDXGIDisplayControl::SetStereoEnabled(enabled={:?})",
+            "{}(enabled={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED,
             enabled
         ));
     }
@@ -2420,7 +2566,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory7 for HostileFactory<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &h_event;
         record(format!(
-            "IDXGIFactory7::RegisterAdaptersChangedEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY7_REGISTER_ADAPTERS_CHANGED_EVENT,
             h_event
         ));
         Ok(Default::default())
@@ -2430,10 +2577,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory7 for HostileFactory<A>
         dw_cookie: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &dw_cookie;
-        record(format!(
-            "IDXGIFactory7::UnregisterAdaptersChangedEvent(dw_cookie={:?})",
-            dw_cookie
-        ));
+        record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, dw_cookie));
         Ok(())
     }
 }
@@ -2452,8 +2596,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory6 for HostileFactory<A>
         let _ = &gpu_preference;
         let _ = &riid;
         record(format!(
-            "IDXGIFactory6::EnumAdapterByGpuPreference(adapter={:?}, gpu_preference={:?})",
-            adapter, gpu_preference
+            "{}(adapter={:?}, gpu_preference={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE,
+            adapter,
+            gpu_preference
         ));
         Ok(
             if [
@@ -2610,7 +2756,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory5 for HostileFactory<A>
         let _ = &feature;
         let _ = &feature_support_data;
         record(format!(
-            "IDXGIFactory5::CheckFeatureSupport(feature={:?})",
+            "{}(feature={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
             feature
         ));
         touch(feature_support_data);
@@ -2629,7 +2776,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory4 for HostileFactory<A>
     > {
         let _ = &adapter_luid;
         let _ = &riid;
-        record("IDXGIFactory4::EnumAdapterByLuid()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID,
+        ));
         Err(E_NOTIMPL)
     }
     fn enum_warp_adapter(
@@ -2640,7 +2789,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory4 for HostileFactory<A>
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIFactory4::EnumWarpAdapter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -2791,14 +2942,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory3 for HostileFactory<A>
     fn get_creation_flags(
         &self,
     ) -> directx_graphics_infrastructure::enumerations::CreateFactoryFlags {
-        record("IDXGIFactory3::GetCreationFlags()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY3_GET_CREATION_FLAGS,
+        ));
         Default::default()
     }
 }
 
 impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A> {
     fn is_windowed_stereo_enabled(&self) -> bool {
-        record("IDXGIFactory2::IsWindowedStereoEnabled()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_IS_WINDOWED_STEREO_ENABLED,
+        ));
         Default::default()
     }
     fn create_swap_chain_for_hwnd(
@@ -2822,7 +2977,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
         let _ = &fullscreen_desc;
         let _ = &restrict_to_output;
         record(format!(
-            "IDXGIFactory2::CreateSwapChainForHwnd(h_wnd={:?})",
+            "{}(h_wnd={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
             h_wnd
         ));
         Ok(HostileSwapChain::new())
@@ -2843,7 +2999,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
         let _ = &window;
         let _ = &desc;
         let _ = &restrict_to_output;
-        record("IDXGIFactory2::CreateSwapChainForCoreWindow()".to_string());
+        record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW));
         Ok(HostileSwapChain::new())
     }
     fn get_shared_resource_adapter_luid(
@@ -2853,7 +3009,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
     {
         let _ = &h_resource;
         record(format!(
-            "IDXGIFactory2::GetSharedResourceAdapterLuid(h_resource={:?})",
+            "{}(h_resource={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID,
             h_resource
         ));
         // A structure or a bound object: the hostile implementation makes none.
@@ -2867,8 +3024,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
         let _ = &window_handle;
         let _ = &w_msg;
         record(format!(
-            "IDXGIFactory2::RegisterStereoStatusWindow(window_handle={:?}, w_msg={:?})",
-            window_handle, w_msg
+            "{}(window_handle={:?}, w_msg={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW,
+            window_handle,
+            w_msg
         ));
         Ok(Default::default())
     }
@@ -2878,7 +3037,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &h_event;
         record(format!(
-            "IDXGIFactory2::RegisterStereoStatusEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
             h_event
         ));
         Ok(Default::default())
@@ -2886,7 +3046,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
     fn unregister_stereo_status(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
         record(format!(
-            "IDXGIFactory2::UnregisterStereoStatus(dw_cookie={:?})",
+            "{}(dw_cookie={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
             dw_cookie
         ));
     }
@@ -2898,8 +3059,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
         let _ = &window_handle;
         let _ = &w_msg;
         record(format!(
-            "IDXGIFactory2::RegisterOcclusionStatusWindow(window_handle={:?}, w_msg={:?})",
-            window_handle, w_msg
+            "{}(window_handle={:?}, w_msg={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW,
+            window_handle,
+            w_msg
         ));
         Ok(Default::default())
     }
@@ -2909,7 +3072,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &h_event;
         record(format!(
-            "IDXGIFactory2::RegisterOcclusionStatusEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT,
             h_event
         ));
         Ok(Default::default())
@@ -2917,7 +3081,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
     fn unregister_occlusion_status(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
         record(format!(
-            "IDXGIFactory2::UnregisterOcclusionStatus(dw_cookie={:?})",
+            "{}(dw_cookie={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
             dw_cookie
         ));
     }
@@ -2935,7 +3100,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
         let _ = &device;
         let _ = &desc;
         let _ = &restrict_to_output;
-        record("IDXGIFactory2::CreateSwapChainForComposition()".to_string());
+        record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION));
         Ok(HostileSwapChain::new())
     }
 }
@@ -2950,13 +3115,16 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory1 for HostileFactory<A>
     > {
         let _ = &adapter;
         record(format!(
-            "IDXGIFactory1::EnumAdapters1(adapter={:?})",
+            "{}(adapter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
             adapter
         ));
         Ok(HostileAdapter::new())
     }
     fn is_current(&self) -> bool {
-        record("IDXGIFactory1::IsCurrent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_IS_CURRENT,
+        ));
         Default::default()
     }
 }
@@ -2970,7 +3138,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory for HostileFactory<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &adapter;
-        record(format!("IDXGIFactory::EnumAdapters(adapter={:?})", adapter));
+        record(format!(
+            "{}(adapter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
+            adapter
+        ));
         Ok(HostileAdapter::new())
     }
     fn make_window_association(
@@ -2981,8 +3153,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory for HostileFactory<A> 
         let _ = &window_handle;
         let _ = &flags;
         record(format!(
-            "IDXGIFactory::MakeWindowAssociation(window_handle={:?}, flags={:?})",
-            window_handle, flags
+            "{}(window_handle={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
+            window_handle,
+            flags
         ));
         Ok(())
     }
@@ -2990,7 +3164,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory for HostileFactory<A> 
         &self,
     ) -> Result<component_object_model::structures::Hwnd, component_object_model::structures::HResult>
     {
-        record("IDXGIFactory::GetWindowAssociation()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
+        ));
         Ok(Default::default())
     }
     fn create_swap_chain(
@@ -3003,7 +3179,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory for HostileFactory<A> 
     > {
         let _ = &device;
         let _ = &desc;
-        record("IDXGIFactory::CreateSwapChain()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+        ));
         Ok(HostileSwapChain::new())
     }
     fn create_software_adapter(
@@ -3015,7 +3193,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory for HostileFactory<A> 
     > {
         let _ = &module;
         record(format!(
-            "IDXGIFactory::CreateSoftwareAdapter(module={:?})",
+            "{}(module={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
             module
         ));
         Ok(HostileAdapter::new())
@@ -3032,7 +3211,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         Ok(())
     }
     fn set_private_data_interface(
@@ -3042,7 +3223,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         Ok(())
     }
     fn get_private_data(
@@ -3052,7 +3235,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         if let Some(bytes) = data {
             touch(bytes);
         }
@@ -3066,7 +3251,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -3232,10 +3419,7 @@ impl<A: Hostile> directx_graphics_infrastructure::FactoryMedia for HostileFactor
         let _ = &h_surface;
         let _ = &desc;
         let _ = &restrict_to_output;
-        record(format!(
-            "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle(h_surface={:?})",
-            h_surface
-        ));
+        record(format!("{}(h_surface={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, h_surface));
         Ok(HostileSwapChain::new())
     }
     fn create_decode_swap_chain_for_composition_surface_handle(&self, device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>, h_surface: component_object_model::structures::Handle, desc: &directx_graphics_infrastructure::structures::DecodeSwapChainDesc, yuv_decode_buffers: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource, restrict_to_output: Option<&<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>) -> Result<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::DecodeSwapChain, component_object_model::structures::HResult>{
@@ -3244,10 +3428,7 @@ impl<A: Hostile> directx_graphics_infrastructure::FactoryMedia for HostileFactor
         let _ = &desc;
         let _ = &yuv_decode_buffers;
         let _ = &restrict_to_output;
-        record(format!(
-            "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle(h_surface={:?})",
-            h_surface
-        ));
+        record(format!("{}(h_surface={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, h_surface));
         Ok(HostileDecodeSwapChain::new())
     }
 }
@@ -3261,15 +3442,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &producer;
         let _ = &message_count_limit;
         record(format!(
-            "IDXGIInfoQueue::SetMessageCountLimit(producer={:?}, message_count_limit={:?})",
-            producer, message_count_limit
+            "{}(producer={:?}, message_count_limit={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
+            producer,
+            message_count_limit
         ));
         Ok(())
     }
     fn clear_stored_messages(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::ClearStoredMessages(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES,
             producer
         ));
     }
@@ -3282,7 +3466,9 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &producer;
         let _ = &message_index;
         let _ = &message;
-        record("IDXGIInfoQueue::GetMessage()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE,
+        ));
         if let Some(bytes) = message {
             touch(bytes);
         }
@@ -3293,16 +3479,14 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         producer: component_object_model::structures::Guid,
     ) -> u64 {
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters(producer={:?})",
-            producer
-        ));
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, producer));
         Default::default()
     }
     fn get_num_stored_messages(&self, producer: component_object_model::structures::Guid) -> u64 {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::GetNumStoredMessages(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES,
             producer
         ));
         Default::default()
@@ -3312,16 +3496,14 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         producer: component_object_model::structures::Guid,
     ) -> u64 {
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit(producer={:?})",
-            producer
-        ));
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, producer));
         Default::default()
     }
     fn get_message_count_limit(&self, producer: component_object_model::structures::Guid) -> u64 {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::GetMessageCountLimit(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT,
             producer
         ));
         Default::default()
@@ -3331,10 +3513,7 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         producer: component_object_model::structures::Guid,
     ) -> u64 {
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter(producer={:?})",
-            producer
-        ));
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, producer));
         Default::default()
     }
     fn get_num_messages_denied_by_storage_filter(
@@ -3342,10 +3521,7 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         producer: component_object_model::structures::Guid,
     ) -> u64 {
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter(producer={:?})",
-            producer
-        ));
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, producer));
         Default::default()
     }
     fn add_storage_filter_entries(
@@ -3355,7 +3531,9 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::AddStorageFilterEntries()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
+        ));
         Err(E_NOTIMPL)
     }
     fn get_storage_filter(
@@ -3365,7 +3543,9 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::GetStorageFilter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER,
+        ));
         if let Some(bytes) = filter {
             touch(bytes);
         }
@@ -3374,7 +3554,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     fn clear_storage_filter(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::ClearStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER,
             producer
         ));
     }
@@ -3384,7 +3565,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushEmptyStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
             producer
         ));
         Ok(())
@@ -3395,7 +3577,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushDenyAllStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER,
             producer
         ));
         Ok(())
@@ -3406,7 +3589,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushCopyOfStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER,
             producer
         ));
         Ok(())
@@ -3418,13 +3602,16 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::PushStorageFilter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER,
+        ));
         Err(E_NOTIMPL)
     }
     fn pop_storage_filter(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PopStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER,
             producer
         ));
     }
@@ -3434,7 +3621,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> u32 {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::GetStorageFilterStackSize(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE,
             producer
         ));
         Default::default()
@@ -3446,7 +3634,9 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::AddRetrievalFilterEntries()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES,
+        ));
         Err(E_NOTIMPL)
     }
     fn get_retrieval_filter(
@@ -3456,7 +3646,9 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::GetRetrievalFilter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER,
+        ));
         if let Some(bytes) = filter {
             touch(bytes);
         }
@@ -3465,7 +3657,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     fn clear_retrieval_filter(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::ClearRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
             producer
         ));
     }
@@ -3475,7 +3668,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushEmptyRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER,
             producer
         ));
         Ok(())
@@ -3486,7 +3680,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushDenyAllRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER,
             producer
         ));
         Ok(())
@@ -3497,7 +3692,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushCopyOfRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER,
             producer
         ));
         Ok(())
@@ -3509,13 +3705,16 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::PushRetrievalFilter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
+        ));
         Err(E_NOTIMPL)
     }
     fn pop_retrieval_filter(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PopRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER,
             producer
         ));
     }
@@ -3524,10 +3723,7 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         producer: component_object_model::structures::Guid,
     ) -> u32 {
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetRetrievalFilterStackSize(producer={:?})",
-            producer
-        ));
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, producer));
         Default::default()
     }
     fn add_message(
@@ -3544,8 +3740,12 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &id;
         let _ = &description;
         record(format!(
-            "IDXGIInfoQueue::AddMessage(producer={:?}, category={:?}, severity={:?}, id={:?})",
-            producer, category, severity, id
+            "{}(producer={:?}, category={:?}, severity={:?}, id={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
+            producer,
+            category,
+            severity,
+            id
         ));
         Ok(())
     }
@@ -3557,7 +3757,8 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &severity;
         let _ = &description;
         record(format!(
-            "IDXGIInfoQueue::AddApplicationMessage(severity={:?})",
+            "{}(severity={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
             severity
         ));
         Ok(())
@@ -3572,8 +3773,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &category;
         let _ = &b_enable;
         record(format!(
-            "IDXGIInfoQueue::SetBreakOnCategory(producer={:?}, category={:?}, b_enable={:?})",
-            producer, category, b_enable
+            "{}(producer={:?}, category={:?}, b_enable={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
+            producer,
+            category,
+            b_enable
         ));
         Ok(())
     }
@@ -3587,8 +3791,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &severity;
         let _ = &b_enable;
         record(format!(
-            "IDXGIInfoQueue::SetBreakOnSeverity(producer={:?}, severity={:?}, b_enable={:?})",
-            producer, severity, b_enable
+            "{}(producer={:?}, severity={:?}, b_enable={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
+            producer,
+            severity,
+            b_enable
         ));
         Ok(())
     }
@@ -3602,8 +3809,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &id;
         let _ = &b_enable;
         record(format!(
-            "IDXGIInfoQueue::SetBreakOnID(producer={:?}, id={:?}, b_enable={:?})",
-            producer, id, b_enable
+            "{}(producer={:?}, id={:?}, b_enable={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
+            producer,
+            id,
+            b_enable
         ));
         Ok(())
     }
@@ -3615,8 +3825,10 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &producer;
         let _ = &category;
         record(format!(
-            "IDXGIInfoQueue::GetBreakOnCategory(producer={:?}, category={:?})",
-            producer, category
+            "{}(producer={:?}, category={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
+            producer,
+            category
         ));
         Default::default()
     }
@@ -3628,8 +3840,10 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &producer;
         let _ = &severity;
         record(format!(
-            "IDXGIInfoQueue::GetBreakOnSeverity(producer={:?}, severity={:?})",
-            producer, severity
+            "{}(producer={:?}, severity={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
+            producer,
+            severity
         ));
         Default::default()
     }
@@ -3637,8 +3851,10 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &producer;
         let _ = &id;
         record(format!(
-            "IDXGIInfoQueue::GetBreakOnID(producer={:?}, id={:?})",
-            producer, id
+            "{}(producer={:?}, id={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
+            producer,
+            id
         ));
         Default::default()
     }
@@ -3650,14 +3866,17 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         let _ = &producer;
         let _ = &b_mute;
         record(format!(
-            "IDXGIInfoQueue::SetMuteDebugOutput(producer={:?}, b_mute={:?})",
-            producer, b_mute
+            "{}(producer={:?}, b_mute={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
+            producer,
+            b_mute
         ));
     }
     fn get_mute_debug_output(&self, producer: component_object_model::structures::Guid) -> bool {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::GetMuteDebugOutput(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
             producer
         ));
         Default::default()
@@ -3673,14 +3892,20 @@ impl<A: Hostile> directx_graphics_infrastructure::KeyedMutex for HostileKeyedMut
         let _ = &key;
         let _ = &dw_milliseconds;
         record(format!(
-            "IDXGIKeyedMutex::AcquireSync(key={:?}, dw_milliseconds={:?})",
-            key, dw_milliseconds
+            "{}(key={:?}, dw_milliseconds={:?})",
+            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
+            key,
+            dw_milliseconds
         ));
         Ok(())
     }
     fn release_sync(&self, key: u64) -> Result<(), component_object_model::structures::HResult> {
         let _ = &key;
-        record(format!("IDXGIKeyedMutex::ReleaseSync(key={:?})", key));
+        record(format!(
+            "{}(key={:?})",
+            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
+            key
+        ));
         Ok(())
     }
 }
@@ -3694,7 +3919,9 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileKey
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIDeviceSubObject::GetDevice()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -3851,7 +4078,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         Ok(())
     }
     fn set_private_data_interface(
@@ -3861,7 +4090,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         Ok(())
     }
     fn get_private_data(
@@ -3871,7 +4102,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         if let Some(bytes) = data {
             touch(bytes);
         }
@@ -3885,7 +4118,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -4039,14 +4274,16 @@ impl<A: Hostile> directx_graphics_infrastructure::Output6 for HostileOutput<A> {
         directx_graphics_infrastructure::structures::OutputDesc1,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput6::GetDesc1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT6_GET_DESC1,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
     fn check_hardware_composition_support(
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        record("IDXGIOutput6::CheckHardwareCompositionSupport()".to_string());
+        record(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT));
         Ok(Default::default())
     }
 }
@@ -4056,7 +4293,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Output5 for HostileOutput<A> {
         let _ = &device;
         let _ = &flags;
         let _ = &supported_formats;
-        record(format!("IDXGIOutput5::DuplicateOutput1(flags={:?})", flags));
+        record(format!(
+            "{}(flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
+            flags
+        ));
         Ok(HostileOutputDuplication::new())
     }
 }
@@ -4072,8 +4313,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Output4 for HostileOutput<A> {
         let _ = &color_space;
         let _ = &concerned_device;
         record(format!(
-            "IDXGIOutput4::CheckOverlayColorSpaceSupport(format={:?}, color_space={:?})",
-            format, color_space
+            "{}(format={:?}, color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT,
+            format,
+            color_space
         ));
         Ok(Default::default())
     }
@@ -4088,7 +4331,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Output3 for HostileOutput<A> {
         let _ = &enum_format;
         let _ = &concerned_device;
         record(format!(
-            "IDXGIOutput3::CheckOverlaySupport(enum_format={:?})",
+            "{}(enum_format={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT,
             enum_format
         ));
         Ok(Default::default())
@@ -4097,7 +4341,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Output3 for HostileOutput<A> {
 
 impl<A: Hostile> directx_graphics_infrastructure::Output2 for HostileOutput<A> {
     fn supports_overlays(&self) -> bool {
-        record("IDXGIOutput2::SupportsOverlays()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT2_SUPPORTS_OVERLAYS,
+        ));
         Default::default()
     }
 }
@@ -4114,8 +4360,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Output1 for HostileOutput<A> {
         let _ = &enum_format;
         let _ = &flags;
         record(format!(
-            "IDXGIOutput1::GetDisplayModeList1(enum_format={:?}, flags={:?})",
-            enum_format, flags
+            "{}(enum_format={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
+            enum_format,
+            flags
         ));
         Ok((0..2_u32)
             .map(|_| directx_graphics_infrastructure::structures::ModeDesc1 {
@@ -4144,7 +4392,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Output1 for HostileOutput<A> {
     > {
         let _ = &mode_to_match;
         let _ = &concerned_device;
-        record("IDXGIOutput1::FindClosestMatchingMode1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -4153,12 +4403,16 @@ impl<A: Hostile> directx_graphics_infrastructure::Output1 for HostileOutput<A> {
         destination: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &destination;
-        record("IDXGIOutput1::GetDisplaySurfaceData1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
+        ));
         Ok(())
     }
     fn duplicate_output(&self, device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>) -> Result<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication, component_object_model::structures::HResult>{
         let _ = &device;
-        record("IDXGIOutput1::DuplicateOutput()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
+        ));
         Ok(HostileOutputDuplication::new())
     }
 }
@@ -4170,7 +4424,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
         directx_graphics_infrastructure::structures::OutputDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput::GetDesc()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DESC,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -4185,8 +4441,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
         let _ = &enum_format;
         let _ = &flags;
         record(format!(
-            "IDXGIOutput::GetDisplayModeList(enum_format={:?}, flags={:?})",
-            enum_format, flags
+            "{}(enum_format={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
+            enum_format,
+            flags
         ));
         Ok((0..2_u32)
             .map(|_| directx_graphics_infrastructure::structures::ModeDesc {
@@ -4214,12 +4472,16 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
     > {
         let _ = &mode_to_match;
         let _ = &concerned_device;
-        record("IDXGIOutput::FindClosestMatchingMode()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
     fn wait_for_v_blank(&self) -> Result<(), component_object_model::structures::HResult> {
-        record("IDXGIOutput::WaitForVBlank()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
+        ));
         Ok(())
     }
     fn take_ownership(
@@ -4230,13 +4492,16 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
         let _ = &device;
         let _ = &exclusive;
         record(format!(
-            "IDXGIOutput::TakeOwnership(exclusive={:?})",
+            "{}(exclusive={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
             exclusive
         ));
         Ok(())
     }
     fn release_ownership(&self) {
-        record("IDXGIOutput::ReleaseOwnership()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_RELEASE_OWNERSHIP,
+        ));
     }
     fn get_gamma_control_capabilities(
         &self,
@@ -4244,7 +4509,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
         directx_graphics_infrastructure::structures::GammaControlCapabilities,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput::GetGammaControlCapabilities()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -4253,7 +4520,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
         array: &directx_graphics_infrastructure::structures::GammaControl,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &array;
-        record("IDXGIOutput::SetGammaControl()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
+        ));
         Ok(())
     }
     fn get_gamma_control(
@@ -4262,7 +4531,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
         directx_graphics_infrastructure::structures::GammaControl,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput::GetGammaControl()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -4271,7 +4542,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
         scanout_surface: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &scanout_surface;
-        record("IDXGIOutput::SetDisplaySurface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_DISPLAY_SURFACE,
+        ));
         Ok(())
     }
     fn get_display_surface_data(
@@ -4279,7 +4552,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
         destination: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &destination;
-        record("IDXGIOutput::GetDisplaySurfaceData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_SURFACE_DATA,
+        ));
         Ok(())
     }
     fn get_frame_statistics(
@@ -4288,7 +4563,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
         directx_graphics_infrastructure::structures::FrameStatistics,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput::GetFrameStatistics()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_FRAME_STATISTICS,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -4304,7 +4581,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         Ok(())
     }
     fn set_private_data_interface(
@@ -4314,7 +4593,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         Ok(())
     }
     fn get_private_data(
@@ -4324,7 +4605,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         if let Some(bytes) = data {
             touch(bytes);
         }
@@ -4338,7 +4621,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -4489,7 +4774,9 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
     for HostileOutputDuplication<A>
 {
     fn get_desc(&self) -> directx_graphics_infrastructure::structures::OutduplDesc {
-        record("IDXGIOutputDuplication::GetDesc()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_DESC,
+        ));
         directx_graphics_infrastructure::structures::OutduplDesc {
             mode_desc: directx_graphics_infrastructure::structures::ModeDesc {
                 width: 0_u32,
@@ -4520,7 +4807,8 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
     > {
         let _ = &timeout_in_milliseconds;
         record(format!(
-            "IDXGIOutputDuplication::AcquireNextFrame(timeout_in_milliseconds={:?})",
+            "{}(timeout_in_milliseconds={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
             timeout_in_milliseconds
         ));
         // A structure or a bound object: the hostile implementation makes none.
@@ -4531,7 +4819,9 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
         dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &dirty_rects_buffer;
-        record("IDXGIOutputDuplication::GetFrameDirtyRects()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS,
+        ));
         touch(dirty_rects_buffer);
         Ok(Default::default())
     }
@@ -4540,7 +4830,9 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
         move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &move_rect_buffer;
-        record("IDXGIOutputDuplication::GetFrameMoveRects()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS,
+        ));
         touch(move_rect_buffer);
         Ok(Default::default())
     }
@@ -4555,7 +4847,7 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
         component_object_model::structures::HResult,
     > {
         let _ = &pointer_shape_buffer;
-        record("IDXGIOutputDuplication::GetFramePointerShape()".to_string());
+        record(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE));
         touch(pointer_shape_buffer);
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
@@ -4566,15 +4858,21 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
         directx_graphics_infrastructure::structures::MappedRect,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutputDuplication::MapDesktopSurface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE,
+        ));
         Err(E_NOTIMPL)
     }
     fn un_map_desktop_surface(&self) -> Result<(), component_object_model::structures::HResult> {
-        record("IDXGIOutputDuplication::UnMapDesktopSurface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE,
+        ));
         Ok(())
     }
     fn release_frame(&self) -> Result<(), component_object_model::structures::HResult> {
-        record("IDXGIOutputDuplication::ReleaseFrame()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_RELEASE_FRAME,
+        ));
         Ok(())
     }
 }
@@ -4589,7 +4887,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         Ok(())
     }
     fn set_private_data_interface(
@@ -4599,7 +4899,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         Ok(())
     }
     fn get_private_data(
@@ -4609,7 +4911,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         if let Some(bytes) = data {
             touch(bytes);
         }
@@ -4623,7 +4927,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -4780,7 +5086,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Resource1 for HostileResource<
     > {
         let _ = &index;
         record(format!(
-            "IDXGIResource1::CreateSubresourceSurface(index={:?})",
+            "{}(index={:?})",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
         ));
         Ok(HostileSurface::new())
@@ -4797,7 +5104,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Resource1 for HostileResource<
         let _ = &attributes;
         let _ = &dw_access;
         let _ = &lp_name;
-        record("IDXGIResource1::CreateSharedHandle()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
+        ));
         Err(E_NOTIMPL)
     }
 }
@@ -4809,7 +5118,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Resource for HostileResource<A
         component_object_model::structures::Handle,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIResource::GetSharedHandle()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
+        ));
         Ok(Default::default())
     }
     fn get_usage(
@@ -4818,7 +5129,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Resource for HostileResource<A
         directx_graphics_infrastructure::enumerations::Usage,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIResource::GetUsage()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
+        ));
         Ok(Default::default())
     }
     fn set_eviction_priority(
@@ -4827,7 +5140,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Resource for HostileResource<A
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &eviction_priority;
         record(format!(
-            "IDXGIResource::SetEvictionPriority(eviction_priority={:?})",
+            "{}(eviction_priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
         Ok(())
@@ -4838,7 +5152,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Resource for HostileResource<A
         directx_graphics_infrastructure::enumerations::ResourcePriority,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIResource::GetEvictionPriority()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
+        ));
         Ok(Default::default())
     }
 }
@@ -4852,7 +5168,9 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileRes
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIDeviceSubObject::GetDevice()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -5009,7 +5327,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         Ok(())
     }
     fn set_private_data_interface(
@@ -5019,7 +5339,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         Ok(())
     }
     fn get_private_data(
@@ -5029,7 +5351,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         if let Some(bytes) = data {
             touch(bytes);
         }
@@ -5043,7 +5367,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -5202,7 +5528,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Surface2 for HostileSurface<A>
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGISurface2::GetResource()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
+        ));
         Ok((
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -5357,7 +5685,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Surface1 for HostileSurface<A>
     ) -> Result<component_object_model::structures::Hdc, component_object_model::structures::HResult>
     {
         let _ = &discard;
-        record(format!("IDXGISurface1::GetDC(discard={:?})", discard));
+        record(format!(
+            "{}(discard={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
+            discard
+        ));
         Ok(Default::default())
     }
     fn release_dc(
@@ -5365,7 +5697,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Surface1 for HostileSurface<A>
         dirty_rect: Option<&component_object_model::structures::Rect>,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &dirty_rect;
-        record("IDXGISurface1::ReleaseDC()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
+        ));
         Ok(())
     }
 }
@@ -5377,7 +5711,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Surface for HostileSurface<A> 
         directx_graphics_infrastructure::structures::SurfaceDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISurface::GetDesc()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -5389,11 +5725,15 @@ impl<A: Hostile> directx_graphics_infrastructure::Surface for HostileSurface<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &map_flags;
-        record("IDXGISurface::Map()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
+        ));
         Err(E_NOTIMPL)
     }
     fn unmap(&self) -> Result<(), component_object_model::structures::HResult> {
-        record("IDXGISurface::Unmap()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
+        ));
         Ok(())
     }
 }
@@ -5407,7 +5747,9 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileSur
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIDeviceSubObject::GetDevice()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -5564,7 +5906,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         Ok(())
     }
     fn set_private_data_interface(
@@ -5574,7 +5918,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         Ok(())
     }
     fn get_private_data(
@@ -5584,7 +5930,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         if let Some(bytes) = data {
             touch(bytes);
         }
@@ -5598,7 +5946,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -5754,7 +6104,8 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain4 for HostileSwapChai
         let _ = &type_;
         let _ = &meta_data;
         record(format!(
-            "IDXGISwapChain4::SetHDRMetaData(type_={:?})",
+            "{}(type_={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
             type_
         ));
         Ok(())
@@ -5763,7 +6114,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain4 for HostileSwapChai
 
 impl<A: Hostile> directx_graphics_infrastructure::SwapChain3 for HostileSwapChain<A> {
     fn get_current_back_buffer_index(&self) -> u32 {
-        record("IDXGISwapChain3::GetCurrentBackBufferIndex()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_GET_CURRENT_BACK_BUFFER_INDEX,
+        ));
         Default::default()
     }
     fn check_color_space_support(
@@ -5772,7 +6125,8 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain3 for HostileSwapChai
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &color_space;
         record(format!(
-            "IDXGISwapChain3::CheckColorSpaceSupport(color_space={:?})",
+            "{}(color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT,
             color_space
         ));
         Ok(Default::default())
@@ -5783,7 +6137,8 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain3 for HostileSwapChai
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &color_space;
         record(format!(
-            "IDXGISwapChain3::SetColorSpace1(color_space={:?})",
+            "{}(color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1,
             color_space
         ));
         Ok(())
@@ -5803,9 +6158,11 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain3 for HostileSwapChai
         let _ = &swap_chain_flags;
         let _ = &creation_node_mask;
         let _ = &present_queue;
-        record("IDXGISwapChain3::ResizeBuffers1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1,
+        ));
         record_objects(
-            "IDXGISwapChain3::ResizeBuffers1",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1,
             &format!(
                 "{:?}",
                 present_queue
@@ -5813,53 +6170,73 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain3 for HostileSwapChai
                     .map(|item| item.as_ref().map_or_else(
                         || "none".to_string(),
                         |object| match &object {
-                            directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                                named("directx_graphics_infrastructure::Adapter", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                                named("directx_graphics_infrastructure::Debug", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) =>
-                                named(
-                                    "directx_graphics_infrastructure::DecodeSwapChain",
-                                    x.identity()
-                                ),
-                            directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                                named("directx_graphics_infrastructure::Device", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::DisplayControl(x) =>
-                                named(
-                                    "directx_graphics_infrastructure::DisplayControl",
-                                    x.identity()
-                                ),
-                            directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                                named("directx_graphics_infrastructure::Factory", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                                "directx_graphics_infrastructure::FactoryMedia",
+                            directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                                directx_graphics_infrastructure::names::ADAPTER_KIND,
                                 x.identity()
                             ),
-                            directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                                named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                                named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                                named("directx_graphics_infrastructure::Output", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) =>
+                            directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                                directx_graphics_infrastructure::names::DEBUG_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) =>
                                 named(
-                                    "directx_graphics_infrastructure::OutputDuplication",
+                                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                                     x.identity()
                                 ),
-                            directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                                named("directx_graphics_infrastructure::Resource", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                                named("directx_graphics_infrastructure::Surface", x.identity()),
-                            directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                                named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                            directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                                directx_graphics_infrastructure::names::DEVICE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::DisplayControl(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                                directx_graphics_infrastructure::names::FACTORY_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                                directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                                directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                                directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                                directx_graphics_infrastructure::names::OUTPUT_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                                directx_graphics_infrastructure::names::RESOURCE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                                directx_graphics_infrastructure::names::SURFACE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                                directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                                x.identity()
+                            ),
                             directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) =>
                                 named(
-                                    "directx_graphics_infrastructure::SwapChainMedia",
+                                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                                     x.identity()
                                 ),
                             directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) =>
                                 named(
-                                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                                     x.identity()
                                 ),
                             directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -5882,13 +6259,17 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain2 for HostileSwapChai
         let _ = &width;
         let _ = &height;
         record(format!(
-            "IDXGISwapChain2::SetSourceSize(width={:?}, height={:?})",
-            width, height
+            "{}(width={:?}, height={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
+            width,
+            height
         ));
         Ok(())
     }
     fn get_source_size(&self) -> Result<(u32, u32), component_object_model::structures::HResult> {
-        record("IDXGISwapChain2::GetSourceSize()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_SOURCE_SIZE,
+        ));
         Ok((Default::default(), Default::default()))
     }
     fn set_maximum_frame_latency(
@@ -5897,7 +6278,8 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain2 for HostileSwapChai
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &max_latency;
         record(format!(
-            "IDXGISwapChain2::SetMaximumFrameLatency(max_latency={:?})",
+            "{}(max_latency={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
         Ok(())
@@ -5905,11 +6287,13 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain2 for HostileSwapChai
     fn get_maximum_frame_latency(
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        record("IDXGISwapChain2::GetMaximumFrameLatency()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY,
+        ));
         Ok(Default::default())
     }
     fn get_frame_latency_waitable_object(&self) -> component_object_model::structures::Handle {
-        record("IDXGISwapChain2::GetFrameLatencyWaitableObject()".to_string());
+        record(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_FRAME_LATENCY_WAITABLE_OBJECT));
         Default::default()
     }
     fn set_matrix_transform(
@@ -5917,7 +6301,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain2 for HostileSwapChai
         matrix: &directx_graphics_infrastructure::structures::Matrix3x2F,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &matrix;
-        record("IDXGISwapChain2::SetMatrixTransform()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MATRIX_TRANSFORM,
+        ));
         Ok(())
     }
     fn get_matrix_transform(
@@ -5926,7 +6312,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain2 for HostileSwapChai
         directx_graphics_infrastructure::structures::Matrix3x2F,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain2::GetMatrixTransform()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MATRIX_TRANSFORM,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -5939,7 +6327,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
         directx_graphics_infrastructure::structures::SwapChainDesc1,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetDesc1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_DESC1,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -5949,7 +6339,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
         directx_graphics_infrastructure::structures::SwapChainFullscreenDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetFullscreenDesc()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_FULLSCREEN_DESC,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -5957,7 +6349,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
         &self,
     ) -> Result<component_object_model::structures::Hwnd, component_object_model::structures::HResult>
     {
-        record("IDXGISwapChain1::GetHwnd()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_HWND,
+        ));
         Ok(Default::default())
     }
     fn get_core_window(
@@ -5968,7 +6362,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
         component_object_model::structures::HResult,
     > {
         let _ = &refiid;
-        record("IDXGISwapChain1::GetCoreWindow()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -6122,11 +6518,15 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
         let _ = &sync_interval;
         let _ = &present_flags;
         let _ = &present_parameters;
-        record("IDXGISwapChain1::Present1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1,
+        ));
         Err(E_NOTIMPL)
     }
     fn is_temporary_mono_supported(&self) -> bool {
-        record("IDXGISwapChain1::IsTemporaryMonoSupported()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_IS_TEMPORARY_MONO_SUPPORTED,
+        ));
         Default::default()
     }
     fn get_restrict_to_output(
@@ -6137,7 +6537,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
         >,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetRestrictToOutput()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT,
+        ));
         Ok(Some(HostileOutput::new()))
     }
     fn set_background_color(
@@ -6145,7 +6547,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
         color: &directx_graphics_infrastructure::structures::Rgba,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &color;
-        record("IDXGISwapChain1::SetBackgroundColor()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_BACKGROUND_COLOR,
+        ));
         Ok(())
     }
     fn get_background_color(
@@ -6154,7 +6558,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
         directx_graphics_infrastructure::structures::Rgba,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetBackgroundColor()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_BACKGROUND_COLOR,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -6164,7 +6570,8 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &rotation;
         record(format!(
-            "IDXGISwapChain1::SetRotation(rotation={:?})",
+            "{}(rotation={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_ROTATION,
             rotation
         ));
         Ok(())
@@ -6175,7 +6582,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
         directx_graphics_infrastructure::enumerations::ModeRotation,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetRotation()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_ROTATION,
+        ));
         Ok(Default::default())
     }
 }
@@ -6189,8 +6598,10 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         let _ = &sync_interval;
         let _ = &flags;
         record(format!(
-            "IDXGISwapChain::Present(sync_interval={:?}, flags={:?})",
-            sync_interval, flags
+            "{}(sync_interval={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT,
+            sync_interval,
+            flags
         ));
         Ok(())
     }
@@ -6202,7 +6613,11 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         component_object_model::structures::HResult,
     > {
         let _ = &buffer;
-        record(format!("IDXGISwapChain::GetBuffer(buffer={:?})", buffer));
+        record(format!(
+            "{}(buffer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
+            buffer
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -6216,7 +6631,8 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         let _ = &fullscreen;
         let _ = &target;
         record(format!(
-            "IDXGISwapChain::SetFullscreenState(fullscreen={:?})",
+            "{}(fullscreen={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE,
             fullscreen
         ));
         Ok(())
@@ -6230,7 +6646,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         ),
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain::GetFullscreenState()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FULLSCREEN_STATE,
+        ));
         Ok((Default::default(), HostileOutput::new()))
     }
     fn get_desc(
@@ -6239,7 +6657,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         directx_graphics_infrastructure::structures::SwapChainDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain::GetDesc()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -6257,8 +6677,13 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         let _ = &new_format;
         let _ = &swap_chain_flags;
         record(format!(
-            "IDXGISwapChain::ResizeBuffers(buffer_count={:?}, width={:?}, height={:?}, new_format={:?}, swap_chain_flags={:?})",
-            buffer_count, width, height, new_format, swap_chain_flags
+            "{}(buffer_count={:?}, width={:?}, height={:?}, new_format={:?}, swap_chain_flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
+            buffer_count,
+            width,
+            height,
+            new_format,
+            swap_chain_flags
         ));
         Ok(())
     }
@@ -6267,7 +6692,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         new_target_parameters: &directx_graphics_infrastructure::structures::ModeDesc,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &new_target_parameters;
-        record("IDXGISwapChain::ResizeTarget()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
+        ));
         Ok(())
     }
     fn get_containing_output(
@@ -6276,7 +6703,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain::GetContainingOutput()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_CONTAINING_OUTPUT,
+        ));
         Ok(HostileOutput::new())
     }
     fn get_frame_statistics(
@@ -6285,12 +6714,16 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         directx_graphics_infrastructure::structures::FrameStatistics,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain::GetFrameStatistics()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FRAME_STATISTICS,
+        ));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
     fn get_last_present_count(&self) -> Result<u32, component_object_model::structures::HResult> {
-        record("IDXGISwapChain::GetLastPresentCount()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_LAST_PRESENT_COUNT,
+        ));
         Ok(Default::default())
     }
 }
@@ -6304,7 +6737,9 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileSwa
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIDeviceSubObject::GetDevice()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -6461,7 +6896,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         Ok(())
     }
     fn set_private_data_interface(
@@ -6471,7 +6908,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         Ok(())
     }
     fn get_private_data(
@@ -6481,7 +6920,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         if let Some(bytes) = data {
             touch(bytes);
         }
@@ -6495,7 +6936,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -6649,7 +7092,7 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChainMedia for HostileSwap
         directx_graphics_infrastructure::structures::FrameStatisticsMedia,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChainMedia::GetFrameStatisticsMedia()".to_string());
+        record(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA));
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -6659,7 +7102,8 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChainMedia for HostileSwap
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &duration;
         record(format!(
-            "IDXGISwapChainMedia::SetPresentDuration(duration={:?})",
+            "{}(duration={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
             duration
         ));
         Ok(())
@@ -6669,20 +7113,21 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChainMedia for HostileSwap
         desired_present_duration: u32,
     ) -> Result<(u32, u32), component_object_model::structures::HResult> {
         let _ = &desired_present_duration;
-        record(format!(
-            "IDXGISwapChainMedia::CheckPresentDurationSupport(desired_present_duration={:?})",
-            desired_present_duration
-        ));
+        record(format!("{}(desired_present_duration={:?})", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, desired_present_duration));
         Ok((Default::default(), Default::default()))
     }
 }
 
 impl<A: Hostile> directx_graphics_infrastructure::GraphicsAnalysis for HostileGraphicsAnalysis<A> {
     fn begin_capture(&self) {
-        record("IDXGraphicsAnalysis::BeginCapture()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_BEGIN_CAPTURE,
+        ));
     }
     fn end_capture(&self) {
-        record("IDXGraphicsAnalysis::EndCapture()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_END_CAPTURE,
+        ));
     }
 }
 
@@ -6717,7 +7162,9 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("CreateDXGIFactory()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -6870,7 +7317,9 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("CreateDXGIFactory1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -7025,7 +7474,11 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
     > {
         let _ = &flags;
         let _ = &riid;
-        record(format!("CreateDXGIFactory2(flags={:?})", flags));
+        record(format!(
+            "{}(flags={:?})",
+            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
+            flags
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -7173,13 +7626,17 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
     fn dxgi_declare_adapter_removal_support(
         &self,
     ) -> Result<(), component_object_model::structures::HResult> {
-        record("DXGIDeclareAdapterRemovalSupport()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT,
+        ));
         Ok(())
     }
     fn dxgi_disable_v_blank_virtualization(
         &self,
     ) -> Result<(), component_object_model::structures::HResult> {
-        record("DXGIDisableVBlankVirtualization()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION,
+        ));
         Ok(())
     }
     fn dxgi_get_debug_interface1(
@@ -7192,7 +7649,11 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
     > {
         let _ = &flags;
         let _ = &riid;
-        record(format!("DXGIGetDebugInterface1(flags={:?})", flags));
+        record(format!(
+            "{}(flags={:?})",
+            directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
+            flags
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -7810,9 +8271,12 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k61.as_ref()?;
-                    let answer =
-                        directx_graphics_infrastructure::Adapter::enum_outputs(this, 22_u32);
+                    let answer = directx_graphics_infrastructure::Adapter::enum_outputs(
+                        this,
+                        drawn.draw::<u32>(),
+                    );
                     answer.ok()
                 })
             };
@@ -8457,8 +8921,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
                     answer.ok()
                 })
             };
@@ -8473,8 +8938,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
                     answer.ok()
                 })
             };
@@ -8489,8 +8955,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
                     answer.ok()
                 })
             };
@@ -8506,8 +8973,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
                     answer.ok()
                 })
             };
@@ -8522,8 +8990,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
                     answer.ok()
                 })
             };
@@ -8538,8 +9007,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
                     answer.ok()
                 })
             };
@@ -8554,8 +9024,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
                     answer.ok()
                 })
             };
@@ -8570,8 +9041,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
                     answer.ok()
                 })
             };
@@ -8586,8 +9058,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
                     answer.ok()
                 })
             };
@@ -8602,8 +9075,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
                     answer.ok()
                 })
             };
@@ -8618,8 +9092,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
                     answer.ok()
                 })
             };
@@ -8635,8 +9110,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
                     answer.ok()
                 })
             };
@@ -8651,8 +9127,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
                     answer.ok()
                 })
             };
@@ -8667,8 +9144,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
                     answer.ok()
                 })
             };
@@ -8683,8 +9161,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
                     answer.ok()
                 })
             };
@@ -8699,8 +9178,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
                     answer.ok()
                 })
             };
@@ -9023,6 +9503,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
                     let v1 = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -9063,7 +9544,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                     } else {
                         None
                     })?;
-                    let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(98), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 87_u32, denominator: 94_u32 }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
+                    let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
                     answer.ok()
                 })
             };
@@ -9078,6 +9559,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
                     let v1 = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -9157,7 +9639,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                     } else {
                         None
                     })?;
-                    let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+                    let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                     answer.ok()
                 })
             };
@@ -9172,6 +9654,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
                     let v1 = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -9212,7 +9695,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                     } else {
                         None
                     })?;
-                    let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+                    let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                     answer.ok()
                 })
             };
@@ -9227,9 +9710,12 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer =
-                        directx_graphics_infrastructure::Factory1::enum_adapters1(this, 9_u32);
+                    let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(
+                        this,
+                        drawn.draw::<u32>(),
+                    );
                     answer.ok()
                 })
             };
@@ -9244,9 +9730,12 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
-                    let answer =
-                        directx_graphics_infrastructure::Factory::enum_adapters(this, 9_u32);
+                    let answer = directx_graphics_infrastructure::Factory::enum_adapters(
+                        this,
+                        drawn.draw::<u32>(),
+                    );
                     answer.ok()
                 })
             };
@@ -9261,6 +9750,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k66.as_ref()?;
                     let v1 = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -9301,7 +9791,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                     } else {
                         None
                     })?;
-                    let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 65_u32, height: 72_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 86_u32, denominator: 93_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 72_u32, quality: 79_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 79_u32, output_window: component_object_model::structures::Hwnd(86), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: 107_u32 });
+                    let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
                     answer.ok()
                 })
             };
@@ -9623,6 +10113,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k67.as_ref()?;
                     let v1 = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -9663,7 +10154,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                     } else {
                         None
                     })?;
-                    let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+                    let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                     answer.ok()
                 })
             };
@@ -9678,6 +10169,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k67.as_ref()?;
                     let v1 = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -9719,7 +10211,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                         None
                     })?;
                     let v2 = o.k72.as_ref()?;
-                    let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: 58_u32 }, v2, o.k70.as_ref());
+                    let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: drawn.draw::<u32>() }, v2, o.k70.as_ref());
                     answer.ok()
                 })
             };
@@ -10348,6 +10840,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k70.as_ref()?;
                     let v1 = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -10388,7 +10881,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                     } else {
                         None
                     })?;
-                    let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
+                    let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
                     answer.ok()
                 })
             };
@@ -10766,10 +11259,12 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k71.as_ref()?;
                     let answer =
                         directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(
-                            this, 24_u32,
+                            this,
+                            drawn.draw::<u32>(),
                         );
                     answer.ok()
                 })
@@ -11092,10 +11587,12 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
+                    let mut drawn = KnownValues::new();
                     let this = o.k72.as_ref()?;
                     let answer =
                         directx_graphics_infrastructure::Resource1::create_subresource_surface(
-                            this, 35_u32,
+                            this,
+                            drawn.draw::<u32>(),
                         );
                     answer.ok()
                 })
@@ -14023,7 +14520,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
                     answer.ok()
                 })
             };
@@ -14038,7 +14536,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
                     answer.ok()
                 })
             };
@@ -14053,7 +14552,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
                     answer.ok()
                 })
             };
@@ -14069,7 +14569,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
                     answer.ok()
                 })
             };
@@ -14084,7 +14585,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
                     answer.ok()
                 })
             };
@@ -14099,7 +14601,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
                     answer.ok()
                 })
             };
@@ -14114,7 +14617,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
                     answer.ok()
                 })
             };
@@ -14129,7 +14633,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
                     answer.ok()
                 })
             };
@@ -14144,7 +14649,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
                     answer.ok()
                 })
             };
@@ -14159,7 +14665,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
                     answer.ok()
                 })
             };
@@ -14174,7 +14681,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
                     answer.ok()
                 })
             };
@@ -14190,7 +14698,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
                     answer.ok()
                 })
             };
@@ -14205,7 +14714,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
                     answer.ok()
                 })
             };
@@ -14220,7 +14730,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
                     answer.ok()
                 })
             };
@@ -14235,7 +14746,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
                     answer.ok()
                 })
             };
@@ -14250,7 +14762,8 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                    let mut drawn = KnownValues::new();
+                    let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
                     answer.ok()
                 })
             };
@@ -14294,28 +14807,31 @@ pub fn drive_where(
     // IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent on Adapter
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::Adapter3::register_hardware_content_protection_teardown_status_event(this, component_object_model::structures::Handle(82));
+        let _ = directx_graphics_infrastructure::Adapter3::register_hardware_content_protection_teardown_status_event(this, component_object_model::structures::Handle(drawn.draw()));
         true
         });
     }
     // IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus on Adapter
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::Adapter3::unregister_hardware_content_protection_teardown_status(this, 87_u32);
+        let _ = directx_graphics_infrastructure::Adapter3::unregister_hardware_content_protection_teardown_status(this, drawn.draw::<u32>());
         true
         });
     }
     // IDXGIAdapter3::QueryVideoMemoryInfo on Adapter
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Adapter3::query_video_memory_info(
                 this,
-                72_u32,
+                drawn.draw::<u32>(),
                 directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
             );
             true
@@ -14324,14 +14840,15 @@ pub fn drive_where(
     // IDXGIAdapter3::SetVideoMemoryReservation on Adapter
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Adapter3::set_video_memory_reservation(
                 this,
-                72_u32,
+                drawn.draw::<u32>(),
                 directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
-                73_u64,
+                drawn.draw::<u64>(),
             );
             true
         });
@@ -14339,16 +14856,18 @@ pub fn drive_where(
     // IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent on Adapter
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::Adapter3::register_video_memory_budget_change_notification_event(this, component_object_model::structures::Handle(82));
+        let _ = directx_graphics_infrastructure::Adapter3::register_video_memory_budget_change_notification_event(this, component_object_model::structures::Handle(drawn.draw()));
         true
         });
     }
     // IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification on Adapter
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::Adapter3::unregister_video_memory_budget_change_notification(this, 87_u32);
+        let _ = directx_graphics_infrastructure::Adapter3::unregister_video_memory_budget_change_notification(this, drawn.draw::<u32>());
         true
         });
     }
@@ -14375,10 +14894,12 @@ pub fn drive_where(
     // IDXGIAdapter::EnumOutputs on Adapter
     if wanted(IDXGI_ADAPTER) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
-            let _ = directx_graphics_infrastructure::Adapter::enum_outputs(this, 22_u32);
+            let _ =
+                directx_graphics_infrastructure::Adapter::enum_outputs(this, drawn.draw::<u32>());
             true
         });
     }
@@ -14395,16 +14916,17 @@ pub fn drive_where(
     // IDXGIAdapter::CheckInterfaceSupport on Adapter
     if wanted(IDXGI_ADAPTER) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Adapter::check_interface_support(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 117_u32,
-                    data2: 124_u16,
-                    data3: 5_u16,
-                    data4: core::array::from_fn(|_| 12_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -14413,18 +14935,19 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateData on Adapter
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[115_u8],
+                &[drawn.draw::<u8>()],
             );
             true
         });
@@ -14432,6 +14955,7 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateDataInterface on Adapter
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
@@ -14477,10 +15001,10 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Object::set_private_data_interface(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 v1,
             );
@@ -14490,16 +15014,17 @@ pub fn drive_where(
     // IDXGIObject::GetParent on Adapter
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -14539,16 +15064,17 @@ pub fn drive_where(
     // IDXGIDebug::ReportLiveObjects on Debug
     if wanted(IDXGI_DEBUG) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k62.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Debug::report_live_objects(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 61_u32,
-                    data2: 68_u16,
-                    data3: 75_u16,
-                    data4: core::array::from_fn(|_| 82_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_SUMMARY,
             );
@@ -14558,13 +15084,14 @@ pub fn drive_where(
     // IDXGIDecodeSwapChain::PresentBuffer on DecodeSwapChain
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::present_buffer(
                 this,
-                61_u32,
-                46_u32,
+                drawn.draw::<u32>(),
+                drawn.draw::<u32>(),
                 directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST,
             );
             true
@@ -14573,16 +15100,17 @@ pub fn drive_where(
     // IDXGIDecodeSwapChain::SetSourceRect on DecodeSwapChain
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::set_source_rect(
                 this,
                 &component_object_model::structures::Rect {
-                    left: 37_i32,
-                    top: 44_i32,
-                    right: 51_i32,
-                    bottom: 58_i32,
+                    left: drawn.draw::<i32>(),
+                    top: drawn.draw::<i32>(),
+                    right: drawn.draw::<i32>(),
+                    bottom: drawn.draw::<i32>(),
                 },
             );
             true
@@ -14591,16 +15119,17 @@ pub fn drive_where(
     // IDXGIDecodeSwapChain::SetTargetRect on DecodeSwapChain
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::set_target_rect(
                 this,
                 &component_object_model::structures::Rect {
-                    left: 37_i32,
-                    top: 44_i32,
-                    right: 51_i32,
-                    bottom: 58_i32,
+                    left: drawn.draw::<i32>(),
+                    top: drawn.draw::<i32>(),
+                    right: drawn.draw::<i32>(),
+                    bottom: drawn.draw::<i32>(),
                 },
             );
             true
@@ -14609,11 +15138,14 @@ pub fn drive_where(
     // IDXGIDecodeSwapChain::SetDestSize on DecodeSwapChain
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::set_dest_size(
-                this, 120_u32, 44_u32,
+                this,
+                drawn.draw::<u32>(),
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -14669,6 +15201,7 @@ pub fn drive_where(
     // IDXGIDevice4::OfferResources1 on Device
     if wanted(IDXGI_DEVICE4) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
@@ -14676,7 +15209,7 @@ pub fn drive_where(
                 this,
                 &[o.k72.as_ref()],
                 directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-                31_u32,
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -14734,12 +15267,13 @@ pub fn drive_where(
     // IDXGIDevice2::EnqueueSetEvent on Device
     if wanted(IDXGI_DEVICE2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Device2::enqueue_set_event(
                 this,
-                component_object_model::structures::Handle(82),
+                component_object_model::structures::Handle(drawn.draw()),
             );
             true
         });
@@ -14747,11 +15281,14 @@ pub fn drive_where(
     // IDXGIDevice1::SetMaximumFrameLatency on Device
     if wanted(IDXGI_DEVICE1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
-            let _ =
-                directx_graphics_infrastructure::Device1::set_maximum_frame_latency(this, 63_u32);
+            let _ = directx_graphics_infrastructure::Device1::set_maximum_frame_latency(
+                this,
+                drawn.draw::<u32>(),
+            );
             true
         });
     }
@@ -14778,18 +15315,23 @@ pub fn drive_where(
     // IDXGIDevice::CreateSurface on Device
     if wanted(IDXGI_DEVICE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k64.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, 116_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) }));
+        let _ = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
         true
         });
     }
     // IDXGIDevice::SetGPUThreadPriority on Device
     if wanted(IDXGI_DEVICE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
-            let _ = directx_graphics_infrastructure::Device::set_gpu_thread_priority(this, 14_i32);
+            let _ = directx_graphics_infrastructure::Device::set_gpu_thread_priority(
+                this,
+                drawn.draw::<i32>(),
+            );
             true
         });
     }
@@ -14806,18 +15348,19 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateData on Device
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[115_u8],
+                &[drawn.draw::<u8>()],
             );
             true
         });
@@ -14825,6 +15368,7 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateDataInterface on Device
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
@@ -14870,10 +15414,10 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Object::set_private_data_interface(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 v1,
             );
@@ -14883,16 +15427,17 @@ pub fn drive_where(
     // IDXGIObject::GetParent on Device
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -14921,12 +15466,13 @@ pub fn drive_where(
     // IDXGIFactory7::RegisterAdaptersChangedEvent on Factory
     if wanted(IDXGI_FACTORY7) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory7::register_adapters_changed_event(
                 this,
-                component_object_model::structures::Handle(82),
+                component_object_model::structures::Handle(drawn.draw()),
             );
             true
         });
@@ -14934,11 +15480,13 @@ pub fn drive_where(
     // IDXGIFactory7::UnregisterAdaptersChangedEvent on Factory
     if wanted(IDXGI_FACTORY7) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory7::unregister_adapters_changed_event(
-                this, 87_u32,
+                this,
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -14946,18 +15494,19 @@ pub fn drive_where(
     // IDXGIFactory6::EnumAdapterByGpuPreference on Factory
     if wanted(IDXGI_FACTORY6) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(
                 this,
-                9_u32,
+                drawn.draw::<u32>(),
                 directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -14981,16 +15530,17 @@ pub fn drive_where(
     // IDXGIFactory4::EnumWarpAdapter on Factory
     if wanted(IDXGI_FACTORY4) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15019,31 +15569,34 @@ pub fn drive_where(
     // IDXGIFactory2::CreateSwapChainForHwnd on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(98), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 87_u32, denominator: 94_u32 }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
+        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
         true
         });
     }
     // IDXGIFactory2::CreateSwapChainForCoreWindow on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
         let Some(v2) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
         true
         });
     }
     // IDXGIFactory2::GetSharedResourceAdapterLuid on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory2::get_shared_resource_adapter_luid(
                 this,
-                component_object_model::structures::Handle(68),
+                component_object_model::structures::Handle(drawn.draw()),
             );
             true
         });
@@ -15051,13 +15604,14 @@ pub fn drive_where(
     // IDXGIFactory2::RegisterStereoStatusWindow on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory2::register_stereo_status_window(
                 this,
-                component_object_model::structures::Hwnd(95),
-                29_u32,
+                component_object_model::structures::Hwnd(drawn.draw()),
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -15065,12 +15619,13 @@ pub fn drive_where(
     // IDXGIFactory2::RegisterStereoStatusEvent on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory2::register_stereo_status_event(
                 this,
-                component_object_model::structures::Handle(82),
+                component_object_model::structures::Handle(drawn.draw()),
             );
             true
         });
@@ -15078,24 +15633,28 @@ pub fn drive_where(
     // IDXGIFactory2::UnregisterStereoStatus on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
-            let _ =
-                directx_graphics_infrastructure::Factory2::unregister_stereo_status(this, 87_u32);
+            let _ = directx_graphics_infrastructure::Factory2::unregister_stereo_status(
+                this,
+                drawn.draw::<u32>(),
+            );
             true
         });
     }
     // IDXGIFactory2::RegisterOcclusionStatusWindow on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory2::register_occlusion_status_window(
                 this,
-                component_object_model::structures::Hwnd(95),
-                29_u32,
+                component_object_model::structures::Hwnd(drawn.draw()),
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -15103,12 +15662,13 @@ pub fn drive_where(
     // IDXGIFactory2::RegisterOcclusionStatusEvent on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory2::register_occlusion_status_event(
                 this,
-                component_object_model::structures::Handle(82),
+                component_object_model::structures::Handle(drawn.draw()),
             );
             true
         });
@@ -15116,11 +15676,13 @@ pub fn drive_where(
     // IDXGIFactory2::UnregisterOcclusionStatus on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory2::unregister_occlusion_status(
-                this, 87_u32,
+                this,
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -15128,19 +15690,24 @@ pub fn drive_where(
     // IDXGIFactory2::CreateSwapChainForComposition on Factory
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
         true
         });
     }
     // IDXGIFactory1::EnumAdapters1 on Factory
     if wanted(IDXGI_FACTORY1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
-            let _ = directx_graphics_infrastructure::Factory1::enum_adapters1(this, 9_u32);
+            let _ = directx_graphics_infrastructure::Factory1::enum_adapters1(
+                this,
+                drawn.draw::<u32>(),
+            );
             true
         });
     }
@@ -15157,22 +15724,25 @@ pub fn drive_where(
     // IDXGIFactory::EnumAdapters on Factory
     if wanted(IDXGI_FACTORY) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
-            let _ = directx_graphics_infrastructure::Factory::enum_adapters(this, 9_u32);
+            let _ =
+                directx_graphics_infrastructure::Factory::enum_adapters(this, drawn.draw::<u32>());
             true
         });
     }
     // IDXGIFactory::MakeWindowAssociation on Factory
     if wanted(IDXGI_FACTORY) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Factory::make_window_association(
                 this,
-                component_object_model::structures::Hwnd(95),
+                component_object_model::structures::Hwnd(drawn.draw()),
                 directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_WINDOW_CHANGES,
             );
             true
@@ -15191,27 +15761,29 @@ pub fn drive_where(
     // IDXGIFactory::CreateSwapChain on Factory
     if wanted(IDXGI_FACTORY) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let _ = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 65_u32, height: 72_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 86_u32, denominator: 93_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 72_u32, quality: 79_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 79_u32, output_window: component_object_model::structures::Hwnd(86), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: 107_u32 });
+        let _ = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
         true
         });
     }
     // IDXGIObject::SetPrivateData on Factory
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[115_u8],
+                &[drawn.draw::<u8>()],
             );
             true
         });
@@ -15219,6 +15791,7 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateDataInterface on Factory
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
@@ -15264,10 +15837,10 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Object::set_private_data_interface(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 v1,
             );
@@ -15277,16 +15850,17 @@ pub fn drive_where(
     // IDXGIObject::GetParent on Factory
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15295,37 +15869,40 @@ pub fn drive_where(
     // IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle on FactoryMedia
     if wanted(IDXGI_FACTORY_MEDIA) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k67.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let _ = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 93_u32, quality: 100_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: 100_u32, scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: 2_u32 }, o.k70.as_ref());
+        let _ = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
         true
         });
     }
     // IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle on FactoryMedia
     if wanted(IDXGI_FACTORY_MEDIA) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k67.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
         let Some(v2) = o.k72.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(67), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: 58_u32 }, v2, o.k70.as_ref());
+        let _ = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: drawn.draw::<u32>() }, v2, o.k70.as_ref());
         true
         });
     }
     // IDXGIInfoQueue::SetMessageCountLimit on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::set_message_count_limit(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                110_u64,
+                drawn.draw::<u64>(),
             );
             true
         });
@@ -15333,16 +15910,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::ClearStoredMessages on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::clear_stored_messages(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15351,24 +15929,26 @@ pub fn drive_where(
     // IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::InfoQueue::get_num_stored_messages_allowed_by_retrieval_filters(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) });
+        let _ = directx_graphics_infrastructure::InfoQueue::get_num_stored_messages_allowed_by_retrieval_filters(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
     }
     // IDXGIInfoQueue::GetNumStoredMessages on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_num_stored_messages(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15377,24 +15957,26 @@ pub fn drive_where(
     // IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::InfoQueue::get_num_messages_discarded_by_message_count_limit(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) });
+        let _ = directx_graphics_infrastructure::InfoQueue::get_num_messages_discarded_by_message_count_limit(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
     }
     // IDXGIInfoQueue::GetMessageCountLimit on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_message_count_limit(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15403,32 +15985,35 @@ pub fn drive_where(
     // IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::InfoQueue::get_num_messages_allowed_by_storage_filter(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) });
+        let _ = directx_graphics_infrastructure::InfoQueue::get_num_messages_allowed_by_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
     }
     // IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::InfoQueue::get_num_messages_denied_by_storage_filter(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) });
+        let _ = directx_graphics_infrastructure::InfoQueue::get_num_messages_denied_by_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
     }
     // IDXGIInfoQueue::ClearStorageFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::clear_storage_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15437,16 +16022,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::PushEmptyStorageFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_empty_storage_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15455,16 +16041,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::PushDenyAllStorageFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_deny_all_storage_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15473,16 +16060,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::PushCopyOfStorageFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_copy_of_storage_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15491,16 +16079,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::PopStorageFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::pop_storage_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15509,16 +16098,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::GetStorageFilterStackSize on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_storage_filter_stack_size(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15527,16 +16117,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::ClearRetrievalFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::clear_retrieval_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15545,16 +16136,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::PushEmptyRetrievalFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_empty_retrieval_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15563,16 +16155,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::PushDenyAllRetrievalFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_deny_all_retrieval_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15581,16 +16174,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::PushCopyOfRetrievalFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_copy_of_retrieval_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15599,16 +16193,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::PopRetrievalFilter on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::pop_retrieval_filter(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15617,16 +16212,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::GetRetrievalFilterStackSize on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_retrieval_filter_stack_size(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15635,8 +16231,9 @@ pub fn drive_where(
     // IDXGIInfoQueue::AddMessage on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::InfoQueue::add_message(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, 101_i32, c"known");
+        let _ = directx_graphics_infrastructure::InfoQueue::add_message(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, drawn.draw::<i32>(), c"known");
         true
         });
     }
@@ -15651,34 +16248,37 @@ pub fn drive_where(
     // IDXGIInfoQueue::SetBreakOnCategory on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_category(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, false);
+        let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, false);
         true
         });
     }
     // IDXGIInfoQueue::SetBreakOnSeverity on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_severity(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, false);
+        let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, false);
         true
         });
     }
     // IDXGIInfoQueue::SetBreakOnID on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_id(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                101_i32,
+                drawn.draw::<i32>(),
                 false,
             );
             true
@@ -15687,34 +16287,37 @@ pub fn drive_where(
     // IDXGIInfoQueue::GetBreakOnCategory on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_category(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS);
+        let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS);
         true
         });
     }
     // IDXGIInfoQueue::GetBreakOnSeverity on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_severity(this, component_object_model::structures::Guid { data1: 84_u32, data2: 91_u16, data3: 98_u16, data4: core::array::from_fn(|_| 105_u8) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR);
+        let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR);
         true
         });
     }
     // IDXGIInfoQueue::GetBreakOnID on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_id(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                101_i32,
+                drawn.draw::<i32>(),
             );
             true
         });
@@ -15722,16 +16325,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::SetMuteDebugOutput on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::set_mute_debug_output(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 true,
             );
@@ -15741,16 +16345,17 @@ pub fn drive_where(
     // IDXGIInfoQueue::GetMuteDebugOutput on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_mute_debug_output(
                 this,
                 component_object_model::structures::Guid {
-                    data1: 84_u32,
-                    data2: 91_u16,
-                    data3: 98_u16,
-                    data4: core::array::from_fn(|_| 105_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15759,36 +16364,46 @@ pub fn drive_where(
     // IDXGIKeyedMutex::AcquireSync on KeyedMutex
     if wanted(IDXGI_KEYED_MUTEX) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
-            let _ = directx_graphics_infrastructure::KeyedMutex::acquire_sync(this, 35_u64, 45_u32);
+            let _ = directx_graphics_infrastructure::KeyedMutex::acquire_sync(
+                this,
+                drawn.draw::<u64>(),
+                drawn.draw::<u32>(),
+            );
             true
         });
     }
     // IDXGIKeyedMutex::ReleaseSync on KeyedMutex
     if wanted(IDXGI_KEYED_MUTEX) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
-            let _ = directx_graphics_infrastructure::KeyedMutex::release_sync(this, 35_u64);
+            let _ = directx_graphics_infrastructure::KeyedMutex::release_sync(
+                this,
+                drawn.draw::<u64>(),
+            );
             true
         });
     }
     // IDXGIDeviceSubObject::GetDevice on KeyedMutex
     if wanted(IDXGI_DEVICE_SUB_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::DeviceSubObject::get_device(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15797,18 +16412,19 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateData on KeyedMutex
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[115_u8],
+                &[drawn.draw::<u8>()],
             );
             true
         });
@@ -15816,6 +16432,7 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateDataInterface on KeyedMutex
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
@@ -15861,10 +16478,10 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Object::set_private_data_interface(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 v1,
             );
@@ -15874,16 +16491,17 @@ pub fn drive_where(
     // IDXGIObject::GetParent on KeyedMutex
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -15913,9 +16531,10 @@ pub fn drive_where(
     // IDXGIOutput5::DuplicateOutput1 on Output
     if wanted(IDXGI_OUTPUT5) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let _ = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
+        let _ = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
         true
         });
     }
@@ -16010,9 +16629,10 @@ pub fn drive_where(
     // IDXGIOutput1::FindClosestMatchingMode1 on Output
     if wanted(IDXGI_OUTPUT1) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return false; };
         let v1 = if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None };
-        let _ = directx_graphics_infrastructure::Output1::find_closest_matching_mode1(this, &directx_graphics_infrastructure::structures::ModeDesc1 { width: 4_u32, height: 11_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 25_u32, denominator: 32_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, stereo: true }, v1);
+        let _ = directx_graphics_infrastructure::Output1::find_closest_matching_mode1(this, &directx_graphics_infrastructure::structures::ModeDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, stereo: true }, v1);
         true
         });
     }
@@ -16107,9 +16727,10 @@ pub fn drive_where(
     // IDXGIOutput::FindClosestMatchingMode on Output
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return false; };
         let v1 = if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None };
-        let _ = directx_graphics_infrastructure::Output::find_closest_matching_mode(this, &directx_graphics_infrastructure::structures::ModeDesc { width: 4_u32, height: 11_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 25_u32, denominator: 32_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, v1);
+        let _ = directx_graphics_infrastructure::Output::find_closest_matching_mode(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, v1);
         true
         });
     }
@@ -16197,6 +16818,7 @@ pub fn drive_where(
     // IDXGIOutput::SetGammaControl on Output
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return false;
             };
@@ -16204,20 +16826,20 @@ pub fn drive_where(
                 this,
                 &directx_graphics_infrastructure::structures::GammaControl {
                     scale: directx_graphics_infrastructure::structures::Rgb {
-                        red: 126.5_f32,
-                        green: 7.5_f32,
-                        blue: 14.5_f32,
+                        red: drawn.draw_half::<f32>(),
+                        green: drawn.draw_half::<f32>(),
+                        blue: drawn.draw_half::<f32>(),
                     },
                     offset: directx_graphics_infrastructure::structures::Rgb {
-                        red: 7.5_f32,
-                        green: 14.5_f32,
-                        blue: 21.5_f32,
+                        red: drawn.draw_half::<f32>(),
+                        green: drawn.draw_half::<f32>(),
+                        blue: drawn.draw_half::<f32>(),
                     },
                     gamma_curve: core::array::from_fn(|_| {
                         directx_graphics_infrastructure::structures::Rgb {
-                            red: 14.5_f32,
-                            green: 21.5_f32,
-                            blue: 28.5_f32,
+                            red: drawn.draw_half::<f32>(),
+                            green: drawn.draw_half::<f32>(),
+                            blue: drawn.draw_half::<f32>(),
                         }
                     }),
                 },
@@ -16274,18 +16896,19 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateData on Output
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[115_u8],
+                &[drawn.draw::<u8>()],
             );
             true
         });
@@ -16293,6 +16916,7 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateDataInterface on Output
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return false;
             };
@@ -16338,10 +16962,10 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Object::set_private_data_interface(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 v1,
             );
@@ -16351,16 +16975,17 @@ pub fn drive_where(
     // IDXGIObject::GetParent on Output
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -16379,11 +17004,13 @@ pub fn drive_where(
     // IDXGIOutputDuplication::AcquireNextFrame on OutputDuplication
     if wanted(IDXGI_OUTPUT_DUPLICATION) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(
-                this, 24_u32,
+                this,
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -16451,18 +17078,19 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateData on OutputDuplication
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[115_u8],
+                &[drawn.draw::<u8>()],
             );
             true
         });
@@ -16470,6 +17098,7 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateDataInterface on OutputDuplication
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
@@ -16515,10 +17144,10 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Object::set_private_data_interface(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 v1,
             );
@@ -16528,16 +17157,17 @@ pub fn drive_where(
     // IDXGIObject::GetParent on OutputDuplication
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -16546,11 +17176,13 @@ pub fn drive_where(
     // IDXGIResource1::CreateSubresourceSurface on Resource
     if wanted(IDXGI_RESOURCE1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Resource1::create_subresource_surface(
-                this, 35_u32,
+                this,
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -16601,16 +17233,17 @@ pub fn drive_where(
     // IDXGIDeviceSubObject::GetDevice on Resource
     if wanted(IDXGI_DEVICE_SUB_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::DeviceSubObject::get_device(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -16619,18 +17252,19 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateData on Resource
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[115_u8],
+                &[drawn.draw::<u8>()],
             );
             true
         });
@@ -16638,6 +17272,7 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateDataInterface on Resource
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
@@ -16683,10 +17318,10 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Object::set_private_data_interface(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 v1,
             );
@@ -16696,16 +17331,17 @@ pub fn drive_where(
     // IDXGIObject::GetParent on Resource
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -16714,16 +17350,17 @@ pub fn drive_where(
     // IDXGISurface2::GetResource on Surface
     if wanted(IDXGI_SURFACE2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Surface2::get_resource(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -16742,16 +17379,17 @@ pub fn drive_where(
     // IDXGISurface1::ReleaseDC on Surface
     if wanted(IDXGI_SURFACE1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Surface1::release_dc(
                 this,
                 Some(&component_object_model::structures::Rect {
-                    left: 1_i32,
-                    top: 8_i32,
-                    right: 15_i32,
-                    bottom: 22_i32,
+                    left: drawn.draw::<i32>(),
+                    top: drawn.draw::<i32>(),
+                    right: drawn.draw::<i32>(),
+                    bottom: drawn.draw::<i32>(),
                 }),
             );
             true
@@ -16780,16 +17418,17 @@ pub fn drive_where(
     // IDXGIDeviceSubObject::GetDevice on Surface
     if wanted(IDXGI_DEVICE_SUB_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::DeviceSubObject::get_device(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -16798,18 +17437,19 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateData on Surface
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[115_u8],
+                &[drawn.draw::<u8>()],
             );
             true
         });
@@ -16817,6 +17457,7 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateDataInterface on Surface
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
@@ -16862,10 +17503,10 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Object::set_private_data_interface(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 v1,
             );
@@ -16875,16 +17516,17 @@ pub fn drive_where(
     // IDXGIObject::GetParent on Surface
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -16893,13 +17535,14 @@ pub fn drive_where(
     // IDXGISwapChain4::SetHDRMetaData on SwapChain
     if wanted(IDXGI_SWAP_CHAIN4) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(
                 this,
                 directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
-                Some(&[45_u8]),
+                Some(&[drawn.draw::<u8>()]),
             );
             true
         });
@@ -16934,11 +17577,15 @@ pub fn drive_where(
     // IDXGISwapChain2::SetSourceSize on SwapChain
     if wanted(IDXGI_SWAP_CHAIN2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
-            let _ =
-                directx_graphics_infrastructure::SwapChain2::set_source_size(this, 120_u32, 44_u32);
+            let _ = directx_graphics_infrastructure::SwapChain2::set_source_size(
+                this,
+                drawn.draw::<u32>(),
+                drawn.draw::<u32>(),
+            );
             true
         });
     }
@@ -16955,11 +17602,13 @@ pub fn drive_where(
     // IDXGISwapChain2::SetMaximumFrameLatency on SwapChain
     if wanted(IDXGI_SWAP_CHAIN2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::SwapChain2::set_maximum_frame_latency(
-                this, 63_u32,
+                this,
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -16989,18 +17638,19 @@ pub fn drive_where(
     // IDXGISwapChain2::SetMatrixTransform on SwapChain
     if wanted(IDXGI_SWAP_CHAIN2) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::SwapChain2::set_matrix_transform(
                 this,
                 &directx_graphics_infrastructure::structures::Matrix3x2F {
-                    _11: 3.5_f32,
-                    _12: 10.5_f32,
-                    _21: 17.5_f32,
-                    _22: 24.5_f32,
-                    _31: 31.5_f32,
-                    _32: 38.5_f32,
+                    _11: drawn.draw_half::<f32>(),
+                    _12: drawn.draw_half::<f32>(),
+                    _21: drawn.draw_half::<f32>(),
+                    _22: drawn.draw_half::<f32>(),
+                    _31: drawn.draw_half::<f32>(),
+                    _32: drawn.draw_half::<f32>(),
                 },
             );
             true
@@ -17049,16 +17699,17 @@ pub fn drive_where(
     // IDXGISwapChain1::GetCoreWindow on SwapChain
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::SwapChain1::get_core_window(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 11_u32,
-                    data2: 18_u16,
-                    data3: 25_u16,
-                    data4: core::array::from_fn(|_| 32_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -17087,16 +17738,17 @@ pub fn drive_where(
     // IDXGISwapChain1::SetBackgroundColor on SwapChain
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::SwapChain1::set_background_color(
                 this,
                 &directx_graphics_infrastructure::structures::Rgba {
-                    r: 79.5_f32,
-                    g: 86.5_f32,
-                    b: 93.5_f32,
-                    a: 100.5_f32,
+                    r: drawn.draw_half::<f32>(),
+                    g: drawn.draw_half::<f32>(),
+                    b: drawn.draw_half::<f32>(),
+                    a: drawn.draw_half::<f32>(),
                 },
             );
             true
@@ -17138,12 +17790,13 @@ pub fn drive_where(
     // IDXGISwapChain::Present on SwapChain
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::SwapChain::present(
                 this,
-                46_u32,
+                drawn.draw::<u32>(),
                 directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST,
             );
             true
@@ -17196,16 +17849,17 @@ pub fn drive_where(
     // IDXGISwapChain::ResizeBuffers on SwapChain
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::SwapChain::resize_buffers(
                 this,
-                107_u32,
-                120_u32,
-                44_u32,
+                drawn.draw::<u32>(),
+                drawn.draw::<u32>(),
+                drawn.draw::<u32>(),
                 directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-                5_u32,
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -17213,8 +17867,9 @@ pub fn drive_where(
     // IDXGISwapChain::ResizeTarget on SwapChain
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return false; };
-        let _ = directx_graphics_infrastructure::SwapChain::resize_target(this, &directx_graphics_infrastructure::structures::ModeDesc { width: 118_u32, height: 125_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 13_u32, denominator: 20_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED });
+        let _ = directx_graphics_infrastructure::SwapChain::resize_target(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED });
         true
         });
     }
@@ -17251,16 +17906,17 @@ pub fn drive_where(
     // IDXGIDeviceSubObject::GetDevice on SwapChain
     if wanted(IDXGI_DEVICE_SUB_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::DeviceSubObject::get_device(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -17269,18 +17925,19 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateData on SwapChain
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[115_u8],
+                &[drawn.draw::<u8>()],
             );
             true
         });
@@ -17288,6 +17945,7 @@ pub fn drive_where(
     // IDXGIObject::SetPrivateDataInterface on SwapChain
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
@@ -17333,10 +17991,10 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Object::set_private_data_interface(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 5_u32,
-                    data2: 12_u16,
-                    data3: 19_u16,
-                    data4: core::array::from_fn(|_| 26_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
                 v1,
             );
@@ -17346,16 +18004,17 @@ pub fn drive_where(
     // IDXGIObject::GetParent on SwapChain
     if wanted(IDXGI_OBJECT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
                 &component_object_model::structures::Guid {
-                    data1: 3_u32,
-                    data2: 10_u16,
-                    data3: 17_u16,
-                    data4: core::array::from_fn(|_| 24_u8),
+                    data1: drawn.draw::<u32>(),
+                    data2: drawn.draw::<u16>(),
+                    data3: drawn.draw::<u16>(),
+                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
             );
             true
@@ -17375,22 +18034,27 @@ pub fn drive_where(
     // IDXGISwapChainMedia::SetPresentDuration on SwapChainMedia
     if wanted(IDXGI_SWAP_CHAIN_MEDIA) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k75.as_ref() else {
                 return false;
             };
-            let _ =
-                directx_graphics_infrastructure::SwapChainMedia::set_present_duration(this, 59_u32);
+            let _ = directx_graphics_infrastructure::SwapChainMedia::set_present_duration(
+                this,
+                drawn.draw::<u32>(),
+            );
             true
         });
     }
     // IDXGISwapChainMedia::CheckPresentDurationSupport on SwapChainMedia
     if wanted(IDXGI_SWAP_CHAIN_MEDIA) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k75.as_ref() else {
                 return false;
             };
             let _ = directx_graphics_infrastructure::SwapChainMedia::check_present_duration_support(
-                this, 101_u32,
+                this,
+                drawn.draw::<u32>(),
             );
             true
         });
@@ -17418,14 +18082,15 @@ pub fn drive_where(
     // CreateDXGIFactory
     if wanted(CREATE_DXGI_FACTORY) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let _ =
                 directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(
                     &o.api,
                     &component_object_model::structures::Guid {
-                        data1: 3_u32,
-                        data2: 10_u16,
-                        data3: 17_u16,
-                        data4: core::array::from_fn(|_| 24_u8),
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                 );
             true
@@ -17434,14 +18099,16 @@ pub fn drive_where(
     // CreateDXGIFactory1
     if wanted(CREATE_DXGI_FACTORY1) {
         driven.attempt(|| {
-        let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &component_object_model::structures::Guid { data1: 3_u32, data2: 10_u16, data3: 17_u16, data4: core::array::from_fn(|_| 24_u8) });
+        let mut drawn = KnownValues::new();
+        let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
     }
     // CreateDXGIFactory2
     if wanted(CREATE_DXGI_FACTORY2) {
         driven.attempt(|| {
-        let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &component_object_model::structures::Guid { data1: 3_u32, data2: 10_u16, data3: 17_u16, data4: core::array::from_fn(|_| 24_u8) });
+        let mut drawn = KnownValues::new();
+        let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
     }
@@ -17462,7 +18129,8 @@ pub fn drive_where(
     // DXGIGetDebugInterface1
     if wanted(DXGI_GET_DEBUG_INTERFACE1) {
         driven.attempt(|| {
-        let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, 31_u32, &component_object_model::structures::Guid { data1: 3_u32, data2: 10_u16, data3: 17_u16, data4: core::array::from_fn(|_| 24_u8) });
+        let mut drawn = KnownValues::new();
+        let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
     }
@@ -17681,16 +18349,16 @@ pub const EFFECTS: &[(&[&str], &str)] = &[
 
 /// The methods the rows keep from the system (never called): none reaches an implementation.
 pub const NEVER_REACHED: &[&str] = &[
-    "IDXGIDevice2::OfferResources",
-    "IDXGIDevice2::ReclaimResources",
-    "IDXGIDevice4::OfferResources1",
-    "IDXGIDevice4::ReclaimResources1",
-    "IDXGIOutputDuplication::MapDesktopSurface",
-    "IDXGIOutputDuplication::UnMapDesktopSurface",
-    "IDXGISurface::Map",
-    "IDXGISurface::Unmap",
-    "IDXGISurface1::GetDC",
-    "IDXGISurface1::ReleaseDC",
+    directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
+    directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
+    directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
+    directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
+    directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE,
+    directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE,
+    directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
+    directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
+    directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
+    directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
 ];
 
 /// IDXGIAdapter4::GetDesc3 on Adapter, of random arguments.

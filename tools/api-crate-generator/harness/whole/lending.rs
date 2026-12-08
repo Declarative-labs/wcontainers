@@ -23,6 +23,7 @@ use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDi
 use wcontainers_direct3d_11_recorder::{self as recorder, RecordedBytes, Recorder};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+use wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_MAP;
 
 /// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
 /// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
@@ -190,17 +191,17 @@ fn a_map_over_shorter_bytes_asks_them_for_none_past_their_end() {
 fn a_kind_d3d11_map_does_not_declare_never_reaches_the_implementation() {
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(), None).expect("a buffer");
-    let before = recorder::calls("ID3D11DeviceContext::Map").len();
+    let before = recorder::calls(ID3D11_DEVICE_CONTEXT_MAP).len();
     for kind in [Map(0), Map(6), Map(-1), Map(i32::MAX)] {
         assert_eq!(context.map(ResourceRef::Buffer(&buffer), 0, kind, 0).err(), Some(E_INVALIDARG), "{kind:?}");
     }
-    assert_eq!(recorder::calls("ID3D11DeviceContext::Map").len(), before, "no undeclared kind reached the implementation");
+    assert_eq!(recorder::calls(ID3D11_DEVICE_CONTEXT_MAP).len(), before, "no undeclared kind reached the implementation");
     for kind in [READ, WRITE_NO_OVERWRITE] {
         let mapped = context.map(ResourceRef::Buffer(&buffer), 0, kind, 0).expect("the first and last kinds D3D11_MAP declares");
         drop(mapped);
         context.unmap(ResourceRef::Buffer(&buffer), 0);
     }
-    assert_eq!(recorder::calls("ID3D11DeviceContext::Map").len(), before + 2);
+    assert_eq!(recorder::calls(ID3D11_DEVICE_CONTEXT_MAP).len(), before + 2);
 }
 
 /// A Map whose pitches the serving glue cannot lend (a row pitch of u32::MAX, past any resource's bytes) is refused with
@@ -232,7 +233,7 @@ fn a_subresource_stays_busy_until_its_unmap_ends() {
     let buffer = device.create_buffer(&buffer_desc(), None).expect("a buffer");
     let mapped = context.map(ResourceRef::Buffer(&buffer), 0, WRITE, 0).expect("a Map");
     drop(mapped);
-    let maps_before = recorder::calls("ID3D11DeviceContext::Map").len();
+    let maps_before = recorder::calls(ID3D11_DEVICE_CONTEXT_MAP).len();
     let during: std::sync::Arc<std::sync::Mutex<Option<Option<wcontainers_component_object_model::structures::HResult>>>> = std::sync::Arc::default();
     let (other_context, other_buffer, seen) = (context.clone(), buffer.clone(), during.clone());
     RecordedBytes::during_next_unmap(move || {
@@ -250,7 +251,7 @@ fn a_subresource_stays_busy_until_its_unmap_ends() {
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     let answered = during.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     assert_eq!(answered, Some(Some(E_INVALIDARG)), "a Map from another thread during the Unmap is refused");
-    assert_eq!(recorder::calls("ID3D11DeviceContext::Map").len(), maps_before, "the refused Map never reached the implementation");
+    assert_eq!(recorder::calls(ID3D11_DEVICE_CONTEXT_MAP).len(), maps_before, "the refused Map never reached the implementation");
     let (other_context, other_buffer) = (context.clone(), buffer.clone());
     let after = std::thread::spawn(move || {
         let answer = other_context.map(ResourceRef::Buffer(&other_buffer), 0, WRITE, 0).map(drop).err();
@@ -260,7 +261,7 @@ fn a_subresource_stays_busy_until_its_unmap_ends() {
     .join()
     .expect("the other thread's Map ended");
     assert_eq!(after, None, "after the Unmap ended, a Map from another thread is lent");
-    assert_eq!(recorder::calls("ID3D11DeviceContext::Map").len(), maps_before + 1, "that Map reached the implementation");
+    assert_eq!(recorder::calls(ID3D11_DEVICE_CONTEXT_MAP).len(), maps_before + 1, "that Map reached the implementation");
 }
 
 /// The glue refuses only the same subresource mapped twice (its record is by context, resource and subresource): two
@@ -270,10 +271,10 @@ fn two_resources_mapped_at_once_are_each_lent_memory_of_their_own() {
     let (device, context) = device();
     let first = device.create_buffer(&buffer_desc(), None).expect("a buffer");
     let second = device.create_buffer(&buffer_desc(), None).expect("a second buffer");
-    let maps_before = recorder::calls("ID3D11DeviceContext::Map").len();
+    let maps_before = recorder::calls(ID3D11_DEVICE_CONTEXT_MAP).len();
     let mut one = context.map(ResourceRef::Buffer(&first), 0, WRITE, 0).expect("the first buffer mapped");
     let mut other = context.map(ResourceRef::Buffer(&second), 0, WRITE, 0).expect("the second buffer mapped while the first is");
-    assert_eq!(recorder::calls("ID3D11DeviceContext::Map").len(), maps_before + 2, "both Maps reached the implementation");
+    assert_eq!(recorder::calls(ID3D11_DEVICE_CONTEXT_MAP).len(), maps_before + 2, "both Maps reached the implementation");
     let lent = usize::try_from(one.data.len().min(other.data.len())).expect("a length");
     one.data.write(&vec![OWN; lent]);
     other.data.write(&vec![WRITTEN; lent]);

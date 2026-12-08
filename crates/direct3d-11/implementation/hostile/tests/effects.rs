@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use wcontainers_direct3d_11::enumerations::{Map, Usage};
+use wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP;
 use wcontainers_direct3d_11::structures::BufferDesc;
 use wcontainers_direct3d_11::{Buffer as _, Device as _, DeviceContext as _, ResourceRef};
 use wcontainers_direct3d_11_hostile::{
@@ -115,7 +116,7 @@ fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
             .iter()
             .map(|(place, _)| hostile::reached_otherwise(place))
             .collect();
-        let unmaps_before = hostile::reached("ID3D11DeviceContext::Unmap");
+        let unmaps_before = hostile::reached(ID3D11_DEVICE_CONTEXT_UNMAP);
         let wanted = |interface: &str| interfaces.contains(&interface);
         // The drive's own panics (a method the calling glue does not carry) are counted, not printed.
         let shown = std::panic::take_hook();
@@ -147,7 +148,7 @@ fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
         lent.data.write(&pattern);
         let mut back = vec![0_u8; length];
         lent.data.read(&mut back);
-        if hostile::reached("ID3D11DeviceContext::Unmap") == unmaps_before {
+        if hostile::reached(ID3D11_DEVICE_CONTEXT_UNMAP) == unmaps_before {
             assert_eq!(
                 back, pattern,
                 "{interfaces:?}: the memory lent changed under its view"

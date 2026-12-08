@@ -73,3 +73,52 @@ fn written_equals_the_tree() {
     let _ = std::fs::remove_dir_all(&out);
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
+
+/// Each API's `names` module holds the texts Microsoft's documentation gives its methods (`Interface::Method`) and exports,
+/// and each kind as `alias::Kind`, each by its constant: a sample of them, typed here from the documentation (the
+/// recorders, the suites and the tests that name these constants cannot see a wrong text, since they share it). It needs
+/// `GAC_WINMD`, and fails when asked for without it.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn the_names_are_the_documented_texts() {
+    let Some(winmd) = std::env::var_os("GAC_WINMD") else {
+        panic!("GAC_WINMD (the pinned metadata) must be set");
+    };
+    let out = std::env::temp_dir().join(format!("gac-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let status = Command::new(env!("CARGO_BIN_EXE_api-crate-generator"))
+        .arg("generate")
+        .arg(&winmd)
+        .arg("direct3d-glue")
+        .arg(&out)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("the generator runs");
+    assert!(status.success(), "the generator fails: {status}");
+    let read = |folder: &str| {
+        let text = std::fs::read_to_string(out.join("crates").join(folder).join("names.rs")).unwrap_or_default();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let wanted = [
+        ("direct3d-11", "ID3D11_DEVICE_CREATE_BUFFER", "ID3D11Device::CreateBuffer"),
+        ("direct3d-11", "ID3D11_DEVICE_CREATE_TEXTURE_2D", "ID3D11Device::CreateTexture2D"),
+        ("direct3d-11", "ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS", "ID3D11DeviceContext::IASetVertexBuffers"),
+        ("direct3d-11", "ID3D11_DEVICE_CHILD_GET_DEVICE", "ID3D11DeviceChild::GetDevice"),
+        ("direct3d-11", "D3D11_CREATE_DEVICE", "D3D11CreateDevice"),
+        ("direct3d-11", "TEXTURE_2D_KIND", "direct3d_11::Texture2D"),
+        ("directx-graphics-infrastructure", "IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE", "IDXGIFactory6::EnumAdapterByGpuPreference"),
+        ("directx-graphics-infrastructure", "CREATE_DXGI_FACTORY2", "CreateDXGIFactory2"),
+        ("directx-graphics-infrastructure", "RESOURCE_KIND", "directx_graphics_infrastructure::Resource"),
+        ("direct3d-common", "ID3D_BLOB_GET_BUFFER_SIZE", "ID3DBlob::GetBufferSize"),
+        ("direct3d-12", "ID3D12_DEVICE_CREATE_COMMAND_QUEUE", "ID3D12Device::CreateCommandQueue"),
+        ("direct3d-12", "D3D12_CREATE_DEVICE", "D3D12CreateDevice"),
+    ];
+    let missing: Vec<String> = wanted
+        .iter()
+        .filter(|(folder, name, text)| !read(folder).contains(&format!("pub const {name}: &str = \"{text}\";")))
+        .map(|(folder, name, text)| format!("{folder}: {name} = {text}"))
+        .collect();
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(missing.is_empty(), "not in the names modules: {missing:?}");
+}

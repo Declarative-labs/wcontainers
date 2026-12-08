@@ -87,6 +87,30 @@ pub fn interface_id_name(prefix: &str, rest: &str) -> String {
     format!("IID_{}_{}", prefix.to_ascii_uppercase(), snake_case(rest).to_ascii_uppercase())
 }
 
+/// The constant of an API crate's `names` module that holds a method's text, `Interface::Method`, or an export's: each
+/// part in capitals, words apart, a leading run of capitals and digits kept whole as the header writes it
+/// (`ID3D11DeviceChild::GetDevice` to `ID3D11_DEVICE_CHILD_GET_DEVICE`, `D3D11CreateDevice` to `D3D11_CREATE_DEVICE`).
+pub fn text_name(text: &str) -> String {
+    text.split("::").map(upper_part).collect::<Vec<_>>().join("_")
+}
+
+/// One part of a text in capitals, words apart: a leading run of two or more capitals and digits before a word
+/// (`ID3D11` of `ID3D11Device`, `DXGI` of `DXGIGetDebugInterface1`) is one word.
+fn upper_part(part: &str) -> String {
+    let run = part.chars().take_while(|character| character.is_ascii_uppercase() || character.is_ascii_digit()).count();
+    let before_word = part.chars().nth(run).is_some_and(|character| character.is_ascii_lowercase());
+    if run > 2 && before_word {
+        let (whole, rest) = part.split_at(run - 1);
+        return format!("{whole}_{}", snake_case(rest).to_ascii_uppercase());
+    }
+    snake_case(part).to_ascii_uppercase()
+}
+
+/// The constant of an API crate's `names` module that holds a kind's text (`Texture2D` to `TEXTURE_2D_KIND`).
+pub fn kind_name(kind: &str) -> String {
+    format!("{}_KIND", snake_case(kind).to_ascii_uppercase())
+}
+
 pub fn strip_first<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
     prefixes.iter().find_map(|prefix| name.strip_prefix(prefix)).unwrap_or(name)
 }
@@ -109,5 +133,21 @@ mod tests {
         assert_eq!(pascal_case_of_upper_snake("TEXTURE2D_DESC"), "Texture2DDesc");
         assert_eq!(pascal_case_of_upper_snake("BUFFER_DESC"), "BufferDesc");
         assert_eq!(interface_id_name("ID3D11", "Device"), "IID_ID3D11_DEVICE");
+    }
+
+    /// The texts' constants as the header writes their parts: a leading run of capitals kept whole, every other word apart.
+    #[test]
+    fn texts_named_by_their_parts() {
+        assert_eq!(text_name("ID3D11DeviceChild::GetDevice"), "ID3D11_DEVICE_CHILD_GET_DEVICE");
+        assert_eq!(text_name("ID3DBlob::GetBufferSize"), "ID3D_BLOB_GET_BUFFER_SIZE");
+        assert_eq!(text_name("IDXGIFactory6::EnumAdapterByGpuPreference"), "IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE");
+        assert_eq!(text_name("ID3D11Device::CreateTexture2D"), "ID3D11_DEVICE_CREATE_TEXTURE_2D");
+        assert_eq!(text_name("ID3D11Device::IASetVertexBuffers"), "ID3D11_DEVICE_IA_SET_VERTEX_BUFFERS");
+        assert_eq!(text_name("IUnknown::AddRef"), "I_UNKNOWN_ADD_REF");
+        assert_eq!(text_name("D3D11CreateDevice"), "D3D11_CREATE_DEVICE");
+        assert_eq!(text_name("DXGIGetDebugInterface1"), "DXGI_GET_DEBUG_INTERFACE1");
+        assert_eq!(text_name("CreateDXGIFactory2"), "CREATE_DXGI_FACTORY2");
+        assert_eq!(kind_name("Texture2D"), "TEXTURE_2D_KIND");
+        assert_eq!(kind_name("VideoProcessorOutputView"), "VIDEO_PROCESSOR_OUTPUT_VIEW_KIND");
     }
 }

@@ -490,6 +490,15 @@ fn record(call: String) {
     lie(Site::Method, &call);
 }
 
+/// The log line of a call passing no value by value: its place, then an empty list.
+#[allow(
+    dead_code,
+    reason = "a hostile crate whose every method passes a value by value writes none"
+)]
+fn called(place: &str) -> String {
+    format!("{place}()")
+}
+
 /// Uses every byte lent and breaks the owner's requirement on purpose, as code nothing verifies may: writes as many as
 /// the length says and one past it, reads them back, and the last word and the word past the end by value. The glue's
 /// view must cut every request past the end.
@@ -649,6 +658,51 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
     fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
 }
 
+/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
+/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
+/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+#[allow(dead_code, reason = "a file of no known value draws none")]
+struct KnownValues(u8);
+
+#[allow(dead_code, reason = "a file of no known value draws none")]
+impl KnownValues {
+    /// A source at its seed: its first value is 1.
+    fn new() -> KnownValues {
+        KnownValues(u8::MIN)
+    }
+
+    /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
+    fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
+        self.0 = self.0 % i8::MAX.unsigned_abs() + 1;
+        T::try_from(self.0).unwrap_or_default()
+    }
+
+    /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
+    fn draw_half<T: From<f32>>(&mut self) -> T {
+        let whole = f32::from(self.draw::<u8>());
+        T::from((whole * 2.0 + 1.0) / 2.0)
+    }
+}
+
+#[cfg(test)]
+mod known_values_tests {
+    use super::KnownValues;
+
+    /// A source's values are 1, 2 and on to `i8::MAX`, then 1 again, each as the type asked, as `KnownValues` says.
+    #[test]
+    fn a_source_counts_from_one_to_the_largest_i8_then_from_one_again() {
+        let mut drawn = KnownValues::new();
+        let first: Vec<u8> = (0..i8::MAX).map(|_| drawn.draw::<u8>()).collect();
+        assert_eq!(first, (1..=127).collect::<Vec<u8>>());
+        assert_eq!(drawn.draw::<i8>(), 1);
+        assert_eq!(drawn.draw::<u64>(), 2);
+        assert_eq!(drawn.draw_half::<f32>(), 3.5);
+        assert_eq!(drawn.draw_half::<f64>(), 4.5);
+        let mut again = KnownValues::new();
+        assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
+    }
+}
+
 /// Counts nothing: no entry of the API's has an out-pointer the C caller's null sweep reads a count for.
 fn count_asked() {}
 
@@ -763,11 +817,11 @@ pub trait Hostile:
 
 impl<A: Hostile> direct3d_common::Blob for HostileBlob<A> {
     fn get_buffer_pointer(&self) -> u8 {
-        record("ID3DBlob::GetBufferPointer()".to_string());
+        record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER));
         Default::default()
     }
     fn get_buffer_size(&self) -> usize {
-        record("ID3DBlob::GetBufferSize()".to_string());
+        record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE));
         Default::default()
     }
 }
@@ -780,7 +834,9 @@ impl<A: Hostile> direct3d_common::DestructionNotifier for HostileDestructionNoti
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record("ID3DDestructionNotifier::RegisterDestructionCallback()".to_string());
+        record(called(
+            direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
+        ));
         touch(data);
         Err(E_NOTIMPL)
     }
@@ -790,7 +846,8 @@ impl<A: Hostile> direct3d_common::DestructionNotifier for HostileDestructionNoti
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
         record(format!(
-            "ID3DDestructionNotifier::UnregisterDestructionCallback(callback_id={:?})",
+            "{}(callback_id={:?})",
+            direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
         Ok(())

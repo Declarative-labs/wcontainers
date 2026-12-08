@@ -161,6 +161,15 @@ fn record_arguments(call: String) {
         .push(call);
 }
 
+/// The log line of a call passing no value by value: its place, then an empty list.
+#[allow(
+    dead_code,
+    reason = "a recorder whose every method passes a value by value writes none"
+)]
+fn called(place: &str) -> String {
+    format!("{place}()")
+}
+
 /// An object's kind and identity as the log of arguments shows them: `#`, the kind, `@`, the identity.
 #[allow(
     dead_code,
@@ -259,6 +268,51 @@ impl Live {
 impl Drop for Live {
     fn drop(&mut self) {
         LIVE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
+/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
+/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+#[allow(dead_code, reason = "a file of no known value draws none")]
+struct KnownValues(u8);
+
+#[allow(dead_code, reason = "a file of no known value draws none")]
+impl KnownValues {
+    /// A source at its seed: its first value is 1.
+    fn new() -> KnownValues {
+        KnownValues(u8::MIN)
+    }
+
+    /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
+    fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
+        self.0 = self.0 % i8::MAX.unsigned_abs() + 1;
+        T::try_from(self.0).unwrap_or_default()
+    }
+
+    /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
+    fn draw_half<T: From<f32>>(&mut self) -> T {
+        let whole = f32::from(self.draw::<u8>());
+        T::from((whole * 2.0 + 1.0) / 2.0)
+    }
+}
+
+#[cfg(test)]
+mod known_values_tests {
+    use super::KnownValues;
+
+    /// A source's values are 1, 2 and on to `i8::MAX`, then 1 again, each as the type asked, as `KnownValues` says.
+    #[test]
+    fn a_source_counts_from_one_to_the_largest_i8_then_from_one_again() {
+        let mut drawn = KnownValues::new();
+        let first: Vec<u8> = (0..i8::MAX).map(|_| drawn.draw::<u8>()).collect();
+        assert_eq!(first, (1..=127).collect::<Vec<u8>>());
+        assert_eq!(drawn.draw::<i8>(), 1);
+        assert_eq!(drawn.draw::<u64>(), 2);
+        assert_eq!(drawn.draw_half::<f32>(), 3.5);
+        assert_eq!(drawn.draw_half::<f64>(), 4.5);
+        let mut again = KnownValues::new();
+        assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
     }
 }
 
@@ -1143,26 +1197,35 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter4 for RecordedAdapter<
         directx_graphics_infrastructure::structures::AdapterDesc3,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIAdapter4::GetDesc3()".to_string());
-        record_arguments("IDXGIAdapter4::GetDesc3()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3,
+        ));
         Ok(directx_graphics_infrastructure::structures::AdapterDesc3 {
-            description: core::array::from_fn(|_| 32_u16),
-            vendor_id: 39_u32,
-            device_id: 46_u32,
-            sub_sys_id: 53_u32,
-            revision: 60_u32,
-            dedicated_video_memory: 67_usize,
-            dedicated_system_memory: 74_usize,
-            shared_system_memory: 81_usize,
+            description: core::array::from_fn(|_| drawn.draw::<u16>()),
+            vendor_id: drawn.draw::<u32>(),
+            device_id: drawn.draw::<u32>(),
+            sub_sys_id: drawn.draw::<u32>(),
+            revision: drawn.draw::<u32>(),
+            dedicated_video_memory: drawn.draw::<usize>(),
+            dedicated_system_memory: drawn.draw::<usize>(),
+            shared_system_memory: drawn.draw::<usize>(),
             adapter_luid: component_object_model::structures::Luid {
-                low_part: 95_u32,
-                high_part: 102_i32,
+                low_part: drawn.draw::<u32>(),
+                high_part: drawn.draw::<i32>(),
             },
-            flags: directx_graphics_infrastructure::enumerations::AdapterFlag3(95),
+            flags: directx_graphics_infrastructure::enumerations::AdapterFlag3(drawn.draw()),
             graphics_preemption_granularity:
-                directx_graphics_infrastructure::enumerations::GraphicsPreemptionGranularity(102),
+                directx_graphics_infrastructure::enumerations::GraphicsPreemptionGranularity(
+                    drawn.draw(),
+                ),
             compute_preemption_granularity:
-                directx_graphics_infrastructure::enumerations::ComputePreemptionGranularity(109),
+                directx_graphics_infrastructure::enumerations::ComputePreemptionGranularity(
+                    drawn.draw(),
+                ),
         })
     }
 }
@@ -1172,27 +1235,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &h_event;
-        record(format!(
-            "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent(h_event={:?})",
-            h_event
-        ));
-        record_arguments(format!(
-            "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent(h_event={:?})",
-            h_event
-        ));
-        Ok(80_u32)
+        record(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT, h_event));
+        record_arguments(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT, h_event));
+        Ok(drawn.draw::<u32>())
     }
     fn unregister_hardware_content_protection_teardown_status(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
-        record(format!(
-            "IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus(dw_cookie={:?})",
-            dw_cookie
-        ));
-        record_arguments(format!(
-            "IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus(dw_cookie={:?})",
-            dw_cookie
-        ));
+        record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, dw_cookie));
+        record_arguments(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, dw_cookie));
     }
     fn query_video_memory_info(
         &self,
@@ -1202,22 +1254,27 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
         directx_graphics_infrastructure::structures::QueryVideoMemoryInfo,
         component_object_model::structures::HResult,
     > {
+        let mut drawn = KnownValues::new();
         let _ = &node_index;
         let _ = &memory_segment_group;
         record(format!(
-            "IDXGIAdapter3::QueryVideoMemoryInfo(node_index={:?}, memory_segment_group={:?})",
-            node_index, memory_segment_group
+            "{}(node_index={:?}, memory_segment_group={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO,
+            node_index,
+            memory_segment_group
         ));
         record_arguments(format!(
-            "IDXGIAdapter3::QueryVideoMemoryInfo(node_index={:?}, memory_segment_group={:?})",
-            node_index, memory_segment_group
+            "{}(node_index={:?}, memory_segment_group={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO,
+            node_index,
+            memory_segment_group
         ));
         Ok(
             directx_graphics_infrastructure::structures::QueryVideoMemoryInfo {
-                budget: 64_u64,
-                current_usage: 71_u64,
-                available_for_reservation: 78_u64,
-                current_reservation: 85_u64,
+                budget: drawn.draw::<u64>(),
+                current_usage: drawn.draw::<u64>(),
+                available_for_reservation: drawn.draw::<u64>(),
+                current_reservation: drawn.draw::<u64>(),
             },
         )
     }
@@ -1231,12 +1288,18 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
         let _ = &memory_segment_group;
         let _ = &reservation;
         record(format!(
-            "IDXGIAdapter3::SetVideoMemoryReservation(node_index={:?}, memory_segment_group={:?}, reservation={:?})",
-            node_index, memory_segment_group, reservation
+            "{}(node_index={:?}, memory_segment_group={:?}, reservation={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION,
+            node_index,
+            memory_segment_group,
+            reservation
         ));
         record_arguments(format!(
-            "IDXGIAdapter3::SetVideoMemoryReservation(node_index={:?}, memory_segment_group={:?}, reservation={:?})",
-            node_index, memory_segment_group, reservation
+            "{}(node_index={:?}, memory_segment_group={:?}, reservation={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION,
+            node_index,
+            memory_segment_group,
+            reservation
         ));
         Ok(())
     }
@@ -1244,27 +1307,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &h_event;
-        record(format!(
-            "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent(h_event={:?})",
-            h_event
-        ));
-        record_arguments(format!(
-            "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent(h_event={:?})",
-            h_event
-        ));
-        Ok(116_u32)
+        record(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION_EVENT, h_event));
+        record_arguments(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION_EVENT, h_event));
+        Ok(drawn.draw::<u32>())
     }
     fn unregister_video_memory_budget_change_notification(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
-        record(format!(
-            "IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification(dw_cookie={:?})",
-            dw_cookie
-        ));
-        record_arguments(format!(
-            "IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification(dw_cookie={:?})",
-            dw_cookie
-        ));
+        record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, dw_cookie));
+        record_arguments(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, dw_cookie));
     }
 }
 
@@ -1275,26 +1327,35 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter2 for RecordedAdapter<
         directx_graphics_infrastructure::structures::AdapterDesc2,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIAdapter2::GetDesc2()".to_string());
-        record_arguments("IDXGIAdapter2::GetDesc2()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER2_GET_DESC2,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER2_GET_DESC2,
+        ));
         Ok(directx_graphics_infrastructure::structures::AdapterDesc2 {
-            description: core::array::from_fn(|_| 28_u16),
-            vendor_id: 35_u32,
-            device_id: 42_u32,
-            sub_sys_id: 49_u32,
-            revision: 56_u32,
-            dedicated_video_memory: 63_usize,
-            dedicated_system_memory: 70_usize,
-            shared_system_memory: 77_usize,
+            description: core::array::from_fn(|_| drawn.draw::<u16>()),
+            vendor_id: drawn.draw::<u32>(),
+            device_id: drawn.draw::<u32>(),
+            sub_sys_id: drawn.draw::<u32>(),
+            revision: drawn.draw::<u32>(),
+            dedicated_video_memory: drawn.draw::<usize>(),
+            dedicated_system_memory: drawn.draw::<usize>(),
+            shared_system_memory: drawn.draw::<usize>(),
             adapter_luid: component_object_model::structures::Luid {
-                low_part: 91_u32,
-                high_part: 98_i32,
+                low_part: drawn.draw::<u32>(),
+                high_part: drawn.draw::<i32>(),
             },
-            flags: 91_u32,
+            flags: drawn.draw::<u32>(),
             graphics_preemption_granularity:
-                directx_graphics_infrastructure::enumerations::GraphicsPreemptionGranularity(98),
+                directx_graphics_infrastructure::enumerations::GraphicsPreemptionGranularity(
+                    drawn.draw(),
+                ),
             compute_preemption_granularity:
-                directx_graphics_infrastructure::enumerations::ComputePreemptionGranularity(105),
+                directx_graphics_infrastructure::enumerations::ComputePreemptionGranularity(
+                    drawn.draw(),
+                ),
         })
     }
 }
@@ -1306,22 +1367,27 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter1 for RecordedAdapter<
         directx_graphics_infrastructure::structures::AdapterDesc1,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIAdapter1::GetDesc1()".to_string());
-        record_arguments("IDXGIAdapter1::GetDesc1()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER1_GET_DESC1,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER1_GET_DESC1,
+        ));
         Ok(directx_graphics_infrastructure::structures::AdapterDesc1 {
-            description: core::array::from_fn(|_| 14_u16),
-            vendor_id: 21_u32,
-            device_id: 28_u32,
-            sub_sys_id: 35_u32,
-            revision: 42_u32,
-            dedicated_video_memory: 49_usize,
-            dedicated_system_memory: 56_usize,
-            shared_system_memory: 63_usize,
+            description: core::array::from_fn(|_| drawn.draw::<u16>()),
+            vendor_id: drawn.draw::<u32>(),
+            device_id: drawn.draw::<u32>(),
+            sub_sys_id: drawn.draw::<u32>(),
+            revision: drawn.draw::<u32>(),
+            dedicated_video_memory: drawn.draw::<usize>(),
+            dedicated_system_memory: drawn.draw::<usize>(),
+            shared_system_memory: drawn.draw::<usize>(),
             adapter_luid: component_object_model::structures::Luid {
-                low_part: 77_u32,
-                high_part: 84_i32,
+                low_part: drawn.draw::<u32>(),
+                high_part: drawn.draw::<i32>(),
             },
-            flags: 77_u32,
+            flags: drawn.draw::<u32>(),
         })
     }
 }
@@ -1335,8 +1401,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter for RecordedAdapter<A
         component_object_model::structures::HResult,
     > {
         let _ = &output;
-        record(format!("IDXGIAdapter::EnumOutputs(output={:?})", output));
-        record_arguments(format!("IDXGIAdapter::EnumOutputs(output={:?})", output));
+        record(format!(
+            "{}(output={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
+            output
+        ));
+        record_arguments(format!(
+            "{}(output={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
+            output
+        ));
         Ok(RecordedOutput::new())
     }
     fn get_desc(
@@ -1345,20 +1419,25 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter for RecordedAdapter<A
         directx_graphics_infrastructure::structures::AdapterDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIAdapter::GetDesc()".to_string());
-        record_arguments("IDXGIAdapter::GetDesc()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_GET_DESC,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_GET_DESC,
+        ));
         Ok(directx_graphics_infrastructure::structures::AdapterDesc {
-            description: core::array::from_fn(|_| 71_u16),
-            vendor_id: 78_u32,
-            device_id: 85_u32,
-            sub_sys_id: 92_u32,
-            revision: 99_u32,
-            dedicated_video_memory: 106_usize,
-            dedicated_system_memory: 113_usize,
-            shared_system_memory: 120_usize,
+            description: core::array::from_fn(|_| drawn.draw::<u16>()),
+            vendor_id: drawn.draw::<u32>(),
+            device_id: drawn.draw::<u32>(),
+            sub_sys_id: drawn.draw::<u32>(),
+            revision: drawn.draw::<u32>(),
+            dedicated_video_memory: drawn.draw::<usize>(),
+            dedicated_system_memory: drawn.draw::<usize>(),
+            shared_system_memory: drawn.draw::<usize>(),
             adapter_luid: component_object_model::structures::Luid {
-                low_part: 8_u32,
-                high_part: 15_i32,
+                low_part: drawn.draw::<u32>(),
+                high_part: drawn.draw::<i32>(),
             },
         })
     }
@@ -1366,13 +1445,17 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter for RecordedAdapter<A
         &self,
         interface_name: &component_object_model::structures::Guid,
     ) -> Result<i64, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &interface_name;
-        record("IDXGIAdapter::CheckInterfaceSupport()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
+        ));
         record_arguments(format!(
-            "IDXGIAdapter::CheckInterfaceSupport(interface_name={:?})",
+            "{}(interface_name={:?})",
+            directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
             interface_name
         ));
-        Ok(13_i64)
+        Ok(drawn.draw::<i64>())
     }
 }
 
@@ -1386,10 +1469,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateData(name={:?}, data={:?})",
-            name, data
+            "{}(name={:?}, data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            name,
+            data
         ));
         Ok(())
     }
@@ -1400,55 +1487,78 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateDataInterface(name={:?}, unknown={:?})",
+            "{}(name={:?}, unknown={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
             unknown.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -1465,9 +1575,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::GetPrivateData(name={:?}, data=an object or the caller's bytes)",
+            "{}(name={:?}, data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name
         ));
         Err(E_NOTIMPL)
@@ -1480,8 +1593,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
-        record_arguments(format!("IDXGIObject::GetParent(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -1630,16 +1749,24 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
 
 impl<A: Recorded> directx_graphics_infrastructure::Debug1 for RecordedDebug<A> {
     fn enable_leak_tracking_for_thread(&self) {
-        record("IDXGIDebug1::EnableLeakTrackingForThread()".to_string());
-        record_arguments("IDXGIDebug1::EnableLeakTrackingForThread()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEBUG1_ENABLE_LEAK_TRACKING_FOR_THREAD,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DEBUG1_ENABLE_LEAK_TRACKING_FOR_THREAD,
+        ));
     }
     fn disable_leak_tracking_for_thread(&self) {
-        record("IDXGIDebug1::DisableLeakTrackingForThread()".to_string());
-        record_arguments("IDXGIDebug1::DisableLeakTrackingForThread()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEBUG1_DISABLE_LEAK_TRACKING_FOR_THREAD,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DEBUG1_DISABLE_LEAK_TRACKING_FOR_THREAD,
+        ));
     }
     fn is_leak_tracking_enabled_for_thread(&self) -> bool {
-        record("IDXGIDebug1::IsLeakTrackingEnabledForThread()".to_string());
-        record_arguments("IDXGIDebug1::IsLeakTrackingEnabledForThread()".to_string());
+        record(called(directx_graphics_infrastructure::names::IDXGI_DEBUG1_IS_LEAK_TRACKING_ENABLED_FOR_THREAD));
+        record_arguments(called(directx_graphics_infrastructure::names::IDXGI_DEBUG1_IS_LEAK_TRACKING_ENABLED_FOR_THREAD));
         true
     }
 }
@@ -1653,12 +1780,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Debug for RecordedDebug<A> {
         let _ = &apiid;
         let _ = &flags;
         record(format!(
-            "IDXGIDebug::ReportLiveObjects(apiid={:?}, flags={:?})",
-            apiid, flags
+            "{}(apiid={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
+            apiid,
+            flags
         ));
         record_arguments(format!(
-            "IDXGIDebug::ReportLiveObjects(apiid={:?}, flags={:?})",
-            apiid, flags
+            "{}(apiid={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
+            apiid,
+            flags
         ));
         Ok(())
     }
@@ -1675,12 +1806,18 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         let _ = &sync_interval;
         let _ = &flags;
         record(format!(
-            "IDXGIDecodeSwapChain::PresentBuffer(buffer_to_present={:?}, sync_interval={:?}, flags={:?})",
-            buffer_to_present, sync_interval, flags
+            "{}(buffer_to_present={:?}, sync_interval={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
+            buffer_to_present,
+            sync_interval,
+            flags
         ));
         record_arguments(format!(
-            "IDXGIDecodeSwapChain::PresentBuffer(buffer_to_present={:?}, sync_interval={:?}, flags={:?})",
-            buffer_to_present, sync_interval, flags
+            "{}(buffer_to_present={:?}, sync_interval={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
+            buffer_to_present,
+            sync_interval,
+            flags
         ));
         Ok(())
     }
@@ -1689,9 +1826,12 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         rect: &component_object_model::structures::Rect,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &rect;
-        record("IDXGIDecodeSwapChain::SetSourceRect()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
+        ));
         record_arguments(format!(
-            "IDXGIDecodeSwapChain::SetSourceRect(rect={:?})",
+            "{}(rect={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
             rect
         ));
         Ok(())
@@ -1701,9 +1841,12 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         rect: &component_object_model::structures::Rect,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &rect;
-        record("IDXGIDecodeSwapChain::SetTargetRect()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
+        ));
         record_arguments(format!(
-            "IDXGIDecodeSwapChain::SetTargetRect(rect={:?})",
+            "{}(rect={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
             rect
         ));
         Ok(())
@@ -1716,12 +1859,16 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         let _ = &width;
         let _ = &height;
         record(format!(
-            "IDXGIDecodeSwapChain::SetDestSize(width={:?}, height={:?})",
-            width, height
+            "{}(width={:?}, height={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
+            width,
+            height
         ));
         record_arguments(format!(
-            "IDXGIDecodeSwapChain::SetDestSize(width={:?}, height={:?})",
-            width, height
+            "{}(width={:?}, height={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
+            width,
+            height
         ));
         Ok(())
     }
@@ -1729,32 +1876,47 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         &self,
     ) -> Result<component_object_model::structures::Rect, component_object_model::structures::HResult>
     {
-        record("IDXGIDecodeSwapChain::GetSourceRect()".to_string());
-        record_arguments("IDXGIDecodeSwapChain::GetSourceRect()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_SOURCE_RECT,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_SOURCE_RECT,
+        ));
         Ok(component_object_model::structures::Rect {
-            left: 35_i32,
-            top: 42_i32,
-            right: 49_i32,
-            bottom: 56_i32,
+            left: drawn.draw::<i32>(),
+            top: drawn.draw::<i32>(),
+            right: drawn.draw::<i32>(),
+            bottom: drawn.draw::<i32>(),
         })
     }
     fn get_target_rect(
         &self,
     ) -> Result<component_object_model::structures::Rect, component_object_model::structures::HResult>
     {
-        record("IDXGIDecodeSwapChain::GetTargetRect()".to_string());
-        record_arguments("IDXGIDecodeSwapChain::GetTargetRect()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_TARGET_RECT,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_TARGET_RECT,
+        ));
         Ok(component_object_model::structures::Rect {
-            left: 62_i32,
-            top: 69_i32,
-            right: 76_i32,
-            bottom: 83_i32,
+            left: drawn.draw::<i32>(),
+            top: drawn.draw::<i32>(),
+            right: drawn.draw::<i32>(),
+            bottom: drawn.draw::<i32>(),
         })
     }
     fn get_dest_size(&self) -> Result<(u32, u32), component_object_model::structures::HResult> {
-        record("IDXGIDecodeSwapChain::GetDestSize()".to_string());
-        record_arguments("IDXGIDecodeSwapChain::GetDestSize()".to_string());
-        Ok((100_u32, 107_u32))
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_DEST_SIZE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_DEST_SIZE,
+        ));
+        Ok((drawn.draw::<u32>(), drawn.draw::<u32>()))
     }
     fn set_color_space(
         &self,
@@ -1762,11 +1924,13 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &color_space;
         record(format!(
-            "IDXGIDecodeSwapChain::SetColorSpace(color_space={:?})",
+            "{}(color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE,
             color_space
         ));
         record_arguments(format!(
-            "IDXGIDecodeSwapChain::SetColorSpace(color_space={:?})",
+            "{}(color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE,
             color_space
         ));
         Ok(())
@@ -1774,9 +1938,14 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
     fn get_color_space(
         &self,
     ) -> directx_graphics_infrastructure::enumerations::MultiplaneOverlayYcbcrFlags {
-        record("IDXGIDecodeSwapChain::GetColorSpace()".to_string());
-        record_arguments("IDXGIDecodeSwapChain::GetColorSpace()".to_string());
-        directx_graphics_infrastructure::enumerations::MultiplaneOverlayYcbcrFlags(108)
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_COLOR_SPACE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_COLOR_SPACE,
+        ));
+        directx_graphics_infrastructure::enumerations::MultiplaneOverlayYcbcrFlags(drawn.draw())
     }
 }
 
@@ -1791,17 +1960,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Device4 for RecordedDevice<A>
         let _ = &priority;
         let _ = &flags;
         record(format!(
-            "IDXGIDevice4::OfferResources1(priority={:?}, flags={:?})",
-            priority, flags
+            "{}(priority={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
+            priority,
+            flags
         ));
         record_arguments(format!(
-            "IDXGIDevice4::OfferResources1(resources={:?}, priority={:?}, flags={:?})",
+            "{}(resources={:?}, priority={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
             resources
                 .iter()
                 .map(|item| item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(
-                        "directx_graphics_infrastructure::Resource",
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
                         object.identity()
                     )
                 ))
@@ -1818,31 +1990,41 @@ impl<A: Recorded> directx_graphics_infrastructure::Device4 for RecordedDevice<A>
         Vec<directx_graphics_infrastructure::enumerations::ReclaimResourceResults>,
         component_object_model::structures::HResult,
     > {
+        let mut drawn = KnownValues::new();
         let _ = &resources;
-        record("IDXGIDevice4::ReclaimResources1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
+        ));
         record_arguments(format!(
-            "IDXGIDevice4::ReclaimResources1(resources={:?})",
+            "{}(resources={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
             resources
                 .iter()
                 .map(|item| item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(
-                        "directx_graphics_infrastructure::Resource",
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
                         object.identity()
                     )
                 ))
                 .collect::<Vec<_>>()
         ));
         Ok((0..2_u32)
-            .map(|_| directx_graphics_infrastructure::enumerations::ReclaimResourceResults(53))
+            .map(|_| {
+                directx_graphics_infrastructure::enumerations::ReclaimResourceResults(drawn.draw())
+            })
             .collect())
     }
 }
 
 impl<A: Recorded> directx_graphics_infrastructure::Device3 for RecordedDevice<A> {
     fn trim(&self) {
-        record("IDXGIDevice3::Trim()".to_string());
-        record_arguments("IDXGIDevice3::Trim()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM,
+        ));
     }
 }
 
@@ -1855,17 +2037,19 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
         let _ = &resources;
         let _ = &priority;
         record(format!(
-            "IDXGIDevice2::OfferResources(priority={:?})",
+            "{}(priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
             priority
         ));
         record_arguments(format!(
-            "IDXGIDevice2::OfferResources(resources={:?}, priority={:?})",
+            "{}(resources={:?}, priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
             resources
                 .iter()
                 .map(|item| item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(
-                        "directx_graphics_infrastructure::Resource",
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
                         object.identity()
                     )
                 ))
@@ -1879,15 +2063,18 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
         resources: &[Option<&<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>],
     ) -> Result<Vec<bool>, component_object_model::structures::HResult> {
         let _ = &resources;
-        record("IDXGIDevice2::ReclaimResources()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
+        ));
         record_arguments(format!(
-            "IDXGIDevice2::ReclaimResources(resources={:?})",
+            "{}(resources={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
             resources
                 .iter()
                 .map(|item| item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(
-                        "directx_graphics_infrastructure::Resource",
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
                         object.identity()
                     )
                 ))
@@ -1901,11 +2088,13 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &h_event;
         record(format!(
-            "IDXGIDevice2::EnqueueSetEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
             h_event
         ));
         record_arguments(format!(
-            "IDXGIDevice2::EnqueueSetEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
             h_event
         ));
         Ok(())
@@ -1919,11 +2108,13 @@ impl<A: Recorded> directx_graphics_infrastructure::Device1 for RecordedDevice<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &max_latency;
         record(format!(
-            "IDXGIDevice1::SetMaximumFrameLatency(max_latency={:?})",
+            "{}(max_latency={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
         record_arguments(format!(
-            "IDXGIDevice1::SetMaximumFrameLatency(max_latency={:?})",
+            "{}(max_latency={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
         Ok(())
@@ -1931,9 +2122,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Device1 for RecordedDevice<A>
     fn get_maximum_frame_latency(
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        record("IDXGIDevice1::GetMaximumFrameLatency()".to_string());
-        record_arguments("IDXGIDevice1::GetMaximumFrameLatency()".to_string());
-        Ok(38_u32)
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
+        ));
+        Ok(drawn.draw::<u32>())
     }
 }
 
@@ -1944,8 +2140,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
         <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIDevice::GetAdapter()".to_string());
-        record_arguments("IDXGIDevice::GetAdapter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
+        ));
         Ok(RecordedAdapter::new())
     }
     fn create_surface(&self, desc: &directx_graphics_infrastructure::structures::SurfaceDesc, num_surfaces: u32, usage: directx_graphics_infrastructure::enumerations::Usage, shared_resource: Option<&directx_graphics_infrastructure::structures::SharedResource>) -> Result<Vec<Option<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>>, component_object_model::structures::HResult>{
@@ -1954,12 +2154,18 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
         let _ = &usage;
         let _ = &shared_resource;
         record(format!(
-            "IDXGIDevice::CreateSurface(num_surfaces={:?}, usage={:?})",
-            num_surfaces, usage
+            "{}(num_surfaces={:?}, usage={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+            num_surfaces,
+            usage
         ));
         record_arguments(format!(
-            "IDXGIDevice::CreateSurface(desc={:?}, num_surfaces={:?}, usage={:?}, shared_resource={:?})",
-            desc, num_surfaces, usage, shared_resource
+            "{}(desc={:?}, num_surfaces={:?}, usage={:?}, shared_resource={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+            desc,
+            num_surfaces,
+            usage,
+            shared_resource
         ));
         Ok((0..num_surfaces.saturating_sub(answered_short_by()))
             .map(|_| {
@@ -1979,56 +2185,79 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &resources;
-        record("IDXGIDevice::QueryResourceResidency()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
+        ));
         record_arguments(format!(
-            "IDXGIDevice::QueryResourceResidency(resources={:?})",
+            "{}(resources={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
             resources
                 .iter()
                 .map(|item| item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| match &object {
-                        directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                            named("directx_graphics_infrastructure::Adapter", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                            named("directx_graphics_infrastructure::Debug", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                            "directx_graphics_infrastructure::DecodeSwapChain",
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                             x.identity()
                         ),
-                        directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                            named("directx_graphics_infrastructure::Device", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                            "directx_graphics_infrastructure::DisplayControl",
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                             x.identity()
                         ),
-                        directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                            named("directx_graphics_infrastructure::Factory", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                            "directx_graphics_infrastructure::FactoryMedia",
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                             x.identity()
                         ),
-                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                            named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                            named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                            named("directx_graphics_infrastructure::Output", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                            "directx_graphics_infrastructure::OutputDuplication",
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                             x.identity()
                         ),
-                        directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                            named("directx_graphics_infrastructure::Resource", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                            named("directx_graphics_infrastructure::Surface", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                            named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                            "directx_graphics_infrastructure::SwapChainMedia",
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                             x.identity()
                         ),
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                            "directx_graphics_infrastructure::GraphicsAnalysis",
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                             x.identity()
                         ),
                         directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -2045,19 +2274,26 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &priority;
         record(format!(
-            "IDXGIDevice::SetGPUThreadPriority(priority={:?})",
+            "{}(priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
             priority
         ));
         record_arguments(format!(
-            "IDXGIDevice::SetGPUThreadPriority(priority={:?})",
+            "{}(priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
             priority
         ));
         Ok(())
     }
     fn get_gpu_thread_priority(&self) -> Result<i32, component_object_model::structures::HResult> {
-        record("IDXGIDevice::GetGPUThreadPriority()".to_string());
-        record_arguments("IDXGIDevice::GetGPUThreadPriority()".to_string());
-        Ok(34_i32)
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
+        ));
+        Ok(drawn.draw::<i32>())
     }
 }
 
@@ -2071,10 +2307,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateData(name={:?}, data={:?})",
-            name, data
+            "{}(name={:?}, data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            name,
+            data
         ));
         Ok(())
     }
@@ -2085,55 +2325,78 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateDataInterface(name={:?}, unknown={:?})",
+            "{}(name={:?}, unknown={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
             unknown.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -2150,9 +2413,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::GetPrivateData(name={:?}, data=an object or the caller's bytes)",
+            "{}(name={:?}, data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name
         ));
         Err(E_NOTIMPL)
@@ -2165,8 +2431,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
-        record_arguments(format!("IDXGIObject::GetParent(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -2315,18 +2587,24 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
 
 impl<A: Recorded> directx_graphics_infrastructure::DisplayControl for RecordedDisplayControl<A> {
     fn is_stereo_enabled(&self) -> bool {
-        record("IDXGIDisplayControl::IsStereoEnabled()".to_string());
-        record_arguments("IDXGIDisplayControl::IsStereoEnabled()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_IS_STEREO_ENABLED,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_IS_STEREO_ENABLED,
+        ));
         true
     }
     fn set_stereo_enabled(&self, enabled: bool) {
         let _ = &enabled;
         record(format!(
-            "IDXGIDisplayControl::SetStereoEnabled(enabled={:?})",
+            "{}(enabled={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED,
             enabled
         ));
         record_arguments(format!(
-            "IDXGIDisplayControl::SetStereoEnabled(enabled={:?})",
+            "{}(enabled={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED,
             enabled
         ));
     }
@@ -2337,30 +2615,27 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory7 for RecordedFactory<
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &h_event;
         record(format!(
-            "IDXGIFactory7::RegisterAdaptersChangedEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY7_REGISTER_ADAPTERS_CHANGED_EVENT,
             h_event
         ));
         record_arguments(format!(
-            "IDXGIFactory7::RegisterAdaptersChangedEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY7_REGISTER_ADAPTERS_CHANGED_EVENT,
             h_event
         ));
-        Ok(87_u32)
+        Ok(drawn.draw::<u32>())
     }
     fn unregister_adapters_changed_event(
         &self,
         dw_cookie: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &dw_cookie;
-        record(format!(
-            "IDXGIFactory7::UnregisterAdaptersChangedEvent(dw_cookie={:?})",
-            dw_cookie
-        ));
-        record_arguments(format!(
-            "IDXGIFactory7::UnregisterAdaptersChangedEvent(dw_cookie={:?})",
-            dw_cookie
-        ));
+        record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, dw_cookie));
+        record_arguments(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, dw_cookie));
         Ok(())
     }
 }
@@ -2379,12 +2654,17 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory6 for RecordedFactory<
         let _ = &gpu_preference;
         let _ = &riid;
         record(format!(
-            "IDXGIFactory6::EnumAdapterByGpuPreference(adapter={:?}, gpu_preference={:?})",
-            adapter, gpu_preference
+            "{}(adapter={:?}, gpu_preference={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE,
+            adapter,
+            gpu_preference
         ));
         record_arguments(format!(
-            "IDXGIFactory6::EnumAdapterByGpuPreference(adapter={:?}, gpu_preference={:?}, riid={:?})",
-            adapter, gpu_preference, riid
+            "{}(adapter={:?}, gpu_preference={:?}, riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE,
+            adapter,
+            gpu_preference,
+            riid
         ));
         Ok(
             if [
@@ -2538,17 +2818,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory5 for RecordedFactory<
         feature: directx_graphics_infrastructure::enumerations::Feature,
         feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &feature;
         let _ = &feature_support_data;
         record(format!(
-            "IDXGIFactory5::CheckFeatureSupport(feature={:?})",
+            "{}(feature={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
             feature
         ));
         record_arguments(format!(
-            "IDXGIFactory5::CheckFeatureSupport(feature={:?}, feature_support_data=an object or the caller's bytes)",
+            "{}(feature={:?}, feature_support_data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
             feature
         ));
-        known_fill(feature_support_data, 175431);
+        known_fill(feature_support_data, drawn.draw::<usize>());
         Ok(())
     }
 }
@@ -2564,10 +2847,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory4 for RecordedFactory<
     > {
         let _ = &adapter_luid;
         let _ = &riid;
-        record("IDXGIFactory4::EnumAdapterByLuid()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID,
+        ));
         record_arguments(format!(
-            "IDXGIFactory4::EnumAdapterByLuid(adapter_luid={:?}, riid={:?})",
-            adapter_luid, riid
+            "{}(adapter_luid={:?}, riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID,
+            adapter_luid,
+            riid
         ));
         Err(E_NOTIMPL)
     }
@@ -2579,8 +2866,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory4 for RecordedFactory<
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIFactory4::EnumWarpAdapter()".to_string());
-        record_arguments(format!("IDXGIFactory4::EnumWarpAdapter(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -2731,16 +3024,25 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory3 for RecordedFactory<
     fn get_creation_flags(
         &self,
     ) -> directx_graphics_infrastructure::enumerations::CreateFactoryFlags {
-        record("IDXGIFactory3::GetCreationFlags()".to_string());
-        record_arguments("IDXGIFactory3::GetCreationFlags()".to_string());
-        directx_graphics_infrastructure::enumerations::CreateFactoryFlags(37)
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY3_GET_CREATION_FLAGS,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY3_GET_CREATION_FLAGS,
+        ));
+        directx_graphics_infrastructure::enumerations::CreateFactoryFlags(drawn.draw())
     }
 }
 
 impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<A> {
     fn is_windowed_stereo_enabled(&self) -> bool {
-        record("IDXGIFactory2::IsWindowedStereoEnabled()".to_string());
-        record_arguments("IDXGIFactory2::IsWindowedStereoEnabled()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_IS_WINDOWED_STEREO_ENABLED,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_IS_WINDOWED_STEREO_ENABLED,
+        ));
         true
     }
     fn create_swap_chain_for_hwnd(
@@ -2764,54 +3066,76 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<
         let _ = &fullscreen_desc;
         let _ = &restrict_to_output;
         record(format!(
-            "IDXGIFactory2::CreateSwapChainForHwnd(h_wnd={:?})",
+            "{}(h_wnd={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
             h_wnd
         ));
         record_arguments(format!(
-            "IDXGIFactory2::CreateSwapChainForHwnd(device={:?}, h_wnd={:?}, desc={:?}, fullscreen_desc={:?}, restrict_to_output={:?})",
+            "{}(device={:?}, h_wnd={:?}, desc={:?}, fullscreen_desc={:?}, restrict_to_output={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
             match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                    directx_graphics_infrastructure::names::DEBUG_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
+                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
+                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
@@ -2821,7 +3145,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<
             fullscreen_desc,
             restrict_to_output.as_ref().map_or_else(
                 || "none".to_string(),
-                |object| named("directx_graphics_infrastructure::Output", object.identity())
+                |object| named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    object.identity()
+                )
             )
         ));
         Ok(RecordedSwapChain::new())
@@ -2842,109 +3169,8 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<
         let _ = &window;
         let _ = &desc;
         let _ = &restrict_to_output;
-        record("IDXGIFactory2::CreateSwapChainForCoreWindow()".to_string());
-        record_arguments(format!(
-            "IDXGIFactory2::CreateSwapChainForCoreWindow(device={:?}, window={:?}, desc={:?}, restrict_to_output={:?})",
-            match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            },
-            match &window {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            },
-            desc,
-            restrict_to_output.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| named("directx_graphics_infrastructure::Output", object.identity())
-            )
-        ));
+        record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW));
+        record_arguments(format!("{}(device={:?}, window={:?}, desc={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, match &window { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, desc, restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))));
         Ok(RecordedSwapChain::new())
     }
     fn get_shared_resource_adapter_luid(
@@ -2952,18 +3178,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<
         h_resource: component_object_model::structures::Handle,
     ) -> Result<component_object_model::structures::Luid, component_object_model::structures::HResult>
     {
+        let mut drawn = KnownValues::new();
         let _ = &h_resource;
         record(format!(
-            "IDXGIFactory2::GetSharedResourceAdapterLuid(h_resource={:?})",
+            "{}(h_resource={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID,
             h_resource
         ));
         record_arguments(format!(
-            "IDXGIFactory2::GetSharedResourceAdapterLuid(h_resource={:?})",
+            "{}(h_resource={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID,
             h_resource
         ));
         Ok(component_object_model::structures::Luid {
-            low_part: 87_u32,
-            high_part: 94_i32,
+            low_part: drawn.draw::<u32>(),
+            high_part: drawn.draw::<i32>(),
         })
     }
     fn register_stereo_status_window(
@@ -2971,41 +3200,51 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<
         window_handle: component_object_model::structures::Hwnd,
         w_msg: u32,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &window_handle;
         let _ = &w_msg;
         record(format!(
-            "IDXGIFactory2::RegisterStereoStatusWindow(window_handle={:?}, w_msg={:?})",
-            window_handle, w_msg
+            "{}(window_handle={:?}, w_msg={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW,
+            window_handle,
+            w_msg
         ));
         record_arguments(format!(
-            "IDXGIFactory2::RegisterStereoStatusWindow(window_handle={:?}, w_msg={:?})",
-            window_handle, w_msg
+            "{}(window_handle={:?}, w_msg={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW,
+            window_handle,
+            w_msg
         ));
-        Ok(99_u32)
+        Ok(drawn.draw::<u32>())
     }
     fn register_stereo_status_event(
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &h_event;
         record(format!(
-            "IDXGIFactory2::RegisterStereoStatusEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
             h_event
         ));
         record_arguments(format!(
-            "IDXGIFactory2::RegisterStereoStatusEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
             h_event
         ));
-        Ok(125_u32)
+        Ok(drawn.draw::<u32>())
     }
     fn unregister_stereo_status(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
         record(format!(
-            "IDXGIFactory2::UnregisterStereoStatus(dw_cookie={:?})",
+            "{}(dw_cookie={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
             dw_cookie
         ));
         record_arguments(format!(
-            "IDXGIFactory2::UnregisterStereoStatus(dw_cookie={:?})",
+            "{}(dw_cookie={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
             dw_cookie
         ));
     }
@@ -3014,41 +3253,51 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<
         window_handle: component_object_model::structures::Hwnd,
         w_msg: u32,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &window_handle;
         let _ = &w_msg;
         record(format!(
-            "IDXGIFactory2::RegisterOcclusionStatusWindow(window_handle={:?}, w_msg={:?})",
-            window_handle, w_msg
+            "{}(window_handle={:?}, w_msg={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW,
+            window_handle,
+            w_msg
         ));
         record_arguments(format!(
-            "IDXGIFactory2::RegisterOcclusionStatusWindow(window_handle={:?}, w_msg={:?})",
-            window_handle, w_msg
+            "{}(window_handle={:?}, w_msg={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW,
+            window_handle,
+            w_msg
         ));
-        Ok(16_u32)
+        Ok(drawn.draw::<u32>())
     }
     fn register_occlusion_status_event(
         &self,
         h_event: component_object_model::structures::Handle,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &h_event;
         record(format!(
-            "IDXGIFactory2::RegisterOcclusionStatusEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT,
             h_event
         ));
         record_arguments(format!(
-            "IDXGIFactory2::RegisterOcclusionStatusEvent(h_event={:?})",
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT,
             h_event
         ));
-        Ok(85_u32)
+        Ok(drawn.draw::<u32>())
     }
     fn unregister_occlusion_status(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
         record(format!(
-            "IDXGIFactory2::UnregisterOcclusionStatus(dw_cookie={:?})",
+            "{}(dw_cookie={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
             dw_cookie
         ));
         record_arguments(format!(
-            "IDXGIFactory2::UnregisterOcclusionStatus(dw_cookie={:?})",
+            "{}(dw_cookie={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
             dw_cookie
         ));
     }
@@ -3066,62 +3315,8 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<
         let _ = &device;
         let _ = &desc;
         let _ = &restrict_to_output;
-        record("IDXGIFactory2::CreateSwapChainForComposition()".to_string());
-        record_arguments(format!(
-            "IDXGIFactory2::CreateSwapChainForComposition(device={:?}, desc={:?}, restrict_to_output={:?})",
-            match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            },
-            desc,
-            restrict_to_output.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| named("directx_graphics_infrastructure::Output", object.identity())
-            )
-        ));
+        record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION));
+        record_arguments(format!("{}(device={:?}, desc={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, desc, restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))));
         Ok(RecordedSwapChain::new())
     }
 }
@@ -3136,18 +3331,24 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory1 for RecordedFactory<
     > {
         let _ = &adapter;
         record(format!(
-            "IDXGIFactory1::EnumAdapters1(adapter={:?})",
+            "{}(adapter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
             adapter
         ));
         record_arguments(format!(
-            "IDXGIFactory1::EnumAdapters1(adapter={:?})",
+            "{}(adapter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
             adapter
         ));
         Ok(RecordedAdapter::new())
     }
     fn is_current(&self) -> bool {
-        record("IDXGIFactory1::IsCurrent()".to_string());
-        record_arguments("IDXGIFactory1::IsCurrent()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_IS_CURRENT,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_IS_CURRENT,
+        ));
         true
     }
 }
@@ -3161,8 +3362,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory for RecordedFactory<A
         component_object_model::structures::HResult,
     > {
         let _ = &adapter;
-        record(format!("IDXGIFactory::EnumAdapters(adapter={:?})", adapter));
-        record_arguments(format!("IDXGIFactory::EnumAdapters(adapter={:?})", adapter));
+        record(format!(
+            "{}(adapter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
+            adapter
+        ));
+        record_arguments(format!(
+            "{}(adapter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
+            adapter
+        ));
         Ok(RecordedAdapter::new())
     }
     fn make_window_association(
@@ -3173,12 +3382,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory for RecordedFactory<A
         let _ = &window_handle;
         let _ = &flags;
         record(format!(
-            "IDXGIFactory::MakeWindowAssociation(window_handle={:?}, flags={:?})",
-            window_handle, flags
+            "{}(window_handle={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
+            window_handle,
+            flags
         ));
         record_arguments(format!(
-            "IDXGIFactory::MakeWindowAssociation(window_handle={:?}, flags={:?})",
-            window_handle, flags
+            "{}(window_handle={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
+            window_handle,
+            flags
         ));
         Ok(())
     }
@@ -3186,9 +3399,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory for RecordedFactory<A
         &self,
     ) -> Result<component_object_model::structures::Hwnd, component_object_model::structures::HResult>
     {
-        record("IDXGIFactory::GetWindowAssociation()".to_string());
-        record_arguments("IDXGIFactory::GetWindowAssociation()".to_string());
-        Ok(component_object_model::structures::Hwnd(49))
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
+        ));
+        Ok(component_object_model::structures::Hwnd(drawn.draw()))
     }
     fn create_swap_chain(
         &self,
@@ -3200,52 +3418,75 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory for RecordedFactory<A
     > {
         let _ = &device;
         let _ = &desc;
-        record("IDXGIFactory::CreateSwapChain()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+        ));
         record_arguments(format!(
-            "IDXGIFactory::CreateSwapChain(device={:?}, desc={:?})",
+            "{}(device={:?}, desc={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
             match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                    directx_graphics_infrastructure::names::DEBUG_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
+                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
+                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
@@ -3263,11 +3504,13 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory for RecordedFactory<A
     > {
         let _ = &module;
         record(format!(
-            "IDXGIFactory::CreateSoftwareAdapter(module={:?})",
+            "{}(module={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
             module
         ));
         record_arguments(format!(
-            "IDXGIFactory::CreateSoftwareAdapter(module={:?})",
+            "{}(module={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
             module
         ));
         Ok(RecordedAdapter::new())
@@ -3284,10 +3527,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateData(name={:?}, data={:?})",
-            name, data
+            "{}(name={:?}, data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            name,
+            data
         ));
         Ok(())
     }
@@ -3298,55 +3545,78 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateDataInterface(name={:?}, unknown={:?})",
+            "{}(name={:?}, unknown={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
             unknown.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -3363,9 +3633,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::GetPrivateData(name={:?}, data=an object or the caller's bytes)",
+            "{}(name={:?}, data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name
         ));
         Err(E_NOTIMPL)
@@ -3378,8 +3651,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A>
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
-        record_arguments(format!("IDXGIObject::GetParent(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -3545,66 +3824,8 @@ impl<A: Recorded> directx_graphics_infrastructure::FactoryMedia for RecordedFact
         let _ = &h_surface;
         let _ = &desc;
         let _ = &restrict_to_output;
-        record(format!(
-            "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle(h_surface={:?})",
-            h_surface
-        ));
-        record_arguments(format!(
-            "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle(device={:?}, h_surface={:?}, desc={:?}, restrict_to_output={:?})",
-            match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            },
-            h_surface,
-            desc,
-            restrict_to_output.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| named("directx_graphics_infrastructure::Output", object.identity())
-            )
-        ));
+        record(format!("{}(h_surface={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, h_surface));
+        record_arguments(format!("{}(device={:?}, h_surface={:?}, desc={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, h_surface, desc, restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))));
         Ok(RecordedSwapChain::new())
     }
     fn create_decode_swap_chain_for_composition_surface_handle(&self, device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>, h_surface: component_object_model::structures::Handle, desc: &directx_graphics_infrastructure::structures::DecodeSwapChainDesc, yuv_decode_buffers: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource, restrict_to_output: Option<&<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>) -> Result<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::DecodeSwapChain, component_object_model::structures::HResult>{
@@ -3613,70 +3834,8 @@ impl<A: Recorded> directx_graphics_infrastructure::FactoryMedia for RecordedFact
         let _ = &desc;
         let _ = &yuv_decode_buffers;
         let _ = &restrict_to_output;
-        record(format!(
-            "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle(h_surface={:?})",
-            h_surface
-        ));
-        record_arguments(format!(
-            "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle(device={:?}, h_surface={:?}, desc={:?}, yuv_decode_buffers={:?}, restrict_to_output={:?})",
-            match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            },
-            h_surface,
-            desc,
-            named(
-                "directx_graphics_infrastructure::Resource",
-                yuv_decode_buffers.identity()
-            ),
-            restrict_to_output.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| named("directx_graphics_infrastructure::Output", object.identity())
-            )
-        ));
+        record(format!("{}(h_surface={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, h_surface));
+        record_arguments(format!("{}(device={:?}, h_surface={:?}, desc={:?}, yuv_decode_buffers={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, h_surface, desc, named(directx_graphics_infrastructure::names::RESOURCE_KIND, yuv_decode_buffers.identity()), restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))));
         Ok(RecordedDecodeSwapChain::new())
     }
 }
@@ -3690,23 +3849,29 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &producer;
         let _ = &message_count_limit;
         record(format!(
-            "IDXGIInfoQueue::SetMessageCountLimit(producer={:?}, message_count_limit={:?})",
-            producer, message_count_limit
+            "{}(producer={:?}, message_count_limit={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
+            producer,
+            message_count_limit
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::SetMessageCountLimit(producer={:?}, message_count_limit={:?})",
-            producer, message_count_limit
+            "{}(producer={:?}, message_count_limit={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
+            producer,
+            message_count_limit
         ));
         Ok(())
     }
     fn clear_stored_messages(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::ClearStoredMessages(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::ClearStoredMessages(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES,
             producer
         ));
     }
@@ -3719,10 +3884,14 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &producer;
         let _ = &message_index;
         let _ = &message;
-        record("IDXGIInfoQueue::GetMessage()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE,
+        ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetMessage(producer={:?}, message_index={:?}, message=an object or the caller's bytes)",
-            producer, message_index
+            "{}(producer={:?}, message_index={:?}, message=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE,
+            producer,
+            message_index
         ));
         Err(E_NOTIMPL)
     }
@@ -3730,85 +3899,71 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         &self,
         producer: component_object_model::structures::Guid,
     ) -> u64 {
+        let mut drawn = KnownValues::new();
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters(producer={:?})",
-            producer
-        ));
-        record_arguments(format!(
-            "IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters(producer={:?})",
-            producer
-        ));
-        8_u64
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, producer));
+        record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, producer));
+        drawn.draw::<u64>()
     }
     fn get_num_stored_messages(&self, producer: component_object_model::structures::Guid) -> u64 {
+        let mut drawn = KnownValues::new();
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::GetNumStoredMessages(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetNumStoredMessages(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES,
             producer
         ));
-        54_u64
+        drawn.draw::<u64>()
     }
     fn get_num_messages_discarded_by_message_count_limit(
         &self,
         producer: component_object_model::structures::Guid,
     ) -> u64 {
+        let mut drawn = KnownValues::new();
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit(producer={:?})",
-            producer
-        ));
-        record_arguments(format!(
-            "IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit(producer={:?})",
-            producer
-        ));
-        47_u64
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, producer));
+        record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, producer));
+        drawn.draw::<u64>()
     }
     fn get_message_count_limit(&self, producer: component_object_model::structures::Guid) -> u64 {
+        let mut drawn = KnownValues::new();
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::GetMessageCountLimit(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetMessageCountLimit(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT,
             producer
         ));
-        65_u64
+        drawn.draw::<u64>()
     }
     fn get_num_messages_allowed_by_storage_filter(
         &self,
         producer: component_object_model::structures::Guid,
     ) -> u64 {
+        let mut drawn = KnownValues::new();
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter(producer={:?})",
-            producer
-        ));
-        record_arguments(format!(
-            "IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter(producer={:?})",
-            producer
-        ));
-        91_u64
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, producer));
+        record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, producer));
+        drawn.draw::<u64>()
     }
     fn get_num_messages_denied_by_storage_filter(
         &self,
         producer: component_object_model::structures::Guid,
     ) -> u64 {
+        let mut drawn = KnownValues::new();
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter(producer={:?})",
-            producer
-        ));
-        record_arguments(format!(
-            "IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter(producer={:?})",
-            producer
-        ));
-        41_u64
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, producer));
+        record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, producer));
+        drawn.draw::<u64>()
     }
     fn add_storage_filter_entries(
         &self,
@@ -3817,10 +3972,14 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::AddStorageFilterEntries()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
+        ));
         record_arguments(format!(
-            "IDXGIInfoQueue::AddStorageFilterEntries(producer={:?}, filter={:?})",
-            producer, filter
+            "{}(producer={:?}, filter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
+            producer,
+            filter
         ));
         Err(E_NOTIMPL)
     }
@@ -3831,9 +3990,12 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::GetStorageFilter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER,
+        ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetStorageFilter(producer={:?}, filter=an object or the caller's bytes)",
+            "{}(producer={:?}, filter=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER,
             producer
         ));
         Err(E_NOTIMPL)
@@ -3841,11 +4003,13 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     fn clear_storage_filter(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::ClearStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::ClearStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER,
             producer
         ));
     }
@@ -3855,11 +4019,13 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushEmptyStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PushEmptyStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
             producer
         ));
         Ok(())
@@ -3870,11 +4036,13 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushDenyAllStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PushDenyAllStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER,
             producer
         ));
         Ok(())
@@ -3885,11 +4053,13 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushCopyOfStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PushCopyOfStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER,
             producer
         ));
         Ok(())
@@ -3901,21 +4071,27 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::PushStorageFilter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER,
+        ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PushStorageFilter(producer={:?}, filter={:?})",
-            producer, filter
+            "{}(producer={:?}, filter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER,
+            producer,
+            filter
         ));
         Err(E_NOTIMPL)
     }
     fn pop_storage_filter(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PopStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PopStorageFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER,
             producer
         ));
     }
@@ -3923,16 +4099,19 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         &self,
         producer: component_object_model::structures::Guid,
     ) -> u32 {
+        let mut drawn = KnownValues::new();
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::GetStorageFilterStackSize(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetStorageFilterStackSize(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE,
             producer
         ));
-        13_u32
+        drawn.draw::<u32>()
     }
     fn add_retrieval_filter_entries(
         &self,
@@ -3941,10 +4120,14 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::AddRetrievalFilterEntries()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES,
+        ));
         record_arguments(format!(
-            "IDXGIInfoQueue::AddRetrievalFilterEntries(producer={:?}, filter={:?})",
-            producer, filter
+            "{}(producer={:?}, filter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES,
+            producer,
+            filter
         ));
         Err(E_NOTIMPL)
     }
@@ -3955,9 +4138,12 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::GetRetrievalFilter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER,
+        ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetRetrievalFilter(producer={:?}, filter=an object or the caller's bytes)",
+            "{}(producer={:?}, filter=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER,
             producer
         ));
         Err(E_NOTIMPL)
@@ -3965,11 +4151,13 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     fn clear_retrieval_filter(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::ClearRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::ClearRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
             producer
         ));
     }
@@ -3979,11 +4167,13 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushEmptyRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PushEmptyRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER,
             producer
         ));
         Ok(())
@@ -3994,11 +4184,13 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushDenyAllRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PushDenyAllRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER,
             producer
         ));
         Ok(())
@@ -4009,11 +4201,13 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PushCopyOfRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PushCopyOfRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER,
             producer
         ));
         Ok(())
@@ -4025,21 +4219,27 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
-        record("IDXGIInfoQueue::PushRetrievalFilter()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
+        ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PushRetrievalFilter(producer={:?}, filter={:?})",
-            producer, filter
+            "{}(producer={:?}, filter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
+            producer,
+            filter
         ));
         Err(E_NOTIMPL)
     }
     fn pop_retrieval_filter(&self, producer: component_object_model::structures::Guid) {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::PopRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::PopRetrievalFilter(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER,
             producer
         ));
     }
@@ -4047,16 +4247,11 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         &self,
         producer: component_object_model::structures::Guid,
     ) -> u32 {
+        let mut drawn = KnownValues::new();
         let _ = &producer;
-        record(format!(
-            "IDXGIInfoQueue::GetRetrievalFilterStackSize(producer={:?})",
-            producer
-        ));
-        record_arguments(format!(
-            "IDXGIInfoQueue::GetRetrievalFilterStackSize(producer={:?})",
-            producer
-        ));
-        41_u32
+        record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, producer));
+        record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, producer));
+        drawn.draw::<u32>()
     }
     fn add_message(
         &self,
@@ -4072,12 +4267,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &id;
         let _ = &description;
         record(format!(
-            "IDXGIInfoQueue::AddMessage(producer={:?}, category={:?}, severity={:?}, id={:?})",
-            producer, category, severity, id
+            "{}(producer={:?}, category={:?}, severity={:?}, id={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
+            producer,
+            category,
+            severity,
+            id
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::AddMessage(producer={:?}, category={:?}, severity={:?}, id={:?}, description={:?})",
-            producer, category, severity, id, description
+            "{}(producer={:?}, category={:?}, severity={:?}, id={:?}, description={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
+            producer,
+            category,
+            severity,
+            id,
+            description
         ));
         Ok(())
     }
@@ -4089,12 +4293,15 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &severity;
         let _ = &description;
         record(format!(
-            "IDXGIInfoQueue::AddApplicationMessage(severity={:?})",
+            "{}(severity={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
             severity
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::AddApplicationMessage(severity={:?}, description={:?})",
-            severity, description
+            "{}(severity={:?}, description={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
+            severity,
+            description
         ));
         Ok(())
     }
@@ -4108,12 +4315,18 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &category;
         let _ = &b_enable;
         record(format!(
-            "IDXGIInfoQueue::SetBreakOnCategory(producer={:?}, category={:?}, b_enable={:?})",
-            producer, category, b_enable
+            "{}(producer={:?}, category={:?}, b_enable={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
+            producer,
+            category,
+            b_enable
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::SetBreakOnCategory(producer={:?}, category={:?}, b_enable={:?})",
-            producer, category, b_enable
+            "{}(producer={:?}, category={:?}, b_enable={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
+            producer,
+            category,
+            b_enable
         ));
         Ok(())
     }
@@ -4127,12 +4340,18 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &severity;
         let _ = &b_enable;
         record(format!(
-            "IDXGIInfoQueue::SetBreakOnSeverity(producer={:?}, severity={:?}, b_enable={:?})",
-            producer, severity, b_enable
+            "{}(producer={:?}, severity={:?}, b_enable={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
+            producer,
+            severity,
+            b_enable
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::SetBreakOnSeverity(producer={:?}, severity={:?}, b_enable={:?})",
-            producer, severity, b_enable
+            "{}(producer={:?}, severity={:?}, b_enable={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
+            producer,
+            severity,
+            b_enable
         ));
         Ok(())
     }
@@ -4146,12 +4365,18 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &id;
         let _ = &b_enable;
         record(format!(
-            "IDXGIInfoQueue::SetBreakOnID(producer={:?}, id={:?}, b_enable={:?})",
-            producer, id, b_enable
+            "{}(producer={:?}, id={:?}, b_enable={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
+            producer,
+            id,
+            b_enable
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::SetBreakOnID(producer={:?}, id={:?}, b_enable={:?})",
-            producer, id, b_enable
+            "{}(producer={:?}, id={:?}, b_enable={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
+            producer,
+            id,
+            b_enable
         ));
         Ok(())
     }
@@ -4163,12 +4388,16 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &producer;
         let _ = &category;
         record(format!(
-            "IDXGIInfoQueue::GetBreakOnCategory(producer={:?}, category={:?})",
-            producer, category
+            "{}(producer={:?}, category={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
+            producer,
+            category
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetBreakOnCategory(producer={:?}, category={:?})",
-            producer, category
+            "{}(producer={:?}, category={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
+            producer,
+            category
         ));
         true
     }
@@ -4180,12 +4409,16 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &producer;
         let _ = &severity;
         record(format!(
-            "IDXGIInfoQueue::GetBreakOnSeverity(producer={:?}, severity={:?})",
-            producer, severity
+            "{}(producer={:?}, severity={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
+            producer,
+            severity
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetBreakOnSeverity(producer={:?}, severity={:?})",
-            producer, severity
+            "{}(producer={:?}, severity={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
+            producer,
+            severity
         ));
         true
     }
@@ -4193,12 +4426,16 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &producer;
         let _ = &id;
         record(format!(
-            "IDXGIInfoQueue::GetBreakOnID(producer={:?}, id={:?})",
-            producer, id
+            "{}(producer={:?}, id={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
+            producer,
+            id
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetBreakOnID(producer={:?}, id={:?})",
-            producer, id
+            "{}(producer={:?}, id={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
+            producer,
+            id
         ));
         true
     }
@@ -4210,22 +4447,28 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let _ = &producer;
         let _ = &b_mute;
         record(format!(
-            "IDXGIInfoQueue::SetMuteDebugOutput(producer={:?}, b_mute={:?})",
-            producer, b_mute
+            "{}(producer={:?}, b_mute={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
+            producer,
+            b_mute
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::SetMuteDebugOutput(producer={:?}, b_mute={:?})",
-            producer, b_mute
+            "{}(producer={:?}, b_mute={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
+            producer,
+            b_mute
         ));
     }
     fn get_mute_debug_output(&self, producer: component_object_model::structures::Guid) -> bool {
         let _ = &producer;
         record(format!(
-            "IDXGIInfoQueue::GetMuteDebugOutput(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
             producer
         ));
         record_arguments(format!(
-            "IDXGIInfoQueue::GetMuteDebugOutput(producer={:?})",
+            "{}(producer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
             producer
         ));
         true
@@ -4241,19 +4484,31 @@ impl<A: Recorded> directx_graphics_infrastructure::KeyedMutex for RecordedKeyedM
         let _ = &key;
         let _ = &dw_milliseconds;
         record(format!(
-            "IDXGIKeyedMutex::AcquireSync(key={:?}, dw_milliseconds={:?})",
-            key, dw_milliseconds
+            "{}(key={:?}, dw_milliseconds={:?})",
+            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
+            key,
+            dw_milliseconds
         ));
         record_arguments(format!(
-            "IDXGIKeyedMutex::AcquireSync(key={:?}, dw_milliseconds={:?})",
-            key, dw_milliseconds
+            "{}(key={:?}, dw_milliseconds={:?})",
+            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
+            key,
+            dw_milliseconds
         ));
         Ok(())
     }
     fn release_sync(&self, key: u64) -> Result<(), component_object_model::structures::HResult> {
         let _ = &key;
-        record(format!("IDXGIKeyedMutex::ReleaseSync(key={:?})", key));
-        record_arguments(format!("IDXGIKeyedMutex::ReleaseSync(key={:?})", key));
+        record(format!(
+            "{}(key={:?})",
+            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
+            key
+        ));
+        record_arguments(format!(
+            "{}(key={:?})",
+            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
+            key
+        ));
         Ok(())
     }
 }
@@ -4267,8 +4522,14 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedK
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIDeviceSubObject::GetDevice()".to_string());
-        record_arguments(format!("IDXGIDeviceSubObject::GetDevice(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -4425,10 +4686,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedKeyedMutex
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateData(name={:?}, data={:?})",
-            name, data
+            "{}(name={:?}, data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            name,
+            data
         ));
         Ok(())
     }
@@ -4439,55 +4704,78 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedKeyedMutex
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateDataInterface(name={:?}, unknown={:?})",
+            "{}(name={:?}, unknown={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
             unknown.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -4504,9 +4792,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedKeyedMutex
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::GetPrivateData(name={:?}, data=an object or the caller's bytes)",
+            "{}(name={:?}, data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name
         ));
         Err(E_NOTIMPL)
@@ -4519,8 +4810,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedKeyedMutex
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
-        record_arguments(format!("IDXGIObject::GetParent(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -4674,36 +4971,44 @@ impl<A: Recorded> directx_graphics_infrastructure::Output6 for RecordedOutput<A>
         directx_graphics_infrastructure::structures::OutputDesc1,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput6::GetDesc1()".to_string());
-        record_arguments("IDXGIOutput6::GetDesc1()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT6_GET_DESC1,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT6_GET_DESC1,
+        ));
         Ok(directx_graphics_infrastructure::structures::OutputDesc1 {
-            device_name: core::array::from_fn(|_| 54_u16),
+            device_name: core::array::from_fn(|_| drawn.draw::<u16>()),
             desktop_coordinates: component_object_model::structures::Rect {
-                left: 68_i32,
-                top: 75_i32,
-                right: 82_i32,
-                bottom: 89_i32,
+                left: drawn.draw::<i32>(),
+                top: drawn.draw::<i32>(),
+                right: drawn.draw::<i32>(),
+                bottom: drawn.draw::<i32>(),
             },
             attached_to_desktop: true,
-            rotation: directx_graphics_infrastructure::enumerations::ModeRotation(75),
-            monitor: component_object_model::structures::Hmonitor(82),
-            bits_per_color: 89_u32,
-            color_space: directx_graphics_infrastructure::enumerations::ColorSpaceType(96),
-            red_primary: core::array::from_fn(|_| 103.5_f32),
-            green_primary: core::array::from_fn(|_| 110.5_f32),
-            blue_primary: core::array::from_fn(|_| 117.5_f32),
-            white_point: core::array::from_fn(|_| 124.5_f32),
-            min_luminance: 5.5_f32,
-            max_luminance: 12.5_f32,
-            max_full_frame_luminance: 19.5_f32,
+            rotation: directx_graphics_infrastructure::enumerations::ModeRotation(drawn.draw()),
+            monitor: component_object_model::structures::Hmonitor(drawn.draw()),
+            bits_per_color: drawn.draw::<u32>(),
+            color_space: directx_graphics_infrastructure::enumerations::ColorSpaceType(
+                drawn.draw(),
+            ),
+            red_primary: core::array::from_fn(|_| drawn.draw_half::<f32>()),
+            green_primary: core::array::from_fn(|_| drawn.draw_half::<f32>()),
+            blue_primary: core::array::from_fn(|_| drawn.draw_half::<f32>()),
+            white_point: core::array::from_fn(|_| drawn.draw_half::<f32>()),
+            min_luminance: drawn.draw_half::<f32>(),
+            max_luminance: drawn.draw_half::<f32>(),
+            max_full_frame_luminance: drawn.draw_half::<f32>(),
         })
     }
     fn check_hardware_composition_support(
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        record("IDXGIOutput6::CheckHardwareCompositionSupport()".to_string());
-        record_arguments("IDXGIOutput6::CheckHardwareCompositionSupport()".to_string());
-        Ok(55_u32)
+        let mut drawn = KnownValues::new();
+        record(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT));
+        record_arguments(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT));
+        Ok(drawn.draw::<u32>())
     }
 }
 
@@ -4712,52 +5017,77 @@ impl<A: Recorded> directx_graphics_infrastructure::Output5 for RecordedOutput<A>
         let _ = &device;
         let _ = &flags;
         let _ = &supported_formats;
-        record(format!("IDXGIOutput5::DuplicateOutput1(flags={:?})", flags));
+        record(format!(
+            "{}(flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
+            flags
+        ));
         record_arguments(format!(
-            "IDXGIOutput5::DuplicateOutput1(device={:?}, flags={:?}, supported_formats={:?})",
+            "{}(device={:?}, flags={:?}, supported_formats={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
             match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                    directx_graphics_infrastructure::names::DEBUG_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
+                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
+                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
@@ -4776,66 +5106,90 @@ impl<A: Recorded> directx_graphics_infrastructure::Output4 for RecordedOutput<A>
         color_space: directx_graphics_infrastructure::enumerations::ColorSpaceType,
         concerned_device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &format;
         let _ = &color_space;
         let _ = &concerned_device;
         record(format!(
-            "IDXGIOutput4::CheckOverlayColorSpaceSupport(format={:?}, color_space={:?})",
-            format, color_space
+            "{}(format={:?}, color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT,
+            format,
+            color_space
         ));
         record_arguments(format!(
-            "IDXGIOutput4::CheckOverlayColorSpaceSupport(format={:?}, color_space={:?}, concerned_device={:?})",
+            "{}(format={:?}, color_space={:?}, concerned_device={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT,
             format,
             color_space,
             match &concerned_device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                    directx_graphics_infrastructure::names::DEBUG_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
+                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
+                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
             }
         ));
-        Ok(26_u32)
+        Ok(drawn.draw::<u32>())
     }
 }
 
@@ -4845,71 +5199,98 @@ impl<A: Recorded> directx_graphics_infrastructure::Output3 for RecordedOutput<A>
         enum_format: directx_graphics_infrastructure::enumerations::Format,
         concerned_device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &enum_format;
         let _ = &concerned_device;
         record(format!(
-            "IDXGIOutput3::CheckOverlaySupport(enum_format={:?})",
+            "{}(enum_format={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT,
             enum_format
         ));
         record_arguments(format!(
-            "IDXGIOutput3::CheckOverlaySupport(enum_format={:?}, concerned_device={:?})",
+            "{}(enum_format={:?}, concerned_device={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT,
             enum_format,
             match &concerned_device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                    directx_graphics_infrastructure::names::DEBUG_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
+                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
+                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
             }
         ));
-        Ok(64_u32)
+        Ok(drawn.draw::<u32>())
     }
 }
 
 impl<A: Recorded> directx_graphics_infrastructure::Output2 for RecordedOutput<A> {
     fn supports_overlays(&self) -> bool {
-        record("IDXGIOutput2::SupportsOverlays()".to_string());
-        record_arguments("IDXGIOutput2::SupportsOverlays()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT2_SUPPORTS_OVERLAYS,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT2_SUPPORTS_OVERLAYS,
+        ));
         true
     }
 }
@@ -4923,29 +5304,34 @@ impl<A: Recorded> directx_graphics_infrastructure::Output1 for RecordedOutput<A>
         Vec<directx_graphics_infrastructure::structures::ModeDesc1>,
         component_object_model::structures::HResult,
     > {
+        let mut drawn = KnownValues::new();
         let _ = &enum_format;
         let _ = &flags;
         record(format!(
-            "IDXGIOutput1::GetDisplayModeList1(enum_format={:?}, flags={:?})",
-            enum_format, flags
+            "{}(enum_format={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
+            enum_format,
+            flags
         ));
         record_arguments(format!(
-            "IDXGIOutput1::GetDisplayModeList1(enum_format={:?}, flags={:?})",
-            enum_format, flags
+            "{}(enum_format={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
+            enum_format,
+            flags
         ));
         Ok((0..answered_list_length())
             .map(|_| directx_graphics_infrastructure::structures::ModeDesc1 {
-                width: 116_u32,
-                height: 123_u32,
+                width: drawn.draw::<u32>(),
+                height: drawn.draw::<u32>(),
                 refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                    numerator: 11_u32,
-                    denominator: 18_u32,
+                    numerator: drawn.draw::<u32>(),
+                    denominator: drawn.draw::<u32>(),
                 },
-                format: directx_graphics_infrastructure::enumerations::Format(11),
+                format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
                 scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
-                    18,
+                    drawn.draw(),
                 ),
-                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(25),
+                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
                 stereo: true,
             })
             .collect())
@@ -4958,57 +5344,81 @@ impl<A: Recorded> directx_graphics_infrastructure::Output1 for RecordedOutput<A>
         directx_graphics_infrastructure::structures::ModeDesc1,
         component_object_model::structures::HResult,
     > {
+        let mut drawn = KnownValues::new();
         let _ = &mode_to_match;
         let _ = &concerned_device;
-        record("IDXGIOutput1::FindClosestMatchingMode1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
+        ));
         record_arguments(format!(
-            "IDXGIOutput1::FindClosestMatchingMode1(mode_to_match={:?}, concerned_device={:?})",
+            "{}(mode_to_match={:?}, concerned_device={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
             mode_to_match,
             concerned_device.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -5017,15 +5427,17 @@ impl<A: Recorded> directx_graphics_infrastructure::Output1 for RecordedOutput<A>
             )
         ));
         Ok(directx_graphics_infrastructure::structures::ModeDesc1 {
-            width: 9_u32,
-            height: 16_u32,
+            width: drawn.draw::<u32>(),
+            height: drawn.draw::<u32>(),
             refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                numerator: 30_u32,
-                denominator: 37_u32,
+                numerator: drawn.draw::<u32>(),
+                denominator: drawn.draw::<u32>(),
             },
-            format: directx_graphics_infrastructure::enumerations::Format(30),
-            scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(37),
-            scaling: directx_graphics_infrastructure::enumerations::ModeScaling(44),
+            format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
+            scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
+                drawn.draw(),
+            ),
+            scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
             stereo: true,
         })
     }
@@ -5034,11 +5446,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Output1 for RecordedOutput<A>
         destination: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &destination;
-        record("IDXGIOutput1::GetDisplaySurfaceData1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
+        ));
         record_arguments(format!(
-            "IDXGIOutput1::GetDisplaySurfaceData1(destination={:?})",
+            "{}(destination={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
             named(
-                "directx_graphics_infrastructure::Resource",
+                directx_graphics_infrastructure::names::RESOURCE_KIND,
                 destination.identity()
             )
         ));
@@ -5046,52 +5461,75 @@ impl<A: Recorded> directx_graphics_infrastructure::Output1 for RecordedOutput<A>
     }
     fn duplicate_output(&self, device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>) -> Result<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication, component_object_model::structures::HResult>{
         let _ = &device;
-        record("IDXGIOutput1::DuplicateOutput()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
+        ));
         record_arguments(format!(
-            "IDXGIOutput1::DuplicateOutput(device={:?})",
+            "{}(device={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
             match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                    directx_graphics_infrastructure::names::DEBUG_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
+                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
+                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
@@ -5108,19 +5546,24 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         directx_graphics_infrastructure::structures::OutputDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput::GetDesc()".to_string());
-        record_arguments("IDXGIOutput::GetDesc()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DESC,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DESC,
+        ));
         Ok(directx_graphics_infrastructure::structures::OutputDesc {
-            device_name: core::array::from_fn(|_| 112_u16),
+            device_name: core::array::from_fn(|_| drawn.draw::<u16>()),
             desktop_coordinates: component_object_model::structures::Rect {
-                left: 126_i32,
-                top: 7_i32,
-                right: 14_i32,
-                bottom: 21_i32,
+                left: drawn.draw::<i32>(),
+                top: drawn.draw::<i32>(),
+                right: drawn.draw::<i32>(),
+                bottom: drawn.draw::<i32>(),
             },
             attached_to_desktop: true,
-            rotation: directx_graphics_infrastructure::enumerations::ModeRotation(7),
-            monitor: component_object_model::structures::Hmonitor(14),
+            rotation: directx_graphics_infrastructure::enumerations::ModeRotation(drawn.draw()),
+            monitor: component_object_model::structures::Hmonitor(drawn.draw()),
         })
     }
     fn get_display_mode_list(
@@ -5131,29 +5574,34 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         Vec<directx_graphics_infrastructure::structures::ModeDesc>,
         component_object_model::structures::HResult,
     > {
+        let mut drawn = KnownValues::new();
         let _ = &enum_format;
         let _ = &flags;
         record(format!(
-            "IDXGIOutput::GetDisplayModeList(enum_format={:?}, flags={:?})",
-            enum_format, flags
+            "{}(enum_format={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
+            enum_format,
+            flags
         ));
         record_arguments(format!(
-            "IDXGIOutput::GetDisplayModeList(enum_format={:?}, flags={:?})",
-            enum_format, flags
+            "{}(enum_format={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
+            enum_format,
+            flags
         ));
         Ok((0..answered_list_length())
             .map(|_| directx_graphics_infrastructure::structures::ModeDesc {
-                width: 112_u32,
-                height: 119_u32,
+                width: drawn.draw::<u32>(),
+                height: drawn.draw::<u32>(),
                 refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                    numerator: 7_u32,
-                    denominator: 14_u32,
+                    numerator: drawn.draw::<u32>(),
+                    denominator: drawn.draw::<u32>(),
                 },
-                format: directx_graphics_infrastructure::enumerations::Format(7),
+                format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
                 scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
-                    14,
+                    drawn.draw(),
                 ),
-                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(21),
+                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
             })
             .collect())
     }
@@ -5165,57 +5613,81 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         directx_graphics_infrastructure::structures::ModeDesc,
         component_object_model::structures::HResult,
     > {
+        let mut drawn = KnownValues::new();
         let _ = &mode_to_match;
         let _ = &concerned_device;
-        record("IDXGIOutput::FindClosestMatchingMode()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
+        ));
         record_arguments(format!(
-            "IDXGIOutput::FindClosestMatchingMode(mode_to_match={:?}, concerned_device={:?})",
+            "{}(mode_to_match={:?}, concerned_device={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
             mode_to_match,
             concerned_device.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -5224,20 +5696,26 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
             )
         ));
         Ok(directx_graphics_infrastructure::structures::ModeDesc {
-            width: 121_u32,
-            height: 2_u32,
+            width: drawn.draw::<u32>(),
+            height: drawn.draw::<u32>(),
             refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                numerator: 16_u32,
-                denominator: 23_u32,
+                numerator: drawn.draw::<u32>(),
+                denominator: drawn.draw::<u32>(),
             },
-            format: directx_graphics_infrastructure::enumerations::Format(16),
-            scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(23),
-            scaling: directx_graphics_infrastructure::enumerations::ModeScaling(30),
+            format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
+            scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
+                drawn.draw(),
+            ),
+            scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
         })
     }
     fn wait_for_v_blank(&self) -> Result<(), component_object_model::structures::HResult> {
-        record("IDXGIOutput::WaitForVBlank()".to_string());
-        record_arguments("IDXGIOutput::WaitForVBlank()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
+        ));
         Ok(())
     }
     fn take_ownership(
@@ -5248,54 +5726,76 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         let _ = &device;
         let _ = &exclusive;
         record(format!(
-            "IDXGIOutput::TakeOwnership(exclusive={:?})",
+            "{}(exclusive={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
             exclusive
         ));
         record_arguments(format!(
-            "IDXGIOutput::TakeOwnership(device={:?}, exclusive={:?})",
+            "{}(device={:?}, exclusive={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
             match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                    named("directx_graphics_infrastructure::Adapter", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                    named("directx_graphics_infrastructure::Debug", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                    directx_graphics_infrastructure::names::DEBUG_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    "directx_graphics_infrastructure::DecodeSwapChain",
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                    named("directx_graphics_infrastructure::Device", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    "directx_graphics_infrastructure::DisplayControl",
+                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                    named("directx_graphics_infrastructure::Factory", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    "directx_graphics_infrastructure::FactoryMedia",
+                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                    named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                    named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                    named("directx_graphics_infrastructure::Output", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    "directx_graphics_infrastructure::OutputDuplication",
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                     x.identity()
                 ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                    named("directx_graphics_infrastructure::Resource", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                    named("directx_graphics_infrastructure::Surface", x.identity()),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                    named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    x.identity()
+                ),
+                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    x.identity()
+                ),
                 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    "directx_graphics_infrastructure::SwapChainMedia",
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    "directx_graphics_infrastructure::GraphicsAnalysis",
+                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                     x.identity()
                 ),
                 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
@@ -5305,8 +5805,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         Ok(())
     }
     fn release_ownership(&self) {
-        record("IDXGIOutput::ReleaseOwnership()".to_string());
-        record_arguments("IDXGIOutput::ReleaseOwnership()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_RELEASE_OWNERSHIP,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_RELEASE_OWNERSHIP,
+        ));
     }
     fn get_gamma_control_capabilities(
         &self,
@@ -5314,15 +5818,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         directx_graphics_infrastructure::structures::GammaControlCapabilities,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput::GetGammaControlCapabilities()".to_string());
-        record_arguments("IDXGIOutput::GetGammaControlCapabilities()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES,
+        ));
         Ok(
             directx_graphics_infrastructure::structures::GammaControlCapabilities {
                 scale_and_offset_supported: true,
-                max_converted_value: 29.5_f32,
-                min_converted_value: 36.5_f32,
-                num_gamma_control_points: 43_u32,
-                control_point_positions: core::array::from_fn(|_| 50.5_f32),
+                max_converted_value: drawn.draw_half::<f32>(),
+                min_converted_value: drawn.draw_half::<f32>(),
+                num_gamma_control_points: drawn.draw::<u32>(),
+                control_point_positions: core::array::from_fn(|_| drawn.draw_half::<f32>()),
             },
         )
     }
@@ -5331,8 +5840,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         array: &directx_graphics_infrastructure::structures::GammaControl,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &array;
-        record("IDXGIOutput::SetGammaControl()".to_string());
-        record_arguments(format!("IDXGIOutput::SetGammaControl(array={:?})", array));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
+        ));
+        record_arguments(format!(
+            "{}(array={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
+            array
+        ));
         Ok(())
     }
     fn get_gamma_control(
@@ -5341,24 +5856,29 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         directx_graphics_infrastructure::structures::GammaControl,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput::GetGammaControl()".to_string());
-        record_arguments("IDXGIOutput::GetGammaControl()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL,
+        ));
         Ok(directx_graphics_infrastructure::structures::GammaControl {
             scale: directx_graphics_infrastructure::structures::Rgb {
-                red: 28.5_f32,
-                green: 35.5_f32,
-                blue: 42.5_f32,
+                red: drawn.draw_half::<f32>(),
+                green: drawn.draw_half::<f32>(),
+                blue: drawn.draw_half::<f32>(),
             },
             offset: directx_graphics_infrastructure::structures::Rgb {
-                red: 35.5_f32,
-                green: 42.5_f32,
-                blue: 49.5_f32,
+                red: drawn.draw_half::<f32>(),
+                green: drawn.draw_half::<f32>(),
+                blue: drawn.draw_half::<f32>(),
             },
             gamma_curve: core::array::from_fn(|_| {
                 directx_graphics_infrastructure::structures::Rgb {
-                    red: 42.5_f32,
-                    green: 49.5_f32,
-                    blue: 56.5_f32,
+                    red: drawn.draw_half::<f32>(),
+                    green: drawn.draw_half::<f32>(),
+                    blue: drawn.draw_half::<f32>(),
                 }
             }),
         })
@@ -5368,11 +5888,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         scanout_surface: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &scanout_surface;
-        record("IDXGIOutput::SetDisplaySurface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_DISPLAY_SURFACE,
+        ));
         record_arguments(format!(
-            "IDXGIOutput::SetDisplaySurface(scanout_surface={:?})",
+            "{}(scanout_surface={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_DISPLAY_SURFACE,
             named(
-                "directx_graphics_infrastructure::Surface",
+                directx_graphics_infrastructure::names::SURFACE_KIND,
                 scanout_surface.identity()
             )
         ));
@@ -5383,11 +5906,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         destination: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &destination;
-        record("IDXGIOutput::GetDisplaySurfaceData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_SURFACE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIOutput::GetDisplaySurfaceData(destination={:?})",
+            "{}(destination={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_SURFACE_DATA,
             named(
-                "directx_graphics_infrastructure::Surface",
+                directx_graphics_infrastructure::names::SURFACE_KIND,
                 destination.identity()
             )
         ));
@@ -5399,15 +5925,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         directx_graphics_infrastructure::structures::FrameStatistics,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutput::GetFrameStatistics()".to_string());
-        record_arguments("IDXGIOutput::GetFrameStatistics()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_FRAME_STATISTICS,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_FRAME_STATISTICS,
+        ));
         Ok(
             directx_graphics_infrastructure::structures::FrameStatistics {
-                present_count: 47_u32,
-                present_refresh_count: 54_u32,
-                sync_refresh_count: 61_u32,
-                sync_qpc_time: 68_i64,
-                sync_gpu_time: 75_i64,
+                present_count: drawn.draw::<u32>(),
+                present_refresh_count: drawn.draw::<u32>(),
+                sync_refresh_count: drawn.draw::<u32>(),
+                sync_qpc_time: drawn.draw::<i64>(),
+                sync_gpu_time: drawn.draw::<i64>(),
             },
         )
     }
@@ -5423,10 +5954,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutput<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateData(name={:?}, data={:?})",
-            name, data
+            "{}(name={:?}, data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            name,
+            data
         ));
         Ok(())
     }
@@ -5437,55 +5972,78 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutput<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateDataInterface(name={:?}, unknown={:?})",
+            "{}(name={:?}, unknown={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
             unknown.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -5502,9 +6060,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutput<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::GetPrivateData(name={:?}, data=an object or the caller's bytes)",
+            "{}(name={:?}, data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name
         ));
         Err(E_NOTIMPL)
@@ -5517,8 +6078,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutput<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
-        record_arguments(format!("IDXGIObject::GetParent(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -5669,23 +6236,28 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
     for RecordedOutputDuplication<A>
 {
     fn get_desc(&self) -> directx_graphics_infrastructure::structures::OutduplDesc {
-        record("IDXGIOutputDuplication::GetDesc()".to_string());
-        record_arguments("IDXGIOutputDuplication::GetDesc()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_DESC,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_DESC,
+        ));
         directx_graphics_infrastructure::structures::OutduplDesc {
             mode_desc: directx_graphics_infrastructure::structures::ModeDesc {
-                width: 109_u32,
-                height: 116_u32,
+                width: drawn.draw::<u32>(),
+                height: drawn.draw::<u32>(),
                 refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                    numerator: 4_u32,
-                    denominator: 11_u32,
+                    numerator: drawn.draw::<u32>(),
+                    denominator: drawn.draw::<u32>(),
                 },
-                format: directx_graphics_infrastructure::enumerations::Format(4),
+                format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
                 scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
-                    11,
+                    drawn.draw(),
                 ),
-                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(18),
+                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
             },
-            rotation: directx_graphics_infrastructure::enumerations::ModeRotation(109),
+            rotation: directx_graphics_infrastructure::enumerations::ModeRotation(drawn.draw()),
             desktop_image_in_system_memory: true,
         }
     }
@@ -5699,32 +6271,35 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         ),
         component_object_model::structures::HResult,
     > {
+        let mut drawn = KnownValues::new();
         let _ = &timeout_in_milliseconds;
         record(format!(
-            "IDXGIOutputDuplication::AcquireNextFrame(timeout_in_milliseconds={:?})",
+            "{}(timeout_in_milliseconds={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
             timeout_in_milliseconds
         ));
         record_arguments(format!(
-            "IDXGIOutputDuplication::AcquireNextFrame(timeout_in_milliseconds={:?})",
+            "{}(timeout_in_milliseconds={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
             timeout_in_milliseconds
         ));
         Ok((
             directx_graphics_infrastructure::structures::OutduplFrameInfo {
-                last_present_time: 5_i64,
-                last_mouse_update_time: 12_i64,
-                accumulated_frames: 19_u32,
+                last_present_time: drawn.draw::<i64>(),
+                last_mouse_update_time: drawn.draw::<i64>(),
+                accumulated_frames: drawn.draw::<u32>(),
                 rects_coalesced: true,
                 protected_content_masked_out: true,
                 pointer_position:
                     directx_graphics_infrastructure::structures::OutduplPointerPosition {
                         position: component_object_model::structures::Point {
-                            x: 54_i32,
-                            y: 61_i32,
+                            x: drawn.draw::<i32>(),
+                            y: drawn.draw::<i32>(),
                         },
                         visible: true,
                     },
-                total_metadata_buffer_size: 47_u32,
-                pointer_shape_buffer_size: 54_u32,
+                total_metadata_buffer_size: drawn.draw::<u32>(),
+                pointer_shape_buffer_size: drawn.draw::<u32>(),
             },
             RecordedResource::new(),
         ))
@@ -5733,21 +6308,33 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         &self,
         dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &dirty_rects_buffer;
-        record("IDXGIOutputDuplication::GetFrameDirtyRects()".to_string());
-        record_arguments("IDXGIOutputDuplication::GetFrameDirtyRects(dirty_rects_buffer=an object or the caller's bytes)".to_string());
-        known_fill(dirty_rects_buffer, 677566);
-        Ok(65_u32)
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS,
+        ));
+        record_arguments(format!(
+            "{}(dirty_rects_buffer=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS
+        ));
+        known_fill(dirty_rects_buffer, drawn.draw::<usize>());
+        Ok(drawn.draw::<u32>())
     }
     fn get_frame_move_rects(
         &self,
         move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &move_rect_buffer;
-        record("IDXGIOutputDuplication::GetFrameMoveRects()".to_string());
-        record_arguments("IDXGIOutputDuplication::GetFrameMoveRects(move_rect_buffer=an object or the caller's bytes)".to_string());
-        known_fill(move_rect_buffer, 340890);
-        Ok(61_u32)
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS,
+        ));
+        record_arguments(format!(
+            "{}(move_rect_buffer=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS
+        ));
+        known_fill(move_rect_buffer, drawn.draw::<usize>());
+        Ok(drawn.draw::<u32>())
     }
     fn get_frame_pointer_shape(
         &self,
@@ -5759,20 +6346,21 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         ),
         component_object_model::structures::HResult,
     > {
+        let mut drawn = KnownValues::new();
         let _ = &pointer_shape_buffer;
-        record("IDXGIOutputDuplication::GetFramePointerShape()".to_string());
-        record_arguments("IDXGIOutputDuplication::GetFramePointerShape(pointer_shape_buffer=an object or the caller's bytes)".to_string());
-        known_fill(pointer_shape_buffer, 322244);
+        record(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE));
+        record_arguments(format!("{}(pointer_shape_buffer=an object or the caller's bytes)", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE));
+        known_fill(pointer_shape_buffer, drawn.draw::<usize>());
         Ok((
-            63_u32,
+            drawn.draw::<u32>(),
             directx_graphics_infrastructure::structures::OutduplPointerShapeInfo {
-                type_: 77_u32,
-                width: 84_u32,
-                height: 91_u32,
-                pitch: 98_u32,
+                type_: drawn.draw::<u32>(),
+                width: drawn.draw::<u32>(),
+                height: drawn.draw::<u32>(),
+                pitch: drawn.draw::<u32>(),
                 hot_spot: component_object_model::structures::Point {
-                    x: 112_i32,
-                    y: 119_i32,
+                    x: drawn.draw::<i32>(),
+                    y: drawn.draw::<i32>(),
                 },
             },
         ))
@@ -5783,18 +6371,30 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         directx_graphics_infrastructure::structures::MappedRect,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIOutputDuplication::MapDesktopSurface()".to_string());
-        record_arguments("IDXGIOutputDuplication::MapDesktopSurface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE,
+        ));
         Err(E_NOTIMPL)
     }
     fn un_map_desktop_surface(&self) -> Result<(), component_object_model::structures::HResult> {
-        record("IDXGIOutputDuplication::UnMapDesktopSurface()".to_string());
-        record_arguments("IDXGIOutputDuplication::UnMapDesktopSurface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE,
+        ));
         Ok(())
     }
     fn release_frame(&self) -> Result<(), component_object_model::structures::HResult> {
-        record("IDXGIOutputDuplication::ReleaseFrame()".to_string());
-        record_arguments("IDXGIOutputDuplication::ReleaseFrame()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_RELEASE_FRAME,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_RELEASE_FRAME,
+        ));
         Ok(())
     }
 }
@@ -5809,10 +6409,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutputDupl
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateData(name={:?}, data={:?})",
-            name, data
+            "{}(name={:?}, data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            name,
+            data
         ));
         Ok(())
     }
@@ -5823,55 +6427,78 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutputDupl
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateDataInterface(name={:?}, unknown={:?})",
+            "{}(name={:?}, unknown={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
             unknown.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -5888,9 +6515,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutputDupl
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::GetPrivateData(name={:?}, data=an object or the caller's bytes)",
+            "{}(name={:?}, data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name
         ));
         Err(E_NOTIMPL)
@@ -5903,8 +6533,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutputDupl
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
-        record_arguments(format!("IDXGIObject::GetParent(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -6061,11 +6697,13 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedResourc
     > {
         let _ = &index;
         record(format!(
-            "IDXGIResource1::CreateSubresourceSurface(index={:?})",
+            "{}(index={:?})",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
         ));
         record_arguments(format!(
-            "IDXGIResource1::CreateSubresourceSurface(index={:?})",
+            "{}(index={:?})",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
         ));
         Ok(RecordedSurface::new())
@@ -6082,10 +6720,15 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedResourc
         let _ = &attributes;
         let _ = &dw_access;
         let _ = &lp_name;
-        record("IDXGIResource1::CreateSharedHandle()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
+        ));
         record_arguments(format!(
-            "IDXGIResource1::CreateSharedHandle(attributes={:?}, dw_access={:?}, lp_name={:?})",
-            attributes, dw_access, lp_name
+            "{}(attributes={:?}, dw_access={:?}, lp_name={:?})",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
+            attributes,
+            dw_access,
+            lp_name
         ));
         Err(E_NOTIMPL)
     }
@@ -6098,9 +6741,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedResource
         component_object_model::structures::Handle,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIResource::GetSharedHandle()".to_string());
-        record_arguments("IDXGIResource::GetSharedHandle()".to_string());
-        Ok(component_object_model::structures::Handle(54))
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
+        ));
+        Ok(component_object_model::structures::Handle(drawn.draw()))
     }
     fn get_usage(
         &self,
@@ -6108,9 +6756,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedResource
         directx_graphics_infrastructure::enumerations::Usage,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIResource::GetUsage()".to_string());
-        record_arguments("IDXGIResource::GetUsage()".to_string());
-        Ok(directx_graphics_infrastructure::enumerations::Usage(113))
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
+        ));
+        Ok(directx_graphics_infrastructure::enumerations::Usage(
+            drawn.draw(),
+        ))
     }
     fn set_eviction_priority(
         &self,
@@ -6118,11 +6773,13 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedResource
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &eviction_priority;
         record(format!(
-            "IDXGIResource::SetEvictionPriority(eviction_priority={:?})",
+            "{}(eviction_priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
         record_arguments(format!(
-            "IDXGIResource::SetEvictionPriority(eviction_priority={:?})",
+            "{}(eviction_priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
         Ok(())
@@ -6133,9 +6790,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedResource
         directx_graphics_infrastructure::enumerations::ResourcePriority,
         component_object_model::structures::HResult,
     > {
-        record("IDXGIResource::GetEvictionPriority()".to_string());
-        record_arguments("IDXGIResource::GetEvictionPriority()".to_string());
-        Ok(directx_graphics_infrastructure::enumerations::ResourcePriority(94))
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
+        ));
+        Ok(directx_graphics_infrastructure::enumerations::ResourcePriority(drawn.draw()))
     }
 }
 
@@ -6148,8 +6810,14 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedR
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIDeviceSubObject::GetDevice()".to_string());
-        record_arguments(format!("IDXGIDeviceSubObject::GetDevice(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -6306,10 +6974,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedResource<A
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateData(name={:?}, data={:?})",
-            name, data
+            "{}(name={:?}, data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            name,
+            data
         ));
         Ok(())
     }
@@ -6320,55 +6992,78 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedResource<A
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateDataInterface(name={:?}, unknown={:?})",
+            "{}(name={:?}, unknown={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
             unknown.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -6385,9 +7080,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedResource<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::GetPrivateData(name={:?}, data=an object or the caller's bytes)",
+            "{}(name={:?}, data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name
         ));
         Err(E_NOTIMPL)
@@ -6400,8 +7098,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedResource<A
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
-        record_arguments(format!("IDXGIObject::GetParent(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -6559,9 +7263,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface2 for RecordedSurface<
         ),
         component_object_model::structures::HResult,
     > {
+        let mut drawn = KnownValues::new();
         let _ = &riid;
-        record("IDXGISurface2::GetResource()".to_string());
-        record_arguments(format!("IDXGISurface2::GetResource(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
+            riid
+        ));
         Ok((
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -6704,7 +7415,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface2 for RecordedSurface<
             } else {
                 return Err(E_NOINTERFACE);
             },
-            57_u32,
+            drawn.draw::<u32>(),
         ))
     }
 }
@@ -6715,19 +7426,31 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface1 for RecordedSurface<
         discard: bool,
     ) -> Result<component_object_model::structures::Hdc, component_object_model::structures::HResult>
     {
+        let mut drawn = KnownValues::new();
         let _ = &discard;
-        record(format!("IDXGISurface1::GetDC(discard={:?})", discard));
-        record_arguments(format!("IDXGISurface1::GetDC(discard={:?})", discard));
-        Ok(component_object_model::structures::Hdc(15))
+        record(format!(
+            "{}(discard={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
+            discard
+        ));
+        record_arguments(format!(
+            "{}(discard={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
+            discard
+        ));
+        Ok(component_object_model::structures::Hdc(drawn.draw()))
     }
     fn release_dc(
         &self,
         dirty_rect: Option<&component_object_model::structures::Rect>,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &dirty_rect;
-        record("IDXGISurface1::ReleaseDC()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
+        ));
         record_arguments(format!(
-            "IDXGISurface1::ReleaseDC(dirty_rect={:?})",
+            "{}(dirty_rect={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
             dirty_rect
         ));
         Ok(())
@@ -6741,15 +7464,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface for RecordedSurface<A
         directx_graphics_infrastructure::structures::SurfaceDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISurface::GetDesc()".to_string());
-        record_arguments("IDXGISurface::GetDesc()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC,
+        ));
         Ok(directx_graphics_infrastructure::structures::SurfaceDesc {
-            width: 84_u32,
-            height: 91_u32,
-            format: directx_graphics_infrastructure::enumerations::Format(98),
+            width: drawn.draw::<u32>(),
+            height: drawn.draw::<u32>(),
+            format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
             sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
-                count: 112_u32,
-                quality: 119_u32,
+                count: drawn.draw::<u32>(),
+                quality: drawn.draw::<u32>(),
             },
         })
     }
@@ -6761,13 +7489,23 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface for RecordedSurface<A
         component_object_model::structures::HResult,
     > {
         let _ = &map_flags;
-        record("IDXGISurface::Map()".to_string());
-        record_arguments(format!("IDXGISurface::Map(map_flags={:?})", map_flags));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
+        ));
+        record_arguments(format!(
+            "{}(map_flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
+            map_flags
+        ));
         Err(E_NOTIMPL)
     }
     fn unmap(&self) -> Result<(), component_object_model::structures::HResult> {
-        record("IDXGISurface::Unmap()".to_string());
-        record_arguments("IDXGISurface::Unmap()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
+        ));
         Ok(())
     }
 }
@@ -6781,8 +7519,14 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedS
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIDeviceSubObject::GetDevice()".to_string());
-        record_arguments(format!("IDXGIDeviceSubObject::GetDevice(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -6939,10 +7683,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSurface<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateData(name={:?}, data={:?})",
-            name, data
+            "{}(name={:?}, data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            name,
+            data
         ));
         Ok(())
     }
@@ -6953,55 +7701,78 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSurface<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateDataInterface(name={:?}, unknown={:?})",
+            "{}(name={:?}, unknown={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
             unknown.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -7018,9 +7789,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSurface<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::GetPrivateData(name={:?}, data=an object or the caller's bytes)",
+            "{}(name={:?}, data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name
         ));
         Err(E_NOTIMPL)
@@ -7033,8 +7807,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSurface<A>
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
-        record_arguments(format!("IDXGIObject::GetParent(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -7190,12 +7970,15 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain4 for RecordedSwapCh
         let _ = &type_;
         let _ = &meta_data;
         record(format!(
-            "IDXGISwapChain4::SetHDRMetaData(type_={:?})",
+            "{}(type_={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
             type_
         ));
         record_arguments(format!(
-            "IDXGISwapChain4::SetHDRMetaData(type_={:?}, meta_data={:?})",
-            type_, meta_data
+            "{}(type_={:?}, meta_data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+            type_,
+            meta_data
         ));
         Ok(())
     }
@@ -7203,24 +7986,32 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain4 for RecordedSwapCh
 
 impl<A: Recorded> directx_graphics_infrastructure::SwapChain3 for RecordedSwapChain<A> {
     fn get_current_back_buffer_index(&self) -> u32 {
-        record("IDXGISwapChain3::GetCurrentBackBufferIndex()".to_string());
-        record_arguments("IDXGISwapChain3::GetCurrentBackBufferIndex()".to_string());
-        70_u32
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_GET_CURRENT_BACK_BUFFER_INDEX,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_GET_CURRENT_BACK_BUFFER_INDEX,
+        ));
+        drawn.draw::<u32>()
     }
     fn check_color_space_support(
         &self,
         color_space: directx_graphics_infrastructure::enumerations::ColorSpaceType,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &color_space;
         record(format!(
-            "IDXGISwapChain3::CheckColorSpaceSupport(color_space={:?})",
+            "{}(color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT,
             color_space
         ));
         record_arguments(format!(
-            "IDXGISwapChain3::CheckColorSpaceSupport(color_space={:?})",
+            "{}(color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT,
             color_space
         ));
-        Ok(76_u32)
+        Ok(drawn.draw::<u32>())
     }
     fn set_color_space1(
         &self,
@@ -7228,11 +8019,13 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain3 for RecordedSwapCh
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &color_space;
         record(format!(
-            "IDXGISwapChain3::SetColorSpace1(color_space={:?})",
+            "{}(color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1,
             color_space
         ));
         record_arguments(format!(
-            "IDXGISwapChain3::SetColorSpace1(color_space={:?})",
+            "{}(color_space={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1,
             color_space
         ));
         Ok(())
@@ -7252,9 +8045,12 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain3 for RecordedSwapCh
         let _ = &swap_chain_flags;
         let _ = &creation_node_mask;
         let _ = &present_queue;
-        record("IDXGISwapChain3::ResizeBuffers1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1,
+        ));
         record_arguments(format!(
-            "IDXGISwapChain3::ResizeBuffers1(width={:?}, height={:?}, format={:?}, swap_chain_flags={:?}, creation_node_mask={:?}, present_queue={:?})",
+            "{}(width={:?}, height={:?}, format={:?}, swap_chain_flags={:?}, creation_node_mask={:?}, present_queue={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1,
             width,
             height,
             format,
@@ -7265,48 +8061,68 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain3 for RecordedSwapCh
                 .map(|item| item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| match &object {
-                        directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                            named("directx_graphics_infrastructure::Adapter", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                            named("directx_graphics_infrastructure::Debug", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                            "directx_graphics_infrastructure::DecodeSwapChain",
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                             x.identity()
                         ),
-                        directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                            named("directx_graphics_infrastructure::Device", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                            "directx_graphics_infrastructure::DisplayControl",
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                             x.identity()
                         ),
-                        directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                            named("directx_graphics_infrastructure::Factory", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                            "directx_graphics_infrastructure::FactoryMedia",
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                             x.identity()
                         ),
-                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                            named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                            named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                            named("directx_graphics_infrastructure::Output", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                            "directx_graphics_infrastructure::OutputDuplication",
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                             x.identity()
                         ),
-                        directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                            named("directx_graphics_infrastructure::Resource", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                            named("directx_graphics_infrastructure::Surface", x.identity()),
-                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                            named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                            "directx_graphics_infrastructure::SwapChainMedia",
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                             x.identity()
                         ),
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                            "directx_graphics_infrastructure::GraphicsAnalysis",
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                             x.identity()
                         ),
                         directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -7328,19 +8144,28 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
         let _ = &width;
         let _ = &height;
         record(format!(
-            "IDXGISwapChain2::SetSourceSize(width={:?}, height={:?})",
-            width, height
+            "{}(width={:?}, height={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
+            width,
+            height
         ));
         record_arguments(format!(
-            "IDXGISwapChain2::SetSourceSize(width={:?}, height={:?})",
-            width, height
+            "{}(width={:?}, height={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
+            width,
+            height
         ));
         Ok(())
     }
     fn get_source_size(&self) -> Result<(u32, u32), component_object_model::structures::HResult> {
-        record("IDXGISwapChain2::GetSourceSize()".to_string());
-        record_arguments("IDXGISwapChain2::GetSourceSize()".to_string());
-        Ok((1_u32, 8_u32))
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_SOURCE_SIZE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_SOURCE_SIZE,
+        ));
+        Ok((drawn.draw::<u32>(), drawn.draw::<u32>()))
     }
     fn set_maximum_frame_latency(
         &self,
@@ -7348,11 +8173,13 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &max_latency;
         record(format!(
-            "IDXGISwapChain2::SetMaximumFrameLatency(max_latency={:?})",
+            "{}(max_latency={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
         record_arguments(format!(
-            "IDXGISwapChain2::SetMaximumFrameLatency(max_latency={:?})",
+            "{}(max_latency={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
         Ok(())
@@ -7360,23 +8187,32 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
     fn get_maximum_frame_latency(
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
-        record("IDXGISwapChain2::GetMaximumFrameLatency()".to_string());
-        record_arguments("IDXGISwapChain2::GetMaximumFrameLatency()".to_string());
-        Ok(55_u32)
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY,
+        ));
+        Ok(drawn.draw::<u32>())
     }
     fn get_frame_latency_waitable_object(&self) -> component_object_model::structures::Handle {
-        record("IDXGISwapChain2::GetFrameLatencyWaitableObject()".to_string());
-        record_arguments("IDXGISwapChain2::GetFrameLatencyWaitableObject()".to_string());
-        component_object_model::structures::Handle(5)
+        let mut drawn = KnownValues::new();
+        record(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_FRAME_LATENCY_WAITABLE_OBJECT));
+        record_arguments(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_FRAME_LATENCY_WAITABLE_OBJECT));
+        component_object_model::structures::Handle(drawn.draw())
     }
     fn set_matrix_transform(
         &self,
         matrix: &directx_graphics_infrastructure::structures::Matrix3x2F,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &matrix;
-        record("IDXGISwapChain2::SetMatrixTransform()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MATRIX_TRANSFORM,
+        ));
         record_arguments(format!(
-            "IDXGISwapChain2::SetMatrixTransform(matrix={:?})",
+            "{}(matrix={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MATRIX_TRANSFORM,
             matrix
         ));
         Ok(())
@@ -7387,15 +8223,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
         directx_graphics_infrastructure::structures::Matrix3x2F,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain2::GetMatrixTransform()".to_string());
-        record_arguments("IDXGISwapChain2::GetMatrixTransform()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MATRIX_TRANSFORM,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MATRIX_TRANSFORM,
+        ));
         Ok(directx_graphics_infrastructure::structures::Matrix3x2F {
-            _11: 83.5_f32,
-            _12: 90.5_f32,
-            _21: 97.5_f32,
-            _22: 104.5_f32,
-            _31: 111.5_f32,
-            _32: 118.5_f32,
+            _11: drawn.draw_half::<f32>(),
+            _12: drawn.draw_half::<f32>(),
+            _21: drawn.draw_half::<f32>(),
+            _22: drawn.draw_half::<f32>(),
+            _31: drawn.draw_half::<f32>(),
+            _32: drawn.draw_half::<f32>(),
         })
     }
 }
@@ -7407,24 +8248,31 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         directx_graphics_infrastructure::structures::SwapChainDesc1,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetDesc1()".to_string());
-        record_arguments("IDXGISwapChain1::GetDesc1()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_DESC1,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_DESC1,
+        ));
         Ok(
             directx_graphics_infrastructure::structures::SwapChainDesc1 {
-                width: 5_u32,
-                height: 12_u32,
-                format: directx_graphics_infrastructure::enumerations::Format(19),
+                width: drawn.draw::<u32>(),
+                height: drawn.draw::<u32>(),
+                format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
                 stereo: true,
                 sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
-                    count: 40_u32,
-                    quality: 47_u32,
+                    count: drawn.draw::<u32>(),
+                    quality: drawn.draw::<u32>(),
                 },
-                buffer_usage: directx_graphics_infrastructure::enumerations::Usage(40),
-                buffer_count: 47_u32,
-                scaling: directx_graphics_infrastructure::enumerations::Scaling(54),
-                swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(61),
-                alpha_mode: directx_graphics_infrastructure::enumerations::AlphaMode(68),
-                flags: 75_u32,
+                buffer_usage: directx_graphics_infrastructure::enumerations::Usage(drawn.draw()),
+                buffer_count: drawn.draw::<u32>(),
+                scaling: directx_graphics_infrastructure::enumerations::Scaling(drawn.draw()),
+                swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(
+                    drawn.draw(),
+                ),
+                alpha_mode: directx_graphics_infrastructure::enumerations::AlphaMode(drawn.draw()),
+                flags: drawn.draw::<u32>(),
             },
         )
     }
@@ -7434,18 +8282,23 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         directx_graphics_infrastructure::structures::SwapChainFullscreenDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetFullscreenDesc()".to_string());
-        record_arguments("IDXGISwapChain1::GetFullscreenDesc()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_FULLSCREEN_DESC,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_FULLSCREEN_DESC,
+        ));
         Ok(
             directx_graphics_infrastructure::structures::SwapChainFullscreenDesc {
                 refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                    numerator: 62_u32,
-                    denominator: 69_u32,
+                    numerator: drawn.draw::<u32>(),
+                    denominator: drawn.draw::<u32>(),
                 },
                 scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
-                    62,
+                    drawn.draw(),
                 ),
-                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(69),
+                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
                 windowed: true,
             },
         )
@@ -7454,9 +8307,14 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         &self,
     ) -> Result<component_object_model::structures::Hwnd, component_object_model::structures::HResult>
     {
-        record("IDXGISwapChain1::GetHwnd()".to_string());
-        record_arguments("IDXGISwapChain1::GetHwnd()".to_string());
-        Ok(component_object_model::structures::Hwnd(47))
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_HWND,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_HWND,
+        ));
+        Ok(component_object_model::structures::Hwnd(drawn.draw()))
     }
     fn get_core_window(
         &self,
@@ -7466,9 +8324,12 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         component_object_model::structures::HResult,
     > {
         let _ = &refiid;
-        record("IDXGISwapChain1::GetCoreWindow()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
+        ));
         record_arguments(format!(
-            "IDXGISwapChain1::GetCoreWindow(refiid={:?})",
+            "{}(refiid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
             refiid
         ));
         Ok(
@@ -7624,16 +8485,25 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         let _ = &sync_interval;
         let _ = &present_flags;
         let _ = &present_parameters;
-        record("IDXGISwapChain1::Present1()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1,
+        ));
         record_arguments(format!(
-            "IDXGISwapChain1::Present1(sync_interval={:?}, present_flags={:?}, present_parameters={:?})",
-            sync_interval, present_flags, present_parameters
+            "{}(sync_interval={:?}, present_flags={:?}, present_parameters={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1,
+            sync_interval,
+            present_flags,
+            present_parameters
         ));
         Err(E_NOTIMPL)
     }
     fn is_temporary_mono_supported(&self) -> bool {
-        record("IDXGISwapChain1::IsTemporaryMonoSupported()".to_string());
-        record_arguments("IDXGISwapChain1::IsTemporaryMonoSupported()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_IS_TEMPORARY_MONO_SUPPORTED,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_IS_TEMPORARY_MONO_SUPPORTED,
+        ));
         true
     }
     fn get_restrict_to_output(
@@ -7644,8 +8514,12 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         >,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetRestrictToOutput()".to_string());
-        record_arguments("IDXGISwapChain1::GetRestrictToOutput()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT,
+        ));
         Ok(if answering_none() {
             None
         } else {
@@ -7657,9 +8531,12 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         color: &directx_graphics_infrastructure::structures::Rgba,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &color;
-        record("IDXGISwapChain1::SetBackgroundColor()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_BACKGROUND_COLOR,
+        ));
         record_arguments(format!(
-            "IDXGISwapChain1::SetBackgroundColor(color={:?})",
+            "{}(color={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_BACKGROUND_COLOR,
             color
         ));
         Ok(())
@@ -7670,13 +8547,18 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         directx_graphics_infrastructure::structures::Rgba,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetBackgroundColor()".to_string());
-        record_arguments("IDXGISwapChain1::GetBackgroundColor()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_BACKGROUND_COLOR,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_BACKGROUND_COLOR,
+        ));
         Ok(directx_graphics_infrastructure::structures::Rgba {
-            r: 46.5_f32,
-            g: 53.5_f32,
-            b: 60.5_f32,
-            a: 67.5_f32,
+            r: drawn.draw_half::<f32>(),
+            g: drawn.draw_half::<f32>(),
+            b: drawn.draw_half::<f32>(),
+            a: drawn.draw_half::<f32>(),
         })
     }
     fn set_rotation(
@@ -7685,11 +8567,13 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &rotation;
         record(format!(
-            "IDXGISwapChain1::SetRotation(rotation={:?})",
+            "{}(rotation={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_ROTATION,
             rotation
         ));
         record_arguments(format!(
-            "IDXGISwapChain1::SetRotation(rotation={:?})",
+            "{}(rotation={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_ROTATION,
             rotation
         ));
         Ok(())
@@ -7700,10 +8584,15 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         directx_graphics_infrastructure::enumerations::ModeRotation,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain1::GetRotation()".to_string());
-        record_arguments("IDXGISwapChain1::GetRotation()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_ROTATION,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_ROTATION,
+        ));
         Ok(directx_graphics_infrastructure::enumerations::ModeRotation(
-            119,
+            drawn.draw(),
         ))
     }
 }
@@ -7717,12 +8606,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         let _ = &sync_interval;
         let _ = &flags;
         record(format!(
-            "IDXGISwapChain::Present(sync_interval={:?}, flags={:?})",
-            sync_interval, flags
+            "{}(sync_interval={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT,
+            sync_interval,
+            flags
         ));
         record_arguments(format!(
-            "IDXGISwapChain::Present(sync_interval={:?}, flags={:?})",
-            sync_interval, flags
+            "{}(sync_interval={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT,
+            sync_interval,
+            flags
         ));
         Ok(())
     }
@@ -7734,8 +8627,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         component_object_model::structures::HResult,
     > {
         let _ = &buffer;
-        record(format!("IDXGISwapChain::GetBuffer(buffer={:?})", buffer));
-        record_arguments(format!("IDXGISwapChain::GetBuffer(buffer={:?})", buffer));
+        record(format!(
+            "{}(buffer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
+            buffer
+        ));
+        record_arguments(format!(
+            "{}(buffer={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
+            buffer
+        ));
         A::made_buffer().ok_or(E_NOTIMPL)
     }
     fn set_fullscreen_state(
@@ -7748,15 +8649,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         let _ = &fullscreen;
         let _ = &target;
         record(format!(
-            "IDXGISwapChain::SetFullscreenState(fullscreen={:?})",
+            "{}(fullscreen={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE,
             fullscreen
         ));
         record_arguments(format!(
-            "IDXGISwapChain::SetFullscreenState(fullscreen={:?}, target={:?})",
+            "{}(fullscreen={:?}, target={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE,
             fullscreen,
             target.as_ref().map_or_else(
                 || "none".to_string(),
-                |object| named("directx_graphics_infrastructure::Output", object.identity())
+                |object| named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    object.identity()
+                )
             )
         ));
         Ok(())
@@ -7770,8 +8676,12 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         ),
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain::GetFullscreenState()".to_string());
-        record_arguments("IDXGISwapChain::GetFullscreenState()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FULLSCREEN_STATE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FULLSCREEN_STATE,
+        ));
         Ok((true, RecordedOutput::new()))
     }
     fn get_desc(
@@ -7780,32 +8690,37 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         directx_graphics_infrastructure::structures::SwapChainDesc,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain::GetDesc()".to_string());
-        record_arguments("IDXGISwapChain::GetDesc()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC,
+        ));
         Ok(directx_graphics_infrastructure::structures::SwapChainDesc {
             buffer_desc: directx_graphics_infrastructure::structures::ModeDesc {
-                width: 92_u32,
-                height: 99_u32,
+                width: drawn.draw::<u32>(),
+                height: drawn.draw::<u32>(),
                 refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                    numerator: 113_u32,
-                    denominator: 120_u32,
+                    numerator: drawn.draw::<u32>(),
+                    denominator: drawn.draw::<u32>(),
                 },
-                format: directx_graphics_infrastructure::enumerations::Format(113),
+                format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
                 scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
-                    120,
+                    drawn.draw(),
                 ),
-                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1),
+                scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
             },
             sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
-                count: 99_u32,
-                quality: 106_u32,
+                count: drawn.draw::<u32>(),
+                quality: drawn.draw::<u32>(),
             },
-            buffer_usage: directx_graphics_infrastructure::enumerations::Usage(99),
-            buffer_count: 106_u32,
-            output_window: component_object_model::structures::Hwnd(113),
+            buffer_usage: directx_graphics_infrastructure::enumerations::Usage(drawn.draw()),
+            buffer_count: drawn.draw::<u32>(),
+            output_window: component_object_model::structures::Hwnd(drawn.draw()),
             windowed: true,
-            swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(1),
-            flags: 8_u32,
+            swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(drawn.draw()),
+            flags: drawn.draw::<u32>(),
         })
     }
     fn resize_buffers(
@@ -7822,12 +8737,22 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         let _ = &new_format;
         let _ = &swap_chain_flags;
         record(format!(
-            "IDXGISwapChain::ResizeBuffers(buffer_count={:?}, width={:?}, height={:?}, new_format={:?}, swap_chain_flags={:?})",
-            buffer_count, width, height, new_format, swap_chain_flags
+            "{}(buffer_count={:?}, width={:?}, height={:?}, new_format={:?}, swap_chain_flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
+            buffer_count,
+            width,
+            height,
+            new_format,
+            swap_chain_flags
         ));
         record_arguments(format!(
-            "IDXGISwapChain::ResizeBuffers(buffer_count={:?}, width={:?}, height={:?}, new_format={:?}, swap_chain_flags={:?})",
-            buffer_count, width, height, new_format, swap_chain_flags
+            "{}(buffer_count={:?}, width={:?}, height={:?}, new_format={:?}, swap_chain_flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
+            buffer_count,
+            width,
+            height,
+            new_format,
+            swap_chain_flags
         ));
         Ok(())
     }
@@ -7836,9 +8761,12 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         new_target_parameters: &directx_graphics_infrastructure::structures::ModeDesc,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &new_target_parameters;
-        record("IDXGISwapChain::ResizeTarget()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
+        ));
         record_arguments(format!(
-            "IDXGISwapChain::ResizeTarget(new_target_parameters={:?})",
+            "{}(new_target_parameters={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
             new_target_parameters
         ));
         Ok(())
@@ -7849,8 +8777,12 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain::GetContainingOutput()".to_string());
-        record_arguments("IDXGISwapChain::GetContainingOutput()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_CONTAINING_OUTPUT,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_CONTAINING_OUTPUT,
+        ));
         Ok(RecordedOutput::new())
     }
     fn get_frame_statistics(
@@ -7859,22 +8791,32 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         directx_graphics_infrastructure::structures::FrameStatistics,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChain::GetFrameStatistics()".to_string());
-        record_arguments("IDXGISwapChain::GetFrameStatistics()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FRAME_STATISTICS,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FRAME_STATISTICS,
+        ));
         Ok(
             directx_graphics_infrastructure::structures::FrameStatistics {
-                present_count: 112_u32,
-                present_refresh_count: 119_u32,
-                sync_refresh_count: 126_u32,
-                sync_qpc_time: 7_i64,
-                sync_gpu_time: 14_i64,
+                present_count: drawn.draw::<u32>(),
+                present_refresh_count: drawn.draw::<u32>(),
+                sync_refresh_count: drawn.draw::<u32>(),
+                sync_qpc_time: drawn.draw::<i64>(),
+                sync_gpu_time: drawn.draw::<i64>(),
             },
         )
     }
     fn get_last_present_count(&self) -> Result<u32, component_object_model::structures::HResult> {
-        record("IDXGISwapChain::GetLastPresentCount()".to_string());
-        record_arguments("IDXGISwapChain::GetLastPresentCount()".to_string());
-        Ok(8_u32)
+        let mut drawn = KnownValues::new();
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_LAST_PRESENT_COUNT,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_LAST_PRESENT_COUNT,
+        ));
+        Ok(drawn.draw::<u32>())
     }
 }
 
@@ -7887,8 +8829,14 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedS
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIDeviceSubObject::GetDevice()".to_string());
-        record_arguments(format!("IDXGIDeviceSubObject::GetDevice(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -8045,10 +8993,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSwapChain<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::SetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateData(name={:?}, data={:?})",
-            name, data
+            "{}(name={:?}, data={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            name,
+            data
         ));
         Ok(())
     }
@@ -8059,55 +9011,78 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSwapChain<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record("IDXGIObject::SetPrivateDataInterface()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
         record_arguments(format!(
-            "IDXGIObject::SetPrivateDataInterface(name={:?}, unknown={:?})",
+            "{}(name={:?}, unknown={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
             unknown.as_ref().map_or_else(
                 || "none".to_string(),
                 |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) =>
-                        named("directx_graphics_infrastructure::Adapter", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) =>
-                        named("directx_graphics_infrastructure::Debug", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        "directx_graphics_infrastructure::DecodeSwapChain",
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) =>
-                        named("directx_graphics_infrastructure::Device", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        "directx_graphics_infrastructure::DisplayControl",
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) =>
-                        named("directx_graphics_infrastructure::Factory", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        "directx_graphics_infrastructure::FactoryMedia",
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) =>
-                        named("directx_graphics_infrastructure::InfoQueue", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) =>
-                        named("directx_graphics_infrastructure::KeyedMutex", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) =>
-                        named("directx_graphics_infrastructure::Output", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        "directx_graphics_infrastructure::OutputDuplication",
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
                         x.identity()
                     ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) =>
-                        named("directx_graphics_infrastructure::Resource", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) =>
-                        named("directx_graphics_infrastructure::Surface", x.identity()),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) =>
-                        named("directx_graphics_infrastructure::SwapChain", x.identity()),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        "directx_graphics_infrastructure::SwapChainMedia",
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        "directx_graphics_infrastructure::GraphicsAnalysis",
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
                         x.identity()
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
@@ -8124,9 +9099,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSwapChain<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record("IDXGIObject::GetPrivateData()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+        ));
         record_arguments(format!(
-            "IDXGIObject::GetPrivateData(name={:?}, data=an object or the caller's bytes)",
+            "{}(name={:?}, data=an object or the caller's bytes)",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name
         ));
         Err(E_NOTIMPL)
@@ -8139,8 +9117,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSwapChain<
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("IDXGIObject::GetParent()".to_string());
-        record_arguments(format!("IDXGIObject::GetParent(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -8294,18 +9278,21 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChainMedia for RecordedSw
         directx_graphics_infrastructure::structures::FrameStatisticsMedia,
         component_object_model::structures::HResult,
     > {
-        record("IDXGISwapChainMedia::GetFrameStatisticsMedia()".to_string());
-        record_arguments("IDXGISwapChainMedia::GetFrameStatisticsMedia()".to_string());
+        let mut drawn = KnownValues::new();
+        record(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA));
+        record_arguments(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA));
         Ok(
             directx_graphics_infrastructure::structures::FrameStatisticsMedia {
-                present_count: 73_u32,
-                present_refresh_count: 80_u32,
-                sync_refresh_count: 87_u32,
-                sync_qpc_time: 94_i64,
-                sync_gpu_time: 101_i64,
+                present_count: drawn.draw::<u32>(),
+                present_refresh_count: drawn.draw::<u32>(),
+                sync_refresh_count: drawn.draw::<u32>(),
+                sync_qpc_time: drawn.draw::<i64>(),
+                sync_gpu_time: drawn.draw::<i64>(),
                 composition_mode:
-                    directx_graphics_infrastructure::enumerations::FramePresentationMode(108),
-                approved_present_duration: 115_u32,
+                    directx_graphics_infrastructure::enumerations::FramePresentationMode(
+                        drawn.draw(),
+                    ),
+                approved_present_duration: drawn.draw::<u32>(),
             },
         )
     }
@@ -8315,11 +9302,13 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChainMedia for RecordedSw
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &duration;
         record(format!(
-            "IDXGISwapChainMedia::SetPresentDuration(duration={:?})",
+            "{}(duration={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
             duration
         ));
         record_arguments(format!(
-            "IDXGISwapChainMedia::SetPresentDuration(duration={:?})",
+            "{}(duration={:?})",
+            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
             duration
         ));
         Ok(())
@@ -8328,16 +9317,11 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChainMedia for RecordedSw
         &self,
         desired_present_duration: u32,
     ) -> Result<(u32, u32), component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::new();
         let _ = &desired_present_duration;
-        record(format!(
-            "IDXGISwapChainMedia::CheckPresentDurationSupport(desired_present_duration={:?})",
-            desired_present_duration
-        ));
-        record_arguments(format!(
-            "IDXGISwapChainMedia::CheckPresentDurationSupport(desired_present_duration={:?})",
-            desired_present_duration
-        ));
-        Ok((59_u32, 66_u32))
+        record(format!("{}(desired_present_duration={:?})", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, desired_present_duration));
+        record_arguments(format!("{}(desired_present_duration={:?})", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, desired_present_duration));
+        Ok((drawn.draw::<u32>(), drawn.draw::<u32>()))
     }
 }
 
@@ -8345,12 +9329,20 @@ impl<A: Recorded> directx_graphics_infrastructure::GraphicsAnalysis
     for RecordedGraphicsAnalysis<A>
 {
     fn begin_capture(&self) {
-        record("IDXGraphicsAnalysis::BeginCapture()".to_string());
-        record_arguments("IDXGraphicsAnalysis::BeginCapture()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_BEGIN_CAPTURE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_BEGIN_CAPTURE,
+        ));
     }
     fn end_capture(&self) {
-        record("IDXGraphicsAnalysis::EndCapture()".to_string());
-        record_arguments("IDXGraphicsAnalysis::EndCapture()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_END_CAPTURE,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_END_CAPTURE,
+        ));
     }
 }
 
@@ -8385,8 +9377,14 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("CreateDXGIFactory()".to_string());
-        record_arguments(format!("CreateDXGIFactory(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -8539,8 +9537,14 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record("CreateDXGIFactory1()".to_string());
-        record_arguments(format!("CreateDXGIFactory1(riid={:?})", riid));
+        record(called(
+            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
+        ));
+        record_arguments(format!(
+            "{}(riid={:?})",
+            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
+            riid
+        ));
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -8695,10 +9699,16 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
     > {
         let _ = &flags;
         let _ = &riid;
-        record(format!("CreateDXGIFactory2(flags={:?})", flags));
+        record(format!(
+            "{}(flags={:?})",
+            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
+            flags
+        ));
         record_arguments(format!(
-            "CreateDXGIFactory2(flags={:?}, riid={:?})",
-            flags, riid
+            "{}(flags={:?}, riid={:?})",
+            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
+            flags,
+            riid
         ));
         Ok(
             if [
@@ -8847,15 +9857,23 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
     fn dxgi_declare_adapter_removal_support(
         &self,
     ) -> Result<(), component_object_model::structures::HResult> {
-        record("DXGIDeclareAdapterRemovalSupport()".to_string());
-        record_arguments("DXGIDeclareAdapterRemovalSupport()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT,
+        ));
         Ok(())
     }
     fn dxgi_disable_v_blank_virtualization(
         &self,
     ) -> Result<(), component_object_model::structures::HResult> {
-        record("DXGIDisableVBlankVirtualization()".to_string());
-        record_arguments("DXGIDisableVBlankVirtualization()".to_string());
+        record(called(
+            directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION,
+        ));
+        record_arguments(called(
+            directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION,
+        ));
         Ok(())
     }
     fn dxgi_get_debug_interface1(
@@ -8868,10 +9886,16 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
     > {
         let _ = &flags;
         let _ = &riid;
-        record(format!("DXGIGetDebugInterface1(flags={:?})", flags));
+        record(format!(
+            "{}(flags={:?})",
+            directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
+            flags
+        ));
         record_arguments(format!(
-            "DXGIGetDebugInterface1(flags={:?}, riid={:?})",
-            flags, riid
+            "{}(flags={:?}, riid={:?})",
+            directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
+            flags,
+            riid
         ));
         Ok(
             if [

@@ -9,20 +9,20 @@ wcontainers_direct3d_11_conformance::tests!(
     wcontainers_direct3d_11_recorder::arguments_logged,
     wcontainers_direct3d_11_recorder::arguments_since,
     &[
-        "ID3D11Device::GetImmediateContext",
-        "ID3D11Device1::GetImmediateContext1",
-        "ID3D11Device2::GetImmediateContext2",
-        "ID3D11Device3::GetImmediateContext3",
-        "ID3D11DeviceChild::GetDevice",
-        "ID3D11ClassInstance::GetClassLinkage"
+        wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE
     ],
     &[
         (
-            "D3D11CreateDevice",
+            wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE,
             "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)"
         ),
         (
-            "D3D11CreateDeviceAndSwapChain",
+            wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
             "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)"
         )
     ],

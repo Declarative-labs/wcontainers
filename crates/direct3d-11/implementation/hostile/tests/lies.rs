@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
+use wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP;
 use wcontainers_direct3d_11::structures::{BufferDesc, Texture2DDesc};
 use wcontainers_direct3d_11::{Device as _, DeviceContext as _, Direct3D11 as _, ResourceRef};
 use wcontainers_direct3d_11_hostile::{
@@ -686,7 +687,7 @@ fn a_call_and_the_held_values_drop_panic_at_once() {
         way: Way::Panic,
         when: When::Every(1),
     };
-    let unmaps = || hostile::reached("ID3D11DeviceContext::Unmap");
+    let unmaps = || hostile::reached(ID3D11_DEVICE_CONTEXT_UNMAP);
     // Map: the Mapped's `len`, then its `read` (a reading Map fills the memory lent from it), each with its drop. A pitch
     // the hostile implementation lies about may refuse the lending before `read`: tried until `read` is reached.
     for (at, what, map_type) in [(0, "len", Map(2)), (1, "read", Map(1))] {

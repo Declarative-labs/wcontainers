@@ -13,6 +13,13 @@
 
 use wcontainers_component_object_model::structures::{Guid, Hmodule};
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, CullMode, FillMode};
+use wcontainers_direct3d_11::names::{
+    ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE, ID3D11_DEVICE_CHILD_GET_DEVICE,
+    ID3D11_DEVICE_CONTEXT_IA_GET_INPUT_LAYOUT, ID3D11_DEVICE_CONTEXT_RS_GET_STATE,
+    ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE, ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+    ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1, ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
+    ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
+};
 use wcontainers_direct3d_11::structures::RasterizerDesc;
 use wcontainers_direct3d_11::{
     ClassInstance as _, ClassLinkage as _, Device as _, Device1 as _, Device2 as _, Device3 as _,
@@ -85,7 +92,7 @@ fn every_swap_of_the_context_state_reaches_the_implementation() {
             .expect("a state made")
     };
     let (one, two) = (state(), state());
-    let swaps = reached("ID3D11DeviceContext1::SwapDeviceContextState", || {
+    let swaps = reached(ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE, || {
         // Each swap hands back the state it swapped out: every one is the implementation's answer to that swap.
         let answers = [
             context.swap_device_context_state(&one),
@@ -119,7 +126,7 @@ fn every_get_of_the_rasterizer_state_reaches_the_implementation() {
     };
     let one = device.create_rasterizer_state(&desc(1)).expect("state one");
     let two = device.create_rasterizer_state(&desc(3)).expect("state two");
-    let gets = reached("ID3D11DeviceContext::RSGetState", || {
+    let gets = reached(ID3D11_DEVICE_CONTEXT_RS_GET_STATE, || {
         // The state bound changes between the gets: each must be asked of the implementation.
         context.rs_set_state(Some(&one));
         let first = context.rs_get_state();
@@ -140,7 +147,7 @@ fn every_get_of_the_rasterizer_state_reaches_the_implementation() {
 fn every_get_of_the_input_layout_reaches_the_implementation() {
     let _serial = serial();
     let (_device, context) = device();
-    let gets = reached("ID3D11DeviceContext::IAGetInputLayout", || {
+    let gets = reached(ID3D11_DEVICE_CONTEXT_IA_GET_INPUT_LAYOUT, || {
         for _ in 0..3 {
             assert!(
                 context.ia_get_input_layout().is_some(),
@@ -171,7 +178,7 @@ fn the_device_that_made_an_object_is_answered_without_asking_the_implementation(
             antialiased_line_enable: false,
         })
         .expect("a state");
-    let gets = reached("ID3D11DeviceChild::GetDevice", || {
+    let gets = reached(ID3D11_DEVICE_CHILD_GET_DEVICE, || {
         for _ in 0..3 {
             assert!(
                 state.get_device() == Some(device.clone()),
@@ -191,7 +198,7 @@ fn the_class_linkage_that_made_an_instance_is_answered_without_asking_the_implem
     let instance = linkage
         .create_class_instance(c"Light", 0, 0, 0, 0)
         .expect("a class instance");
-    let gets = reached("ID3D11ClassInstance::GetClassLinkage", || {
+    let gets = reached(ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE, || {
         for _ in 0..3 {
             assert!(
                 instance.get_class_linkage() == Some(linkage.clone()),
@@ -210,19 +217,19 @@ fn every_get_immediate_context_answers_the_devices_context_without_asking_the_im
     let (device, context) = device();
     for (place, get) in [
         (
-            "ID3D11Device::GetImmediateContext",
+            ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
             (|device: &SystemDevice<SystemDirect3D11>| device.get_immediate_context())
                 as fn(
                     &SystemDevice<SystemDirect3D11>,
                 ) -> Option<SystemDeviceContext<SystemDirect3D11>>,
         ),
-        ("ID3D11Device1::GetImmediateContext1", |device| {
+        (ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1, |device| {
             device.get_immediate_context1()
         }),
-        ("ID3D11Device2::GetImmediateContext2", |device| {
+        (ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2, |device| {
             device.get_immediate_context2()
         }),
-        ("ID3D11Device3::GetImmediateContext3", |device| {
+        (ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3, |device| {
             device.get_immediate_context3()
         }),
     ] {

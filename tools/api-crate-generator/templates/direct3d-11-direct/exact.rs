@@ -29,6 +29,8 @@ use wcontainers_direct3d_11_direct::{Library, SystemDevice, SystemDeviceContext,
 use wcontainers_direct3d_11_recorder::Recorder;
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+use wcontainers_direct3d_11::names::{D3D11_CREATE_DEVICE, D3D11_CREATE_DEVICE_AND_SWAP_CHAIN, ID3D11_DEVICE1_CREATE_DEFERRED_CONTEXT1, ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE, ID3D11_DEVICE2_CREATE_DEFERRED_CONTEXT2, ID3D11_DEVICE3_CREATE_DEFERRED_CONTEXT3, ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1, ID3D11_DEVICE_CONTEXT1_DISCARD_RESOURCE, ID3D11_DEVICE_CONTEXT1_DISCARD_VIEW1, ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE, ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW, ID3D11_DEVICE_CONTEXT_COPY_RESOURCE, ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS, ID3D11_DEVICE_CONTEXT_MAP, ID3D11_DEVICE_CONTEXT_OM_SET_BLEND_STATE, ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, ID3D11_DEVICE_CONTEXT_RS_GET_VIEWPORTS, ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS, ID3D11_DEVICE_CONTEXT_UNMAP, ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE, ID3D11_DEVICE_CONTEXT_VS_SET_CONSTANT_BUFFERS, ID3D11_DEVICE_CREATE_DEFERRED_CONTEXT, ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT, ID3D11_DEVICE_CREATE_INPUT_LAYOUT, ID3D11_DEVICE_GET_PRIVATE_DATA, ID3D11_DEVICE_SET_EXCEPTION_MODE, ID3D11_INFO_QUEUE_SET_BREAK_ON_CATEGORY, ID3D11_INFO_QUEUE_SET_BREAK_ON_ID, ID3D11_INFO_QUEUE_SET_BREAK_ON_SEVERITY, ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED, ID3D11_SWITCH_TO_REF_SET_USE_REF, ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER};
+use wcontainers_directx_graphics_infrastructure::names::{IDXGI_DEVICE2_OFFER_RESOURCES, IDXGI_DEVICE2_RECLAIM_RESOURCES, IDXGI_DEVICE4_OFFER_RESOURCES1, IDXGI_DEVICE4_RECLAIM_RESOURCES1, IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER, IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY, IDXGI_INFO_QUEUE_SET_BREAK_ON_ID, IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY, IDXGI_SURFACE1_GET_DC, IDXGI_SURFACE1_RELEASE_DC, IDXGI_SWAP_CHAIN_GET_BUFFER};
 
 #[expect(unsafe_code, reason = "exact.c, which build.rs compiles under the c-caller feature")]
 unsafe extern "C" {
@@ -129,8 +131,8 @@ const STAGING: u32 = 3;
 const LEVELS: [FeatureLevel; 1] = [FeatureLevel(0xb000)];
 /// d3d11.h's D3D11_SDK_VERSION.
 const SDK_VERSION: u32 = 7;
-/// The HDC the recorder answers GetDC with.
-const RECORDER_DC: usize = 15;
+/// The HDC the recorder answers GetDC with: the first value of its source of known values (recorder.rs `KnownValues`).
+const RECORDER_DC: usize = 1;
 /// D3D11_VIDEO_DECODER_BUFFER_TYPE's D3D11_VIDEO_DECODER_BUFFER_BITSTREAM, a type other than the default.
 const BITSTREAM: i32 = 6;
 
@@ -172,7 +174,7 @@ fn a_swap_with_a_null_previous_state_still_swaps_in_the_state_passed() {
             let _ = unsafe { exact_release(out) };
         }
     };
-    const PLACE: &str = "ID3D11DeviceContext1::SwapDeviceContextState";
+    const PLACE: &str = ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE;
     let from = wcontainers_direct3d_11_recorder::arguments_logged();
     swap(one, true);
     swap(one, false);
@@ -270,7 +272,7 @@ fn box_words(region: &d3d11::structures::Box) -> [u32; 6] {
 
 /// How many uploads reached the recorder behind the serving glue so far.
 fn updates_reaching_the_implementation() -> usize {
-    wcontainers_direct3d_11_recorder::calls("ID3D11DeviceContext::UpdateSubresource").len()
+    wcontainers_direct3d_11_recorder::calls(ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE).len()
 }
 
 thread_local! {
@@ -797,8 +799,8 @@ fn a_stream_output_gap_reaches_the_implementation_as_none_and_every_other_text_i
     // SAFETY: `create` is the serving glue's export, which takes what d3d11.h declares; the two outs are ours.
     let status = unsafe { exact_create_device(library.d_3d11_create_device as usize, &mut device, &mut context) };
     assert!(status >= 0, "a device through the serving glue: {status:#x}");
-    const STREAM: &str = "ID3D11Device::CreateGeometryShaderWithStreamOutput";
-    const LAYOUT: &str = "ID3D11Device::CreateInputLayout";
+    const STREAM: &str = ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT;
+    const LAYOUT: &str = ID3D11_DEVICE_CREATE_INPUT_LAYOUT;
     // Through the serving glue: its status, and what the recorder received of the call's place.
     let call = |place: &str, name: Option<&core::ffi::CStr>| {
         let from = wcontainers_direct3d_11_recorder::arguments_logged();
@@ -841,7 +843,7 @@ fn a_stream_output_gap_crosses_both_glues_as_none() {
     let _serial = serial();
     let api = wcontainers_direct3d_11_direct::served(Recorder);
     let (device, _, _) = api.create_device(None, DriverType(1), Hmodule(0), CreateDeviceFlag(0), &LEVELS, SDK_VERSION).expect("a device through both glues");
-    const STREAM: &str = "ID3D11Device::CreateGeometryShaderWithStreamOutput";
+    const STREAM: &str = ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT;
     for name in [None, Some(c""), Some(c"TEXCOORD")] {
         let from = wcontainers_direct3d_11_recorder::arguments_logged();
         assert!(device.create_geometry_shader_with_stream_output(&[0x55], &named_entries(name), &[48], 0, None).is_ok(), "{name:?}");
@@ -865,7 +867,7 @@ fn the_serving_glue_passes_what_the_calling_glue_pins() {
     // SAFETY: `device` is the serving glue's device.
     let status = unsafe { exact_set_exception_mode(device, 1) };
     assert!(status >= 0, "SetExceptionMode: {status:#x}");
-    assert_eq!(last_call("ID3D11Device::SetExceptionMode"), "ID3D11Device::SetExceptionMode(raise_flags=1)");
+    assert_eq!(last_call(ID3D11_DEVICE_SET_EXCEPTION_MODE), "ID3D11Device::SetExceptionMode(raise_flags=1)");
     let iid = id_bytes(&[ids::IID_ID3D11_INFO_QUEUE]);
     let mut queue = 0_usize;
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
@@ -874,9 +876,9 @@ fn the_serving_glue_passes_what_the_calling_glue_pins() {
     let status = unsafe { exact_open_shared(device, 68, iid.as_ptr(), &mut queue) };
     assert!(status >= 0 && queue != 0, "the device's info queue: {status:#x}");
     for (slot, place, value, shown) in [
-        (30, "ID3D11InfoQueue::SetBreakOnCategory", 3, "category=MessageCategory(3), b_enable=true"),
-        (31, "ID3D11InfoQueue::SetBreakOnSeverity", 1, "severity=MessageSeverity(1), b_enable=true"),
-        (32, "ID3D11InfoQueue::SetBreakOnID", 7, "id=MessageId(7), b_enable=true"),
+        (30, ID3D11_INFO_QUEUE_SET_BREAK_ON_CATEGORY, 3, "category=MessageCategory(3), b_enable=true"),
+        (31, ID3D11_INFO_QUEUE_SET_BREAK_ON_SEVERITY, 1, "severity=MessageSeverity(1), b_enable=true"),
+        (32, ID3D11_INFO_QUEUE_SET_BREAK_ON_ID, 7, "id=MessageId(7), b_enable=true"),
     ] {
         #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
         // SAFETY: `queue` is the serving glue's info queue; the slot is that method's in d3d11sdklayers.h's table.
@@ -889,7 +891,7 @@ fn the_serving_glue_passes_what_the_calling_glue_pins() {
     // SAFETY: as above; the module is a number the serving glue passes on, never loads.
     let status = unsafe { exact_create_device_with_module(library.d_3d11_create_device as usize, 0x1000, &mut soft_device, &mut soft_context) };
     assert!(status >= 0, "a device of a software module through the serving glue: {status:#x}");
-    assert!(last_call("D3D11CreateDevice").contains("software=Hmodule(4096)"), "{}", last_call("D3D11CreateDevice"));
+    assert!(last_call(D3D11_CREATE_DEVICE).contains("software=Hmodule(4096)"), "{}", last_call(D3D11_CREATE_DEVICE));
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: references the serving glue handed out, each released once.
     let _ = unsafe { (exact_release(queue), exact_release(soft_context), exact_release(soft_device), exact_release(context), exact_release(device)) };
@@ -1178,10 +1180,10 @@ fn the_serving_glue_passes_dxgis_calls_the_calling_glue_never_makes() {
         ]
     };
     assert!(statuses.iter().all(|status| *status >= 0), "{statuses:x?}");
-    assert_eq!(received_since(from, "IDXGIDevice2::OfferResources"), ["IDXGIDevice2::OfferResources(resources=[\"none\"], priority=OfferResourcePriority(2))"]);
-    assert_eq!(received_since(from, "IDXGIDevice2::ReclaimResources"), ["IDXGIDevice2::ReclaimResources(resources=[\"none\"])"]);
-    assert_eq!(received_since(from, "IDXGIDevice4::OfferResources1"), ["IDXGIDevice4::OfferResources1(resources=[\"none\"], priority=OfferResourcePriority(2), flags=1)"]);
-    assert_eq!(received_since(from, "IDXGIDevice4::ReclaimResources1"), ["IDXGIDevice4::ReclaimResources1(resources=[\"none\"])"]);
+    assert_eq!(received_since(from, IDXGI_DEVICE2_OFFER_RESOURCES), ["IDXGIDevice2::OfferResources(resources=[\"none\"], priority=OfferResourcePriority(2))"]);
+    assert_eq!(received_since(from, IDXGI_DEVICE2_RECLAIM_RESOURCES), ["IDXGIDevice2::ReclaimResources(resources=[\"none\"])"]);
+    assert_eq!(received_since(from, IDXGI_DEVICE4_OFFER_RESOURCES1), ["IDXGIDevice4::OfferResources1(resources=[\"none\"], priority=OfferResourcePriority(2), flags=1)"]);
+    assert_eq!(received_since(from, IDXGI_DEVICE4_RECLAIM_RESOURCES1), ["IDXGIDevice4::ReclaimResources1(resources=[\"none\"])"]);
     let factories = wcontainers_directx_graphics_infrastructure_direct::exports(Recorder);
     let iid = id_bytes(&[wcontainers_directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY]);
     let mut factory: Raw = core::ptr::null_mut();
@@ -1193,7 +1195,7 @@ fn the_serving_glue_passes_dxgis_calls_the_calling_glue_never_makes() {
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `factory` is the serving glue's factory; the module is a number it passes on, never loads; the out is ours.
     let status = unsafe { exact_software_adapter(factory.addr(), 0x2000, &mut adapter) };
-    let calls = wcontainers_directx_graphics_infrastructure_recorder::calls("IDXGIFactory::CreateSoftwareAdapter");
+    let calls = wcontainers_directx_graphics_infrastructure_recorder::calls(IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER);
     assert!(calls.last().is_some_and(|call| call.contains("module=Hmodule(8192)")), "{status:#x} {calls:?}");
 }
 
@@ -1210,10 +1212,10 @@ fn the_serving_glue_passes_a_deferred_contexts_flags() {
     let status = unsafe { exact_create_device(library.d_3d11_create_device as usize, &mut device, &mut context) };
     assert!(status >= 0, "a device through the serving glue: {status:#x}");
     for (slot, place) in [
-        (27, "ID3D11Device::CreateDeferredContext"),
-        (44, "ID3D11Device1::CreateDeferredContext1"),
-        (51, "ID3D11Device2::CreateDeferredContext2"),
-        (62, "ID3D11Device3::CreateDeferredContext3"),
+        (27, ID3D11_DEVICE_CREATE_DEFERRED_CONTEXT),
+        (44, ID3D11_DEVICE1_CREATE_DEFERRED_CONTEXT1),
+        (51, ID3D11_DEVICE2_CREATE_DEFERRED_CONTEXT2),
+        (62, ID3D11_DEVICE3_CREATE_DEFERRED_CONTEXT3),
     ] {
         let mut deferred = 0_usize;
         #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
@@ -1237,9 +1239,9 @@ fn the_serving_glue_passes_dxgis_breaks_turned_on() {
     let status = unsafe { (exported.dxgi_get_debug_interface1)(0, iid.as_ptr(), &mut queue) };
     assert!(status >= 0 && !queue.is_null(), "DXGI's info queue: {status:#x}");
     for (slot, place, shown) in [
-        (32, "IDXGIInfoQueue::SetBreakOnCategory", "category=InfoQueueMessageCategory(3), b_enable=true"),
-        (33, "IDXGIInfoQueue::SetBreakOnSeverity", "severity=InfoQueueMessageSeverity(3), b_enable=true"),
-        (34, "IDXGIInfoQueue::SetBreakOnID", "id=3, b_enable=true"),
+        (32, IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY, "category=InfoQueueMessageCategory(3), b_enable=true"),
+        (33, IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY, "severity=InfoQueueMessageSeverity(3), b_enable=true"),
+        (34, IDXGI_INFO_QUEUE_SET_BREAK_ON_ID, "id=3, b_enable=true"),
     ] {
         #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
         // SAFETY: `queue` is the serving glue's info queue; the slot is that method's in dxgidebug.h's table.
@@ -1290,7 +1292,7 @@ fn the_serving_glue_passes_the_calls_the_calling_glue_never_makes() {
         #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
         // SAFETY: `context1` and `view` are references the serving glue handed out.
         unsafe { exact_clear_render_target_view(context1, view) };
-        let cleared = received_since(from, "ID3D11DeviceContext::ClearRenderTargetView");
+        let cleared = received_since(from, ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW);
         let name = cleared.first().map(|line| between(line, "render_target_view=", ", color_rgba=").to_string()).unwrap_or_default();
         assert!(name.starts_with("\"#direct3d_11::RenderTargetView@"), "{cleared:?}");
         assert_eq!(cleared, [format!("ID3D11DeviceContext::ClearRenderTargetView(render_target_view={name}, color_rgba=[0.25, 0.5, 0.75, 1.0])")]);
@@ -1307,7 +1309,7 @@ fn the_serving_glue_passes_the_calls_the_calling_glue_never_makes() {
         // SAFETY: `switch` is a reference the serving glue handed out.
         let answered = unsafe { exact_set_use_ref(switch, use_ref) };
         assert_eq!(answered, 1, "the recorder's answer, TRUE");
-        assert_eq!(last_call("ID3D11SwitchToRef::SetUseRef"), format!("ID3D11SwitchToRef::SetUseRef(use_ref={shown})"));
+        assert_eq!(last_call(ID3D11_SWITCH_TO_REF_SET_USE_REF), format!("ID3D11SwitchToRef::SetUseRef(use_ref={shown})"));
     }
     let video = opened(device, 84, &ids::IID_ID3D11_VIDEO_CONTEXT);
     let mut decoders = Vec::new();
@@ -1318,7 +1320,7 @@ fn the_serving_glue_passes_the_calls_the_calling_glue_never_makes() {
         // SAFETY: `video` and `decoder` are references the serving glue handed out.
         let status = unsafe { exact_release_decoder_buffer(video, decoder, BITSTREAM) };
         assert!(status >= 0, "ReleaseDecoderBuffer: {status:#x}");
-        let released = received_since(from, "ID3D11VideoContext::ReleaseDecoderBuffer");
+        let released = received_since(from, ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER);
         let name = released.first().map(|line| between(line, "decoder=", ", type_=").to_string()).unwrap_or_default();
         assert!(name.starts_with("\"#direct3d_11::VideoDecoder@"), "{released:?}");
         assert_eq!(released, [format!("ID3D11VideoContext::ReleaseDecoderBuffer(decoder={name}, type_=VideoDecoderBufferType({BITSTREAM}))")]);
@@ -1334,7 +1336,7 @@ fn the_serving_glue_passes_the_calls_the_calling_glue_never_makes() {
         let status = unsafe { exact_get_dc(surface, discard, &mut dc) };
         assert!(status >= 0, "GetDC: {status:#x}");
         assert_eq!(dc, RECORDER_DC);
-        assert_eq!(last_call("IDXGISurface1::GetDC"), format!("IDXGISurface1::GetDC(discard={shown})"));
+        assert_eq!(last_call(IDXGI_SURFACE1_GET_DC), format!("IDXGISurface1::GetDC(discard={shown})"));
     }
     let dirty = [1_i32, 2, 3, 4];
     let from = wcontainers_direct3d_11_recorder::arguments_logged();
@@ -1343,7 +1345,7 @@ fn the_serving_glue_passes_the_calls_the_calling_glue_never_makes() {
     let statuses = unsafe { [exact_release_dc(surface, dirty.as_ptr()), exact_release_dc(surface, core::ptr::null())] };
     assert!(statuses.iter().all(|status| *status >= 0), "{statuses:x?}");
     assert_eq!(
-        received_since(from, "IDXGISurface1::ReleaseDC"),
+        received_since(from, IDXGI_SURFACE1_RELEASE_DC),
         ["IDXGISurface1::ReleaseDC(dirty_rect=Some(Rect { left: 1, top: 2, right: 3, bottom: 4 }))", "IDXGISurface1::ReleaseDC(dirty_rect=None)"]
     );
 }
@@ -1373,7 +1375,7 @@ fn what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none() {
     /// An address that is no object of ours and no memory the call may read.
     const NOWHERE: usize = 1 << 6;
     let (_library, device, context) = device_and_context();
-    let place = "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews";
+    let place = ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS;
     let reached = || wcontainers_direct3d_11_recorder::calls(place).len();
     let before = reached();
     let from = wcontainers_direct3d_11_recorder::arguments_logged();
@@ -1403,7 +1405,7 @@ fn the_serving_glue_passes_lists_to_the_last_slot_and_none_past_it() {
     let _serial = serial();
     let (_library, device, context) = device_and_context();
     let reached = |place: &str| wcontainers_direct3d_11_recorder::calls(place).len();
-    let vertex = "ID3D11DeviceContext::IASetVertexBuffers";
+    let vertex = ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS;
     let (buffers, strides, offsets) = ([0_usize; 2], [16_u32; 2], [0_u32; 2]);
     let before = reached(vertex);
     for (start, count) in [(31, 1), (30, 2), (32, 1), (31, 2)] {
@@ -1412,7 +1414,7 @@ fn the_serving_glue_passes_lists_to_the_last_slot_and_none_past_it() {
         unsafe { exact_set_vertex_buffers(context, start, count, buffers.as_ptr(), strides.as_ptr(), offsets.as_ptr()) };
     }
     assert_eq!(reached(vertex), before + 2, "slots to 31 reach the implementation, slot 32 and past never");
-    let targets = "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews";
+    let targets = ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS;
     let (views, counts) = ([0_usize; 2], [u32::MAX; 2]);
     let before = reached(targets);
     for (start, count) in [(63, 1), (62, 2), (64, 1), (63, 2)] {
@@ -1435,13 +1437,13 @@ fn a_call_the_serving_glue_refuses_by_its_form_is_counted_once() {
     let _serial = serial();
     let (_library, device, context) = device_and_context();
     let before = wcontainers_direct3d_11_direct::refusals_reached();
-    let reached = wcontainers_direct3d_11_recorder::calls("ID3D11Device::GetPrivateData").len();
+    let reached = wcontainers_direct3d_11_recorder::calls(ID3D11_DEVICE_GET_PRIVATE_DATA).len();
     let (guid, mut size, mut data) = ([0x5a_u8; 16], 4_u32, [0_u8; 4]);
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `device` is the serving glue's; `guid` holds 16 bytes, `size` one word, `data` its four bytes.
     let status = unsafe { exact_get_private_data(device, guid.as_ptr(), &mut size, data.as_mut_ptr()) };
     assert_eq!((status, wcontainers_direct3d_11_direct::refusals_reached()), (wcontainers_component_object_model::constants::E_NOTIMPL.0, before + 1), "refused and counted once");
-    assert_eq!(wcontainers_direct3d_11_recorder::calls("ID3D11Device::GetPrivateData").len(), reached, "never reached the implementation");
+    assert_eq!(wcontainers_direct3d_11_recorder::calls(ID3D11_DEVICE_GET_PRIVATE_DATA).len(), reached, "never reached the implementation");
     let (desc, mut kind, mut active) = ([0_u32, 0], 0xa5a5_a5a5_u32, 0xa5a5_a5a5_u32);
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `device` is the serving glue's; `desc` holds the description's two words; `kind` and `active` one each.
@@ -1457,7 +1459,7 @@ fn a_call_the_serving_glue_refuses_by_its_form_is_counted_once() {
 fn a_null_blend_factor_reaches_the_implementation_as_none() {
     let _serial = serial();
     let (_library, device, context) = device_and_context();
-    let place = "ID3D11DeviceContext::OMSetBlendState";
+    let place = ID3D11_DEVICE_CONTEXT_OM_SET_BLEND_STATE;
     let from = wcontainers_direct3d_11_recorder::arguments_logged();
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` is the serving glue's; no blend state and no blend factor, which the header lets C pass.
@@ -1526,12 +1528,12 @@ fn a_list_asked_how_many_of_answers_its_length_through_null_and_the_number_writt
     const VIEWPORT: usize = 6 * size_of::<f32>();
     let (_library, device, context) = device_and_context();
     // pNumViewports is `_Inout_` (d3d11.h): a null one is refused before the implementation sees the call.
-    let before = wcontainers_direct3d_11_recorder::calls("ID3D11DeviceContext::RSGetViewports").len();
+    let before = wcontainers_direct3d_11_recorder::calls(ID3D11_DEVICE_CONTEXT_RS_GET_VIEWPORTS).len();
     let mut ignored = [0xa5_u8; VIEWPORT];
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` is the serving glue's; a null count, which the glue must refuse, and an array of one viewport.
     unsafe { exact_get_viewports(context, core::ptr::null_mut(), ignored.as_mut_ptr()) };
-    assert_eq!(wcontainers_direct3d_11_recorder::calls("ID3D11DeviceContext::RSGetViewports").len(), before, "a null count never reached the implementation");
+    assert_eq!(wcontainers_direct3d_11_recorder::calls(ID3D11_DEVICE_CONTEXT_RS_GET_VIEWPORTS).len(), before, "a null count never reached the implementation");
     assert_eq!(ignored, [0xa5_u8; VIEWPORT], "nothing written through the array");
     wcontainers_direct3d_11_recorder::answer_lists_of(Some(5));
     let mut asked = u32::MAX;
@@ -1566,7 +1568,7 @@ fn a_null_optional_array_reaches_the_implementation_as_no_element_whatever_its_c
     /// D3D11_VIEWPORT's bytes: six floats.
     const VIEWPORT: usize = 6 * size_of::<f32>();
     let (_library, device, context) = device_and_context();
-    let place = "ID3D11DeviceContext::RSSetViewports";
+    let place = ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS;
     let from = wcontainers_direct3d_11_recorder::arguments_logged();
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` is the serving glue's; a null array, which the header lets C pass.
@@ -1598,7 +1600,7 @@ fn a_null_optional_array_of_objects_reaches_the_implementation_as_that_many_none
     let _serial = serial();
     const VS_SET_CONSTANT_BUFFERS: u32 = 7;
     let (_library, device, context) = device_and_context();
-    let place = "ID3D11DeviceContext::VSSetConstantBuffers";
+    let place = ID3D11_DEVICE_CONTEXT_VS_SET_CONSTANT_BUFFERS;
     let from = wcontainers_direct3d_11_recorder::arguments_logged();
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` is the serving glue's; a null array, which the header lets C pass.
@@ -1619,7 +1621,7 @@ fn a_swap_chains_buffer_asked_as_no_interface_is_refused() {
     // SAFETY: the serving glue's export, which takes what d3d11.h declares; the outs are ours.
     let status = unsafe { exact_create_device_and_swap_chain(library.d_3d11_create_device_and_swap_chain as usize, &mut level, &mut swap_chain, &mut device, &mut context) };
     assert!(status >= 0 && swap_chain != 0, "a swap chain: {status:#x}");
-    let asked = || wcontainers_directx_graphics_infrastructure_recorder::calls("IDXGISwapChain::GetBuffer").len() + wcontainers_direct3d_11_recorder::calls("IDXGISwapChain::GetBuffer").len();
+    let asked = || wcontainers_directx_graphics_infrastructure_recorder::calls(IDXGI_SWAP_CHAIN_GET_BUFFER).len() + wcontainers_direct3d_11_recorder::calls(IDXGI_SWAP_CHAIN_GET_BUFFER).len();
     let before = asked();
     let mut out = 0_usize;
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
@@ -1656,8 +1658,8 @@ fn a_device_made_at_a_level_the_defaults_name_crosses_and_one_at_any_other_is_re
         levels::D3D_FEATURE_LEVEL_12_2,
     ];
     let library = exports(Recorder);
-    let made = || wcontainers_direct3d_11_recorder::calls("D3D11CreateDevice").len() + wcontainers_direct3d_11_recorder::calls("D3D11CreateDeviceAndSwapChain").len();
-    let devices = || wcontainers_direct3d_11_recorder::calls("D3D11CreateDevice").len();
+    let made = || wcontainers_direct3d_11_recorder::calls(D3D11_CREATE_DEVICE).len() + wcontainers_direct3d_11_recorder::calls(D3D11_CREATE_DEVICE_AND_SWAP_CHAIN).len();
+    let devices = || wcontainers_direct3d_11_recorder::calls(D3D11_CREATE_DEVICE).len();
     for (level, crosses) in defaults.iter().map(|level| (level, true)).chain(others.iter().map(|level| (level, false))) {
         wcontainers_direct3d_11_recorder::answer_one_of(Some(level.0));
         let before = devices();
@@ -1699,7 +1701,7 @@ fn a_device_made_at_a_level_the_defaults_name_crosses_and_one_at_any_other_is_re
 fn the_serving_glue_bounds_the_levels_and_checks_the_level_made_against_the_defaults() {
     let _serial = serial();
     let library = exports(Recorder);
-    let made = || wcontainers_direct3d_11_recorder::calls("D3D11CreateDevice").len();
+    let made = || wcontainers_direct3d_11_recorder::calls(D3D11_CREATE_DEVICE).len();
     let before = made();
     for (count, wanted, reached) in [(17, wcontainers_component_object_model::constants::E_INVALIDARG.0, before), (16, 0, before + 1)] {
         let (mut level, mut device, mut context) = (0_i32, 0_usize, 0_usize);
@@ -1822,7 +1824,7 @@ fn the_serving_glue_passes_what_the_calling_glue_never_asks_or_pins() {
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context1` and both buffers are references the serving glue handed out.
     unsafe { exact_copy_resource(context1, buffers[0], buffers[1]) };
-    let copied = received_since(from, "ID3D11DeviceContext::CopyResource");
+    let copied = received_since(from, ID3D11_DEVICE_CONTEXT_COPY_RESOURCE);
     let first = copied.first().map(|line| between(line, "dst_resource=", ", src_resource=").to_string()).unwrap_or_default();
     let second = copied.first().map(|line| between(line, ", src_resource=", ")").to_string()).unwrap_or_default();
     assert!(first.contains("Buffer@") && second.contains("Buffer@") && first != second, "{copied:?}");
@@ -1830,13 +1832,13 @@ fn the_serving_glue_passes_what_the_calling_glue_never_asks_or_pins() {
     // SAFETY: as above.
     unsafe { (exact_discard_resource(context1, buffers[0]), exact_discard_resource(context1, buffers[1])) };
     assert_eq!(
-        received_since(from, "ID3D11DeviceContext1::DiscardResource"),
+        received_since(from, ID3D11_DEVICE_CONTEXT1_DISCARD_RESOURCE),
         [format!("ID3D11DeviceContext1::DiscardResource(resource={first})"), format!("ID3D11DeviceContext1::DiscardResource(resource={second})")]
     );
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: as above.
     unsafe { exact_copy_region1(context1, buffers[0], buffers[1], 2) };
-    let regions = received_since(from, "ID3D11DeviceContext1::CopySubresourceRegion1");
+    let regions = received_since(from, ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1);
     assert!(regions.len() == 1 && regions[0].starts_with(&format!("ID3D11DeviceContext1::CopySubresourceRegion1(dst_resource={first}, ")) && regions[0].ends_with(", copy_flags=2)"), "{regions:?}");
     let view = opened(device, 93, &ids::IID_ID3D11_RENDER_TARGET_VIEW);
     let rect = [5_i32, 6, 7, 8];
@@ -1844,11 +1846,11 @@ fn the_serving_glue_passes_what_the_calling_glue_never_asks_or_pins() {
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context1` and `view` are references the serving glue handed out; `rect` holds one RECT's four LONGs.
     unsafe { (exact_clear_render_target_view(context1, view), exact_discard_view1(context1, view, rect.as_ptr(), 1)) };
-    let cleared = received_since(from, "ID3D11DeviceContext::ClearRenderTargetView");
+    let cleared = received_since(from, ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW);
     let name = cleared.first().map(|line| between(line, "render_target_view=", ", color_rgba=").to_string()).unwrap_or_default();
     assert!(name.contains("RenderTargetView@"), "{cleared:?}");
     assert_eq!(
-        received_since(from, "ID3D11DeviceContext1::DiscardView1"),
+        received_since(from, ID3D11_DEVICE_CONTEXT1_DISCARD_VIEW1),
         [format!("ID3D11DeviceContext1::DiscardView1(resource_view={name}, rects=[Rect {{ left: 5, top: 6, right: 7, bottom: 8 }}])")]
     );
     let multithread = queried(context, &ids::IID_ID3D11_MULTITHREAD);
@@ -1857,7 +1859,7 @@ fn the_serving_glue_passes_what_the_calling_glue_never_asks_or_pins() {
         #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
         // SAFETY: `multithread` is a reference the serving glue handed out.
         let _ = unsafe { exact_set_protected(multithread, protect) };
-        assert_eq!(received_since(from, "ID3D11Multithread::SetMultithreadProtected"), [format!("ID3D11Multithread::SetMultithreadProtected(b_mt_protect={shown})")]);
+        assert_eq!(received_since(from, ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED), [format!("ID3D11Multithread::SetMultithreadProtected(b_mt_protect={shown})")]);
     }
     let device1 = queried(device, &ids::IID_ID3D11_DEVICE1);
     let iid = id_bytes(&[ids::IID_ID3D11_DEVICE]);
@@ -1866,7 +1868,7 @@ fn the_serving_glue_passes_what_the_calling_glue_never_asks_or_pins() {
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `device1` is a reference the serving glue handed out; `iid` holds 16 bytes; the out is ours.
     let status = unsafe { exact_context_state(device1, 1, iid.as_ptr(), &mut state) };
-    let states = received_since(from, "ID3D11Device1::CreateDeviceContextState");
+    let states = received_since(from, ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE);
     assert!(states.len() == 1 && states[0].starts_with("ID3D11Device1::CreateDeviceContextState(flags=1, feature_levels=[FeatureLevel(45056)], sdk_version=7, "), "{status:#x} {states:?}");
 }
 
@@ -1957,33 +1959,33 @@ fn the_serving_glue_lends_a_subresource_once_and_ends_only_what_it_lent() {
     let _serial = serial();
     let library = exports(Recorder);
     let (device, context, buffer) = served_buffer(&library);
-    let (maps, unmaps) = (received("ID3D11DeviceContext::Map"), received("ID3D11DeviceContext::Unmap"));
+    let (maps, unmaps) = (received(ID3D11_DEVICE_CONTEXT_MAP), received(ID3D11_DEVICE_CONTEXT_UNMAP));
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` and `buffer` are the serving glue's.
     unsafe { exact_unmap(context, buffer, 0) };
-    assert_eq!(received("ID3D11DeviceContext::Unmap"), unmaps, "an Unmap of a subresource never mapped never reaches the implementation");
+    assert_eq!(received(ID3D11_DEVICE_CONTEXT_UNMAP), unmaps, "an Unmap of a subresource never mapped never reaches the implementation");
     let mut first = 0_usize;
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` and `buffer` are the serving glue's; C writes 64 bytes of the 256 or more the glue lends.
     let status = unsafe { exact_map_held(context, buffer, 0, WRITE, FIRST, u64::try_from(WRITTEN).unwrap_or(0), &mut first) };
     assert!(status == 0 && first != 0, "the first Map: {status:#x}");
-    assert_eq!(received("ID3D11DeviceContext::Map"), maps + 1, "the first Map reaches the implementation");
+    assert_eq!(received(ID3D11_DEVICE_CONTEXT_MAP), maps + 1, "the first Map reaches the implementation");
     let mut second = 1_usize;
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` and `buffer` are the serving glue's; C writes nothing through a refused Map.
     let status = unsafe { exact_map_held(context, buffer, 0, WRITE, 0, 0, &mut second) };
     assert_eq!((status, second), (E_INVALIDARG, 0), "a second Map of a mapped subresource is refused with a null pointer");
-    assert_eq!(received("ID3D11DeviceContext::Map"), maps + 1, "the second Map never reaches the implementation");
+    assert_eq!(received(ID3D11_DEVICE_CONTEXT_MAP), maps + 1, "the second Map never reaches the implementation");
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` and `buffer` are the serving glue's.
     unsafe { exact_unmap(context, buffer, 0) };
-    assert_eq!(received("ID3D11DeviceContext::Unmap"), unmaps + 1, "the Unmap of the lending reaches the implementation once");
+    assert_eq!(received(ID3D11_DEVICE_CONTEXT_UNMAP), unmaps + 1, "the Unmap of the lending reaches the implementation once");
     let lent = wcontainers_direct3d_11_recorder::RecordedBytes::last_lent().expect("the bytes the first Map lent");
     assert_eq!(lent.get(..WRITTEN), Some(&[FIRST; WRITTEN][..]), "what C wrote through the first lending is written back at its Unmap");
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` and `buffer` are the serving glue's.
     unsafe { exact_unmap(context, buffer, 0) };
-    assert_eq!(received("ID3D11DeviceContext::Unmap"), unmaps + 1, "a second Unmap never reaches the implementation");
+    assert_eq!(received(ID3D11_DEVICE_CONTEXT_UNMAP), unmaps + 1, "a second Unmap never reaches the implementation");
     let mut again = 0_usize;
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` and `buffer` are the serving glue's; C writes nothing.
@@ -1992,7 +1994,7 @@ fn the_serving_glue_lends_a_subresource_once_and_ends_only_what_it_lent() {
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `context` and `buffer` are the serving glue's.
     unsafe { exact_unmap(context, buffer, 0) };
-    assert_eq!((received("ID3D11DeviceContext::Map"), received("ID3D11DeviceContext::Unmap")), (maps + 2, unmaps + 2), "two Maps, each unmapped once");
+    assert_eq!((received(ID3D11_DEVICE_CONTEXT_MAP), received(ID3D11_DEVICE_CONTEXT_UNMAP)), (maps + 2, unmaps + 2), "two Maps, each unmapped once");
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: references the serving glue handed out, each released once.
     let _ = unsafe { (exact_release(buffer), exact_release(context), exact_release(device)) };
@@ -2016,7 +2018,7 @@ fn an_address_inside_one_of_our_objects_is_refused_at_every_entry() {
     let library = exports(Recorder);
     let (device, context, buffer) = served_buffer(&library);
     let iid = id_bytes(&[IID_IUNKNOWN]);
-    let maps = received("ID3D11DeviceContext::Map");
+    let maps = received(ID3D11_DEVICE_CONTEXT_MAP);
     let counts = || [device, context, buffer].map(counts_of);
     let before = counts();
     assert!(before.iter().all(|(added, left)| *added == left + 1 && *left > 0), "AddRef and Release at the objects' own addresses: {before:?}");
@@ -2042,7 +2044,7 @@ fn an_address_inside_one_of_our_objects_is_refused_at_every_entry() {
         let status = unsafe { exact_map_as(context, context, buffer + inside, 0, WRITE, &mut data) };
         assert_eq!((status, data), (E_INVALIDARG, 0), "Map of {inside} bytes inside the buffer");
     }
-    assert_eq!(received("ID3D11DeviceContext::Map"), maps, "no Map reached the implementation");
+    assert_eq!(received(ID3D11_DEVICE_CONTEXT_MAP), maps, "no Map reached the implementation");
     assert_eq!(counts(), before, "the objects' counts are unchanged by the refused calls");
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: references the serving glue handed out, each released once.
@@ -2077,15 +2079,15 @@ fn each_subresource_is_lent_and_ended_on_its_own() {
         // SAFETY: `context` and `texture` are the serving glue's.
         unsafe { exact_unmap(context, texture, subresource) };
     };
-    let (maps, unmaps) = (received("ID3D11DeviceContext::Map"), received("ID3D11DeviceContext::Unmap"));
+    let (maps, unmaps) = (received(ID3D11_DEVICE_CONTEXT_MAP), received(ID3D11_DEVICE_CONTEXT_UNMAP));
     assert_eq!(map(0), (0, true), "subresource 0 maps");
     unmap(1);
-    assert_eq!(received("ID3D11DeviceContext::Unmap"), unmaps, "an Unmap of subresource 1, never mapped, never reaches the implementation");
+    assert_eq!(received(ID3D11_DEVICE_CONTEXT_UNMAP), unmaps, "an Unmap of subresource 1, never mapped, never reaches the implementation");
     assert_eq!(map(0), (E_INVALIDARG, false), "subresource 0 is still lent");
     assert_eq!(map(1), (0, true), "subresource 1 is not busy");
     unmap(1);
     unmap(0);
-    assert_eq!((received("ID3D11DeviceContext::Map"), received("ID3D11DeviceContext::Unmap")), (maps + 2, unmaps + 2), "two Maps, each unmapped once");
+    assert_eq!((received(ID3D11_DEVICE_CONTEXT_MAP), received(ID3D11_DEVICE_CONTEXT_UNMAP)), (maps + 2, unmaps + 2), "two Maps, each unmapped once");
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: references the serving glue handed out, each released once.
     let _ = unsafe { (exact_release(texture), exact_release(buffer), exact_release(context), exact_release(device)) };

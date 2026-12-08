@@ -35,6 +35,7 @@ use wcontainers_direct3d_12::{Descriptor, Device as _, Direct3D12 as _, GpuAddre
 use wcontainers_direct3d_12_direct::{Library, SystemDescriptorHeap, SystemDevice, SystemDirect3D12, SystemGraphicsCommandList, SystemResource, buffers_ranged, exports, heaps_numbered};
 use wcontainers_direct3d_12_recorder::{Recorder, answer_next, arguments_logged, arguments_since, calls, during_next, live};
 use wcontainers_direct3d_common::enumerations::FeatureLevel;
+use wcontainers_direct3d_12::names::{D3D12_CREATE_DEVICE, ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR, ID3D12_DEVICE_CREATE_COMMAND_LIST, ID3D12_DEVICE_CREATE_COMMAND_QUEUE, ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE, ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP, ID3D12_DEVICE_CREATE_FENCE, ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, ID3D12_DEVICE_CREATE_QUERY_HEAP, ID3D12_DEVICE_CREATE_ROOT_SIGNATURE, ID3D12_RESOURCE_MAP, ID3D12_RESOURCE_UNMAP};
 
 /// The one test running: held by each test for its whole run.
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -317,13 +318,13 @@ fn a_heap_another_method_made_has_no_start_and_a_heap_past_the_span_is_refused()
     let status = unsafe { desc_create_by_allocator(device, iid(&ids::IID_ID3D12_DESCRIPTOR_HEAP).as_ptr(), &raw mut other) };
     assert_eq!(status, 0, "the recorder answers a heap for the heap's interface id");
     assert_eq!(start(other), 0, "a heap no CreateDescriptorHeap made is given no span");
-    let asked = calls("ID3D12Device::CreateDescriptorHeap").len();
+    let asked = calls(ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP).len();
     let mut big: Raw = null_mut();
     #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
     // SAFETY: as above.
     let status = unsafe { desc_create_heap(device, RTV, (1 << 27) + 1, iid(&ids::IID_ID3D12_DESCRIPTOR_HEAP).as_ptr(), &raw mut big) };
     assert_eq!(status, E_INVALIDARG, "2^27 + 1 descriptors do not fit a span of 2^32 bytes at 32 apart");
-    assert_eq!(calls("ID3D12Device::CreateDescriptorHeap").len(), asked, "refused before the implementation is asked");
+    assert_eq!(calls(ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP).len(), asked, "refused before the implementation is asked");
     assert!(big.is_null());
 }
 
@@ -427,12 +428,12 @@ fn the_export_refuses_a_list_it_would_serve_with_no_device() {
     // D3D12CreateDevice's riid is "the GUID for the device interface" (d3d12.h); a list answered for it would have no device
     // to judge its descriptors by: refused, the out-pointer written null, the implementation's list given back.
     let served = Served::new();
-    let asked = calls("D3D12CreateDevice").len();
+    let asked = calls(D3D12_CREATE_DEVICE).len();
     let before = live();
     let mut list: Raw = core::ptr::without_provenance_mut(1);
     // SAFETY: `create` is the serving glue's export D3D12CreateDevice; the id and the out-pointer are ours.
     let status = unsafe { desc_create_device(served.create, iid(&ids::IID_ID3D12_GRAPHICS_COMMAND_LIST).as_ptr(), &raw mut list) };
-    assert_eq!(calls("D3D12CreateDevice").len(), asked + 1, "the implementation was asked, and answered a list");
+    assert_eq!(calls(D3D12_CREATE_DEVICE).len(), asked + 1, "the implementation was asked, and answered a list");
     assert_eq!(status, E_NOINTERFACE);
     assert!(list.is_null(), "nothing served");
     assert_eq!(live(), before, "the implementation's list given back");
@@ -618,7 +619,7 @@ fn an_object_of_any_kind_a_list_maker_makes_while_its_device_is_released_is_refu
         let device = served.device();
         let allocator = made_by(device, identity, desc_create_by_allocator, &ids::IID_ID3D12_COMMAND_ALLOCATOR);
         let address = device.expose_provenance();
-        during_next("ID3D12Device::CreateCommandList", move || assert_eq!(release(core::ptr::with_exposed_provenance_mut(address)), 0, "the device's last reference"));
+        during_next(ID3D12_DEVICE_CREATE_COMMAND_LIST, move || assert_eq!(release(core::ptr::with_exposed_provenance_mut(address)), 0, "the device's last reference"));
         let before = live();
         let mut made: Raw = null_mut();
         #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
@@ -659,7 +660,7 @@ fn an_object_whose_device_is_released_during_its_making_is_refused() {
     let status = unsafe { desc_create_by_allocator(device, iid(&ids::IID_ID3D12_COMMAND_ALLOCATOR).as_ptr(), &raw mut allocator) };
     assert_eq!(status, 0, "an allocator");
     let before = live();
-    release_during("ID3D12Device::CreateCommandList", device);
+    release_during(ID3D12_DEVICE_CREATE_COMMAND_LIST, device);
     let mut list: Raw = null_mut();
     #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
     // SAFETY: as above, `allocator` an allocator the serving glue served.
@@ -668,7 +669,7 @@ fn an_object_whose_device_is_released_during_its_making_is_refused() {
     assert_eq!(live(), before - 1, "the list given back, and the device with it");
     let device = served.device();
     let numbered = heaps_numbered();
-    release_during("ID3D12Device::CreateDescriptorHeap", device);
+    release_during(ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP, device);
     let mut heap: Raw = null_mut();
     #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
     // SAFETY: as above.
@@ -677,7 +678,7 @@ fn an_object_whose_device_is_released_during_its_making_is_refused() {
     assert_eq!(heaps_numbered(), numbered, "its number given back");
     let device = served.device();
     let ranged = buffers_ranged();
-    release_during("ID3D12Device::CreateCommittedResource", device);
+    release_during(ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE, device);
     let mut buffer: Raw = null_mut();
     #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
     // SAFETY: as above.
@@ -943,23 +944,23 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
     // Each asked for every kind but the device (each a kind the device line judges by its device).
     for riid in EVERY_KIND_BUT_THE_DEVICE {
     let makers: [(&'static str, Box<Make<'_>>); 13] = [
-        ("ID3D12Device::CreateCommandQueue", Box::new(|device, _| device.create_command_queue(&queue, riid))),
-        ("ID3D12Device::CreateCommandAllocator", Box::new(|device, _| device.create_command_allocator(CommandListType(0), riid))),
-        ("ID3D12Device::CreateCommandList", Box::new(|device, allocator| device.create_command_list(0, CommandListType(0), allocator.expect("an allocator"), None, riid))),
-        ("ID3D12Device::CreateDescriptorHeap", Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), riid))),
-        ("ID3D12Device::CreateDescriptorHeap", Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), &ids::IID_ID3D12_DESCRIPTOR_HEAP))),
-        ("ID3D12Device::CreateRootSignature", Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], riid))),
-        ("ID3D12Device::CreateRootSignature", Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], &ids::IID_ID3D12_ROOT_SIGNATURE))),
-        ("ID3D12Device::CreateGraphicsPipelineState", Box::new(|device, _| device.create_graphics_pipeline_state(&graphics_desc(None), riid))),
-        ("ID3D12Device::CreateComputePipelineState", Box::new(|device, _| device.create_compute_pipeline_state(&compute_desc(None), riid))),
-        ("ID3D12Device::CreateCommittedResource", Box::new(|device, _| device.create_committed_resource(&properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, riid))),
-        ("ID3D12Device::CreateCommittedResource", Box::new(|device, _| device.create_committed_resource(&properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, &ids::IID_ID3D12_RESOURCE))),
-        ("ID3D12Device::CreateFence", Box::new(|device, _| device.create_fence(0, kinds::FenceFlags(0), riid))),
-        ("ID3D12Device::CreateQueryHeap", Box::new(|device, _| device.create_query_heap(&queries, riid))),
+        (ID3D12_DEVICE_CREATE_COMMAND_QUEUE, Box::new(|device, _| device.create_command_queue(&queue, riid))),
+        (ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR, Box::new(|device, _| device.create_command_allocator(CommandListType(0), riid))),
+        (ID3D12_DEVICE_CREATE_COMMAND_LIST, Box::new(|device, allocator| device.create_command_list(0, CommandListType(0), allocator.expect("an allocator"), None, riid))),
+        (ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP, Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), riid))),
+        (ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP, Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), &ids::IID_ID3D12_DESCRIPTOR_HEAP))),
+        (ID3D12_DEVICE_CREATE_ROOT_SIGNATURE, Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], riid))),
+        (ID3D12_DEVICE_CREATE_ROOT_SIGNATURE, Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], &ids::IID_ID3D12_ROOT_SIGNATURE))),
+        (ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, Box::new(|device, _| device.create_graphics_pipeline_state(&graphics_desc(None), riid))),
+        (ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, Box::new(|device, _| device.create_compute_pipeline_state(&compute_desc(None), riid))),
+        (ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE, Box::new(|device, _| device.create_committed_resource(&properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, riid))),
+        (ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE, Box::new(|device, _| device.create_committed_resource(&properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, &ids::IID_ID3D12_RESOURCE))),
+        (ID3D12_DEVICE_CREATE_FENCE, Box::new(|device, _| device.create_fence(0, kinds::FenceFlags(0), riid))),
+        (ID3D12_DEVICE_CREATE_QUERY_HEAP, Box::new(|device, _| device.create_query_heap(&queries, riid))),
     ];
     for (place, make) in &makers {
         let device = system_device(&api);
-        let takes_allocator = *place == "ID3D12Device::CreateCommandList";
+        let takes_allocator = *place == ID3D12_DEVICE_CREATE_COMMAND_LIST;
         let allocator = takes_allocator.then(|| match device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR) {
             Ok(UnknownObject::CommandAllocator(allocator)) => allocator,
             _ => panic!("an allocator"),
@@ -1290,13 +1291,13 @@ fn a_resource_another_method_made_has_no_gpu_address_and_a_buffer_past_the_room_
     let status = unsafe { desc_create_by_allocator(device, iid(&ids::IID_ID3D12_RESOURCE).as_ptr(), &raw mut other) };
     assert_eq!(status, 0, "the recorder answers a resource for the resource's interface id");
     assert_eq!(address(other), 0, "a resource no CreateCommittedResource made is given no range");
-    let asked = calls("ID3D12Device::CreateCommittedResource").len();
+    let asked = calls(ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE).len();
     let mut big: Raw = null_mut();
     #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
     // SAFETY: as above.
     let status = unsafe { addr_create_resource(device, BUFFER, u64::MAX, iid(&ids::IID_ID3D12_RESOURCE).as_ptr(), &raw mut big) };
     assert_eq!(status, E_OUTOFMEMORY, "2^64 - 1 bytes of addresses are not left above 2^32");
-    assert_eq!(calls("ID3D12Device::CreateCommittedResource").len(), asked, "refused before the implementation is asked");
+    assert_eq!(calls(ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE).len(), asked, "refused before the implementation is asked");
     assert!(big.is_null());
 }
 
@@ -1978,7 +1979,7 @@ fn a_root_signature_made_while_its_device_is_released_is_refused() {
     let served = Served::new();
     let device = served.device();
     let address = device.expose_provenance();
-    during_next("ID3D12Device::CreateRootSignature", move || assert_eq!(release(core::ptr::with_exposed_provenance_mut(address)), 0, "the device's last reference"));
+    during_next(ID3D12_DEVICE_CREATE_ROOT_SIGNATURE, move || assert_eq!(release(core::ptr::with_exposed_provenance_mut(address)), 0, "the device's last reference"));
     let before = live();
     let mut root: Raw = null_mut();
     #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
@@ -2537,9 +2538,9 @@ fn each_plain_object_argument_passes_only_with_the_calls_device_both_alive() {
     assert_eq!(copy_buffer(list, a, theirs), none, "another device's source");
     // CreateCommandList: an allocator of the device asked.
     let their_allocator = made_by(other, 7834, desc_create_by_allocator, &ids::IID_ID3D12_COMMAND_ALLOCATOR);
-    let asked = calls("ID3D12Device::CreateCommandList").len();
+    let asked = calls(ID3D12_DEVICE_CREATE_COMMAND_LIST).len();
     assert_eq!(list_with(device, their_allocator, 7835), Err(E_INVALIDARG), "another device's allocator");
-    assert_eq!(calls("ID3D12Device::CreateCommandList").len(), asked, "refused before the implementation is asked");
+    assert_eq!(calls(ID3D12_DEVICE_CREATE_COMMAND_LIST).len(), asked, "refused before the implementation is asked");
     // A device gone: its objects have no owner, and a call of its objects none either.
     let gone_list = named_list(gone, 7836);
     let gone_resource = resource(gone, BUFFER, 64, 7838);
@@ -3042,7 +3043,7 @@ fn the_serving_glue_refuses_map_and_unmap_and_asks_nothing_of_the_implementation
     let served = Served::new();
     let device = served.device();
     let buffer = resource(device, BUFFER, 64, FAR + 100);
-    let (maps, unmaps) = (calls("ID3D12Resource::Map").len(), calls("ID3D12Resource::Unmap").len());
+    let (maps, unmaps) = (calls(ID3D12_RESOURCE_MAP).len(), calls(ID3D12_RESOURCE_UNMAP).len());
     let refusals = wcontainers_direct3d_12_direct::refusals_reached();
     let not_implemented = wcontainers_component_object_model::constants::E_NOTIMPL.0;
     let mut written: Raw = null_mut();
@@ -3057,7 +3058,7 @@ fn the_serving_glue_refuses_map_and_unmap_and_asks_nothing_of_the_implementation
     #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
     // SAFETY: `buffer` is a resource the serving glue served.
     unsafe { obj_unmap(buffer) };
-    assert_eq!((calls("ID3D12Resource::Map").len(), calls("ID3D12Resource::Unmap").len()), (maps, unmaps), "the implementation never asked");
+    assert_eq!((calls(ID3D12_RESOURCE_MAP).len(), calls(ID3D12_RESOURCE_UNMAP).len()), (maps, unmaps), "the implementation never asked");
     assert_eq!(wcontainers_direct3d_12_direct::refusals_reached(), refusals, "not a refusal by form: the calling glue calls these");
     assert_eq!(release(buffer), 0);
     assert_eq!(release(device), 0);

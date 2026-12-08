@@ -428,6 +428,21 @@ impl<'g, 'a> Writer<'g, 'a> {
         self.g.top_path(api, NOWHERE)
     }
 
+    /// The constant holding a method's text (`Interface::Method`) or an export's, in its API's `names` module (src/emit.rs
+    /// `text_path`); a failure of the generator where the set holds no such text.
+    pub(super) fn text_constant(&self, text: &str) -> String {
+        self.g.text_path(text).unwrap_or_else(|| {
+            self.failures.borrow_mut().push(format!("NO NAMED TEXT {text}"));
+            format!("{text:?}")
+        })
+    }
+
+    /// The constant holding the text of the kind named `name` of the API whose crate alias is `api` (`alias::Kind`), in
+    /// that API's `names` module.
+    pub(super) fn kind_constant(api: &str, name: &str) -> String {
+        format!("{api}::names::{}", crate::names::kind_name(name))
+    }
+
     fn kind_type(&self, kind: usize, api_type: &str) -> String {
         let k = &self.g.kinds[kind];
         format!("<{api_type} as {}>::{}", self.top(k.api), k.name)

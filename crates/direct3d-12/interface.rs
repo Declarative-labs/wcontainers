@@ -9,6 +9,7 @@ use wcontainers_component_object_model::structures::HResult;
 
 pub mod constants;
 pub mod enumerations;
+pub mod names;
 pub mod structures;
 
 /// The library d3d12.dll, and the debug layer's interfaces its objects answer.
