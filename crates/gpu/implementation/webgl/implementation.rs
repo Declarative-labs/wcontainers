@@ -6719,6 +6719,36 @@ mod tests {
         }
     }
 
+    /// The culled face and the polygon offset the back end keeps as GL's are what GL reports: in
+    /// [`GlValues::initial`], against a context nothing has drawn on, and after a device is made (its
+    /// probes draw with an offset), against the device's own context.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_kept_cull_face_and_offset_are_gls() {
+        fn held(gl: &impl OpenGlEs) -> (u32, (f32, f32)) {
+            (
+                platform::integer(gl, gles::CULL_FACE_MODE) as u32,
+                (
+                    platform::float(gl, gles::POLYGON_OFFSET_FACTOR),
+                    platform::float(gl, gles::POLYGON_OFFSET_UNITS),
+                ),
+            )
+        }
+        let library = platform::library(None).expect("the system's EGL library");
+        let (gl, _held) =
+            platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
+                .expect("an OpenGL ES 3.0 context");
+        let v = GlValues::initial(gles::NEGATIVE_ONE_TO_ONE_EXT);
+        assert_eq!(held(&gl), (v.cull_face, (v.offset.0, v.offset.1)), "initial");
+        let b = <Gl<wcontainers_opengl_es_direct::OpenGlEsContext> as StandaloneGpu>::new(GlConfig {
+            egl: None,
+            off: Vec::new(),
+        })
+        .expect("a device");
+        let v = &b.values;
+        assert_eq!(held(&b.gl), (v.cull_face, (v.offset.0, v.offset.1)), "after the probes");
+    }
+
     /// A format that is no target was not drawn, so nothing is judged from it.
     #[test]
     fn a_format_not_drawn_is_judged_kept() {
