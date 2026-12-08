@@ -116,16 +116,32 @@ impl VolatileBytesMut for PointerBytes {
     }
 }
 
-/// Narrows the pointer and length; the promise of `PointerAndLength::new` covers each part.
+/// Slices the pointer and length; the promise of `PointerAndLength::new` covers each part.
 impl SharedVolatileBytesMut for PointerBytes {
-    /// Cuts the part to what lies inside, which `narrow` never asks past; an offset past the end gives no bytes.
-    fn narrow(&mut self, offset: u64, length: u64) -> PointerBytes {
+    /// Cuts the part to what lies inside, which `slice` never asks past; an offset past the end gives no bytes.
+    fn slice(&mut self, offset: u64, length: u64) -> PointerBytes {
         let wanted = usize::try_from(length).unwrap_or(usize::MAX);
         let (pointer, length) = self.inside(offset, wanted).unwrap_or((self.pointer.load(Relaxed), usize::MIN));
         PointerBytes { pointer: AtomicPtr::new(pointer), length }
     }
 
     fn combine(&mut self, _other: PointerBytes) {}
+
+    /// Cuts at the offset, which `split_off` never asks past; an offset past the end cuts nothing off.
+    fn split_off(&mut self, offset: u64) -> PointerBytes {
+        let (pointer, length) = self.inside(offset, usize::MAX).unwrap_or((self.pointer.load(Relaxed), usize::MIN));
+        self.length = self.length.saturating_sub(length);
+        PointerBytes { pointer: AtomicPtr::new(pointer), length }
+    }
+
+    /// Grows over the rest, which the caller keeps right after these bytes, checked in a debug build only.
+    fn unsplit(&mut self, rest: PointerBytes) {
+        debug_assert!(
+            self.pointer.load(Relaxed).wrapping_add(self.length) == rest.pointer.load(Relaxed),
+            "the rest does not start where these bytes end"
+        );
+        self.length = self.length.saturating_add(rest.length);
+    }
 }
 
 impl PointerBytes {

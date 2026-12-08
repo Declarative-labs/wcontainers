@@ -4902,11 +4902,18 @@ dependencies = [
 name = "wcontainers-kernel-core"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
  "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-guest-executor",
+ "wcontainers-logical-core",
  "wcontainers-machine",
+ "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5523,6 +5530,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-standard-library-assumptions"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
+name = "wcontainers-standard-library-assumptions-conformance"
+version = "0.1.0"
+
+[[package]]
 name = "wcontainers-system"
 version = "0.1.0"
 dependencies = [
@@ -5756,17 +5774,6 @@ dependencies = [
  "libc",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-conformance",
-]
-
-[[package]]
-name = "wcontainers-volatile-bytes-reservation"
-version = "0.1.0"
-dependencies = [
- "vstd",
- "wcontainers-machine-owned",
- "wcontainers-volatile-bytes",
- "wcontainers-volatile-bytes-conformance",
- "wcontainers-volatile-bytes-shared-mapping",
 ]
 
 [[package]]
