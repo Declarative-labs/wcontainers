@@ -405,8 +405,71 @@ fn telling() -> Vec<Processor<()>> {
     ]
 }
 
+/// Operand pairs, as bits of each precision, for the first and the second source: 1.25 times the smallest normal over
+/// 3 and times 0.375 (a quotient and a product below the normal range, which FZ flushes on output); the denormals 1 and
+/// 3 (which FZ flushes on input); 3 and 7 each way (a quotient that rounds); and a quiet NaN whose payload is not the
+/// default NaN's with 3.
+fn operand_pairs(format: Format) -> [(u128, u128); 6] {
+    let (small, three, three_eighths, seven, nan) = match format {
+        Format::Half => (0x0500, 0x4200, 0x3600, 0x4700, 0x7E01),
+        Format::Single => (
+            0x00A0_0000,
+            0x4040_0000,
+            0x3EC0_0000,
+            0x40E0_0000,
+            0x7FC0_0001,
+        ),
+        _ => (
+            0x0014_0000_0000_0000,
+            0x4008_0000_0000_0000,
+            0x3FD8_0000_0000_0000,
+            0x401C_0000_0000_0000,
+            0x7FF8_0000_0000_0001,
+        ),
+    };
+    [
+        (small, three),
+        (small, three_eighths),
+        (1, 3),
+        (three, seven),
+        (seven, three),
+        (nan, three),
+    ]
+}
+
+/// The patterned processor with the word's sources set to each operand pair of the instruction's source precision: Rm<20:16>
+/// and Ra<14:10> to the second, then Rn<9:5> to the first; for an integer source, Rn as a general-purpose and as a
+/// vector register to 1, 3 and a number with more bits than any precision holds.
+fn telling_operands(row: &Row<'_>, word: u32) -> Vec<Processor<()>> {
+    let (n, m, a) = (
+        ((word >> 5) & 0x1F) as usize,
+        ((word >> 16) & 0x1F) as usize,
+        ((word >> 10) & 0x1F) as usize,
+    );
+    let pairs: Vec<(u128, u128)> = match formats(row.name) {
+        Some((Format::Integer, _)) | None => [1, 3, 0x0123_4567_89AB_CDEF]
+            .map(|value| (value, value))
+            .to_vec(),
+        Some((format, _)) => operand_pairs(format).to_vec(),
+    };
+    pairs
+        .into_iter()
+        .map(|(first, second)| {
+            let mut processor = patterned();
+            processor.vector_registers[m] = second;
+            processor.vector_registers[a] = second;
+            processor.vector_registers[n] = first;
+            if n < 31 {
+                processor.general_purpose_registers[n] = first as u64;
+            }
+            processor
+        })
+        .collect()
+}
+
 /// For every listed scalar floating-point instruction whose step the relation states, from the zero, the patterned and
-/// the telling processors, against every one of FPCR's 64 bits alone: under FEAT_AFP's fields and the trap enables no
+/// the telling processors and with each word's sources set to the telling operands, against every one of FPCR's 64
+/// bits alone: under FEAT_AFP's fields and the trap enables no
 /// step is stated (the processor stays); under a bit `reads` gives for it, only the destination and FPSR may change, and
 /// under DN only a NaN result to the default NaN; under any other bit the step is the one with FPCR zero. A stated
 /// instruction missing from `reads` fails here, so a family added later is covered with no new test:
@@ -427,8 +490,9 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
             continue;
         }
         let mut stated = false;
-        for start in &starts {
-            for &word in &row.words {
+        for &word in &row.words {
+            for start in starts.iter().cloned().chain(telling_operands(row, word)) {
+                let start = &start;
                 let (outcome, after) = stepped(instruction, start, word, 0);
                 if !matches!(outcome, Some(Ok(_))) {
                     continue;
@@ -492,8 +556,8 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
         }
         tried_rows += usize::from(stated);
     }
-    // 78 rows, 1,050 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 2,268 tries
-    // of a bit the table says the family reads change the step 553 times, and 378 of DN change a NaN 55 times.
+    // 78 rows, 1,824 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 3,834 tries
+    // of a bit the table says the family reads change the step 848 times, and 702 of DN change a NaN 109 times.
     assert_eq!(
         (
             tried_rows,
@@ -504,7 +568,7 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
             changed_by_read,
             changed_by_default_nan
         ),
-        (78, 1050 * 9, 1050 * 55 - 2268 - 378, 2268, 378, 553, 55)
+        (78, 1824 * 9, 1824 * 55 - 3834 - 702, 3834, 702, 848, 109)
     );
 }
 
