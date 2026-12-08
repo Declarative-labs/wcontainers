@@ -6739,14 +6739,23 @@ mod tests {
             platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
                 .expect("an OpenGL ES 3.0 context");
         let v = GlValues::initial(gles::NEGATIVE_ONE_TO_ONE_EXT);
-        assert_eq!(held(&gl), (v.cull_face, (v.offset.0, v.offset.1)), "initial");
-        let b = <Gl<wcontainers_opengl_es_direct::OpenGlEsContext> as StandaloneGpu>::new(GlConfig {
-            egl: None,
-            off: Vec::new(),
-        })
-        .expect("a device");
+        assert_eq!(
+            held(&gl),
+            (v.cull_face, (v.offset.0, v.offset.1)),
+            "initial"
+        );
+        let b =
+            <Gl<wcontainers_opengl_es_direct::OpenGlEsContext> as StandaloneGpu>::new(GlConfig {
+                egl: None,
+                off: Vec::new(),
+            })
+            .expect("a device");
         let v = &b.values;
-        assert_eq!(held(&b.gl), (v.cull_face, (v.offset.0, v.offset.1)), "after the probes");
+        assert_eq!(
+            held(&b.gl),
+            (v.cull_face, (v.offset.0, v.offset.1)),
+            "after the probes"
+        );
     }
 
     /// A format that is no target was not drawn, so nothing is judged from it.

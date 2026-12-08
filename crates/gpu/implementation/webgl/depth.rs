@@ -398,10 +398,12 @@ out highp uvec4 o;
         (1.0 / f64::from(WORDS - 1)) as f32
     }
 
-    /// The words whose sampled float or read word is not the right value, at most eight, as (word,
-    /// sampled, read), how many in all, and how many words were drawn other than once.
+    /// How many texels were judged; the words whose sampled float or read word is not the right
+    /// value, at most eight, as (word, sampled, read), and how many in all; and how many words were
+    /// drawn other than once (a word past the last counts once each time).
     #[derive(Debug, Default, PartialEq, Eq)]
     struct Wrong {
+        judged: u32,
         count: u32,
         first: Vec<(u32, u32, u32)>,
         not_once: u32,
@@ -412,9 +414,15 @@ out highp uvec4 o;
     /// gives back c, but for the one word the product samples as another's float, which reads as that
     /// word (0xffffff).
     fn check(reciprocal: f32) -> Wrong {
+        judge(reciprocal, |each| draw(reciprocal, each))
+    }
+
+    /// [`check`]'s judgement of the (word, sampled, read) texels `feed` gives.
+    fn judge(reciprocal: f32, feed: impl FnOnce(&mut dyn FnMut(u32, u32, u32))) -> Wrong {
         let mut seen = vec![0u8; WORDS as usize];
         let mut wrong = Wrong::default();
-        draw(reciprocal, |c, s, r| {
+        feed(&mut |c, s, r| {
+            wrong.judged += 1;
             let Some(once) = seen.get_mut(c as usize) else {
                 wrong.not_once += 1;
                 return;
@@ -520,14 +528,52 @@ out highp uvec4 o;
         gl.delete_renderbuffers(&[renderbuffer]);
     }
 
+    /// Every word judged once, none wrong.
+    fn every_word_right() -> Wrong {
+        Wrong {
+            judged: WORDS,
+            ..Wrong::default()
+        }
+    }
+
+    /// The judgement counts what it is given: every word right under the product but word 5 given
+    /// twice, word 7 not given, word 9 read as 10, and a word past the last given once.
+    #[test]
+    fn the_judgement_counts_wrong_missing_repeated_and_stray_words() {
+        let reciprocal = product_reciprocal();
+        let right = |c: u32| {
+            let read = if c == PRODUCT_COLLIDING { WORDS - 1 } else { c };
+            ((c as f32 * reciprocal).to_bits(), read)
+        };
+        let got = judge(reciprocal, |each| {
+            for c in (0..WORDS).filter(|&c| c != 7) {
+                let (s, r) = right(c);
+                each(c, s, if c == 9 { 10 } else { r });
+            }
+            let (s, r) = right(5);
+            each(5, s, r);
+            each(WORDS, 0, 0);
+        });
+        let (s9, _) = right(9);
+        assert_eq!(
+            got,
+            Wrong {
+                judged: WORDS + 1,
+                count: 1,
+                first: vec![(9, s9, 10)],
+                not_once: 3,
+            }
+        );
+    }
+
     #[test]
     fn every_24_bit_word_reads_back_as_itself_where_a_device_samples_the_nearest_float() {
-        assert_eq!(check(0.0), Wrong::default());
+        assert_eq!(check(0.0), every_word_right());
     }
 
     #[test]
     fn every_24_bit_word_reads_back_as_itself_but_one_where_a_device_samples_the_product() {
-        assert_eq!(check(product_reciprocal()), Wrong::default());
+        assert_eq!(check(product_reciprocal()), every_word_right());
     }
 
     /// The words listed as colliding are those the read on the GPU gives as another word (the test
