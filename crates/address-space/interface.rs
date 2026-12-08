@@ -20,10 +20,15 @@ pub trait AddressSpaceCapability: Sized + Clone + CapabilityConfig<
     /// How many addresses the address space covers, from zero.
     spec fn length(&self) -> u64;
 
-    /// Shows that a clone of a capability equals it.
-    proof fn lemma_clone_is_equal()
+    broadcast proof fn lemma_always_true(&self)
         ensures
+            #![trigger self.machine()]
             vstd::pervasive::obeys_clone_eq::<Self>(),
+            <Self as vstd::std_specs::cmp::PartialEqSpec>::obeys_eq_spec(),
+            forall|other: Self|
+                self.machine() == other.machine()
+                    ==> #[trigger] vstd::std_specs::cmp::PartialEqSpec::eq_spec(self, &other) == (
+                *self == other),
     ;
 
     fn len(&self) -> (length: u64)
@@ -265,6 +270,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
         ensures
             final(self).state() == old(self).state(),
             final(self).machine() == old(self).machine(),
+            final(self).capability() == old(self).capability(),
             final(self).presumed_translation_lookaside_buffers() == old(
                 self,
             ).presumed_translation_lookaside_buffers(),
