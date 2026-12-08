@@ -196,6 +196,7 @@ fn the_monitor_the_step_relation_leaves_after_a_hint_is_what_a_store_exclusive_s
         assert!(step_reference(
             &[],
             &[],
+            None,
             &mut state.processor,
             &state.memory_mutations,
             &[instruction],

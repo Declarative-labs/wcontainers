@@ -296,6 +296,9 @@ pub const IMM16: Field = Field { lowest_bit: 5, width: 16 };
 /// The register an instruction writes, Rd<4:0>.
 pub const RD: Field = Field { lowest_bit: 0, width: 5 };
 
+/// Rt<4:0>: the register a load, a store or a system register access transfers.
+pub const RT: Field = Field { lowest_bit: 0, width: 5 };
+
 /// The second register an instruction reads, Rm<20:16>.
 pub const RM: Field = Field { lowest_bit: 16, width: 5 };
 
@@ -349,10 +352,6 @@ impl FixedBits {
     }
 }
 
-pub const RT: Field = Field {
-    lowest_bit: 0,
-    width: 5,
-};
 pub const RT2: Field = Field {
     lowest_bit: 10,
     width: 5,

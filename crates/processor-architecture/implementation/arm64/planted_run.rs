@@ -743,6 +743,7 @@ fn each_planted_lacked_encoding_bug_does_what_it_says() {
         let stepped = step_word(
             &[record.fixed_bits],
             &[],
+            None,
             &mut processor,
             memory,
             record.fixed_bits.value,

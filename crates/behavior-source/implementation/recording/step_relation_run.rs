@@ -130,7 +130,7 @@ fn every_fetch_state_steps_through_the_step_relation_as_the_chip_did() {
     let recording = read(&FOLDER);
     // The fetch states are a Neoverse V2's: this host's or the committed ones.
     let stepped =
-        step_relation::check_recording(&recording, &step_relation::NEOVERSE_V2_FEATURES, &[]);
+        step_relation::check_recording(&recording, &step_relation::NEOVERSE_V2_FEATURES, &[], None);
     eprintln!("{stepped:?}");
     let states = to_fetch_states().len();
     // A fetch that faults is a step of its own; a fetched ADD is integer, which the relation states.
@@ -274,7 +274,7 @@ fn each_chip_lacks_the_encodings_its_features_leave_out() {
 #[test]
 #[should_panic(expected = "Rdvl at 0x1000, table [Rdvl]: the reference gives")]
 fn a_chip_without_the_recording_chips_features_disagrees_with_its_recording() {
-    step_relation::check_recording(&read(Path::new(FIRST_SLICE[0])), &[], &[]);
+    step_relation::check_recording(&read(Path::new(FIRST_SLICE[0])), &[], &[], None);
 }
 
 #[test]
@@ -284,6 +284,7 @@ fn every_state_of_the_first_slice_steps_through_the_step_relation_as_each_chip_d
             &read(Path::new(FIRST_SLICE[index])),
             FIRST_SLICE_FEATURES[index],
             &[],
+            None,
         )
     });
     eprintln!("{stepped:?}");
@@ -347,8 +348,12 @@ fn every_load_and_store_of_the_first_slice_steps_through_the_step_relation_with_
             .filter(|(instruction, _, _)| LoadStoreInstruction::new(*instruction).is_some())
             .count();
         assert!(loads_and_stores > 0, "{}", FIRST_SLICE[index]);
-        let stepped =
-            step_relation::check_recording(recording, FIRST_SLICE_FEATURES[index], &decided[index]);
+        let stepped = step_relation::check_recording(
+            recording,
+            FIRST_SLICE_FEATURES[index],
+            &decided[index],
+            None,
+        );
         assert_eq!(
             stepped.by_class.get(&InstructionClass::LoadsAndStores),
             Some(&loads_and_stores),

@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 
 use wcontainers_behavior_source_recording::{Recording, WrittenStates};
 use wcontainers_processor_architecture::ExecutionState;
+use wcontainers_processor_architecture_arm64::system_register::NEOVERSE_V2_SYSTEM_REGISTERS;
 use wcontainers_processor_architecture_arm64::{Arm64, InstructionClass, User};
 
 mod step_relation;
@@ -93,14 +94,17 @@ wcontainers_behavior_source_conformance::tests!(
 /// words of any instruction the list marks unallocated, the one state of each of the 22 cryptography instructions
 /// (247 in all, as on a chip that lacks no encoding), of each instruction of the vector table (`VECTOR_CASES`), of
 /// each floating-point move (`MOVE_CASES`), of each Advanced SIMD copy and modified immediate (`COPY_CASES`) and of
-/// each Advanced SIMD instruction that takes its bytes one by one (`BYTE_CASES`); and
-/// the one state of each instruction the Neoverse V2 lacks (`LACKED_CASES`), but the 10 hints among them, stated
-/// already.
+/// each Advanced SIMD instruction that takes its bytes one by one (`BYTE_CASES`); MRS's one state, with the Neoverse
+/// V2's system register choices (`MRS_CASES`); and the one state of each instruction the Neoverse V2 lacks
+/// (`LACKED_CASES`), but the 10 hints among them, stated already.
 const STEPPED: [(InstructionClass, usize); 11] = [
     (InstructionClass::DataProcessingImmediate, 32 + 8),
     (InstructionClass::DataProcessingRegister, 100 + 18),
     (InstructionClass::LoadsAndStores, 1 + 406 - 1),
-    (InstructionClass::BranchesExceptionsAndSystem, 49 + 85 - 8),
+    (
+        InstructionClass::BranchesExceptionsAndSystem,
+        49 + 85 - 8 + MRS_CASES,
+    ),
     (
         InstructionClass::FloatingPoint,
         72 + MOVE_CASES + UNROUNDED_CASES + ROUNDED_CASES,
@@ -117,18 +121,21 @@ const STEPPED: [(InstructionClass, usize); 11] = [
 ];
 
 /// The states the whole list steps: since a word decodes only as a listed instruction no other one takes precedence
-/// over, the first in the list's order is the one Arm's decode gives, so these are the states of `STEPPED_BY_DECODE`.
-/// And the listed instructions other than its own that a recorded word decodes as and whose step the relation states.
-const STEPPED_BY_LIST: usize = STEPPED_BY_DECODE;
-const OTHER_DECODINGS: usize = 3;
+/// over, the first in the list's order is the one Arm's decode gives, so these are the states of `STEPPED_BY_DECODE`;
+/// and the state of MRS of CTR_EL0, a level's own instruction, whose word MRS states with the chip's choices. And the
+/// listed instructions other than its own that a recorded word decodes as and whose step the relation states: MRS for
+/// that state among them.
+const STEPPED_BY_LIST: usize = STEPPED_BY_DECODE + 1;
+const OTHER_DECODINGS: usize = 3 + 1;
 /// The states whose one instruction Arm's decode gives the word, the inner one of those it decodes as, is stated: the
 /// recorded one's 247 less those of HINT whose hint number names an instruction of its own, plus those of that
 /// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
 /// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); the states of the vector
 /// table's instructions, of the floating-point moves, of those that round nothing and of those that round, of the
-/// Advanced SIMD copies and modified immediates, of the bytewise ones and of the shifts by an immediate; and the states
-/// of the instructions the Neoverse V2 lacks but the 10 hints among them.
+/// Advanced SIMD copies and modified immediates, of the bytewise ones and of the shifts by an immediate, MRS's; and the
+/// states of the instructions the Neoverse V2 lacks but the 10 hints among them.
 const STEPPED_BY_DECODE: usize = 250
+    + MRS_CASES
     + VECTOR_CASES
     + MOVE_CASES
     + UNROUNDED_CASES
@@ -160,6 +167,9 @@ const UNROUNDED_CASES: usize = 3 + 3 + 3 + 12 + 6;
 /// (24), FADD and FSUB (6), FMADD, FMSUB, FNMADD and FNMSUB (12), and FDIV (3).
 const ROUNDED_CASES: usize = 3 + 3 + 2 * 2 * 2 * 3 + 3 + 3 + 4 * 3 + 3;
 
+/// The deciding state of MRS, which reads a register the Neoverse V2's choices decide.
+const MRS_CASES: usize = 1;
+
 /// The deciding state of each Advanced SIMD copy: DUP of an element, of a general-purpose register and to a scalar,
 /// INS of a general-purpose register and of an element, UMOV to W and to X and SMOV to W and to X (9); and of each
 /// modified immediate: MOVI of a shifted word, a shifted halfword, a word with ones shifted in, bytes, a doubleword of
@@ -182,8 +192,12 @@ const LACKED_CASES: usize = 1835;
 
 #[test]
 fn every_deciding_state_steps_through_the_step_relation_as_the_chip_did() {
-    let stepped =
-        step_relation::check_recording(&recording(), &step_relation::NEOVERSE_V2_FEATURES, &[]);
+    let stepped = step_relation::check_recording(
+        &recording(),
+        &step_relation::NEOVERSE_V2_FEATURES,
+        &[],
+        Some(NEOVERSE_V2_SYSTEM_REGISTERS),
+    );
     eprintln!("{stepped:?}");
     assert_eq!(stepped.cases, recording().count_cases());
     assert_eq!(stepped.lacked, LACKED_CASES);

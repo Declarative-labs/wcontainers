@@ -2,6 +2,8 @@
 //! which are undefined, from the [system register index](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers)
 //! and its EL0 access rules.
 
+use vstd::prelude::*;
+
 use crate::Processor;
 use crate::condition_flags::{ConditionFlags, Nzcv};
 use crate::encoding::{Field, RT};
@@ -9,8 +11,13 @@ use crate::exception::{AccessDirection, Exception, SystemAccess};
 use crate::operand::RegisterThirtyOne;
 use crate::registers::{read_register, write_register};
 
+verus! {
+
 /// The encoding of the register an MRS or MSR names: o0, op1, CRn, CRm and op2, op0 being two more than o0.
-pub const SYSTEM_REGISTER: Field = Field::new(5, 15);
+pub const SYSTEM_REGISTER: Field = Field { lowest_bit: 5, width: 15 };
+
+} // verus!
+
 const OP0_BASE: u32 = 2;
 const OP1_SHIFT: u32 = 11;
 const CRN_SHIFT: u32 = 7;
@@ -61,6 +68,8 @@ impl SystemRegisterEncoding {
     }
 }
 
+verus! {
+
 /// The part of the state a system register is, where the processor state holds it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HeldRegister {
@@ -79,6 +88,8 @@ pub enum HeldRegister {
     /// PSTATE's [TCO](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/TCO--Tag-Check-Override).
     TagCheckOverride,
 }
+
+} // verus!
 
 impl HeldRegister {
     /// The bit of `Processor::process_state_controls` a PSTATE control is, none for another register.
@@ -101,6 +112,8 @@ pub const PROCESS_STATE_CONTROLS: [HeldRegister; 3] = [
     HeldRegister::DataIndependentTiming,
     HeldRegister::TagCheckOverride,
 ];
+
+verus! {
 
 /// A value a register holds that the processor state does not, fixed by the chip or by the executor's guest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -133,154 +146,334 @@ pub enum SystemRegisterAccess {
     Undefined,
 }
 
-/// Each register EL0 can reach, or that EL1 traps there, with what an access does.
-pub const SYSTEM_REGISTERS: [(&str, SystemRegisterEncoding, SystemRegisterAccess); 48] = {
-    use SystemRegisterAccess as A;
-    const fn at(op0: u32, op1: u32, crn: u32, crm: u32, op2: u32) -> SystemRegisterEncoding {
-        SystemRegisterEncoding::new(op0, op1, crn, crm, op2)
-    }
-    [
-        (
-            "NZCV",
-            at(3, 3, 4, 2, 0),
-            A::Held(HeldRegister::ConditionFlags),
-        ),
-        // SCTLR_EL1.UMA is clear.
-        ("DAIF", at(3, 3, 4, 2, 1), A::Trapped),
-        (
-            "DIT",
-            at(3, 3, 4, 2, 5),
-            A::Held(HeldRegister::DataIndependentTiming),
-        ),
-        (
-            "SSBS",
-            at(3, 3, 4, 2, 6),
-            A::Held(HeldRegister::SpeculativeStoreBypassSafe),
-        ),
-        (
-            "TCO",
-            at(3, 3, 4, 2, 7),
-            A::Held(HeldRegister::TagCheckOverride),
-        ),
-        (
-            "FPCR",
-            at(3, 3, 4, 4, 0),
-            A::Held(HeldRegister::FloatingPointControl),
-        ),
-        (
-            "FPSR",
-            at(3, 3, 4, 4, 1),
-            A::Held(HeldRegister::FloatingPointStatus),
-        ),
-        (
-            "TPIDR_EL0",
-            at(3, 3, 13, 0, 2),
-            A::Held(HeldRegister::SoftwareThreadId),
-        ),
-        (
-            "TPIDRRO_EL0",
-            at(3, 3, 13, 0, 3),
-            A::Fixed(FixedValue::ReadOnlyThreadId),
-        ),
-        // SCTLR_EL1.TSCXT is set.
-        ("SCXTNUM_EL0", at(3, 3, 13, 0, 7), A::Trapped),
-        // SCTLR_EL1.UCT and DZE are set.
-        (
-            "CTR_EL0",
-            at(3, 3, 0, 0, 1),
-            A::Fixed(FixedValue::CacheType),
-        ),
-        (
-            "DCZID_EL0",
-            at(3, 3, 0, 0, 7),
-            A::Fixed(FixedValue::ZeroBlockSize),
-        ),
-        // MDSCR_EL1.TDCC is clear.
-        ("MDCCSR_EL0", at(2, 3, 0, 1, 0), A::ReadOnlyZero),
-        ("DBGDTR_EL0", at(2, 3, 0, 4, 0), A::ReadsZero),
-        ("DBGDTRRX_EL0", at(2, 3, 0, 5, 0), A::ReadsZero),
-        // CNTKCTL_EL1 gives EL0 no timer.
-        ("CNTFRQ_EL0", at(3, 3, 14, 0, 0), A::ReadTrapped),
-        ("CNTPCT_EL0", at(3, 3, 14, 0, 1), A::ReadTrapped),
-        ("CNTVCT_EL0", at(3, 3, 14, 0, 2), A::ReadTrapped),
-        ("CNTP_TVAL_EL0", at(3, 3, 14, 2, 0), A::Trapped),
-        ("CNTP_CTL_EL0", at(3, 3, 14, 2, 1), A::Trapped),
-        ("CNTP_CVAL_EL0", at(3, 3, 14, 2, 2), A::Trapped),
-        ("CNTV_TVAL_EL0", at(3, 3, 14, 3, 0), A::Trapped),
-        ("CNTV_CTL_EL0", at(3, 3, 14, 3, 1), A::Trapped),
-        ("CNTV_CVAL_EL0", at(3, 3, 14, 3, 2), A::Trapped),
-        // AMUSERENR_EL0.EN is clear: the activity monitors trap a read and leave a write undefined.
-        ("AMCR_EL0", at(3, 3, 13, 2, 0), A::ReadTrapped),
-        ("AMCFGR_EL0", at(3, 3, 13, 2, 1), A::ReadTrapped),
-        ("AMCGCR_EL0", at(3, 3, 13, 2, 2), A::ReadTrapped),
-        ("AMCNTENCLR0_EL0", at(3, 3, 13, 2, 4), A::ReadTrapped),
-        ("AMCNTENSET0_EL0", at(3, 3, 13, 2, 5), A::ReadTrapped),
-        ("AMCNTENCLR1_EL0", at(3, 3, 13, 3, 0), A::ReadTrapped),
-        ("AMCNTENSET1_EL0", at(3, 3, 13, 3, 1), A::ReadTrapped),
-        ("AMEVCNTR00_EL0", at(3, 3, 13, 4, 0), A::ReadTrapped),
-        ("AMEVCNTR01_EL0", at(3, 3, 13, 4, 1), A::ReadTrapped),
-        ("AMEVCNTR02_EL0", at(3, 3, 13, 4, 2), A::ReadTrapped),
-        ("AMEVCNTR03_EL0", at(3, 3, 13, 4, 3), A::ReadTrapped),
-        ("AMEVTYPER00_EL0", at(3, 3, 13, 6, 0), A::ReadTrapped),
-        ("AMEVTYPER01_EL0", at(3, 3, 13, 6, 1), A::ReadTrapped),
-        ("AMEVTYPER02_EL0", at(3, 3, 13, 6, 2), A::ReadTrapped),
-        ("AMEVTYPER03_EL0", at(3, 3, 13, 6, 3), A::ReadTrapped),
-        ("AMEVCNTR10_EL0", at(3, 3, 13, 12, 0), A::ReadTrapped),
-        ("AMEVCNTR11_EL0", at(3, 3, 13, 12, 1), A::ReadTrapped),
-        ("AMEVCNTR12_EL0", at(3, 3, 13, 12, 2), A::ReadTrapped),
-        ("AMEVTYPER10_EL0", at(3, 3, 13, 14, 0), A::ReadTrapped),
-        ("AMEVTYPER11_EL0", at(3, 3, 13, 14, 1), A::ReadTrapped),
-        ("AMEVTYPER12_EL0", at(3, 3, 13, 14, 2), A::ReadTrapped),
-        // One of the ID registers, which FEAT_IDST traps as it does every other EL0 cannot read.
-        ("MIDR_EL1", at(3, 0, 0, 0, 0), A::ReadTrapped),
-        // An EL1 register, and SVCR and TPIDR2_EL0 of SME, which this chip lacks: undefined, as every encoding the
-        // table leaves out is.
-        ("SCTLR_EL1", at(3, 0, 1, 0, 0), A::Undefined),
-        ("SVCR", at(3, 3, 4, 2, 2), A::Undefined),
-    ]
-};
+/// The register an MRS or MSR names, from its 15-bit field: (op0, op1, CRn, CRm, op2), op0 being two more than o0<14>,
+/// op1 its bits <13:11>, CRn <10:7>, CRm <6:3> and op2 <2:0>.
+pub open spec fn register_named(field: u32) -> (u32, u32, u32, u32, u32) {
+    ((2 + ((field >> 14u32) & 1)) as u32, (field >> 11u32) & 7, (field >> 7u32) & 0xF, (field >> 3u32) & 0xF, field & 7)
+}
 
-/// The registers that give a new random number each read: [RNDR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/RNDR--Random-Number) and [RNDRRS](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/RNDRRS--Reseeded-Random-Number).
-pub const RANDOM_NUMBER_REGISTERS: [SystemRegisterEncoding; 2] = [
-    SystemRegisterEncoding::new(3, 3, 2, 4, 0),
-    SystemRegisterEncoding::new(3, 3, 2, 4, 1),
-];
+/// Gives the register the field names, as `register_named` states.
+pub fn to_register_named(field: u32) -> (named: (u32, u32, u32, u32, u32))
+    ensures
+        named == register_named(field),
+{
+    proof {
+        assert((field >> 14u32) & 1 <= 1) by (bit_vector);
+    }
+    (2 + ((field >> 14u32) & 1), (field >> 11u32) & 7, (field >> 7u32) & 0xF, (field >> 3u32) & 0xF, field & 7)
+}
+
+/// What an access does to each register EL0 can reach, or that EL1 traps there, as Linux configures EL1, from the
+/// [system register index](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers) and its EL0
+/// access rules; none for a register not listed here.
+pub open spec fn listed_access(named: (u32, u32, u32, u32, u32)) -> Option<SystemRegisterAccess> {
+    if named == (3, 3, 4, 2, 0) {
+        // NZCV
+        Some(SystemRegisterAccess::Held(HeldRegister::ConditionFlags))
+    } else if named == (3, 3, 4, 2, 1) {
+        // DAIF: SCTLR_EL1.UMA is clear.
+        Some(SystemRegisterAccess::Trapped)
+    } else if named == (3, 3, 4, 2, 5) {
+        // DIT
+        Some(SystemRegisterAccess::Held(HeldRegister::DataIndependentTiming))
+    } else if named == (3, 3, 4, 2, 6) {
+        // SSBS
+        Some(SystemRegisterAccess::Held(HeldRegister::SpeculativeStoreBypassSafe))
+    } else if named == (3, 3, 4, 2, 7) {
+        // TCO
+        Some(SystemRegisterAccess::Held(HeldRegister::TagCheckOverride))
+    } else if named == (3, 3, 4, 4, 0) {
+        // FPCR
+        Some(SystemRegisterAccess::Held(HeldRegister::FloatingPointControl))
+    } else if named == (3, 3, 4, 4, 1) {
+        // FPSR
+        Some(SystemRegisterAccess::Held(HeldRegister::FloatingPointStatus))
+    } else if named == (3, 3, 13, 0, 2) {
+        // TPIDR_EL0
+        Some(SystemRegisterAccess::Held(HeldRegister::SoftwareThreadId))
+    } else if named == (3, 3, 13, 0, 3) {
+        // TPIDRRO_EL0
+        Some(SystemRegisterAccess::Fixed(FixedValue::ReadOnlyThreadId))
+    } else if named == (3, 3, 13, 0, 7) {
+        // SCXTNUM_EL0: SCTLR_EL1.TSCXT is set.
+        Some(SystemRegisterAccess::Trapped)
+    } else if named == (3, 3, 0, 0, 1) {
+        // CTR_EL0: SCTLR_EL1.UCT and DZE are set.
+        Some(SystemRegisterAccess::Fixed(FixedValue::CacheType))
+    } else if named == (3, 3, 0, 0, 7) {
+        // DCZID_EL0
+        Some(SystemRegisterAccess::Fixed(FixedValue::ZeroBlockSize))
+    } else if named == (2, 3, 0, 1, 0) {
+        // MDCCSR_EL0: MDSCR_EL1.TDCC is clear.
+        Some(SystemRegisterAccess::ReadOnlyZero)
+    } else if named == (2, 3, 0, 4, 0) {
+        // DBGDTR_EL0
+        Some(SystemRegisterAccess::ReadsZero)
+    } else if named == (2, 3, 0, 5, 0) {
+        // DBGDTRRX_EL0
+        Some(SystemRegisterAccess::ReadsZero)
+    } else if named == (3, 3, 14, 0, 0) {
+        // CNTFRQ_EL0: CNTKCTL_EL1 gives EL0 no timer.
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 14, 0, 1) {
+        // CNTPCT_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 14, 0, 2) {
+        // CNTVCT_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 14, 2, 0) {
+        // CNTP_TVAL_EL0
+        Some(SystemRegisterAccess::Trapped)
+    } else if named == (3, 3, 14, 2, 1) {
+        // CNTP_CTL_EL0
+        Some(SystemRegisterAccess::Trapped)
+    } else if named == (3, 3, 14, 2, 2) {
+        // CNTP_CVAL_EL0
+        Some(SystemRegisterAccess::Trapped)
+    } else if named == (3, 3, 14, 3, 0) {
+        // CNTV_TVAL_EL0
+        Some(SystemRegisterAccess::Trapped)
+    } else if named == (3, 3, 14, 3, 1) {
+        // CNTV_CTL_EL0
+        Some(SystemRegisterAccess::Trapped)
+    } else if named == (3, 3, 14, 3, 2) {
+        // CNTV_CVAL_EL0
+        Some(SystemRegisterAccess::Trapped)
+    } else if named == (3, 3, 13, 2, 0) {
+        // AMCR_EL0: AMUSERENR_EL0.EN is clear: the activity monitors trap a read and leave a write undefined.
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 2, 1) {
+        // AMCFGR_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 2, 2) {
+        // AMCGCR_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 2, 4) {
+        // AMCNTENCLR0_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 2, 5) {
+        // AMCNTENSET0_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 3, 0) {
+        // AMCNTENCLR1_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 3, 1) {
+        // AMCNTENSET1_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 4, 0) {
+        // AMEVCNTR00_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 4, 1) {
+        // AMEVCNTR01_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 4, 2) {
+        // AMEVCNTR02_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 4, 3) {
+        // AMEVCNTR03_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 6, 0) {
+        // AMEVTYPER00_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 6, 1) {
+        // AMEVTYPER01_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 6, 2) {
+        // AMEVTYPER02_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 6, 3) {
+        // AMEVTYPER03_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 12, 0) {
+        // AMEVCNTR10_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 12, 1) {
+        // AMEVCNTR11_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 12, 2) {
+        // AMEVCNTR12_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 14, 0) {
+        // AMEVTYPER10_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 14, 1) {
+        // AMEVTYPER11_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 3, 13, 14, 2) {
+        // AMEVTYPER12_EL0
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 0, 0, 0, 0) {
+        // MIDR_EL1: One of the ID registers, which FEAT_IDST traps as it does every other EL0 cannot read.
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if named == (3, 0, 1, 0, 0) {
+        // SCTLR_EL1: An EL1 register, and SVCR and TPIDR2_EL0 of SME, which this chip lacks: undefined, as every encoding the table leaves out is.
+        Some(SystemRegisterAccess::Undefined)
+    } else if named == (3, 3, 4, 2, 2) {
+        // SVCR
+        Some(SystemRegisterAccess::Undefined)
+    } else {
+        None
+    }
+}
+
+/// Gives what an access does to a listed register, as `listed_access` states.
+fn to_listed_access(named: (u32, u32, u32, u32, u32)) -> (access: Option<SystemRegisterAccess>)
+    ensures
+        access == listed_access(named),
+{
+    let (op0, op1, crn, crm, op2) = named;
+    if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 0 {
+        Some(SystemRegisterAccess::Held(HeldRegister::ConditionFlags))
+    } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 1 {
+        Some(SystemRegisterAccess::Trapped)
+    } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 5 {
+        Some(SystemRegisterAccess::Held(HeldRegister::DataIndependentTiming))
+    } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 6 {
+        Some(SystemRegisterAccess::Held(HeldRegister::SpeculativeStoreBypassSafe))
+    } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 7 {
+        Some(SystemRegisterAccess::Held(HeldRegister::TagCheckOverride))
+    } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 4 && op2 == 0 {
+        Some(SystemRegisterAccess::Held(HeldRegister::FloatingPointControl))
+    } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 4 && op2 == 1 {
+        Some(SystemRegisterAccess::Held(HeldRegister::FloatingPointStatus))
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 0 && op2 == 2 {
+        Some(SystemRegisterAccess::Held(HeldRegister::SoftwareThreadId))
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 0 && op2 == 3 {
+        Some(SystemRegisterAccess::Fixed(FixedValue::ReadOnlyThreadId))
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 0 && op2 == 7 {
+        Some(SystemRegisterAccess::Trapped)
+    } else if op0 == 3 && op1 == 3 && crn == 0 && crm == 0 && op2 == 1 {
+        Some(SystemRegisterAccess::Fixed(FixedValue::CacheType))
+    } else if op0 == 3 && op1 == 3 && crn == 0 && crm == 0 && op2 == 7 {
+        Some(SystemRegisterAccess::Fixed(FixedValue::ZeroBlockSize))
+    } else if op0 == 2 && op1 == 3 && crn == 0 && crm == 1 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadOnlyZero)
+    } else if op0 == 2 && op1 == 3 && crn == 0 && crm == 4 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadsZero)
+    } else if op0 == 2 && op1 == 3 && crn == 0 && crm == 5 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadsZero)
+    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 0 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 0 && op2 == 1 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 0 && op2 == 2 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 2 && op2 == 0 {
+        Some(SystemRegisterAccess::Trapped)
+    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 2 && op2 == 1 {
+        Some(SystemRegisterAccess::Trapped)
+    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 2 && op2 == 2 {
+        Some(SystemRegisterAccess::Trapped)
+    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 3 && op2 == 0 {
+        Some(SystemRegisterAccess::Trapped)
+    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 3 && op2 == 1 {
+        Some(SystemRegisterAccess::Trapped)
+    } else if op0 == 3 && op1 == 3 && crn == 14 && crm == 3 && op2 == 2 {
+        Some(SystemRegisterAccess::Trapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 1 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 2 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 4 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 2 && op2 == 5 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 3 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 3 && op2 == 1 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 1 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 2 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 4 && op2 == 3 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 1 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 2 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 6 && op2 == 3 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 12 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 12 && op2 == 1 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 12 && op2 == 2 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 1 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 2 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 0 && crn == 0 && crm == 0 && op2 == 0 {
+        Some(SystemRegisterAccess::ReadTrapped)
+    } else if op0 == 3 && op1 == 0 && crn == 1 && crm == 0 && op2 == 0 {
+        Some(SystemRegisterAccess::Undefined)
+    } else if op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 2 {
+        Some(SystemRegisterAccess::Undefined)
+    } else {
+        None
+    }
+}
+
+/// The registers that give a new random number each read: [RNDR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/RNDR--Random-Number) (3, 3, 2, 4, 0) and [RNDRRS](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/RNDRRS--Reseeded-Random-Number) (3, 3, 2, 4, 1).
+pub open spec fn is_random_number_register(named: (u32, u32, u32, u32, u32)) -> bool {
+    named == (3, 3, 2, 4, 0) || named == (3, 3, 2, 4, 1)
+}
 
 /// The ID registers' space, op0 3, op1 0, 1 or 3, CRn 0, CRm 0 to 7: [FEAT_IDST](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv8-4-architecture-extension#:~:text=FEAT_IDST) traps a
 /// read at EL0 where it reaches no register EL0 may read, and a write there is undefined; with CRm 8 to 15 an access
 /// is undefined, as a Neoverse V2 shows on each of them.
-fn is_identification_register(encoding: SystemRegisterEncoding) -> bool {
-    const ID_OP0: u32 = 3;
-    const ID_OP1: [u32; 3] = [0, 1, 3];
-    /// The first CRm past the ID space.
-    const ID_CRM_END: u32 = 8;
-    encoding.op0 == ID_OP0
-        && (encoding.op1 == ID_OP1[0]
-            || encoding.op1 == ID_OP1[1]
-            || encoding.op1 == ID_OP1[2]
-            || (crate::planted::is(429) && encoding.op1 == 2))
-        && encoding.crn == 0
-        && (encoding.crm < ID_CRM_END || crate::planted::is(507))
+pub open spec fn is_identification_register(named: (u32, u32, u32, u32, u32)) -> bool {
+    named.0 == 3 && (named.1 == 0 || named.1 == 1 || named.1 == 3) && named.2 == 0 && named.3 < 8
 }
 
-/// What an access to the register of the 15-bit field does.
-pub fn to_system_register_access(field: u32) -> SystemRegisterAccess {
-    let encoding = SystemRegisterEncoding::from_field(field);
-    if let Some((_, _, access)) = SYSTEM_REGISTERS
-        .iter()
-        .find(|(_, listed, _)| *listed == encoding)
-    {
-        return *access;
+/// What an access to the register of the 15-bit field does: a listed register's access, a random number, a read trapped
+/// in the ID registers' space, and undefined anywhere else.
+pub open spec fn system_register_access(field: u32) -> SystemRegisterAccess {
+    let named = register_named(field);
+    match listed_access(named) {
+        Some(access) => access,
+        None => if is_random_number_register(named) {
+            SystemRegisterAccess::RandomNumber
+        } else if is_identification_register(named) {
+            SystemRegisterAccess::ReadTrapped
+        } else {
+            SystemRegisterAccess::Undefined
+        },
     }
-    if RANDOM_NUMBER_REGISTERS.contains(&encoding) {
+}
+
+/// What an access to the register of the 15-bit field does, as `system_register_access` states.
+pub fn to_system_register_access(field: u32) -> (access: SystemRegisterAccess)
+    ensures
+        access == system_register_access(field),
+{
+    let named = to_register_named(field);
+    if let Some(access) = to_listed_access(named) {
+        return access;
+    }
+    let (op0, op1, crn, crm, op2) = named;
+    if op0 == 3 && op1 == 3 && crn == 2 && crm == 4 && (op2 == 0 || op2 == 1) {
         return SystemRegisterAccess::RandomNumber;
     }
-    if is_identification_register(encoding) {
+    // The planted bugs take op1 2 into the ID registers' space, or CRm 8 to 15.
+    if op0 == 3 && (op1 == 0 || op1 == 1 || op1 == 3 || (crate::planted::is(429) && op1 == 2)) && crn == 0 && (crm < 8
+        || crate::planted::is(507)) {
         SystemRegisterAccess::ReadTrapped
     } else {
         SystemRegisterAccess::Undefined
     }
 }
+
+} // verus!
 
 vstd::prelude::verus! {
 
@@ -309,6 +502,210 @@ pub struct SystemRegisterChoices {
     pub data_independent_timing: bool,
     /// Whether the chip has FEAT_MTE, without which an MRS or MSR of PSTATE's TCO is undefined.
     pub memory_tagging: bool,
+}
+
+/// Whether the chip has the register, false only for a PSTATE control whose feature it lacks.
+pub open spec fn has_held_register(register: HeldRegister, choices: SystemRegisterChoices) -> bool {
+    match register {
+        HeldRegister::SpeculativeStoreBypassSafe => choices.speculative_store_bypass_safe,
+        HeldRegister::DataIndependentTiming => choices.data_independent_timing,
+        HeldRegister::TagCheckOverride => choices.memory_tagging,
+        _ => true,
+    }
+}
+
+/// Returns whether the chip has the register, as `has_held_register` states.
+fn has_process_state_control(register: HeldRegister, choices: SystemRegisterChoices) -> (has: bool)
+    ensures
+        has == has_held_register(register, choices),
+{
+    match register {
+        HeldRegister::SpeculativeStoreBypassSafe => choices.speculative_store_bypass_safe,
+        HeldRegister::DataIndependentTiming => choices.data_independent_timing,
+        HeldRegister::TagCheckOverride => choices.memory_tagging,
+        HeldRegister::ConditionFlags
+        | HeldRegister::FloatingPointControl
+        | HeldRegister::FloatingPointStatus
+        | HeldRegister::SoftwareThreadId => true,
+    }
+}
+
+/// [NZCV](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/NZCV--Condition-Flags) as MRS
+/// reads it: N<31>, Z<30>, C<29>, V<28>, every other bit zero.
+pub open spec fn nzcv_value(flags: Nzcv) -> u64 {
+    (if flags.negative { 1u64 << 31u64 } else { 0u64 }) | (if flags.zero { 1u64 << 30u64 } else { 0u64 }) | (if flags.carry {
+        1u64 << 29u64
+    } else {
+        0u64
+    }) | (if flags.overflow { 1u64 << 28u64 } else { 0u64 })
+}
+
+/// What MRS reads of a register the processor state holds: NZCV at its places, FPCR, FPSR and TPIDR_EL0 whole, and a
+/// PSTATE control at its own bit, SSBS<12>, DIT<24> and TCO<25>, every other bit zero; TCO zero where the chip does not
+/// reach it.
+pub open spec fn held_value<L>(register: HeldRegister, choices: SystemRegisterChoices, processor: Processor<L>) -> u64 {
+    match register {
+        HeldRegister::ConditionFlags => nzcv_value(processor.condition_flags),
+        HeldRegister::FloatingPointControl => processor.floating_point_control,
+        HeldRegister::FloatingPointStatus => processor.floating_point_status,
+        HeldRegister::SoftwareThreadId => processor.software_thread_id,
+        HeldRegister::SpeculativeStoreBypassSafe => processor.process_state_controls & (1u64 << 12u64),
+        HeldRegister::DataIndependentTiming => processor.process_state_controls & (1u64 << 24u64),
+        HeldRegister::TagCheckOverride => if choices.tag_check_override {
+            processor.process_state_controls & (1u64 << 25u64)
+        } else {
+            0
+        },
+    }
+}
+
+/// A PSTATE control's bit of the processor state, at its place.
+fn to_control_bit(controls: u64, bit: u64) -> (value: u64)
+    ensures
+        value == controls & bit,
+{
+    // The planted bug reads every other control instead.
+    if crate::planted::is(4702) {
+        controls & !bit
+    } else {
+        controls & bit
+    }
+}
+
+/// Gives what MRS reads of a register the processor state holds, as `held_value` states.
+fn to_held_value<L>(register: HeldRegister, choices: SystemRegisterChoices, processor: &Processor<L>) -> (value: u64)
+    ensures
+        value == held_value(register, choices, *processor),
+{
+    match register {
+        HeldRegister::ConditionFlags => {
+            let flags = processor.condition_flags;
+            let value = (if flags.negative { 1u64 << 31u64 } else { 0u64 }) | (if flags.zero { 1u64 << 30u64 } else { 0u64 })
+                | (if flags.carry { 1u64 << 29u64 } else { 0u64 }) | (if flags.overflow { 1u64 << 28u64 } else { 0u64 });
+            // The planted bug reads NZCV at bits 3:0.
+            if crate::planted::is(428) {
+                value >> 28u64
+            } else {
+                value
+            }
+        },
+        HeldRegister::FloatingPointControl => processor.floating_point_control,
+        HeldRegister::FloatingPointStatus => processor.floating_point_status,
+        HeldRegister::SoftwareThreadId => processor.software_thread_id,
+        HeldRegister::SpeculativeStoreBypassSafe => to_control_bit(processor.process_state_controls, 1u64 << 12u64),
+        HeldRegister::DataIndependentTiming => to_control_bit(processor.process_state_controls, 1u64 << 24u64),
+        HeldRegister::TagCheckOverride => if choices.tag_check_override {
+            to_control_bit(processor.process_state_controls, 1u64 << 25u64)
+        } else {
+            0
+        },
+    }
+}
+
+/// The value the chip or its executor fixes for a register.
+pub open spec fn fixed_value(value: FixedValue, choices: SystemRegisterChoices) -> u64 {
+    match value {
+        FixedValue::CacheType => choices.cache_type,
+        FixedValue::ZeroBlockSize => choices.zero_block_size,
+        FixedValue::ReadOnlyThreadId => choices.read_only_thread_id,
+    }
+}
+
+/// What an [MRS](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MRS--Move-system-register-to-general-purpose-register-)
+/// of the word does at EL0 on a chip with these choices: the value it writes to Rt, or its exception: undefined for a
+/// PSTATE control the chip lacks, for a random number register without FEAT_RNG and for a register EL0 cannot reach,
+/// trapped to EL1 with its op0, op1, CRn, CRm, op2 and Rt where EL1 traps it. None for a random number register the
+/// chip has, whose value and NZCV are not decided.
+pub open spec fn system_register_read<L>(choices: SystemRegisterChoices, processor: Processor<L>, word: u32) -> Option<
+    Result<u64, Exception>,
+> {
+    let field = SYSTEM_REGISTER.value(word) as u32;
+    let named = register_named(field);
+    match system_register_access(field) {
+        SystemRegisterAccess::Held(register) => Some(
+            if has_held_register(register, choices) {
+                Ok(held_value(register, choices, processor))
+            } else {
+                Err(Exception::UndefinedInstruction)
+            },
+        ),
+        SystemRegisterAccess::Fixed(value) => Some(Ok(fixed_value(value, choices))),
+        SystemRegisterAccess::ReadsZero | SystemRegisterAccess::ReadOnlyZero => Some(Ok(0)),
+        SystemRegisterAccess::RandomNumber => if choices.random_number_registers {
+            None
+        } else {
+            Some(Err(Exception::UndefinedInstruction))
+        },
+        SystemRegisterAccess::Trapped | SystemRegisterAccess::ReadTrapped => Some(
+            Err(
+                Exception::SystemAccessTrapped(
+                    SystemAccess {
+                        op0: named.0 as u8,
+                        op1: named.1 as u8,
+                        crn: named.2 as u8,
+                        crm: named.3 as u8,
+                        op2: named.4 as u8,
+                        rt: RT.value(word) as u8,
+                        direction: AccessDirection::Read,
+                    },
+                ),
+            ),
+        ),
+        SystemRegisterAccess::Undefined => Some(Err(Exception::UndefinedInstruction)),
+    }
+}
+
+/// Gives what an MRS of the word does at EL0 on a chip with these choices, as `system_register_read` states.
+pub fn to_system_register_read<L>(choices: SystemRegisterChoices, processor: &Processor<L>, word: u32) -> (read: Option<
+    Result<u64, Exception>,
+>)
+    ensures
+        read == system_register_read(choices, *processor, word),
+{
+    let field = SYSTEM_REGISTER.read(word);
+    let number = RT.read(word);
+    let named = to_register_named(field);
+    match to_system_register_access(field) {
+        SystemRegisterAccess::Held(register) => Some(
+            if has_process_state_control(register, choices) {
+                Ok(to_held_value(register, choices, processor))
+            } else {
+                Err(Exception::UndefinedInstruction)
+            },
+        ),
+        SystemRegisterAccess::Fixed(value) => Some(
+            Ok(
+                match value {
+                    FixedValue::CacheType => choices.cache_type,
+                    FixedValue::ZeroBlockSize => choices.zero_block_size,
+                    FixedValue::ReadOnlyThreadId => choices.read_only_thread_id,
+                },
+            ),
+        ),
+        SystemRegisterAccess::ReadsZero | SystemRegisterAccess::ReadOnlyZero => Some(Ok(0)),
+        // The planted bug makes a random number register undefined on a chip that has it.
+        SystemRegisterAccess::RandomNumber => if choices.random_number_registers && !crate::planted::is(509) {
+            None
+        } else {
+            Some(Err(Exception::UndefinedInstruction))
+        },
+        SystemRegisterAccess::Trapped | SystemRegisterAccess::ReadTrapped => Some(
+            Err(
+                Exception::SystemAccessTrapped(
+                    SystemAccess {
+                        op0: named.0 as u8,
+                        op1: named.1 as u8,
+                        crn: named.2 as u8,
+                        crm: named.3 as u8,
+                        op2: named.4 as u8,
+                        rt: number as u8,
+                        direction: AccessDirection::Read,
+                    },
+                ),
+            ),
+        ),
+        SystemRegisterAccess::Undefined => Some(Err(Exception::UndefinedInstruction)),
+    }
 }
 
 } // verus!
@@ -364,7 +761,8 @@ pub const PRESENTED_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoi
 };
 
 /// [MRS](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MRS--Move-system-register-to-general-purpose-register-)
-/// and [MSR (register)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--register---Move-general-purpose-register-to-system-register-).
+/// of a random number register the chip has, and [MSR (register)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--register---Move-general-purpose-register-to-system-register-).
+/// The step relation states every other MRS (`step::apply_listed`, with `system_register_read`), so only these come here.
 pub fn simulate_system_register_move<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     word: u32,
@@ -374,131 +772,64 @@ pub fn simulate_system_register_move<LevelSpecific>(
     use SystemRegisterAccess as A;
     let field = SYSTEM_REGISTER.read(word);
     let number = RT.read(word);
-    let trapped = || {
-        let encoding = SystemRegisterEncoding::from_field(field);
-        Exception::SystemAccessTrapped(SystemAccess {
-            op0: encoding.op0 as u8,
-            op1: encoding.op1 as u8,
-            crn: encoding.crn as u8,
-            crm: encoding.crm as u8,
-            op2: encoding.op2 as u8,
-            rt: number as u8,
-            direction,
-        })
-    };
-    let access = to_system_register_access(field);
-    if let A::Held(register) = access
-        && !has_process_state_control(register, choices)
-    {
-        return Err(Exception::UndefinedInstruction);
-    }
-    let read = match (access, direction) {
-        (A::RandomNumber, AccessDirection::Write) if crate::planted::is(510) => return Ok(()),
-        (A::Undefined, _)
-        | (
-            A::Fixed(_) | A::ReadOnlyZero | A::ReadTrapped | A::RandomNumber,
-            AccessDirection::Write,
-        ) => {
-            return Err(Exception::UndefinedInstruction);
-        }
-        (A::RandomNumber, AccessDirection::Read)
-            if !choices.random_number_registers || crate::planted::is(509) =>
-        {
-            return Err(Exception::UndefinedInstruction);
-        }
+    if direction == AccessDirection::Read {
         // The value and NZCV are undecided; the expectation compares neither.
-        (A::RandomNumber, AccessDirection::Read) => {
-            processor.condition_flags = Nzcv::from(ConditionFlags::empty());
-            0
+        processor.condition_flags = Nzcv::from(ConditionFlags::empty());
+        write_register(processor, number, 0, RegisterThirtyOne::ZeroRegister);
+        return Ok(());
+    }
+    let register = match to_system_register_access(field) {
+        A::Held(register) if has_process_state_control(register, choices) => register,
+        A::RandomNumber if crate::planted::is(510) => return Ok(()),
+        A::ReadsZero => return Ok(()),
+        A::Trapped => {
+            let named = to_register_named(field);
+            return Err(Exception::SystemAccessTrapped(SystemAccess {
+                op0: named.0 as u8,
+                op1: named.1 as u8,
+                crn: named.2 as u8,
+                crm: named.3 as u8,
+                op2: named.4 as u8,
+                rt: number as u8,
+                direction,
+            }));
         }
-        (A::Trapped, _) | (A::ReadTrapped, AccessDirection::Read) => return Err(trapped()),
-        (A::ReadsZero | A::ReadOnlyZero, AccessDirection::Read) => 0,
-        (A::ReadsZero, AccessDirection::Write) => return Ok(()),
-        (A::Fixed(value), AccessDirection::Read) => match value {
-            FixedValue::CacheType => choices.cache_type,
-            FixedValue::ZeroBlockSize => choices.zero_block_size,
-            FixedValue::ReadOnlyThreadId => choices.read_only_thread_id,
-        },
-        (A::Held(register), AccessDirection::Read) => match register {
-            HeldRegister::ConditionFlags if crate::planted::is(428) => {
-                u64::from(ConditionFlags::from(processor.condition_flags).bits() >> 28)
-            }
-            HeldRegister::ConditionFlags => {
-                u64::from(ConditionFlags::from(processor.condition_flags).bits())
-            }
-            HeldRegister::FloatingPointControl => processor.floating_point_control,
-            HeldRegister::FloatingPointStatus => processor.floating_point_status,
-            HeldRegister::SoftwareThreadId => processor.software_thread_id,
-            HeldRegister::SpeculativeStoreBypassSafe
-            | HeldRegister::DataIndependentTiming
-            | HeldRegister::TagCheckOverride => {
-                read_process_state_control(processor, register, choices)
-            }
-        },
-        (A::Held(register), AccessDirection::Write) => {
-            let value = read_register(processor, number, RegisterThirtyOne::ZeroRegister);
-            match register {
-                HeldRegister::ConditionFlags => {
-                    processor.condition_flags =
-                        Nzcv::from(ConditionFlags::from_bits_truncate(value as u32));
-                }
-                HeldRegister::FloatingPointControl => {
-                    processor.floating_point_control = value & choices.floating_point_control_bits;
-                }
-                HeldRegister::FloatingPointStatus => {
-                    processor.floating_point_status = if crate::planted::is(430) {
-                        value
-                    } else {
-                        value & choices.floating_point_status_bits
-                    };
-                }
-                HeldRegister::SoftwareThreadId if crate::planted::is(431) => {
-                    processor.software_thread_id = value & 0xFFFF_FFFF;
-                }
-                HeldRegister::SoftwareThreadId => processor.software_thread_id = value,
-                HeldRegister::SpeculativeStoreBypassSafe
-                | HeldRegister::DataIndependentTiming
-                | HeldRegister::TagCheckOverride => {
-                    if register != HeldRegister::TagCheckOverride || choices.tag_check_override {
-                        write_process_state_control(processor, register, value);
-                    }
-                }
-            }
-            return Ok(());
-        }
+        A::Held(_)
+        | A::Fixed(_)
+        | A::ReadOnlyZero
+        | A::ReadTrapped
+        | A::RandomNumber
+        | A::Undefined => return Err(Exception::UndefinedInstruction),
     };
-    write_register(processor, number, read, RegisterThirtyOne::ZeroRegister);
-    Ok(())
-}
-
-/// Returns whether the chip has the register, false only for a PSTATE control whose feature it lacks.
-fn has_process_state_control(register: HeldRegister, choices: SystemRegisterChoices) -> bool {
+    let value = read_register(processor, number, RegisterThirtyOne::ZeroRegister);
     match register {
-        HeldRegister::SpeculativeStoreBypassSafe => choices.speculative_store_bypass_safe,
-        HeldRegister::DataIndependentTiming => choices.data_independent_timing,
-        HeldRegister::TagCheckOverride => choices.memory_tagging,
-        HeldRegister::ConditionFlags
-        | HeldRegister::FloatingPointControl
-        | HeldRegister::FloatingPointStatus
-        | HeldRegister::SoftwareThreadId => true,
+        HeldRegister::ConditionFlags => {
+            processor.condition_flags =
+                Nzcv::from(ConditionFlags::from_bits_truncate(value as u32));
+        }
+        HeldRegister::FloatingPointControl => {
+            processor.floating_point_control = value & choices.floating_point_control_bits;
+        }
+        HeldRegister::FloatingPointStatus => {
+            processor.floating_point_status = if crate::planted::is(430) {
+                value
+            } else {
+                value & choices.floating_point_status_bits
+            };
+        }
+        HeldRegister::SoftwareThreadId if crate::planted::is(431) => {
+            processor.software_thread_id = value & 0xFFFF_FFFF;
+        }
+        HeldRegister::SoftwareThreadId => processor.software_thread_id = value,
+        HeldRegister::SpeculativeStoreBypassSafe
+        | HeldRegister::DataIndependentTiming
+        | HeldRegister::TagCheckOverride => {
+            if register != HeldRegister::TagCheckOverride || choices.tag_check_override {
+                write_process_state_control(processor, register, value);
+            }
+        }
     }
-}
-
-/// What MRS reads of a PSTATE control: its bit of the processor state, at the same bit, or zero for TCO where the chip
-/// does not reach it.
-fn read_process_state_control<LevelSpecific>(
-    processor: &Processor<LevelSpecific>,
-    register: HeldRegister,
-    choices: SystemRegisterChoices,
-) -> u64 {
-    if register == HeldRegister::TagCheckOverride && !choices.tag_check_override {
-        return 0;
-    }
-    let bit = register.to_process_state_bit().unwrap_or(0);
-    if crate::planted::is(4702) {
-        return processor.process_state_controls & !bit;
-    }
-    processor.process_state_controls & bit
+    Ok(())
 }
 
 /// Sets a PSTATE control to the value's bit at its place, as MSR (register) and MSR (immediate) write it.
@@ -527,3 +858,7 @@ pub fn to_undecided_registers(
             == SystemRegisterAccess::RandomNumber;
     (random && !crate::planted::is(511)).then(|| (RT.read(word), true))
 }
+
+#[cfg(test)]
+#[path = "system_register_tests.rs"]
+mod tests;

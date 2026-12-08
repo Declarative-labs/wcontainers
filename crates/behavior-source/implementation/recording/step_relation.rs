@@ -12,6 +12,7 @@ use wcontainers_behavior_source_recording::Recording;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::step::{fetch, step_reference, step_word};
+use wcontainers_processor_architecture_arm64::system_register::SystemRegisterChoices;
 use wcontainers_processor_architecture_arm64::{
     Arm64, Instruction, InstructionClass, LISTED_INSTRUCTIONS, LoadStoreChoices, User,
     to_lacking_encodings,
@@ -179,12 +180,13 @@ fn to_decoded(word: u32) -> Instruction<Infallible> {
 }
 
 /// Checks that wherever the reference states a step of a recorded state on a chip with these features, deciding the open
-/// cases of the loads and stores of `decided` with their choices, it gives the state the chip gave, memory included;
-/// returns what it stepped.
+/// cases of the loads and stores of `decided` with their choices and the system registers with `system`, it gives the
+/// state the chip gave, memory included; returns what it stepped.
 pub fn check_recording(
     recording: &Recording,
     features: &[&str],
     decided: &[(FixedBits, LoadStoreChoices)],
+    system: Option<SystemRegisterChoices>,
 ) -> Stepped {
     let lacking = to_lacking_encodings(features);
     let mut stepped = Stepped::default();
@@ -213,6 +215,7 @@ pub fn check_recording(
             let is_stepped = step_reference(
                 &lacking,
                 decided,
+                system,
                 &mut processor,
                 &before.memory_mutations,
                 table,
@@ -229,6 +232,7 @@ pub fn check_recording(
             let is_stepped = step_word(
                 &lacking,
                 decided,
+                system,
                 &mut processor,
                 &before.memory_mutations,
                 word,
