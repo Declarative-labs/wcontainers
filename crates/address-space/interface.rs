@@ -497,4 +497,10 @@ pub enum MemoryError {
 #[error("no memory is left")]
 pub struct OutOfMemory;
 
+#[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
+pub broadcast group group_address_space_default {
+    AddressSpaceCapability::lemma_always_true,
+    AddressSpace::lemma_always_true,
+}
+
 } // verus!
