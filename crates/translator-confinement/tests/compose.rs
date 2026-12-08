@@ -4042,3 +4042,127 @@ fn a_piece_of_look_ahead_none_translates_one_guest_instruction() {
     println!("one guest instruction (pieces, one): {counts:?}");
     assert_eq!(counts, [(35432, 35432), (35432, 35432)]);
 }
+
+/// The statement's row tables, read from their text: (mask, value, kind), kind 0 an integer row, 1 a branch row
+/// (arm_rows.rs `row_patterns`, `row_is_branch`), 2 a load and store row (arm_access_rows.rs `access_patterns`).
+fn census_rows() -> Vec<(u32, u32, u8)> {
+    fn patterns(text: &str, function: &str) -> Vec<(u32, u32)> {
+        let start = text.find(function).expect("the table's function");
+        let body = &text[start..];
+        let end = body.find("]\n}").expect("the table's end");
+        body[..end]
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim();
+                let rest = line.strip_prefix("FixedBits { mask: 0x")?;
+                let (mask, rest) = rest.split_once(", value: 0x")?;
+                let value = rest.strip_suffix(" },")?;
+                Some((u32::from_str_radix(mask, 16).ok()?, u32::from_str_radix(value, 16).ok()?))
+            })
+            .collect()
+    }
+    let rows = include_str!("../statement/arm_rows.rs");
+    let access = include_str!("../statement/arm_access_rows.rs");
+    let branch_line = rows
+        .split("pub open spec fn row_is_branch(j: int) -> bool {\n")
+        .nth(1)
+        .and_then(|rest| rest.lines().next())
+        .expect("row_is_branch's body");
+    let branches: BTreeSet<usize> = branch_line
+        .split("||")
+        .filter_map(|part| part.trim().strip_prefix("j == ")?.parse().ok())
+        .collect();
+    let mut table: Vec<(u32, u32, u8)> = patterns(rows, "pub open spec fn row_patterns()")
+        .into_iter()
+        .enumerate()
+        .map(|(j, (mask, value))| (mask, value, u8::from(branches.contains(&j))))
+        .collect();
+    table.extend(patterns(access, "pub open spec fn access_patterns()").into_iter().map(|(mask, value)| (mask, value, 2)));
+    table
+}
+
+/// The tables as read: 142 integer and branch rows of which 12 are branches, and 24 load and store rows, with STR
+/// (immediate, unsigned offset, 64 bits) among them (C6.2.360: 11 111 0 01 00 imm12 Rn Rt) and B among the branches
+/// (C6.2.26: 000101 imm26).
+#[test]
+fn census_rows_are_the_tables() {
+    let table = census_rows();
+    assert_eq!(table.len(), 166);
+    assert_eq!(table.iter().filter(|r| r.2 == 1).count(), 12);
+    assert_eq!(table.iter().filter(|r| r.2 == 2).count(), 24);
+    assert!(table.contains(&(0xffc0_0000, 0xf900_0000, 2)));
+    assert!(table.contains(&(0xfc00_0000, 0x1400_0000, 1)));
+}
+
+fn census_kind_of(table: &[(u32, u32, u8)], w: u32) -> Option<u8> {
+    table.iter().find(|&&(m, v, _)| w & m == v).map(|&(_, _, k)| k)
+}
+
+/// A `b` whose offset is `by` bytes (C6.2.26: imm26 words, signed).
+fn census_b(w: u32, by: i64) -> bool {
+    let imm = i64::from(w & 0x03ff_ffff);
+    let words = if imm & 0x0200_0000 != 0 { imm - 0x0400_0000 } else { imm };
+    w & 0xfc00_0000 == 0x1400_0000 && words * 4 == by
+}
+
+/// The exit: `movz x23, #a`, `movk x23, #b, lsl 16`, `movk x23, #c, lsl 32`, `br x23`.
+fn census_exit(words: &[u32]) -> bool {
+    words.len() == 4
+        && words[0] & 0xff80_001f == 0xd280_0017
+        && (words[0] >> 21) & 3 == 0
+        && words[1] & 0xff80_001f == 0xf280_0017
+        && (words[1] >> 21) & 3 == 1
+        && words[2] & 0xff80_001f == 0xf280_0017
+        && (words[2] >> 21) & 3 == 2
+        && words[3] == 0xd61f_02e0
+}
+
+/// THE SHARE OF EMITTED PIECES CONFINED UNDER ARM'S MODEL WITH NO HYPOTHESIS ON WHAT THEIR WORDS DO. Over every form,
+/// 64 drawn words, both ways, look-ahead none, a piece counts where a theorem proves it confined under `arm_step`:
+/// arm_branch.rs `branch_call_pieces_are_confined_under_arm` (every block a `b` whose word is B with the block's offset,
+/// a floor call, or an exit) or arm_step.rs `copied_register_only_is_confined_under_arm` (an integer row's word, Rd not
+/// x28, then the exit). Every host word is also classed by the rows. Slow: run with `--ignored` in release.
+#[test]
+#[ignore]
+fn census_confined_with_no_hypothesis() {
+    let table = census_rows();
+    let mut rng = fastrand::Rng::with_seed(0x2545_f491_4f6c_dd1d);
+    let (mut pieces, mut undescribed, mut branch_call, mut copied, mut host) = (0u64, 0u64, 0u64, 0u64, [0u64; 4]);
+    for form in forms::all() {
+        for _ in 0..64 {
+            let word = form.word(rng.u32(..));
+            for displaced in [false, true] {
+                let Some(words) = translated(&[word], LookAhead::None, displaced) else {
+                    continue;
+                };
+                pieces += 1;
+                for &w in &words {
+                    host[census_kind_of(&table, w).map_or(3, usize::from)] += 1;
+                }
+                if words.len() == 5 && census_kind_of(&table, words[0]) == Some(0) && words[0] & 31 != 28 && census_exit(&words[1..]) {
+                    copied += 1;
+                    continue;
+                }
+                let Ok(descs) = describe(&words, displaced) else {
+                    undescribed += 1;
+                    continue;
+                };
+                if descs.iter().all(|d| match d {
+                    Desc::Branch { j, by, .. } => census_b(words[*j as usize], *by),
+                    Desc::Call { .. } | Desc::Exit { .. } => true,
+                    _ => false,
+                }) {
+                    branch_call += 1;
+                }
+            }
+        }
+    }
+    println!("census: pieces {pieces} undescribed {undescribed}");
+    println!("census: copied register-only pieces {copied}; branch, call and exit pieces {branch_call}; confined with no hypothesis {} of {pieces}", copied + branch_call);
+    println!("census: host words integer row {}, branch row {}, load or store row {}, in no row {}", host[0], host[1], host[2], host[3]);
+    assert_eq!(pieces, 566_912);
+    assert_eq!(copied, 9_251);
+    assert_eq!(branch_call, 424_112);
+    assert_eq!(copied + branch_call, 433_363);
+    assert_eq!(undescribed, 1);
+}
