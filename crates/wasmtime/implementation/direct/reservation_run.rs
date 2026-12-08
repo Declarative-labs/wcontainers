@@ -17,7 +17,7 @@ use own_memory::{
     GROW_EXPORT, OWN_MEMORY_EXPORT, WEBASSEMBLY_PAGE_BYTES, bounded_memory_module, instantiate,
     own_memory_module, reserving_engine,
 };
-use process_map::{MAPS, PRIVATE_NOTHING, addresses, permissions};
+use process_map::{MAPS, PRIVATE_NOTHING, addresses, alone, permissions};
 
 /// The name of the unmapping test's memory file, which the process's map shows beside each mapping of it.
 const FILE_NAME: &str = "a host memory unmapped when dropped";
@@ -74,6 +74,7 @@ fn mappings_of_the_file() -> usize {
 
 #[test]
 fn unmapped_when_its_last_holder_drops() {
+    let _alone = alone();
     let page = rustix::param::page_size();
     let length = 2 * page;
     let file = sealed_file(FILE_NAME, length);
@@ -102,6 +103,7 @@ fn unmapped_when_its_last_holder_drops() {
 /// The guard after a host memory is the rest of its reservation: private, allowing nothing, reserving no swap.
 #[test]
 fn guard_is_private_and_reserves_no_swap() {
+    let _alone = alone();
     let page = rustix::param::page_size();
     let length = 2 * page;
     let file = sealed_file(FLAGS_FILE_NAME, length);
@@ -146,6 +148,7 @@ fn guard_is_private_and_reserves_no_swap() {
 /// A host memory's bytes, and a file mapped over them, are readable, writable and shared with the file.
 #[test]
 fn host_memory_is_readable_writable_and_shared() {
+    let _alone = alone();
     let page = rustix::param::page_size();
     let length = 2 * page;
     let file = sealed_file(PERMISSIONS_FILE_NAME, length);
@@ -175,6 +178,7 @@ fn host_memory_is_readable_writable_and_shared() {
 /// A guard that would take the reservation past the end of the address space is refused.
 #[test]
 fn guard_past_the_address_space_is_refused() {
+    let _alone = alone();
     let page = rustix::param::page_size();
     let length = 2 * page;
     let file = sealed_file(OVERFLOW_FILE_NAME, length);
@@ -211,6 +215,7 @@ fn mark_of(page: u64) -> u8 {
 /// <https://webassembly.github.io/spec/core/exec/instructions.html#xref-syntax-instructions-syntax-instr-memory-mathsf-memory-grow>
 #[test]
 fn own_memory_that_may_move_grows_past_its_reservation_keeping_its_bytes() {
+    let _alone = alone();
     let wasmtime = DirectWasmtime::default();
     let engine = own_memory_engine(&wasmtime);
     let mut store = Store::new(&engine, ());
@@ -277,6 +282,7 @@ fn own_memory_that_may_move_grows_past_its_reservation_keeping_its_bytes() {
 /// A memory the engine makes for itself and lets move refuses a growth past its type's maximum, and takes one to it.
 #[test]
 fn own_memory_that_may_move_grows_up_to_its_maximum() {
+    let _alone = alone();
     let wasmtime = DirectWasmtime::default();
     let engine = own_memory_engine(&wasmtime);
     let mut store = Store::new(&engine, ());
@@ -309,6 +315,7 @@ fn own_memory_that_may_move_grows_up_to_its_maximum() {
 #[test]
 #[ignore = "a measurement, run alone"]
 fn growth_cost() {
+    let _alone = alone();
     let wasmtime = DirectWasmtime::default();
     let total = COST_PAGES * WEBASSEMBLY_PAGE_BYTES;
     for (name, reservation) in [("in place", total), ("moving", WEBASSEMBLY_PAGE_BYTES)] {
@@ -344,6 +351,7 @@ fn growth_cost() {
 /// A memory the engine makes for itself but may not move grows only inside the reservation it was made with.
 #[test]
 fn own_memory_that_may_not_move_grows_only_inside_its_reservation() {
+    let _alone = alone();
     let wasmtime = DirectWasmtime::default();
     let engine = reserving_engine(&wasmtime, WEBASSEMBLY_PAGE_BYTES, false);
     let mut store = Store::new(&engine, ());
@@ -372,6 +380,7 @@ fn own_memory_that_may_not_move_grows_only_inside_its_reservation() {
 /// The minimum, the reservation and the guard all differ, so that a guard of another of them shows.
 #[test]
 fn own_memory_guard_is_the_engine_guard_after_its_reservation() {
+    let _alone = alone();
     let wasmtime = DirectWasmtime::default();
     let reservation = 3 * WEBASSEMBLY_PAGE_BYTES;
     let guard = 2 * WEBASSEMBLY_PAGE_BYTES;
@@ -420,6 +429,7 @@ fn own_memory_guard_is_the_engine_guard_after_its_reservation() {
 /// A memory the engine makes for itself whose minimum passes the engine's reservation is reserved whole.
 #[test]
 fn own_memory_larger_than_the_reservation_is_made_whole() {
+    let _alone = alone();
     let wasmtime = DirectWasmtime::default();
     let engine = own_memory_engine(&wasmtime);
     let mut store = Store::new(&engine, ());
