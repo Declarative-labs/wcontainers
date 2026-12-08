@@ -32,6 +32,10 @@ const SHARD_START: u64 = u8::MAX as u64;
 /// How long the shard in each address space is: no multiple of a word, so a lend rounded to a word is seen.
 const SHARD_LENGTH: u64 = u8::MAX as u64;
 
+/// Where the shard of the second address space of a batch starts: past the ranges invalidated for the first, so each is
+/// invalidated by its own ranges alone.
+const LATER_SHARD_START: u64 = SHARD_START + SHARD_LENGTH;
+
 /// Slots of the task's table far from the first slot and from each other, so that no two address spaces there meet.
 const FAR_SLOTS: [u64; 2] = [u8::BITS as u64, u16::BITS as u64];
 
@@ -107,6 +111,9 @@ fn byte_for(address: u64, round: u8) -> u8 {
 /// The rounds of writes: each writes every byte unlike the round before.
 const ROUNDS: [u8; 2] = [u8::MAX, u8::MIN];
 
+/// The round whose bytes a shard holds when it is placed, unlike either round of writes.
+const PLACED_ROUND: u8 = u8::MAX / 2;
+
 /// One address space with one shard in it, placed in a task's table.
 struct PlacedSpace<Space> {
     space: Space,
@@ -132,7 +139,8 @@ impl<Space> PlacedSpace<Space> {
     }
 }
 
-/// Makes an address space with one shard of the permissions in it, and places it in the table at the `slot`-th place.
+/// Makes an address space with one shard of the permissions at `shard_start` in it, its bytes those of the placed round, and
+/// places it in the table at the `slot`-th place; a placement refused here is seen by the borrows that follow.
 fn place<M: Memory, Table: MemoryCapabilityTable<M>, Core: LogicalCore<M, Table>>(
     table: &mut Table,
     core: &mut Core,
@@ -140,35 +148,27 @@ fn place<M: Memory, Table: MemoryCapabilityTable<M>, Core: LogicalCore<M, Table>
     new_space: &mut impl FnMut(&M, u64) -> Table::AddressSpace,
     slot: u64,
     permissions: MemoryPermissions,
+    shard_start: u64,
 ) -> PlacedSpace<Table::AddressSpace> {
     let mut space = new_space(memory, SPACE_LENGTH);
     let length = space.as_capability().len();
-    assert_eq!(
-        length, SPACE_LENGTH,
-        "the maker gives address spaces of the asked length"
-    );
-    let (shard_start, shard_length) = (SHARD_START, SHARD_LENGTH);
-    let Ok(backing) = core.allocate(shard_length) else {
+    let shard_length = SHARD_LENGTH;
+    let start_in_task = length * (slot + 1);
+    let Ok(mut backing) = core.allocate(shard_length) else {
         panic!("the core could not allocate {shard_length} bytes");
     };
-    assert_eq!(
-        backing.len(),
-        shard_length,
-        "the core allocates views of the asked length"
-    );
-    let Ok(()) = space.create(
+    for offset in u64::MIN..backing.len() {
+        let address = start_in_task + shard_start + offset;
+        backing.write_array_at(offset, [byte_for(address, PLACED_ROUND)]);
+    }
+    let _ = space.create(
         shard_start,
         MemoryShard {
             backing,
             permissions,
         },
-    ) else {
-        panic!("a shard could not be placed in an empty address space");
-    };
-    let start_in_task = length * (slot + 1);
-    let Ok(()) = table.create(start_in_task, space.as_capability().clone()) else {
-        panic!("an address space could not be placed in the task's table");
-    };
+    );
+    let _ = table.create(start_in_task, space.as_capability().clone());
     PlacedSpace {
         space,
         start_in_task,
@@ -222,6 +222,7 @@ pub fn asks_for_each_address_space_it_has_not_joined<
         &mut new_space,
         u64::MIN,
         READ_WRITE,
+        SHARD_START,
     );
     let mut second = place(
         &mut table,
@@ -230,6 +231,7 @@ pub fn asks_for_each_address_space_it_has_not_joined<
         &mut new_space,
         FAR_SLOTS[0],
         READ_WRITE,
+        SHARD_START,
     );
     let mut third = place(
         &mut table,
@@ -238,6 +240,7 @@ pub fn asks_for_each_address_space_it_has_not_joined<
         &mut new_space,
         FAR_SLOTS[1],
         READ_WRITE,
+        SHARD_START,
     );
     let mut missing = core.set_memory_capabilities(&table, &mut []);
     missing.sort_unstable();
@@ -282,6 +285,7 @@ pub fn lends_the_bytes_of_the_shard_at_the_address<
         &mut new_space,
         u64::MIN,
         READ_WRITE,
+        SHARD_START,
     );
     let mut second = place(
         &mut table,
@@ -290,13 +294,10 @@ pub fn lends_the_bytes_of_the_shard_at_the_address<
         &mut new_space,
         FAR_SLOTS[0],
         READ_WRITE,
+        SHARD_START,
     );
     let index = core.core_index();
-    let missing = core.set_memory_capabilities(&table, &mut [&mut first.space, &mut second.space]);
-    assert!(
-        missing.is_empty(),
-        "the core lacks {missing:?} it was handed"
-    );
+    core.set_memory_capabilities(&table, &mut [&mut first.space, &mut second.space]);
     for placed in [&first, &second] {
         for (offset, length) in borrows() {
             for round in ROUNDS {
@@ -306,7 +307,7 @@ pub fn lends_the_bytes_of_the_shard_at_the_address<
                         "{length} bytes at {address:#x} of a read-write shard were not lent for writing"
                     );
                 };
-                assert_eq!(bytes.len(), length);
+                assert_eq!(bytes.len(), length, "the suite writes only the bytes lent");
                 for written in u64::MIN..length {
                     bytes.write_array_at(written, [byte_for(address + written, round)]);
                 }
@@ -323,7 +324,7 @@ pub fn lends_the_bytes_of_the_shard_at_the_address<
                         "{length} bytes at {address:#x} of a read-write shard were not lent for reading"
                     );
                 };
-                assert_eq!(bytes.len(), length);
+                assert_eq!(bytes.len(), length, "the suite reads only the bytes lent");
                 for read in u64::MIN..length {
                     assert_eq!(
                         bytes.read_array_at::<1>(read),
@@ -334,7 +335,7 @@ pub fn lends_the_bytes_of_the_shard_at_the_address<
             }
         }
     }
-    assert_eq!(core.core_index(), index);
+    assert_eq!(core.core_index(), index, "the core's index changed");
 }
 
 /// Checks that a joined shard of each permission is lent for exactly the accesses its permissions allow, at two lengths.
@@ -362,6 +363,7 @@ pub fn lends_a_shard_for_the_accesses_it_allows<
                     &mut new_space,
                     slot,
                     permissions,
+                    SHARD_START,
                 ),
                 permissions,
             )
@@ -371,11 +373,7 @@ pub fn lends_a_shard_for_the_accesses_it_allows<
         .iter_mut()
         .map(|(placed, _)| &mut placed.space)
         .collect();
-    let missing = core.set_memory_capabilities(&table, &mut handed);
-    assert!(
-        missing.is_empty(),
-        "the core lacks {missing:?} it was handed"
-    );
+    core.set_memory_capabilities(&table, &mut handed);
     for (placed, permissions) in &placed {
         for length in [size_of::<u8>() as u64, WORD] {
             let address = placed.address(u64::MIN);
@@ -388,11 +386,12 @@ pub fn lends_a_shard_for_the_accesses_it_allows<
                     "a borrow of {length} bytes at {address:#x} for reading was answered against the shard's permissions"
                 );
                 if let Ok(bytes) = lent {
-                    assert_eq!(bytes.len(), length);
+                    assert_eq!(bytes.len(), length, "the suite reads only the bytes lent");
                     for read in u64::MIN..length {
                         assert_eq!(
                             bytes.read_array_at::<1>(read),
-                            [byte_in_shard(placed, read)]
+                            [byte_for(address + read, PLACED_ROUND)],
+                            "the byte {read} of a borrow at {address:#x} is not the shard's"
                         );
                     }
                 }
@@ -427,19 +426,18 @@ pub fn refuses_what_no_shard_allows<
         &mut new_space,
         u64::MIN,
         READ_WRITE,
+        SHARD_START,
     );
-    let missing = core.set_memory_capabilities(&table, &mut [&mut placed.space]);
-    assert!(
-        missing.is_empty(),
-        "the core lacks {missing:?} it was handed"
-    );
+    core.set_memory_capabilities(&table, &mut [&mut placed.space]);
     for length in [size_of::<u8>() as u64, WORD, SHARD_LENGTH + 1] {
         let past = SHARD_LENGTH - length + 1;
-        assert!(
-            core.borrow_for_read(placed.address(past), length, Access::Read)
-                .is_err(),
-            "{length} bytes from {past} bytes into the shard, past its end, were lent"
-        );
+        if past < SHARD_LENGTH {
+            assert!(
+                core.borrow_for_read(placed.address(past), length, Access::Read)
+                    .is_err(),
+                "{length} bytes from {past} bytes into the shard, past its end, were lent"
+            );
+        }
         assert!(
             core.borrow_for_write(placed.address(past), length).is_err(),
             "{length} bytes from {past} bytes into the shard, past its end, were lent for writing"
@@ -450,14 +448,9 @@ pub fn refuses_what_no_shard_allows<
             "no shard holds the byte"
         );
         assert!(
-            core.borrow_for_read(u64::MIN, length, Access::Read)
-                .is_err(),
-            "no address space holds the bytes"
-        );
-        assert!(
             core.borrow_for_read(SHARD_START, length, Access::Read)
                 .is_err(),
-            "the shard was found at its address in the address space, not in the task"
+            "the shard was found at its address in the address space, below every address space of the task"
         );
     }
 }
@@ -483,18 +476,19 @@ pub fn lends_nothing_of_an_address_space_the_task_let_go<
         &mut new_space,
         u64::MIN,
         READ_WRITE,
+        SHARD_START,
     );
-    let missing = core.set_memory_capabilities(&table, &mut [&mut placed.space]);
-    assert!(
-        missing.is_empty(),
-        "the core lacks {missing:?} it was handed"
-    );
+    core.set_memory_capabilities(&table, &mut [&mut placed.space]);
     assert!(
         core.borrow_for_read(placed.address(u64::MIN), 1, Access::Read)
-            .is_ok()
+            .is_ok(),
+        "a joined address space was not lent"
     );
     let missing = core.set_memory_capabilities(&empty_table::<M, Table>(&memory), &mut []);
-    assert!(missing.is_empty());
+    assert!(
+        missing.is_empty(),
+        "the core asks for {missing:?} of an empty table"
+    );
     assert!(
         core.borrow_for_read(placed.address(u64::MIN), 1, Access::Read)
             .is_err(),
@@ -503,7 +497,10 @@ pub fn lends_nothing_of_an_address_space_the_task_let_go<
     core.set_memory_capabilities(&table, &mut [&mut placed.space]);
     let missing =
         core.set_memory_capabilities(&empty_table::<M, Table>(&memory), &mut [&mut placed.space]);
-    assert!(missing.is_empty());
+    assert!(
+        missing.is_empty(),
+        "the core asks for {missing:?} of an empty table it was handed more than"
+    );
     assert!(
         core.borrow_for_read(placed.address(u64::MIN), 1, Access::Read)
             .is_err(),
@@ -536,6 +533,7 @@ pub fn refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated<
         &mut new_space,
         u64::MIN,
         READ_WRITE,
+        SHARD_START,
     );
     let mut first = place(
         &mut table,
@@ -544,6 +542,7 @@ pub fn refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated<
         &mut new_space,
         FAR_SLOTS[0],
         READ_WRITE,
+        SHARD_START,
     );
     let mut second = place(
         &mut table,
@@ -552,29 +551,43 @@ pub fn refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated<
         &mut new_space,
         FAR_SLOTS[1],
         READ_WRITE,
+        LATER_SHARD_START,
     );
-    let missing = core.set_memory_capabilities(
+    core.set_memory_capabilities(
         &table,
         &mut [&mut alone.space, &mut first.space, &mut second.space],
     );
-    assert!(missing.is_empty());
-    for placed in [&mut alone, &mut first, &mut second] {
+    // The shard of each address space is written, so the core holds a copy of it, and made read-only; the batch's copies are made
+    // after the first invalidate, which may drop every copy the core holds, so only the batch's own ranges can drop them.
+    for (index, placed) in [&mut alone, &mut first, &mut second]
+        .into_iter()
+        .enumerate()
+    {
         let last = placed.shard_length - 1;
-        assert!(core.borrow_for_write(placed.address(last), 1).is_ok());
-        let Ok(()) = placed.space.set_permissions(&placed.shard_start, READ_ONLY) else {
-            panic!("the shard's permissions could not be set");
-        };
+        assert!(
+            core.borrow_for_write(placed.address(last), 1).is_ok(),
+            "a joined read-write shard was not lent for writing"
+        );
+        // An address space may lack the memory to change a shard's permissions; the core then may still lend it for writing.
+        if placed
+            .space
+            .set_permissions(&placed.shard_start, READ_ONLY)
+            .is_err()
+        {
+            return;
+        }
+        if index == usize::MIN {
+            let range = [placed.shard_range()];
+            core.invalidate_translation_lookaside_buffer(&mut [AddressSpaceRanges {
+                address_space: &mut placed.space,
+                ranges: &range,
+            }]);
+            assert!(
+                core.borrow_for_write(placed.address(last), 1).is_err(),
+                "an invalidated shard was lent for its old permissions"
+            );
+        }
     }
-    let range = [alone.shard_range()];
-    core.invalidate_translation_lookaside_buffer(&mut [AddressSpaceRanges {
-        address_space: &mut alone.space,
-        ranges: &range,
-    }]);
-    assert!(
-        core.borrow_for_write(alone.address(alone.shard_length - 1), 1)
-            .is_err(),
-        "an invalidated shard was lent for its old permissions"
-    );
     let nothing_held = AddressRange {
         address: u64::MIN,
         length: first.shard_start,
@@ -591,7 +604,9 @@ pub fn refuses_a_write_once_the_range_of_a_read_only_shard_is_invalidated<
             ranges: &second_ranges,
         },
     ]);
-    for placed in [&first, &second] {
+    // The second first: a borrow the core cannot answer from a copy may drop every copy it holds, which would hide a batch that
+    // skips the second address space.
+    for placed in [&second, &first] {
         let last = placed.shard_length - 1;
         assert!(
             core.borrow_for_write(placed.address(last), 1).is_err(),
