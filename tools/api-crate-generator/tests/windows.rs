@@ -159,39 +159,40 @@ fn direct3d_11_c_caller_cases_are_the_metadata_methods() {
     }
 }
 
-/// The exports each set's C caller calls, as its `EXPORT_NAMES` names them: Direct3D 11's two for the slice, and
-/// d3d11.dll's two and dxgi.dll's six for the whole glue (reports/census.txt).
-const EXPORTS_WRITTEN: [(&str, usize); 2] = [("direct3d-11-slice", 2), ("direct3d-11-glue", 8)];
+/// The exports each set's C caller calls, as its `EXPORT_NAMES` names them, by the libraries the set serves: Direct3D
+/// 11's two (d3d11.dll) for the slice, whose DXGI serves no library, and d3d11.dll's two and dxgi.dll's six for the
+/// whole glue (reports/census.txt).
+const EXPORTS_WRITTEN: [(&str, &[&str], usize); 2] = [("direct3d-11-slice", &["d3d11.dll"], 2), ("direct3d-11-glue", &["d3d11.dll", "dxgi.dll"], 8)];
 
-/// The C caller's exports (the generator's `EXPORT_NAMES`) held to the same reference as its cases: the metadata read
-/// here by windows-metadata's reader alone, and the items the set's own trait files name (each method's "The header's
-/// `...`" line). The exports are, each once, exactly the functions of the served namespaces that the metadata imports
-/// from a library and a trait of the set names.
+/// A name with its underscores left out, in lower case: how an export's field name (`d_3d11_create_device`) and the
+/// metadata's function name (`D3D11CreateDevice`) are compared, with no rule of the generator's.
+fn folded(name: &str) -> String {
+    name.chars().filter(|letter| *letter != '_').flat_map(char::to_lowercase).collect()
+}
+
+/// The C caller's exports (the generator's `EXPORT_NAMES`) held to a reference that shares no code with the generator:
+/// the metadata read here by windows-metadata's reader alone. The exports are, each once, exactly the functions of the
+/// served namespaces that the metadata imports from a library the set serves.
 #[test]
 fn direct3d_11_c_caller_exports_are_the_metadata_functions() {
     let winmd = metadata();
     let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().expect("the metadata's path is text")).expect("the metadata reads");
-    let mut imported = std::collections::BTreeSet::new();
+    let mut imported: Vec<(String, String)> = Vec::new();
     for def in index.types() {
         if def.name() == "Apis" && SERVED_NAMESPACES.contains(&def.namespace()) {
-            imported.extend(def.methods().filter(|function| function.impl_map().is_some()).map(|function| function.name().to_string()));
+            imported.extend(def.methods().filter_map(|function| Some((function.impl_map()?.import_scope().name().to_lowercase(), folded(function.name())))));
         }
     }
-    for (set, count) in EXPORTS_WRITTEN {
+    for (set, libraries, count) in EXPORTS_WRITTEN {
         let written = work(&format!("exports-{set}"));
         run(&[std::ffi::OsStr::new("generate"), winmd.as_os_str(), std::ffi::OsStr::new(set), written.as_os_str()]);
-        let crates = written.join("crates");
-        let mut named = std::collections::BTreeSet::new();
-        for folder in std::fs::read_dir(&crates).expect("the crates written") {
-            let text = std::fs::read_to_string(folder.expect("a crate's folder").path().join("interface.rs")).unwrap_or_default();
-            named.extend(text.lines().filter_map(|line| line.strip_prefix("    /// The header's `")?.split('`').next()).filter(|name| imported.contains(*name)).map(str::to_string));
-        }
-        let lib = std::fs::read_to_string(crates.join("direct3d-11/implementation/direct/c-caller/lib.rs")).expect("the C caller's list");
+        let lib = std::fs::read_to_string(written.join("crates/direct3d-11/implementation/direct/c-caller/lib.rs")).expect("the C caller's list");
         let listed = lib.split("pub const EXPORT_NAMES").nth(1).and_then(|rest| rest.split("];").next()).expect("EXPORT_NAMES");
-        let exports: Vec<String> = listed.lines().filter_map(|line| line.trim().strip_prefix('"')?.strip_suffix("\",").map(str::to_string)).collect();
+        let exports: Vec<String> = listed.lines().filter_map(|line| line.trim().strip_prefix('"')?.strip_suffix("\",").map(folded)).collect();
         let distinct: std::collections::BTreeSet<String> = exports.iter().cloned().collect();
+        let expected: std::collections::BTreeSet<String> = imported.iter().filter(|(library, _)| libraries.contains(&library.as_str())).map(|(_, name)| name.clone()).collect();
         assert_eq!(exports.len(), count, "{set}: the C caller's exports {exports:?}");
-        assert_eq!(distinct, named, "{set}: the C caller's exports against the imported functions the traits name");
+        assert_eq!(distinct, expected, "{set}: the C caller's exports against the functions the metadata imports from {libraries:?}");
         assert_eq!(distinct.len(), exports.len(), "{set}: an export listed twice");
     }
 }
