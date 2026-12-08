@@ -12314,6 +12314,210 @@ pub fn programs_read_a_view_from_its_own_first_level_and_layer<B: Gpu>(mut b: B)
     ok(&mut b);
 }
 
+/// Loads every texel of each level of a 2D, a 2D array and a 3D texture whose sides are no powers
+/// of two, through a view a program both loads and samples, with a sampler whose levels of detail
+/// start at 1. A 10 by 6 `rgba8unorm` texture of two levels (and three layers, or three slices at level
+/// 0) holds (25x, 40y, 120 level + 40 layer, 255) at texel (x, y) of each level and layer or slice. A
+/// program loading texel (x, y) of one level (of layer 1, or slice 1 of level 0 and slice 0 of
+/// level 1) at pixel (x, y) of a 10 by 6 target gives each texel of the level: a load reads the level it
+/// names and the texel it names, whatever the sampler of the samples beside it (WGSL's `textureLoad`
+/// takes no sampler).
+pub fn loads_read_every_texel_of_every_level_beside_samples<B: Gpu>(mut b: B) {
+    const W: u32 = 10;
+    const H: u32 = 6;
+    let f = Format::Rgba8Unorm;
+    needs(&b, f, FormatUse::SAMPLE);
+    let texel = |level: u32, layer: u32, x: u32, y: u32| -> [u8; 4] {
+        [
+            (25 * x) as u8,
+            (40 * y) as u8,
+            (120 * level + 40 * layer) as u8,
+            255,
+        ]
+    };
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Linear,
+            mag: Filter::Linear,
+            mip: Filter::Linear,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [1.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let target = texture(
+        &mut b,
+        f,
+        (W, H),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, f);
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(W, H);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    // (dimension, view dimension, WGSL type, load coordinates, sample coordinates, layers or
+    // slices at level 0, the layer or slice loaded at each level)
+    let cases = [
+        (
+            TextureDimension::D2,
+            ViewDimension::D2,
+            "texture_2d<f32>",
+            "vec2<i32>(at.xy)",
+            "uv",
+            1,
+            [0, 0],
+        ),
+        (
+            TextureDimension::D2,
+            ViewDimension::D2Array,
+            "texture_2d_array<f32>",
+            "vec2<i32>(at.xy), 1",
+            "uv, 1",
+            3,
+            [1, 1],
+        ),
+        (
+            TextureDimension::D3,
+            ViewDimension::D3,
+            "texture_3d<f32>",
+            "vec3<i32>(vec2<i32>(at.xy), LAYER)",
+            "vec3<f32>(uv, 0.5)",
+            3,
+            [1, 0],
+        ),
+    ];
+    for (dimension, view_dimension, ty, at, uv, layers, loaded) in cases {
+        let t = b
+            .create_texture(&TextureDesc {
+                dimension,
+                format: f,
+                width: W,
+                height: H,
+                depth_or_layers: layers,
+                mip_levels: 2,
+                samples: 1,
+                usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        for level in 0..2u32 {
+            let (w, h) = (W >> level, H >> level);
+            let slices = match dimension {
+                TextureDimension::D3 => (layers >> level).max(1),
+                _ => layers,
+            };
+            let bytes: Vec<u8> = (0..slices)
+                .flat_map(|z| (0..w * h).flat_map(move |i| texel(level, z, i % w, i / w)))
+                .collect();
+            b.write_texture(
+                &region(&t, level, 0, 0, 0),
+                extent(w, h, slices),
+                &bytes,
+                4 * w,
+                h,
+                WriteMode::Ordered,
+            );
+        }
+        let v = b
+            .create_view(
+                &t,
+                &TextureViewDesc {
+                    format: f,
+                    dimension: view_dimension,
+                    base_mip: 0,
+                    mip_count: 2,
+                    base_layer: 0,
+                    layer_count: if view_dimension == ViewDimension::D2Array {
+                        layers
+                    } else {
+                        1
+                    },
+                    stencil: false,
+                },
+            )
+            .expect("create_view");
+        let set = b
+            .create_binding_set(&[
+                BindingEntry {
+                    binding: 16,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Sampler(&sampler),
+                },
+                BindingEntry {
+                    binding: 32,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&v),
+                },
+            ])
+            .expect("create_binding_set");
+        for level in 0..2u32 {
+            let layer = loaded[level as usize];
+            let source = format!(
+                "
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(32) var t: {ty};
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(p, 0.5, 1.0);
+}}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
+    let uv = at.xy / vec2<f32>({W}.0, {H}.0);
+    let loaded = textureLoad(t, {at}, {level});
+    let sampled = textureSampleLevel(t, s, {uv}, 0.0);
+    return select(loaded, sampled, at.x < 0.0);
+}}
+"
+            )
+            .replace("LAYER", &layer.to_string());
+            let p = program(&mut b, &source, "vs", "fs");
+            b.begin_pass(&color_pass::<B>(&tv, LoadOp::Clear([0; 4])));
+            b.draw(&DrawCall {
+                bindings: [Some(&set), None, None, None],
+                ..call(
+                    &p,
+                    &bl,
+                    &ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &vp,
+                    Topology::TriangleStrip,
+                    vertices(0, 4),
+                )
+            });
+            b.end_pass();
+            let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(W, H, 1), 4);
+            let (w, h) = (W >> level, H >> level);
+            for y in 0..h {
+                for x in 0..w {
+                    let i = ((y * W + x) * 4) as usize;
+                    assert_eq!(
+                        got[i..i + 4],
+                        texel(level, layer, x, y),
+                        "{view_dimension:?}: texel ({x}, {y}) of level {level}, layer or slice {layer}"
+                    );
+                }
+            }
+            b.destroy(Object::Program(p));
+        }
+        b.destroy(Object::BindingSet(set));
+        b.destroy(Object::TextureView(v));
+        b.destroy(Object::Texture(t));
+    }
+    ok(&mut b);
+}
+
 /// A pass on one slice of a 3D texture changes that slice alone. A 2 by 2 by 3 `rgba8unorm` 3D
 /// texture holds one texel value per slice. A pass on slice 1 cleared to (10, 20, 30, 40) out of 255
 /// clears it; a pass on slice 2 drawing (0.2, 0.4, 0.6, 0.8) over it writes it; a pass on slice 1
@@ -15935,6 +16139,11 @@ macro_rules! tests {
         #[test]
         fn typeless_group_copies_keep_every_bit() {
             $crate::typeless_group_copies_keep_every_bit($value);
+        }
+
+        #[test]
+        fn loads_read_every_texel_of_every_level_beside_samples() {
+            $crate::loads_read_every_texel_of_every_level_beside_samples($value);
         }
 
         #[test]
