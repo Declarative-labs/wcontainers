@@ -1,6 +1,8 @@
 //! A processor that keeps the machine's software logical cores, numbered once each, until it hands every one of them out once.
 // VERUS: plain builds erase the code only proofs read, so imports and arguments used by proofs alone are allowed to look unused.
 #![allow(unused_imports, unused_variables)]
+// VERUS: in plain builds verus! writes some shorthand field patterns out in full, so plain builds allow the long form.
+#![allow(non_shorthand_field_patterns)]
 use vstd::prelude::*;
 // VERUS: these names are used only by spec code, which plain builds leave out, so their import is left out of plain builds.
 #[cfg(verus_keep_ghost)]

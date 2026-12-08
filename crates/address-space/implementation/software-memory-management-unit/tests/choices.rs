@@ -306,7 +306,7 @@ fn an_address_space_made_by_new_says_no_for_every_core_after_changes() {
 
 #[test]
 fn each_address_space_of_a_machine_has_a_capability_of_its_own() {
-    let (memory, mut core) = last_core(MANY_CORES);
+    let (memory, _) = last_core(MANY_CORES);
     let first = space_on(&memory, SPACE_LENGTH);
     let second = space_on(&memory, SPACE_LENGTH);
     assert!(*first.as_capability() == first.as_capability().clone());

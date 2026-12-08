@@ -156,7 +156,7 @@ pub fn holds_nothing_when_new<
 >(
     machine: MemoryAndCore<M, Core>,
 ) {
-    let MemoryAndCore { memory, mut core } = machine;
+    let MemoryAndCore { memory, .. } = machine;
     let (mut space, covered, _) = empty_space::<M, Space>(&memory);
     finds_nothing(&space, u64::MIN);
     finds_nothing(&space, covered - 1);

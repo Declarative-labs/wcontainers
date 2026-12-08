@@ -93,12 +93,14 @@ impl BareBytes for StaticBytes {
 
     fn split_off_bare(&mut self, offset: u64) -> Self {
         let kept = usize::try_from(offset).expect("the offset lies inside the view");
-        let rest_length = self
-            .length
-            .checked_sub(kept)
-            .expect("the offset lies inside the view");
-        let rest = self.within(offset, rest_length);
-        *self = self.within(u64::MIN, kept);
+        // The front's range check stops an offset past these bytes' end, so the rest's length cannot wrap.
+        let front = self.within(u64::MIN, kept);
+        let rest = StaticBytes {
+            memory: self.memory,
+            start: self.start + kept,
+            length: self.length - kept,
+        };
+        *self = front;
         rest
     }
 
