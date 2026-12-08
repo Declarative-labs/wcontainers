@@ -7,6 +7,8 @@
 //! interface's row 0 is the top: programs negate y under GL's lower-left origin and the front face is
 //! swapped (with EXT_clip_control too, which sets the clip depth only).
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod calls;
 mod caps;
 mod capture;
 mod convert;
@@ -6788,3 +6790,22 @@ mod tests {
         assert_eq!(gpu.status(), DeviceStatus::Ok, "{}", gpu.last_log());
     }
 }
+
+/// The shared suite on the system's EGL library through a context that records every call, so that each test
+/// also holds the back end to setting only GL values that differ ([`calls::Recorded`]).
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod state_set_once {
+    use super::*;
+
+    fn device() -> Gl<calls::Recorded<wcontainers_opengl_es_direct::OpenGlEsContext>> {
+        let library = platform::library(None).expect("the system's EGL library");
+        let (gl, held) = platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
+            .expect("an OpenGL ES 3.0 context");
+        let mut b = Gl::new(calls::Recorded::new(gl), UNUSABLE_UNIFORM_BLOCKS, &[]);
+        b.held = Some(held);
+        b
+    }
+
+    wcontainers_gpu_conformance::tests!(device(); StandaloneGpu: yes);
+}
+
