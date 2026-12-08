@@ -3695,8 +3695,9 @@ fn every_map_but_a_persistent_or_coherent_one_is_served() {
         };
         assert_eq!(status, 0, "caller.c's status");
         let kept: Vec<u32> = usages.iter().copied().filter(|usage| usage & shared == 0).collect();
-        let answers: Vec<u8> = usages.iter().map(|usage| u8::from(usage & shared == 0)).collect();
-        assert_eq!(served, [answers.clone(), answers].concat(), "which maps were served, by buffer_map then texture_map, of {usages:?}");
+        // (Its bytes 1 plus its transfer 2: a map served gives both, a refused one neither.)
+        let answers: Vec<u8> = usages.iter().map(|usage| if usage & shared == 0 { 3 } else { 0 }).collect();
+        assert_eq!(served, [answers.clone(), answers].concat(), "what each map gave, by buffer_map then texture_map, of {usages:?}");
         let calls = log.calls();
         assert_eq!(usages_reached(&calls, "buffer_map"), kept, "the usages buffer_map passed on");
         assert_eq!(usages_reached(&calls, "helper_transfer_map"), kept, "the usages texture_map passed on");

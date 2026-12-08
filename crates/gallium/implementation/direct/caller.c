@@ -32622,10 +32622,9 @@ int wc_caller_reenter(uintptr_t context, uintptr_t kept, uintptr_t buffer)
 
 /* Each of the `count` usages at `usages` asked of a buffer by buffer_map, then of a texture by texture_map (through the
  * transfer helper), through a context of its own on the screen at `address`; each map served given back at once.
- * `served[i]` is 1 where buffer_map served usage i (its bytes and its transfer given) and 0 where it refused it (neither),
- * `served[count + i]` the same for texture_map. 0 when every map either served both or neither; 1 when the context or a
- * resource was not made; 2 when a map gave its bytes without its transfer or the other way. The resources are let go of
- * and the context destroyed; the screen is not. */
+ * `served[i]` tells what buffer_map gave for usage i: 1 for its bytes plus 2 for its transfer (3 served, 0 refused);
+ * `served[count + i]` the same for texture_map. 0 when the context and both resources were made (1 otherwise, nothing
+ * mapped). The resources are let go of and the context destroyed; the screen is not. */
 int wc_caller_map_usages(uintptr_t address, const uint32_t *usages, size_t count, uint8_t *served);
 int wc_caller_map_usages(uintptr_t address, const uint32_t *usages, size_t count, uint8_t *served)
 {
@@ -32640,13 +32639,11 @@ int wc_caller_map_usages(uintptr_t address, const uint32_t *usages, size_t count
     struct pipe_box box;
     filled_box(&box, 80);
     for (size_t at = 0; status == 0 && at < count; at++) {
-        for (size_t kind = 0; status == 0 && kind < 2; kind++) {
+        for (size_t kind = 0; kind < 2; kind++) {
             struct pipe_transfer *transfer = NULL;
             void *bytes = kind == 0 ? ctx->buffer_map(ctx, buffer, 0, usages[at], &box, &transfer) : ctx->texture_map(ctx, texture, 0, usages[at], &box, &transfer);
-            served[kind * count + at] = bytes != NULL;
-            if ((bytes == NULL) != (transfer == NULL))
-                status = 2;
-            else if (transfer && kind == 0)
+            served[kind * count + at] = (uint8_t)((bytes != NULL) | ((transfer != NULL) << 1));
+            if (transfer && kind == 0)
                 ctx->buffer_unmap(ctx, transfer);
             else if (transfer)
                 ctx->texture_unmap(ctx, transfer);

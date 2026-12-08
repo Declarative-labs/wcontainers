@@ -854,6 +854,11 @@ fn kinds_of(classified: &Classified) -> BTreeSet<&'static str> {
         .collect()
 }
 
+/// The methods of the set's trait the suite counts and calls: the generated ones, then the composed ones.
+fn method_count(set: &Set, classified: &Classified) -> usize {
+    classified.methods.len() + set.composed.len()
+}
+
 /// The suite's wrapper `name` of the set's trait: every call that reaches a method of the wrapped implementation is
 /// counted by the method's place in the trait, so the fuzzing counts calls that reached each method, not the numbers
 /// it picked. The composed methods are counted too, at the places after the generated ones.
@@ -865,7 +870,7 @@ fn write_counted(set: &Set, classified: &Classified, name: &str) -> String {
     let _ = writeln!(
         text,
         "impl<'a, {inner}> {name}<'a, {inner}> {{\n    /// `inner` with no call counted.\n    pub fn new(inner: &'a {inner}) -> Self {{\n        {name} {{ inner, calls: (0..{}).map(|_| std::cell::Cell::new(0)).collect() }}\n    }}\n\n    fn reached(&self, at: usize) {{\n        if let Some(count) = self.calls.get(at) {{\n            count.set(count.get() + 1);\n        }}\n    }}\n\n    /// The calls that reached each method, by its place in the trait.\n    pub fn calls(&self) -> Vec<u64> {{\n        self.calls.iter().map(std::cell::Cell::get).collect()\n    }}\n}}\n",
-        classified.methods.len() + set.composed.len()
+        method_count(set, classified)
     );
     let _ = writeln!(text, "impl<{inner}: {}> {} for {name}<'_, {inner}> {{", set.top, set.top);
     for kind in kinds_of(classified) {
@@ -880,8 +885,8 @@ fn write_counted(set: &Set, classified: &Classified, name: &str) -> String {
         text.push('\n');
         let _ = writeln!(text, "    {} {{\n        self.reached({at});\n        self.inner.{}({})\n    }}", signature(set, method, true), method_name(set, &method.command.name), arguments.join(", "));
     }
-    for (at, composed) in set.composed.iter().enumerate() {
-        let _ = writeln!(text, "\n    fn {0}(&self, target: u32, offset: i64, data: &mut [u8]) -> bool {{\n        self.reached({1});\n        self.inner.{0}(target, offset, data)\n    }}", composed.name, classified.methods.len() + at);
+    for (at, composed) in (classified.methods.len()..).zip(set.composed) {
+        let _ = writeln!(text, "\n    fn {0}(&self, target: u32, offset: i64, data: &mut [u8]) -> bool {{\n        self.reached({at});\n        self.inner.{0}(target, offset, data)\n    }}", composed.name);
     }
     text.push_str("}\n");
     text
@@ -895,11 +900,10 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
         let _ = writeln!(calls, "{{\n{text}        }}");
     }
     // Each composed method (a target, an offset and the caller's bytes), after the generated ones.
-    for (at, composed) in set.composed.iter().enumerate() {
+    for (at, composed) in (classified.methods.len()..).zip(set.composed) {
         let _ = writeln!(
             calls,
-            "        {} => {{\n            let mut data = vec![0_u8; pick(&LENGTHS, seed.wrapping_add(2))];\n            let _ = gl.{}(pick(&WORDS, seed.wrapping_add(0)), pick(&SIZES, seed.wrapping_add(1)), &mut data);\n        }}",
-            classified.methods.len() + at,
+            "        {at} => {{\n            let mut data = vec![0_u8; pick(&LENGTHS, seed.wrapping_add(2))];\n            let _ = gl.{}(pick(&WORDS, seed.wrapping_add(0)), pick(&SIZES, seed.wrapping_add(1)), &mut data);\n        }}",
             composed.name
         );
     }
@@ -918,13 +922,13 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
             method_name(set, &method.command.name)
         );
     }
-    let count = classified.methods.len() + set.composed.len();
+    let count = method_count(set, classified);
     let mut text = header(set);
     text.push_str(template);
     text.push_str(&write_counted(set, classified, "CountedGl"));
     if let Some((egl_set, egl_classified)) = egl {
         text.push_str(&write_counted(egl_set, egl_classified, "CountedEgl"));
-        let _ = writeln!(text, "\n/// The EGL methods of the trait (the counting wrapper's places).\npub const EGL_TRAIT_METHODS: usize = {};", egl_classified.methods.len() + egl_set.composed.len());
+        let _ = writeln!(text, "\n/// The EGL methods of the trait (the counting wrapper's places).\npub const EGL_TRAIT_METHODS: usize = {};", method_count(egl_set, egl_classified));
     }
     let _ = writeln!(text, "\n/// The places of the methods `call_one` never calls: none (glClientWaitSync waits no time).\npub const NOT_FUZZED: [usize; 0] = [];");
     let _ = writeln!(
