@@ -150,8 +150,9 @@ fn finds_end_to_end<M: Memory, Space: AddressSpace<M>>(
     finds_nothing(space, first - 1);
     for (start, length) in starts.into_iter().zip(lengths) {
         finds(space, start, start, length, permissions);
-        if length > 1 {
-            finds(space, start + length - 1, start, length, permissions);
+        let last = start + length - 1;
+        if last != start {
+            finds(space, last, start, length, permissions);
         }
     }
     let ([.., last], [.., last_length]) = (starts, lengths);
@@ -384,11 +385,6 @@ pub fn drops_a_shard_and_gives_it_back<
         space.take_dropped_memory_shard().is_none(),
         "one dropped shard was given back twice"
     );
-    // The dropped shard holds the whole allocation the core made for it, as ending an allocation requires; its length is the one
-    // part of that requirement plain code can see.
-    if dropped.backing.len() == WORD {
-        core.deallocate(dropped.backing);
-    }
     let _ = place(&mut space, middle, shard(&mut core, WORD, READ_WRITE));
     finds(&space, middle, middle, WORD, READ_WRITE);
 }
