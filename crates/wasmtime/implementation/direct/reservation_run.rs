@@ -5,17 +5,18 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::time::{Duration, Instant};
 
 use rustix::fs::{MemfdFlags, SealFlags};
-use wasm_encoder::{
-    CodeSection, ExportKind, ExportSection, Function, FunctionSection, MemorySection, TypeSection,
-    ValType,
-};
-use wasmtime::{Config, Engine, Instance, Memory, Store, TypedFunc};
+use wasmtime::{Config, Engine, Instance, Store, TypedFunc};
 use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_wasmtime::{Errno, Wasmtime};
 use wcontainers_wasmtime_direct::DirectWasmtime;
 
+mod own_memory;
 mod process_map;
 
+use own_memory::{
+    GROW_EXPORT, OWN_MEMORY_EXPORT, WEBASSEMBLY_PAGE_BYTES, bounded_memory_module, instantiate,
+    own_memory_module, reserving_engine,
+};
 use process_map::{MAPS, PRIVATE_NOTHING, addresses, permissions};
 
 /// The name of the unmapping test's memory file, which the process's map shows beside each mapping of it.
@@ -38,18 +39,6 @@ const PERMISSIONS_FILE_NAME: &str = "a host memory whose permissions are read";
 const OVERFLOW_FILE_NAME: &str = "a host memory whose guard passes the address space";
 /// The flag of a mapping that reserves no swap space, which `MAP_NORESERVE` gives.
 const NO_SWAP_RESERVED: &str = "nr";
-/// The bytes of a WebAssembly page.
-///
-/// <https://webassembly.github.io/spec/core/exec/runtime.html#memory-instances>
-const WEBASSEMBLY_PAGE_BYTES: u64 = 1 << 16;
-/// The name a test module exports its own memory under, and its `memory.grow`.
-const OWN_MEMORY_EXPORT: &str = "memory";
-const GROW_EXPORT: &str = "grow";
-/// The test module's one memory, the first, and its one function and type, the first.
-const OWN_MEMORY_INDEX: u32 = u32::MIN;
-const GROW_FUNCTION: u32 = u32::MIN;
-/// The parameter of `grow`: the pages to grow by.
-const PAGES_PARAMETER: u32 = u32::MIN;
 /// What `memory.grow` gives when the memory cannot grow: -1.
 ///
 /// <https://webassembly.github.io/spec/core/exec/instructions.html#xref-syntax-instructions-syntax-instr-memory-mathsf-memory-grow>
@@ -58,6 +47,8 @@ const GROW_FAILED: u64 = u64::MAX;
 const MOVING_PAGES: u64 = 9;
 /// The moves growing one page at a time from one reserved to [`MOVING_PAGES`]: doubling, at 2, 3, 5 and 9 pages.
 const MOVES_TO_NINE_PAGES: usize = 4;
+/// The capacity of the moving test's memory after its last move, twice the 8 pages before it.
+const MOVED_CAPACITY_PAGES: u64 = 16;
 /// The pages the cost test grows its memories to, one at a time from one: a GiB.
 const COST_PAGES: u64 = 1 << 14;
 /// The timed runs of the cost test; the fastest is reported, as the one least disturbed by other work on the machine.
@@ -198,77 +189,9 @@ fn guard_past_the_address_space_is_refused() {
     );
 }
 
-/// Returns an engine that takes its memories from the value, reserving the bytes, guarding a page, letting them move or not.
-fn reserving_engine(wasmtime: &DirectWasmtime, reservation: u64, may_move: bool) -> Engine {
-    let mut config = Config::new();
-    config
-        .wasm_memory64(true)
-        .memory_may_move(may_move)
-        .memory_reservation(reservation)
-        .memory_guard_size(WEBASSEMBLY_PAGE_BYTES);
-    wasmtime.with_host_memory(&mut config);
-    Engine::new(&config).expect("an engine")
-}
-
 /// Returns an engine that takes its memories from the value, reserving one WebAssembly page and a guard of one.
 fn own_memory_engine(wasmtime: &DirectWasmtime) -> Engine {
     reserving_engine(wasmtime, WEBASSEMBLY_PAGE_BYTES, true)
-}
-
-/// Returns a module that defines a 64-bit memory of the pages with no maximum and exports it and its `memory.grow`.
-fn own_memory_module(pages: u64) -> Vec<u8> {
-    bounded_memory_module(pages, None)
-}
-
-/// Returns a module that defines a 64-bit memory of the pages and maximum and exports it and its `memory.grow`.
-fn bounded_memory_module(pages: u64, maximum: Option<u64>) -> Vec<u8> {
-    let mut types = TypeSection::new();
-    types.ty().function([ValType::I64], [ValType::I64]);
-    let mut functions = FunctionSection::new();
-    functions.function(GROW_FUNCTION);
-    let mut memories = MemorySection::new();
-    memories.memory(wasm_encoder::MemoryType {
-        minimum: pages,
-        maximum,
-        memory64: true,
-        shared: false,
-        page_size_log2: None,
-    });
-    let mut exports = ExportSection::new();
-    exports.export(OWN_MEMORY_EXPORT, ExportKind::Memory, OWN_MEMORY_INDEX);
-    exports.export(GROW_EXPORT, ExportKind::Func, GROW_FUNCTION);
-    let mut code = CodeSection::new();
-    let mut grow = Function::new([]);
-    grow.instructions()
-        .local_get(PAGES_PARAMETER)
-        .memory_grow(OWN_MEMORY_INDEX)
-        .end();
-    code.function(&grow);
-    let mut module = wasm_encoder::Module::new();
-    module
-        .section(&types)
-        .section(&functions)
-        .section(&memories)
-        .section(&exports)
-        .section(&code);
-    module.finish()
-}
-
-/// Returns the memory and `memory.grow` of an instance of the module.
-fn instantiate(
-    engine: &Engine,
-    store: &mut Store<()>,
-    module: &[u8],
-) -> (Memory, TypedFunc<u64, u64>) {
-    let module = wasmtime::Module::new(engine, module).expect("a module");
-    let instance = Instance::new(&mut *store, &module, &[]).expect("an instance");
-    let grow = instance
-        .get_typed_func(&mut *store, GROW_EXPORT)
-        .expect("grow");
-    let memory = instance
-        .get_memory(&mut *store, OWN_MEMORY_EXPORT)
-        .expect("the memory");
-    (memory, grow)
 }
 
 /// The offset of the last byte of the page.
@@ -332,6 +255,22 @@ fn own_memory_that_may_move_grows_past_its_reservation_keeping_its_bytes() {
         bases.len() - 1,
         MOVES_TO_NINE_PAGES,
         "the moves, at bases {bases:x?}"
+    );
+    // The last move took twice the 8 pages before it, then the engine's guard of one page.
+    let base = memory.data_ptr(&store).addr() as u64;
+    let opened_end = base + MOVING_PAGES * WEBASSEMBLY_PAGE_BYTES;
+    let maps = std::fs::read_to_string(MAPS).expect("the process's map");
+    let closed = maps
+        .lines()
+        .find(|line| addresses(line).0 == opened_end)
+        .expect("a mapping right after the opened pages");
+    assert_eq!(
+        (permissions(closed), addresses(closed).1),
+        (
+            Some(PRIVATE_NOTHING),
+            base + MOVED_CAPACITY_PAGES * WEBASSEMBLY_PAGE_BYTES + WEBASSEMBLY_PAGE_BYTES
+        ),
+        "the closed part after the last move: {closed}"
     );
 }
 
