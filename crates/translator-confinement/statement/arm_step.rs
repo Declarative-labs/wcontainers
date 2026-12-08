@@ -645,7 +645,6 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, decided: Decided, m:
     lemma_applied_anywhere(lacking, decided, k, p, t.1, w, t.0, t.2);
     assert(row_applied(lacking, k, p, w, t.0));
     lemma_row_applied_unique(lacking, k, p, w, t.0);
-    lemma_row_after_keeps(lacking, k, p, w);
     assert(model_touched(lacking, decided, p, w) == Seq::<(int, nat)>::empty());
     assert(stepped_from(m, t.0, model_touched(lacking, decided, p, w)).after.x =~= stepped_from(m, q, Seq::empty()).after.x);
 }
