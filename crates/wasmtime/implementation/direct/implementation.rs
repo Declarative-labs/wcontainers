@@ -591,7 +591,7 @@ mod tests {
 
     use rustix::fs::{MemfdFlags, SealFlags};
     use wasmtime::{Config, Engine, LinearMemory, MemoryCreator, MemoryType, Store};
-    use wcontainers_wasmtime::Wasmtime;
+    use wcontainers_wasmtime::{Errno, Wasmtime};
 
     use super::{
         Asked, DEFAULT_PAGE_SIZE_LOG2, DirectHostMemory, DirectWasmtime, HostMemories,
@@ -1050,6 +1050,26 @@ mod tests {
             .expect("a memory of its own");
         assert_eq!(made.byte_capacity(), page, "its capacity");
         assert_eq!(made.byte_size(), page, "its size");
+    }
+
+    /// Opening never reaches the guard: a reservation opens up to its length, and refuses one byte or a page more.
+    #[test]
+    fn reservation_opens_only_inside_its_length() {
+        let (page, host_page) = (wasm_page(), rustix::param::page_size());
+        let reservation = Reservation::new(page, page).expect("a reservation");
+        for (length, refused) in [
+            (usize::MIN, None),
+            (host_page + 1, None),
+            (page, None),
+            (page + 1, Some(Errno::INVAL)),
+            (2 * page, Some(Errno::INVAL)),
+        ] {
+            assert_eq!(
+                reservation.open(length).err(),
+                refused,
+                "opening {length:#x} of a length of {page:#x}"
+            );
+        }
     }
 
     /// A WebAssembly memory may hold no pages, so an engine asks for a memory of no bytes, with any guard or none.
