@@ -3323,14 +3323,10 @@ fn variant<O: OpenGlEs>(gpu: &mut Gl<O>, program: &ProgramObj, key: u32) -> Opti
     }
 }
 
-/// The base and most level a unit binds the view `desc` with: the view's own, but for a unit read only
-/// by loads (`loaded_only`), which keeps base level 0 and adds the view's first level to its loads (see
-/// [`shader::Linked::bases`]): ANGLE on Vulkan (SwiftShader) loads another level once an immutable texture's
-/// base level is raised (MEASURED: base 1, lod 0 reads level 2), and a load at base level 0 reads the same
-/// texel on every device, so one route serves all.
-fn unit_levels(desc: &TextureViewDesc, loaded_only: bool) -> (u32, u32) {
-    let first = if loaded_only { 0 } else { desc.base_mip };
-    (first, desc.base_mip + desc.mip_count - 1)
+/// The base and most level a unit binds the view `desc` with: the view's own, for samples and loads
+/// alike (loads read through their own twin unit by nearest sampling, see `shader::loads_through_twins`).
+fn unit_levels(desc: &TextureViewDesc) -> (u32, u32) {
+    (desc.base_mip, desc.base_mip + desc.mip_count - 1)
 }
 
 /// Binds what the program reads from the draw's sets. Err says why the draw cannot run; nothing of
@@ -3384,8 +3380,7 @@ fn apply_bindings<O: OpenGlEs>(
         let Some(raw) = t.tex() else {
             return Err(Unbindable::Multisampled(*texture));
         };
-        let levels = unit_levels(&v.desc, sampler.is_none());
-        let first = levels.0;
+        let levels = unit_levels(&v.desc);
         let other_aspect = FORMAT_FACTS[t.desc.format as usize].depth_stencil
             && t.stencil_mode.get() != v.desc.stencil;
         // A new sampler alone binds no texture: `bind_sampler` below names the unit itself.
@@ -3401,13 +3396,6 @@ fn apply_bindings<O: OpenGlEs>(
             gl.tex_parameteri(t.target, gles::TEXTURE_BASE_LEVEL, levels.0 as i32);
             gl.tex_parameteri(t.target, gles::TEXTURE_MAX_LEVEL, levels.1 as i32);
             t.levels.set(levels);
-        }
-        if let Some((location, held)) = &linked.bases[unit] {
-            let base = (v.desc.base_mip - first) as i32;
-            if held.get() != base {
-                gl.uniform1i(*location, base);
-                held.set(base);
-            }
         }
         if let Some((location, held)) = &linked.sizes[unit] {
             let base = v.desc.base_mip;
@@ -3430,14 +3418,14 @@ fn apply_bindings<O: OpenGlEs>(
     }
     // The stencil mode and the mip range are the texture's: one draw cannot fetch both aspects of
     // one texture, or read it through two mip ranges.
-    for (texture, sampler, _) in &linked.units {
+    for (texture, _, _) in &linked.units {
         if let Some(Bound::Texture(v)) = find(*texture) {
             if FORMAT_FACTS[v.texture.desc.format as usize].depth_stencil
                 && v.texture.stencil_mode.get() != v.desc.stencil
             {
                 return Err(Unbindable::BothAspects);
             }
-            let levels = unit_levels(&v.desc, sampler.is_none());
+            let levels = unit_levels(&v.desc);
             if v.texture.levels.get() != levels {
                 return Err(Unbindable::TwoMipRanges(*texture));
             }

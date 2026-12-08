@@ -94,8 +94,6 @@ pub struct Linked {
     pub units: Vec<(Slot, Option<Slot>, bool)>,
     /// Unit n's hidden size uniform (see [`sizes_from_uniforms`]), with the value it holds.
     pub sizes: Vec<Option<(i32, std::cell::Cell<[i32; 3]>)>>,
-    /// Unit n's hidden level added to its loads (see [`loads_from_uniforms`]), with the value it holds.
-    pub bases: Vec<Option<(i32, std::cell::Cell<i32>)>>,
     /// Uniform block binding point n reads the uniform buffer in this slot.
     pub blocks: Vec<Slot>,
     /// naga's `naga_vs_first_instance` (added to `gl_InstanceID`) and `naga_vs_base_vertex` (added to
@@ -1499,7 +1497,7 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         .map(String::as_str)
         .chain(level_zero.iter().map(|(alias, _)| alias.as_str()))
         .collect();
-    let source = loads_from_uniforms(sizes_from_uniforms(source, &names), &names);
+    let (source, load_twins) = loads_through_twins(sizes_from_uniforms(source, &names), &names);
     let m = &module.module;
     let mut textures: Vec<Combined> = reflection
         .texture_mapping
@@ -1520,6 +1518,18 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         let twin = Combined {
             name: unit,
             level_zero: true,
+            ..c.clone()
+        };
+        textures.push(twin);
+    }
+    for (unit, of) in load_twins {
+        let Some(c) = textures.iter().find(|c| c.name == of) else {
+            continue;
+        };
+        let twin = Combined {
+            name: unit,
+            sampler: None,
+            level_zero: false,
             ..c.clone()
         };
         textures.push(twin);
@@ -1773,24 +1783,37 @@ fn sizes_from_uniforms(source: String, names: &[&str]) -> String {
     out
 }
 
-/// Turns each `texelFetch(t, p, l)` into a load at level `l + t_base`, the hidden uniform `t_base` being
-/// what the back end adds to the level loaded: the view's first level for a unit read only by loads, which
-/// keeps base level 0 (ANGLE on Vulkan loads another level once the base level is raised), else 0.
-fn loads_from_uniforms(source: String, names: &[&str]) -> String {
+/// The loads' own combined samplers, each with the name whose slots it binds (see [`loads_through_twins`]).
+pub(crate) type LoadTwins = Vec<(String, String)>;
+
+/// Turns each `texelFetch(t, p, l)` into a nearest read at the centre of texel `p` of level `l` through
+/// `t_load`, a twin of `t` (the same texture, without comparison) whose unit takes the point sampler.
+/// So every unit binds its view's own levels and no texel fetch runs on a raised base level, which ANGLE
+/// on Vulkan (SwiftShader) answers from another level (MEASURED: base 1, lod 0 reads level 2), while
+/// GLES reads level `base + l` for both (OpenGL ES 3.0, section 3.8.10, "Texel Fetches" and "Mipmapping").
+fn loads_through_twins(source: String, names: &[&str]) -> (String, LoadTwins) {
     let loaded: Vec<&str> = names
         .iter()
         .copied()
         .filter(|n| source.contains(&format!("texelFetch({n}, ")))
         .collect();
     if loaded.is_empty() {
-        return source;
+        return (source, Vec::new());
     }
     let mut helpers = String::new();
     for g in ["", "i", "u"] {
-        for (sampler, at) in [("2D", "ivec2"), ("2DArray", "ivec3"), ("3D", "ivec3")] {
+        for (sampler, at, centre) in [
+            ("2D", "ivec2", "(vec2(p) + 0.5) / vec2(textureSize(s, l))"),
+            (
+                "2DArray",
+                "ivec3",
+                "vec3((vec2(p.xy) + 0.5) / vec2(textureSize(s, l).xy), float(p.z))",
+            ),
+            ("3D", "ivec3", "(vec3(p) + 0.5) / vec3(textureSize(s, l))"),
+        ] {
             helpers.push_str(&format!(
-                "highp {g}vec4 _wc_load(int b, highp {g}sampler{sampler} s, {at} p, int l) \
-                 {{ return texelFetch(s, p, l + b); }}\n"
+                "highp {g}vec4 _wc_load(highp {g}sampler{sampler} s, {at} p, int l) \
+                 {{ return textureLod(s, {centre}, float(l)); }}\n"
             ));
         }
     }
@@ -1806,20 +1829,26 @@ fn loads_from_uniforms(source: String, names: &[&str]) -> String {
                     .is_some_and(|l| l.ends_with(&format!(" {n}")))
         });
         if let Some(name) = name {
-            out.push_str(&format!("uniform highp int {name}_base;\n"));
+            let declared_as = line.strip_suffix(&format!(" {name};")).unwrap_or(line);
+            out.push_str(&format!(
+                "{} {name}_load;\n",
+                declared_as.replace("Shadow", "")
+            ));
             if !declared {
                 out.push_str(&helpers);
                 declared = true;
             }
         }
     }
+    let mut twins = Vec::new();
     for name in loaded {
         out = out.replace(
             &format!("texelFetch({name}, "),
-            &format!("_wc_load({name}_base, {name}, "),
+            &format!("_wc_load({name}_load, "),
         );
+        twins.push((format!("{name}_load"), name.to_string()));
     }
-    out
+    (out, twins)
 }
 
 /// Starts compiling GLSL of `stage`. The compile status is read when its program links, so compiles
@@ -2024,7 +2053,6 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
     gl.use_program(raw);
     let mut units = Vec::new();
     let mut sizes = Vec::new();
-    let mut bases = Vec::new();
     let mut blocks: Vec<Slot> = Vec::new();
     let mut immediates = Vec::new();
     for s in core::iter::once(&vertex).chain(&fragment) {
@@ -2053,10 +2081,6 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
             }
             units.push((*texture, *sampler, *level_zero));
             sizes.push(size);
-            bases.push(
-                platform::location(gl, raw, &format!("{name}_base"))
-                    .map(|l| (l, std::cell::Cell::new(0))),
-            );
         }
         for (name, slot) in &s.blocks {
             if let Some(index) = platform::block_index(gl, raw, name) {
@@ -2075,7 +2099,6 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
     Ok(Linked {
         units,
         sizes,
-        bases,
         blocks,
         first_instance: uniform(glsl::FIRST_INSTANCE_BINDING),
         base_vertex: uniform(glsl::BASE_VERTEX_BINDING),
