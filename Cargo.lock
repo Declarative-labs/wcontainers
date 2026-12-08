@@ -5041,11 +5041,18 @@ dependencies = [
 name = "wcontainers-kernel-core"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
  "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-guest-executor",
+ "wcontainers-logical-core",
  "wcontainers-machine",
+ "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5669,6 +5676,17 @@ dependencies = [
  "wgpu",
  "windows",
 ]
+
+[[package]]
+name = "wcontainers-standard-library-assumptions"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
+name = "wcontainers-standard-library-assumptions-conformance"
+version = "0.1.0"
 
 [[package]]
 name = "wcontainers-system"
