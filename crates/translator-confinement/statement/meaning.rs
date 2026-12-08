@@ -107,6 +107,21 @@ pub open spec fn accesses(step: spec_fn(Machine, u32) -> Stepped, word: u32, rt:
     }
 }
 
+/// [`accesses`] from every machine whose access lies below 2^56: there the address names the bytes the chip reaches.
+/// The chip leaves an address's top byte out (TBI), so an address with a top byte reaches bytes other than it names.
+pub open spec fn accesses_untagged(step: spec_fn(Machine, u32) -> Stepped, word: u32, rt: int, address: spec_fn(Machine) -> int, bytes: nat) -> bool {
+    forall|m: Machine| m.x.len() == 31 && address(m) + bytes <= 0x100_0000_0000_0000 ==> {
+        let s = #[trigger] step(m, word);
+        &&& s.accesses == seq![(address(m), bytes)]
+        &&& !s.system_call
+        &&& s.after.unlisted == m.unlisted
+        &&& s.after.x.len() == 31
+        &&& s.after.sp == m.sp
+        &&& forall|r: int| 0 <= r < 31 && r != rt ==> s.after.x[r] == m.x[r]
+        &&& s.after.ended || s.after.pc == (m.pc + 4) as u64
+    }
+}
+
 /// [`accesses`] by a word that also writes its base register `rb` back (pre- and post-index).
 pub open spec fn accesses_writing_back(
     step: spec_fn(Machine, u32) -> Stepped,

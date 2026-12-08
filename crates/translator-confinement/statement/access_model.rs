@@ -178,7 +178,7 @@ pub proof fn lemma_window_first_fault(lo: int, hi: int, start: u64, length: nat,
 }
 
 /// `stored_bytes` holds `bytes` bytes of each register.
-proof fn lemma_stored_length(view: (Seq<u64>, u64, Seq<u128>, ExclusiveMonitor), registers: Seq<(u32, RegisterWidth)>, vector: bool, bytes: nat)
+pub proof fn lemma_stored_length(view: (Seq<u64>, u64, Seq<u128>, ExclusiveMonitor), registers: Seq<(u32, RegisterWidth)>, vector: bool, bytes: nat)
     ensures
         stored_bytes(view, registers, vector, bytes).len() == registers.len() * bytes,
     decreases registers.len(),

@@ -48,7 +48,7 @@ pub open spec fn floor_call(entry: u64) -> Seq<u32> {
 /// What the floor call's words do (Arm ARM): the store of x30 to the frame, the moves, `blr x30` (x30 the next
 /// word's address, then there).
 pub open spec fn floor_means(step: spec_fn(Machine, u32) -> Stepped) -> bool {
-    &&& accesses(step, STR_X30_FRAME, 31, |m: Machine| (m.x[28] + 88) % two_to_64(), 8)
+    &&& accesses_untagged(step, STR_X30_FRAME, 31, |m: Machine| (m.x[28] + 88) % two_to_64(), 8)
     &&& forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 ==> #[trigger] step(m, movz_x30(half, k)) == Stepped {
         after: Machine { x: m.x.update(30, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m },
         accesses: Seq::empty(),
@@ -181,9 +181,10 @@ pub open spec fn at_floor_call(m: Machine, entry: u64, k: int) -> bool {
     &&& k == 4 ==> m.x[30] == entry
 }
 
-/// The frame where its words can be addressed.
+/// The frame where its words can be addressed as they are: below 2^56, where an address's top byte, which the chip
+/// leaves out (TBI), is zero.
 pub open spec fn frame_in_reach(a: Allowed) -> bool {
-    0 <= a.frame && a.frame + FRAME_BYTES < 0x1_0000_0000_0000_0000int
+    0 <= a.frame && a.frame + FRAME_BYTES <= 0x100_0000_0000_0000int
 }
 
 /// The step of floor-call word `k` at `call` bytes into the piece is confined and keeps [`at_floor_call`].

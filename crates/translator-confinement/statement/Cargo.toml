@@ -18,6 +18,8 @@ path = "statement.rs"
 vstd.workspace = true
 # The instruction-proof model the binding takes words' meanings from (model.rs); the path is the proof tree's.
 wcontainers-processor-architecture-arm64 = { path = "../processor-architecture/implementation/arm64" }
+# The model's memory and its changes (`apply_all`), which the model's step relation writes memory with.
+wcontainers-processor-architecture = { path = "../processor-architecture" }
 
 [package.metadata.verus]
 verify = true

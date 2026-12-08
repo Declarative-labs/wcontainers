@@ -329,11 +329,13 @@ proof fn lemma_frame_store_steps(lacking: Seq<FixedBits>, decided: Decided, p: P
     assert(listed_step(lacking, decided, p, t.1, STR_X30_FRAME, t.0, t.2));
 }
 
-/// THE FLOOR CALL'S STORE UNDER [`arm_step`], from one machine: the 8 bytes at x28 + 88 touched, no register written,
-/// and the run ended (a fault) or going on at the next word.
+/// THE FLOOR CALL'S STORE UNDER [`arm_step`], from one machine whose x28 + 88 has no top byte: the 8 bytes at x28 + 88
+/// touched (the model's store is proven to write and read no other byte), no register written, no system call, the
+/// unlisted registers kept, and the run ended (a fault) or going on at the next word.
 proof fn lemma_arm_floor_store_at(lacking: Seq<FixedBits>, decided: Decided, m: Machine)
     requires
         m.x.len() == 31,
+        (m.x[28] + 88) % two_to_64() + 8 <= 0x100_0000_0000_0000,
         !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
         decided_choices(decided, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
     ensures
@@ -374,22 +376,28 @@ proof fn lemma_arm_floor_store_at(lacking: Seq<FixedBits>, decided: Decided, m: 
         assert(q.general_purpose_registers@ == p.general_purpose_registers@);
         lemma_next_pc(m.pc);
     }
-    let s = stepped_from(m, q, touched(p, w));
-    assert(s.after.x =~= m.x);
+    // The bytes it touches: the model's step stays in its footprint, the 8 bytes from x28 + 88, an address with no
+    // top byte.
+    lemma_access_stays_in(lacking, decided, p, w, a);
+    lemma_access_step(lacking, decided, p, w, a, t.1, t.0, t.2);
+    super::access_model::lemma_untagged(((m.x[28] + 88) % two_to_64()) as u64);
     assert(touched(p, w) == seq![((m.x[28] + 88) % two_to_64(), 8nat)]);
+    let s = stepped_from(m, q, model_touched(lacking, decided, p, w));
+    assert(s.after.x =~= m.x);
     assert(arm_step(lacking, decided)(m, w) == s);
 }
 
-/// THE FLOOR CALL'S STORE IS ARM'S MODEL'S (branch.rs `floor_means`'s first clause), on a chip that has STR (immediate,
-/// unsigned offset, 64 bits) and decides its open cases, whatever the memory.
+/// THE FLOOR CALL'S STORE IS ARM'S MODEL'S (branch.rs `floor_means`'s first clause, from every machine whose x28 + 88
+/// has no top byte), on a chip that has STR (immediate, unsigned offset, 64 bits) and decides its open cases, whatever
+/// the memory.
 pub proof fn lemma_arm_floor_store(lacking: Seq<FixedBits>, decided: Decided)
     requires
         !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
         decided_choices(decided, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
     ensures
-        accesses(arm_step(lacking, decided), STR_X30_FRAME, 31, |m: Machine| (m.x[28] + 88) % two_to_64(), 8),
+        accesses_untagged(arm_step(lacking, decided), STR_X30_FRAME, 31, |m: Machine| (m.x[28] + 88) % two_to_64(), 8),
 {
-    assert forall|m: Machine| m.x.len() == 31 implies {
+    assert forall|m: Machine| m.x.len() == 31 && (m.x[28] + 88) % two_to_64() + 8 <= 0x100_0000_0000_0000 implies {
         let s = #[trigger] arm_step(lacking, decided)(m, STR_X30_FRAME);
         &&& s.accesses == seq![((|m: Machine| (m.x[28] + 88) % two_to_64())(m), 8nat)]
         &&& !s.system_call
