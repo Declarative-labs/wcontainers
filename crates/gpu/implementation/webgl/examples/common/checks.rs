@@ -8959,7 +8959,14 @@ fn bc_loads(b: &mut host::Backend, format: Format, blocks: &[u8]) -> Option<Vec<
         }])
         .expect("create_binding_set");
     b.begin_pass(&kit::pass(&out_view, [0; 4], None));
-    b.draw(&kit::call(&k, &program, Some(&set), &vp, Topology::TriangleList, 3));
+    b.draw(&kit::call(
+        &k,
+        &program,
+        Some(&set),
+        &vp,
+        Topology::TriangleList,
+        3,
+    ));
     b.end_pass();
     let got = kit::read(b, &out, 0, 0, [8, 4, 1], 16, false)
         .as_chunks::<4>()

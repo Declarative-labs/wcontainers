@@ -748,7 +748,10 @@ mod tests {
             F::Src1Alpha,
             F::OneMinusSrc1Alpha,
         ];
-        let second: Vec<F> = all.into_iter().filter(|&f| super::second_source(f)).collect();
+        let second: Vec<F> = all
+            .into_iter()
+            .filter(|&f| super::second_source(f))
+            .collect();
         assert_eq!(
             second,
             [F::Src1, F::OneMinusSrc1, F::Src1Alpha, F::OneMinusSrc1Alpha]
