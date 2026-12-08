@@ -4081,16 +4081,30 @@ fn census_rows() -> Vec<(u32, u32, u8)> {
     table
 }
 
-/// The tables as read: 142 integer and branch rows of which 12 are branches, and 24 load and store rows, with STR
-/// (immediate, unsigned offset, 64 bits) among them (C6.2.360: 11 111 0 01 00 imm12 Rn Rt) and B among the branches
-/// (C6.2.26: 000101 imm26).
+/// The tables as read: 142 integer and branch rows of which 12 are branches, and 173 load and store rows. Among them,
+/// by Arm's encodings of the 64-bit forms: STR (immediate, unsigned offset; C6.2.360: 11 111 0 01 00 imm12 Rn Rt), and
+/// one of each other class: LDUR (11 111 0 00 01 0 imm9 00 Rn Rt), LDR (immediate) post-indexed (... 01) and pre-indexed
+/// (... 11), LDTR (... 10), LDR (register) (11 111 0 00 01 1 Rm option S 10 Rn Rt, option<1> set), LDP (signed offset;
+/// 10 101 0 010 1 imm7 Rt2 Rn Rt) and STP (pre-indexed; 10 101 0 011 0 ...); and B among the branches (C6.2.26: 000101
+/// imm26).
 #[test]
 fn census_rows_are_the_tables() {
     let table = census_rows();
-    assert_eq!(table.len(), 166);
+    assert_eq!(table.len(), 315);
     assert_eq!(table.iter().filter(|r| r.2 == 1).count(), 12);
-    assert_eq!(table.iter().filter(|r| r.2 == 2).count(), 24);
-    assert!(table.contains(&(0xffc0_0000, 0xf900_0000, 2)));
+    assert_eq!(table.iter().filter(|r| r.2 == 2).count(), 173);
+    for access in [
+        (0xffc0_0000, 0xf900_0000),
+        (0xffe0_0c00, 0xf840_0000),
+        (0xffe0_0c00, 0xf840_0400),
+        (0xffe0_0c00, 0xf840_0c00),
+        (0xffe0_0c00, 0xf840_0800),
+        (0xffe0_4c00, 0xf860_4800),
+        (0xffc0_0000, 0xa940_0000),
+        (0xffc0_0000, 0xa980_0000),
+    ] {
+        assert!(table.contains(&(access.0, access.1, 2)), "{access:x?}");
+    }
     assert!(table.contains(&(0xfc00_0000, 0x1400_0000, 1)));
 }
 
@@ -4165,5 +4179,5 @@ fn census_confined_with_no_hypothesis() {
     assert_eq!(branch_call, 424_112);
     assert_eq!(copied + branch_call, 433_363);
     assert_eq!(undescribed, 1);
-    assert_eq!(host, [2_225_692, 1_651_341, 1_115_295, 217_695]);
+    assert_eq!(host, [2_225_692, 1_651_341, 1_132_793, 200_197]);
 }

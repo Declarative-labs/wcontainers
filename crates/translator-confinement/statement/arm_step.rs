@@ -18,11 +18,13 @@
 //! WHAT IT COVERS: the integer encoding classes of Arm's index (add/subtract, logical, move wide, bitfield, extract,
 //! with carry, RMIF and SETF, conditional compare and select, data processing of one, two and three sources: every
 //! listed variant of the integer family but the PSTATE flag writes), and the branches B, BL, B.cond, CBZ, CBNZ, TBZ, TBNZ,
-//! BR, BLR and RET; and, in a table of their own, the loads and stores of the load/store register (unsigned immediate)
-//! class, with the bytes they touch read off the model's addressing ([`touched`]). A word the list does not give an
-//! instruction is left unstated (`arbitrary`): a theorem about a piece holding one proves nothing of it, as the model
-//! states no step for it. arm_complete.rs proves the integer rows COMPLETE: every word the model's integer decode gives
-//! an operation holds a row, but the words Arm leaves unallocated and the PSTATE flag writes, which it names.
+//! BR, BLR and RET; and, in a table of their own, the loads, stores and prefetches of the load/store register classes
+//! (unsigned immediate, unscaled immediate, immediate post- and pre-indexed, unprivileged, register offset but its
+//! extended forms) and the load/store pair classes, with the bytes they touch read off the model's addressing
+//! ([`touched`]). A word the list does not give an instruction is left unstated (`arbitrary`): a theorem about a piece
+//! holding one proves nothing of it, as the model states no step for it. arm_complete.rs proves the integer rows
+//! COMPLETE: every word the model's integer decode gives an operation holds a row, but the words Arm leaves unallocated
+//! and the PSTATE flag writes, which it names.
 //!
 //! WHAT IS PROVEN: every piece the translator emits for a copied word of those integer classes that does not write the
 //! frame's x28 (copy.rs [`copied`]: the word, then the exit to the next slot) is confined under this step, on every chip
