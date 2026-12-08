@@ -431,6 +431,22 @@ pub open spec fn placement_failure_is_applicable<MemoryView: VolatileBytes>(
     }
 }
 
+/// The share of the allocation that the memory shards have together.
+pub open spec fn memory_shards_allocation_share<MemoryView: VolatileBytes>(
+    shards: vstd::multiset::Multiset<(u64, MemoryShard<MemoryView>)>,
+    allocation: wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier,
+) -> real
+    decreases shards.len(),
+{
+    if shards.len() == 0 {
+        0real
+    } else {
+        let shard = shards.choose();
+        wcontainers_volatile_bytes::allocation_share(shard.1.backing, allocation)
+            + memory_shards_allocation_share(shards.remove(shard), allocation)
+    }
+}
+
 /// Whether a shard that starts at `start` contains an address.
 pub open spec fn contains_address<MemoryView: VolatileBytes>(
     start: u64,
