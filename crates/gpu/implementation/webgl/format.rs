@@ -582,6 +582,8 @@ mod tests {
             (F::Rgb32Float, all, s | f | c),
             (F::Rgb32Float, none, s | c),
             (F::R16Unorm, none, FormatUse::empty()),
+            (F::R16Snorm, none, FormatUse::empty()),
+            (F::R16Uint, none, s | r | c),
             (F::R16Unorm, with(|e| e.norm16 = true), s | f | r | b | c),
             (F::Rgba16Unorm, all, s | f | r | b | c),
             (F::R16Snorm, with(|e| e.norm16 = true), s | f | c),
