@@ -31,6 +31,10 @@ path = "reservation_run.rs"
 name = "unmapping"
 path = "unmapping_run.rs"
 
+[[test]]
+name = "resource_limit"
+path = "resource_limit_run.rs"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 wcontainers-wasmtime = { path = "../.." }
 wasmtime = { version = "50.0.1", default-features = false, features = ["anyhow", "cranelift", "runtime", "std", "gc", "gc-drc", "threads", "parallel-compilation"] }
@@ -46,6 +50,10 @@ wcontainers-volatile-bytes-pointer = { path = "../../../volatile-bytes/implement
 [dev-dependencies]
 wcontainers-wasmtime-conformance = { path = "../../conformance" }
 wcontainers-volatile-bytes-conformance = { path = "../../../volatile-bytes/conformance" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The process's resource limits, under which the kernel refuses a growth.
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
 
 # The bindings of an outside API: it denies unsafe code, so that each of its uses is marked.
 [lints.rust]
