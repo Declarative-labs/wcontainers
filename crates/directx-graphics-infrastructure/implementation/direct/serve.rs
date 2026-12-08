@@ -10597,24 +10597,222 @@ pub(crate) unsafe extern "system" fn export_dxgi_get_debug_interface1<
 
 #[cfg(test)]
 mod modules_tests {
-    use std::any::{Any, TypeId};
-    use std::sync::Arc;
+    use super::*;
+    use wcontainers_component_object_model::structures::HResult;
 
-    /// A module of a test's own type, told apart by its number.
-    struct Numbered(u32);
+    /// What every export of the first module served answers: a failure no glue makes of its own.
+    const FIRST: HResult = HResult(i32::MIN + 1);
+    /// What every export of a second module of the same type answers.
+    const SECOND: HResult = HResult(i32::MIN + 2);
+    /// How many zeroed elements stand behind a pointer the test passes: more than any one parameter reads.
+    const ROOM: usize = 4096;
 
-    /// `exports`: "A module of a type already served is not replaced": a second module of a type leaves the first the one
-    /// found.
+    /// `CreateDXGIFactory` of the first module's library: answers `FIRST`, touching nothing.
+    extern "system" fn first_create_dxgi_factory(_riid: *const u8, _factory: *mut Raw) -> i32 {
+        FIRST.0
+    }
+
+    /// `CreateDXGIFactory1` of the first module's library: answers `FIRST`, touching nothing.
+    extern "system" fn first_create_dxgi_factory1(_riid: *const u8, _factory: *mut Raw) -> i32 {
+        FIRST.0
+    }
+
+    /// `CreateDXGIFactory2` of the first module's library: answers `FIRST`, touching nothing.
+    extern "system" fn first_create_dxgi_factory2(
+        _flags: u32,
+        _riid: *const u8,
+        _factory: *mut Raw,
+    ) -> i32 {
+        FIRST.0
+    }
+
+    /// `DXGIDeclareAdapterRemovalSupport` of the first module's library: answers `FIRST`, touching nothing.
+    extern "system" fn first_dxgi_declare_adapter_removal_support() -> i32 {
+        FIRST.0
+    }
+
+    /// `DXGIDisableVBlankVirtualization` of the first module's library: answers `FIRST`, touching nothing.
+    extern "system" fn first_dxgi_disable_v_blank_virtualization() -> i32 {
+        FIRST.0
+    }
+
+    /// `DXGIGetDebugInterface1` of the first module's library: answers `FIRST`, touching nothing.
+    extern "system" fn first_dxgi_get_debug_interface1(
+        _flags: u32,
+        _riid: *const u8,
+        _debug: *mut Raw,
+    ) -> i32 {
+        FIRST.0
+    }
+
+    /// `CreateDXGIFactory` of the second module's library: answers `SECOND`, touching nothing.
+    extern "system" fn second_create_dxgi_factory(_riid: *const u8, _factory: *mut Raw) -> i32 {
+        SECOND.0
+    }
+
+    /// `CreateDXGIFactory1` of the second module's library: answers `SECOND`, touching nothing.
+    extern "system" fn second_create_dxgi_factory1(_riid: *const u8, _factory: *mut Raw) -> i32 {
+        SECOND.0
+    }
+
+    /// `CreateDXGIFactory2` of the second module's library: answers `SECOND`, touching nothing.
+    extern "system" fn second_create_dxgi_factory2(
+        _flags: u32,
+        _riid: *const u8,
+        _factory: *mut Raw,
+    ) -> i32 {
+        SECOND.0
+    }
+
+    /// `DXGIDeclareAdapterRemovalSupport` of the second module's library: answers `SECOND`, touching nothing.
+    extern "system" fn second_dxgi_declare_adapter_removal_support() -> i32 {
+        SECOND.0
+    }
+
+    /// `DXGIDisableVBlankVirtualization` of the second module's library: answers `SECOND`, touching nothing.
+    extern "system" fn second_dxgi_disable_v_blank_virtualization() -> i32 {
+        SECOND.0
+    }
+
+    /// `DXGIGetDebugInterface1` of the second module's library: answers `SECOND`, touching nothing.
+    extern "system" fn second_dxgi_get_debug_interface1(
+        _flags: u32,
+        _riid: *const u8,
+        _debug: *mut Raw,
+    ) -> i32 {
+        SECOND.0
+    }
+
+    /// `exports`: "A module of a type already served is not replaced": with a second module of the type served after
+    /// the first, every export of either library still reaches the first, which answers `FIRST`.
     #[test]
     fn a_module_of_a_type_already_served_is_not_replaced() {
-        for number in [1, 2] {
-            let offered: Arc<dyn Any + Send + Sync> = Arc::new(Numbered(number));
-            super::keep_first(TypeId::of::<Numbered>(), &offered);
+        #[expect(
+            unsafe_code,
+            reason = "the test's functions standing for the library's exports"
+        )]
+        // SAFETY: each entry is a function of ours of the parameters the metadata gives, which touches none of them.
+        let first = unsafe {
+            crate::SystemDirectXGraphicsInfrastructure::new(Library {
+                create_dxgi_factory: first_create_dxgi_factory,
+                create_dxgi_factory1: first_create_dxgi_factory1,
+                create_dxgi_factory2: first_create_dxgi_factory2,
+                dxgi_declare_adapter_removal_support: first_dxgi_declare_adapter_removal_support,
+                dxgi_disable_v_blank_virtualization: first_dxgi_disable_v_blank_virtualization,
+                dxgi_get_debug_interface1: first_dxgi_get_debug_interface1,
+            })
+        };
+        #[expect(
+            unsafe_code,
+            reason = "the test's functions standing for the library's exports"
+        )]
+        // SAFETY: each entry is a function of ours of the parameters the metadata gives, which touches none of them.
+        let second = unsafe {
+            crate::SystemDirectXGraphicsInfrastructure::new(Library {
+                create_dxgi_factory: second_create_dxgi_factory,
+                create_dxgi_factory1: second_create_dxgi_factory1,
+                create_dxgi_factory2: second_create_dxgi_factory2,
+                dxgi_declare_adapter_removal_support: second_dxgi_declare_adapter_removal_support,
+                dxgi_disable_v_blank_virtualization: second_dxgi_disable_v_blank_virtualization,
+                dxgi_get_debug_interface1: second_dxgi_get_debug_interface1,
+            })
+        };
+        let libraries = [exports(first), exports(second)];
+        let mut answers = Vec::new();
+        let mut wanted = Vec::new();
+        for library in libraries {
+            {
+                let place_0 = [<u8>::default(); ROOM];
+                let mut place_1: Raw = core::ptr::null_mut();
+                #[expect(
+                    unsafe_code,
+                    reason = "our own serving glue's exports: `CreateDXGIFactory`"
+                )]
+                // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
+                // that outlives the call.
+                let answer =
+                    unsafe { (library.create_dxgi_factory)(place_0.as_ptr(), &raw mut place_1) };
+                answers.push(("CreateDXGIFactory", answer));
+                wanted.push(("CreateDXGIFactory", FIRST.0));
+            }
+            {
+                let place_0 = [<u8>::default(); ROOM];
+                let mut place_1: Raw = core::ptr::null_mut();
+                #[expect(
+                    unsafe_code,
+                    reason = "our own serving glue's exports: `CreateDXGIFactory1`"
+                )]
+                // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
+                // that outlives the call.
+                let answer =
+                    unsafe { (library.create_dxgi_factory1)(place_0.as_ptr(), &raw mut place_1) };
+                answers.push(("CreateDXGIFactory1", answer));
+                wanted.push(("CreateDXGIFactory1", FIRST.0));
+            }
+            {
+                let place_1 = [<u8>::default(); ROOM];
+                let mut place_2: Raw = core::ptr::null_mut();
+                #[expect(
+                    unsafe_code,
+                    reason = "our own serving glue's exports: `CreateDXGIFactory2`"
+                )]
+                // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
+                // that outlives the call.
+                let answer = unsafe {
+                    (library.create_dxgi_factory2)(
+                        Default::default(),
+                        place_1.as_ptr(),
+                        &raw mut place_2,
+                    )
+                };
+                answers.push(("CreateDXGIFactory2", answer));
+                wanted.push(("CreateDXGIFactory2", FIRST.0));
+            }
+            {
+                #[expect(
+                    unsafe_code,
+                    reason = "our own serving glue's exports: `DXGIDeclareAdapterRemovalSupport`"
+                )]
+                // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
+                // that outlives the call.
+                let answer = unsafe { (library.dxgi_declare_adapter_removal_support)() };
+                answers.push(("DXGIDeclareAdapterRemovalSupport", answer));
+                wanted.push(("DXGIDeclareAdapterRemovalSupport", FIRST.0));
+            }
+            {
+                #[expect(
+                    unsafe_code,
+                    reason = "our own serving glue's exports: `DXGIDisableVBlankVirtualization`"
+                )]
+                // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
+                // that outlives the call.
+                let answer = unsafe { (library.dxgi_disable_v_blank_virtualization)() };
+                answers.push(("DXGIDisableVBlankVirtualization", answer));
+                wanted.push(("DXGIDisableVBlankVirtualization", FIRST.0));
+            }
+            {
+                let place_1 = [<u8>::default(); ROOM];
+                let mut place_2: Raw = core::ptr::null_mut();
+                #[expect(
+                    unsafe_code,
+                    reason = "our own serving glue's exports: `DXGIGetDebugInterface1`"
+                )]
+                // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
+                // that outlives the call.
+                let answer = unsafe {
+                    (library.dxgi_get_debug_interface1)(
+                        Default::default(),
+                        place_1.as_ptr(),
+                        &raw mut place_2,
+                    )
+                };
+                answers.push(("DXGIGetDebugInterface1", answer));
+                wanted.push(("DXGIGetDebugInterface1", FIRST.0));
+            }
         }
         assert_eq!(
-            super::module::<Numbered>().map(|kept| kept.0),
-            Some(1),
-            "the first module served is kept"
+            answers, wanted,
+            "every export reaches the first module served"
         );
     }
 }

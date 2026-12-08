@@ -25485,5 +25485,5 @@ impl directx_graphics_infrastructure_recorder::Recorded for Recorder {
 }
 
 #[cfg(test)]
-#[path = "copy_tests.rs"]
-mod copy_tests;
+#[path = "bytes_tests.rs"]
+mod bytes_tests;

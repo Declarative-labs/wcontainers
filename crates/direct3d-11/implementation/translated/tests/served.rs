@@ -257,6 +257,8 @@ fn mapped_bytes_read_and_write_only_inside_their_length() {
     assert_eq!(bytes.held(), vec![0, 0xd1, 0xd2, 3, 4, 0xc5, 0xd0, 0xd1], "as many as both hold, of the most asked");
     bytes.copy_from(0, &source, 3, 2);
     assert_eq!(bytes.held(), vec![0, 0xd1, 0xd2, 3, 4, 0xc5, 0xd0, 0xd1], "none from the source's end");
+    bytes.copy_from(3, &source, 0, 1);
+    assert_eq!(bytes.held(), vec![0, 0xd1, 0xd2, 0xd0, 4, 0xc5, 0xd0, 0xd1], "exactly the one byte asked, though both hold more");
     // A copy within one memory.
     let mut same = MappedBytes::new(counting(4));
     let alias = same.clone();

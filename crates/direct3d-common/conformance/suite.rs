@@ -885,5 +885,5 @@ macro_rules! tests {
 }
 
 #[cfg(test)]
-#[path = "copy_tests.rs"]
-mod copy_tests;
+#[path = "bytes_tests.rs"]
+mod bytes_tests;

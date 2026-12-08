@@ -1239,7 +1239,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     let folder = crate_folder.join("implementation").join("recorder");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
-        text.push_str(super::hostile::write_copy_tests(&folder, "RecordedBytes", "RecordedBytes(std::sync::Arc::new(std::sync::Mutex::new(bytes.to_vec())))")?);
+        text.push_str(super::hostile::write_bytes_tests(&folder, "RecordedBytes", "RecordedBytes(std::sync::Arc::new(std::sync::Mutex::new(bytes.to_vec())))")?);
     }
     std::fs::write(folder.join("recorder.rs"), &text).map_err(|error| error.to_string())?;
     let mut manifest = format!(

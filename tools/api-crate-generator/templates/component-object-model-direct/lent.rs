@@ -241,13 +241,11 @@ impl Shadow {
     pub fn clear(&mut self) {
         const ZEROS: [u8; 4096] = [0; 4096];
         let Some(block) = self.block.as_mut() else { return };
-        let mut at = 0_u64;
         let end = self.length as u64;
-        // Each run lies inside the length lent, which is no longer than the block's view.
-        while at < end {
+        // One run from every multiple of 4096 below the length lent, each inside it (no longer than the block's view).
+        for at in (0..end).step_by(ZEROS.len()) {
             let run = inside(end, at, ZEROS.len());
             block.view.write_at(at, &ZEROS[..run]);
-            at += run as u64;
         }
     }
 

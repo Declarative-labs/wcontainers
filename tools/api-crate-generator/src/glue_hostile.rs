@@ -2877,13 +2877,13 @@ impl Writer<'_, '_> {
 }
 
 /// Writes API `api`'s conformance crate, and has each of its implementations written in this set run it.
-/// Writes the test of `copy_from` of the bytes a crate lends (templates/copy_tests.rs) into `folder`: `bytes` names their
+/// Writes the tests of every method of the bytes a crate lends (templates/bytes_tests.rs) into `folder`: `bytes` names their
 /// type, `make` the expression that makes them from `bytes: &[u8]`. Returns the lines that make it a test module of the
 /// library.
-pub(super) fn write_copy_tests(folder: &Path, bytes: &str, make: &str) -> Result<&'static str, String> {
-    let text = include_str!("../templates/copy_tests.rs").replace("BYTES", bytes).replace("MAKE", make);
-    std::fs::write(folder.join("copy_tests.rs"), format!("//! {}\n//!\n{text}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
-    Ok("\n#[cfg(test)]\n#[path = \"copy_tests.rs\"]\nmod copy_tests;\n")
+pub(super) fn write_bytes_tests(folder: &Path, bytes: &str, make: &str) -> Result<&'static str, String> {
+    let text = include_str!("../templates/bytes_tests.rs").replace("BYTES", bytes).replace("MAKE", make);
+    std::fs::write(folder.join("bytes_tests.rs"), format!("//! {}\n//!\n{text}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
+    Ok("\n#[cfg(test)]\n#[path = \"bytes_tests.rs\"]\nmod bytes_tests;\n")
 }
 
 pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
@@ -2899,7 +2899,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     writer.current.set(api);
     let folder = crate_folder.join("conformance");
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let tests = write_copy_tests(&folder, "SuiteBytes", "SuiteBytes(std::sync::Mutex::new(bytes.to_vec()))")?;
+    let tests = write_bytes_tests(&folder, "SuiteBytes", "SuiteBytes(std::sync::Mutex::new(bytes.to_vec()))")?;
     std::fs::write(folder.join("suite.rs"), format!("{text}{tests}")).map_err(|error| error.to_string())?;
     let mut manifest = format!("[package]\nname = \"{}-conformance\"\ndescription = \"The conformance suite of {}'s traits.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"suite.rs\"\n\n[dependencies]\n", package(spec), spec.folder);
     for other in g.apis.iter() {

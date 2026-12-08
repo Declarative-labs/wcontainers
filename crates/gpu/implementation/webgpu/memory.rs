@@ -2259,13 +2259,20 @@ pub(crate) fn finish_read_into_impl(
     // land inside its one length (the write's requirement).
     let length = dst.len();
     finish_read_by(gpu, readback, &mut |at, bytes| {
-        let count = usize::try_from(length.saturating_sub(at))
-            .unwrap_or(usize::MAX)
-            .min(bytes.len());
-        if count > 0 {
-            dst.write_at(at, &bytes[..count]);
-        }
+        held_write(dst, length, at, bytes);
     });
+}
+
+/// Writes at `at` of `dst`, `length` long by its one answer, the start of `bytes` that lands inside, by one `write_at`
+/// asking only for those bytes (its requirement), and returns how many.
+fn held_write(dst: &mut impl VolatileBytesMut, length: u64, at: u64, bytes: &[u8]) -> usize {
+    let count = usize::try_from(length.saturating_sub(at))
+        .unwrap_or(usize::MAX)
+        .min(bytes.len());
+    if count > 0 {
+        dst.write_at(at, &bytes[..count]);
+    }
+    count
 }
 
 /// As the interface leaves open, bytes of the read back past the end of `dst` are dropped.
@@ -2317,6 +2324,105 @@ fn finish_read_by(gpu: &mut WebGpu, readback: Readback, write: &mut dyn FnMut(u6
     }
     buffer.unmap();
     buffer.destroy();
+}
+
+/// `held_read` and `held_write`, which need no GPU: over bytes that hold the owner's requirement strictly (a request that
+/// reaches past their end fails the test), each asks for exactly the bytes inside and moves them.
+#[cfg(test)]
+mod held_tests {
+    use super::{held_read, held_write};
+    use std::cell::RefCell;
+    use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+
+    /// Bytes that fail any request past their end and keep every request made, as (offset, length).
+    struct Strict {
+        bytes: RefCell<Vec<u8>>,
+        asked: RefCell<Vec<(u64, usize)>>,
+    }
+
+    impl Strict {
+        fn holding(bytes: &[u8]) -> Strict {
+            Strict { bytes: RefCell::new(bytes.to_vec()), asked: RefCell::new(Vec::new()) }
+        }
+
+        /// The place of a request's first byte, failing the test where any byte lies past the end.
+        fn place(&self, offset: u64, length: usize) -> usize {
+            self.asked.borrow_mut().push((offset, length));
+            let held = self.bytes.borrow().len();
+            let start = usize::try_from(offset).unwrap_or(usize::MAX);
+            assert!(start.checked_add(length).is_some_and(|end| end <= held), "a request of {length} at {offset} past {held}");
+            start
+        }
+    }
+
+    impl VolatileBytes for Strict {
+        fn len(&self) -> u64 {
+            self.bytes.borrow().len() as u64
+        }
+
+        fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+            let mut bytes = [0; LENGTH];
+            self.read_at(offset, &mut bytes);
+            bytes
+        }
+
+        fn read_at(&self, offset: u64, into: &mut [u8]) {
+            let start = self.place(offset, into.len());
+            into.copy_from_slice(&self.bytes.borrow()[start..start + into.len()]);
+        }
+    }
+
+    impl VolatileBytesMut for Strict {
+        fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+            self.write_at(offset, &bytes);
+        }
+
+        fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+            let start = self.place(offset, bytes.len());
+            self.bytes.borrow_mut()[start..start + bytes.len()].copy_from_slice(bytes);
+        }
+
+        fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+            let mut moved = vec![0; length];
+            source.read_at(source_offset, &mut moved);
+            self.write_at(offset, &moved);
+        }
+    }
+
+    /// Reads of 10 numbered bytes into 4: from 2, all 4 (bytes 2 to 5); from 8, the last 2 (the rest of the buffer
+    /// as it was); from 10 and past, none and no request.
+    #[test]
+    fn a_held_read_asks_for_and_takes_only_the_bytes_from_its_place_that_lie_inside() {
+        let data = Strict::holding(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        for (from, count, into_after, asked) in [
+            (2, 4, [2, 3, 4, 5], vec![(2, 4)]),
+            (8, 2, [8, 9, 0xee, 0xee], vec![(8, 2)]),
+            (10, 0, [0xee; 4], vec![]),
+            (u64::MAX, 0, [0xee; 4], vec![]),
+        ] {
+            data.asked.borrow_mut().clear();
+            let mut into = [0xee; 4];
+            assert_eq!(held_read(&data, 10, from, &mut into), count, "from {from}");
+            assert_eq!(into, into_after, "from {from}");
+            assert_eq!(*data.asked.borrow(), asked, "from {from}");
+        }
+    }
+
+    /// Writes of 4 bytes onto 10 of 0xee: at 2, all 4; at 8, the first 2; at 10 and past, none and no request.
+    #[test]
+    fn a_held_write_asks_for_and_writes_only_the_bytes_that_land_inside() {
+        for (at, count, after, asked) in [
+            (2, 4, vec![0xee, 0xee, 1, 2, 3, 4, 0xee, 0xee, 0xee, 0xee], vec![(2, 4)]),
+            (8, 2, vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2], vec![(8, 2)]),
+            (10, 0, vec![0xee; 10], vec![]),
+            (u64::MAX, 0, vec![0xee; 10], vec![]),
+        ] {
+            let mut dst = Strict::holding(&[0xee; 10]);
+            assert_eq!(held_write(&mut dst, 10, at, &[1, 2, 3, 4]), count, "at {at}");
+            assert_eq!(*dst.bytes.borrow(), after, "at {at}");
+            assert_eq!(*dst.asked.borrow(), asked, "at {at}");
+        }
+    }
 }
 
 #[cfg(all(test, windows))]

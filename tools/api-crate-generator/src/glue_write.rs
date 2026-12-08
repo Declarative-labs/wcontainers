@@ -1742,6 +1742,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let mut serving_tests = String::new();
     let mut export_fields = Vec::new();
     let mut system_entries = Vec::new();
+    // Per export, per parameter: whether C may pass null for none (the test of `exports` passes null there).
+    let mut absent: Vec<Vec<bool>> = Vec::new();
     for function in &functions {
         match writer.glue_of(function, &function.name) {
             Ok(glued) => {
@@ -1749,6 +1751,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
                 let entry = format!("export_{name}");
                 serve.push_str(&writer.serving_entry(&entry, function, &glued, None, &top, &function.name));
                 system_entries.push((function.name.clone(), name.clone(), writer.c_signature(&glued, function)));
+                absent.push(glued.parts.iter().map(|(_, part)| may_be_absent(part)).collect::<Vec<bool>>());
                 export_fields.push((name, writer.fn_type(&glued, function, false), entry, glued));
                 writer.outcomes.borrow_mut().entry(function.name.clone()).or_default().serving.insert("glued: the export calls the implementation".to_string());
                 writer.glued.borrow_mut().push(function.name.clone());
@@ -1777,14 +1780,6 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(exports_fn, "/// one the exports reach; the caller drops one not kept after the lock is given back.");
         let _ = writeln!(exports_fn, "fn keep_first(module_type: core::any::TypeId, offered: &Arc<dyn Any + Send + Sync>) {{");
         let _ = writeln!(exports_fn, "    MODULES.lock().unwrap_or_else(PoisonError::into_inner).entry(module_type).or_insert_with(|| Arc::clone(offered));\n}}\n");
-        let _ = writeln!(serving_tests, "#[cfg(test)]\nmod modules_tests {{");
-        let _ = writeln!(serving_tests, "    use std::any::{{Any, TypeId}};\n    use std::sync::Arc;\n");
-        let _ = writeln!(serving_tests, "    /// A module of a test's own type, told apart by its number.\n    struct Numbered(u32);\n");
-        let _ = writeln!(serving_tests, "    /// `exports`: \"A module of a type already served is not replaced\": a second module of a type leaves the first the one");
-        let _ = writeln!(serving_tests, "    /// found.");
-        let _ = writeln!(serving_tests, "    #[test]\n    fn a_module_of_a_type_already_served_is_not_replaced() {{");
-        let _ = writeln!(serving_tests, "        for number in [1, 2] {{\n            let offered: Arc<dyn Any + Send + Sync> = Arc::new(Numbered(number));\n            super::keep_first(TypeId::of::<Numbered>(), &offered);\n        }}");
-        let _ = writeln!(serving_tests, "        assert_eq!(super::module::<Numbered>().map(|kept| kept.0), Some(1), \"the first module served is kept\");\n    }}\n}}\n");
         let _ = writeln!(exports_fn, "/// Serves `module` as the library: the exports C calls, which call it. A module of a type already served");
         let _ = writeln!(exports_fn, "/// is not replaced.");
         let mut wheres = Vec::new();
@@ -1817,6 +1812,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             let _ = writeln!(exports_fn, "    #[expect(unsafe_code, reason = \"our own serving glue's exports, which take what the metadata gives\")]");
             let _ = writeln!(exports_fn, "    // SAFETY: each entry of `library` is this crate's serving export of that name, written from the same metadata.");
             let _ = writeln!(exports_fn, "    unsafe {{ crate::System{top_name}::new(library) }}\n}}\n");
+            serving_tests.push_str(&modules_test(top_name, &system_entries, &absent));
             if let Some(dll) = spec.library {
                 exports_fn.push_str(&system_library(top_name, dll, &system_entries));
             }
@@ -2249,6 +2245,84 @@ const NOT_LINKED: &[(&str, &str)] = &[("dxgi.dll", "DXGIDisableVBlankVirtualizat
 /// An export of a system library as `system_library` takes it: its name, its Rust name, and its parameters (name, type)
 /// with its return type.
 type LibraryEntry = (String, String, (Vec<(String, String)>, String));
+
+/// Whether C may pass null for `part`, an input left out.
+fn may_be_absent(part: &Part) -> bool {
+    match part {
+        Part::StructIn { optional, .. }
+        | Part::ObjectIn { optional, .. }
+        | Part::ValuesIn { optional, .. }
+        | Part::ObjectsIn { optional, .. }
+        | Part::UnknownIn { optional }
+        | Part::FixedIn { optional, .. }
+        | Part::TextIn { optional, .. }
+        | Part::BytesOut { optional, .. }
+        | Part::Descriptor { optional, .. } => *optional,
+        _ => false,
+    }
+}
+
+/// The test of `exports`' promise, "A module of a type already served is not replaced", made through `exports` itself:
+/// two modules of one type (the calling glue over two libraries of stand-ins, which answer two failures no glue makes of
+/// its own), the second served after the first, and every export that answers an HRESULT called with the metadata's
+/// parameters (null for an interface and for an input C may leave out, zeroed memory of ours for any other pointer, zero
+/// for a value): each answer is the first module's.
+fn modules_test(top_name: &str, entries: &[LibraryEntry], absent: &[Vec<bool>]) -> String {
+    let mut text = String::new();
+    let _ = writeln!(text, "#[cfg(test)]\nmod modules_tests {{\n    use super::*;\n    use wcontainers_component_object_model::structures::HResult;\n");
+    let _ = writeln!(text, "    /// What every export of the first module served answers: a failure no glue makes of its own.\n    const FIRST: HResult = HResult(i32::MIN + 1);");
+    let _ = writeln!(text, "    /// What every export of a second module of the same type answers.\n    const SECOND: HResult = HResult(i32::MIN + 2);");
+    let _ = writeln!(text, "    /// How many zeroed elements stand behind a pointer the test passes: more than any one parameter reads.\n    const ROOM: usize = 4096;\n");
+    for (which, answer) in [("first", "FIRST"), ("second", "SECOND")] {
+        for (c_name, field, (parameters, returned)) in entries {
+            let list: Vec<String> = parameters.iter().map(|(name, c)| format!("_{name}: {c}")).collect();
+            let (returns, body) = if returned == "()" { (String::new(), String::new()) } else { (format!(" -> {returned}"), format!(" {answer}.0 ")) };
+            let _ = writeln!(text, "    /// `{c_name}` of the {which} module's library: answers `{answer}`, touching nothing.\n    extern \"system\" fn {which}_{field}({}){returns} {{{body}}}\n", list.join(", "));
+        }
+    }
+    let _ = writeln!(text, "    /// `exports`: \"A module of a type already served is not replaced\": with a second module of the type served after");
+    let _ = writeln!(text, "    /// the first, every export of either library still reaches the first, which answers `FIRST`.");
+    let _ = writeln!(text, "    #[test]\n    fn a_module_of_a_type_already_served_is_not_replaced() {{");
+    for which in ["first", "second"] {
+        let fields: Vec<String> = entries.iter().map(|(_, field, _)| format!("{field}: {which}_{field}")).collect();
+        let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"the test's functions standing for the library's exports\")]");
+        let _ = writeln!(text, "        // SAFETY: each entry is a function of ours of the parameters the metadata gives, which touches none of them.");
+        let _ = writeln!(text, "        let {which} = unsafe {{ crate::System{top_name}::new(Library {{ {} }}) }};", fields.join(", "));
+    }
+    let _ = writeln!(text, "        let libraries = [exports(first), exports(second)];");
+    let _ = writeln!(text, "        let mut answers = Vec::new();\n        let mut wanted = Vec::new();\n        for library in libraries {{");
+    for ((c_name, field, (parameters, returned)), absent) in entries.iter().zip(absent) {
+        if returned == "()" {
+            continue;
+        }
+        let _ = writeln!(text, "            {{");
+        let mut arguments = Vec::new();
+        for (at, (_, c)) in parameters.iter().enumerate() {
+            let c = c.trim();
+            if c == "Raw" || (c.starts_with("*const ") && absent.get(at).copied().unwrap_or(false)) {
+                arguments.push(if c == "Raw" { "core::ptr::null_mut()" } else { "core::ptr::null()" }.to_string());
+            } else if c == "*mut Raw" || c == "*const Raw" {
+                let _ = writeln!(text, "                let mut place_{at}: Raw = core::ptr::null_mut();");
+                arguments.push(format!("&raw mut place_{at}"));
+            } else if let Some(element) = c.strip_prefix("*mut ") {
+                let _ = writeln!(text, "                let mut place_{at} = [<{element}>::default(); ROOM];");
+                arguments.push(format!("place_{at}.as_mut_ptr()"));
+            } else if let Some(element) = c.strip_prefix("*const ") {
+                let _ = writeln!(text, "                let place_{at} = [<{element}>::default(); ROOM];");
+                arguments.push(format!("place_{at}.as_ptr()"));
+            } else {
+                arguments.push("Default::default()".to_string());
+            }
+        }
+        let _ = writeln!(text, "                #[expect(unsafe_code, reason = \"our own serving glue's exports: `{c_name}`\")]");
+        let _ = writeln!(text, "                // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours");
+        let _ = writeln!(text, "                // that outlives the call.");
+        let _ = writeln!(text, "                let answer = unsafe {{ (library.{field})({}) }};", arguments.join(", "));
+        let _ = writeln!(text, "                answers.push((\"{c_name}\", answer));\n                wanted.push((\"{c_name}\", FIRST.0));\n            }}");
+    }
+    let _ = writeln!(text, "        }}\n        assert_eq!(answers, wanted, \"every export reaches the first module served\");\n    }}\n}}\n");
+    text
+}
 
 fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String {
     let mut text = String::new();
