@@ -1402,6 +1402,12 @@ mod held {
         assert_eq!(names.len(), crate::right::IMAGE_FORMATS.len(), "a GLSL name listed twice");
     }
 
+    /// The textures' levels, worked by hand from 8x8: each half the one before, down to 1x1.
+    #[test]
+    fn the_levels_halve_down_to_one() {
+        assert_eq!(crate::right::levels(), [[8, 8, 1], [4, 4, 1], [2, 2, 1], [1, 1, 1]]);
+    }
+
     /// METHODS, which `every_method_is_called` and the fuzzing hold reached, is every method of the trait, each once.
     #[test]
     fn the_suites_methods_are_the_traits() {

@@ -88,7 +88,7 @@ const COLOUR: [f32; 4] = [0.125, 0.25, 0.375, 0.5];
 const FIRST_LEVEL: [u32; 3] = [8, 8, 1];
 
 /// The textures' levels: the first, then each half the one before on every side (at least 1), down to 1x1.
-fn levels() -> Vec<[u32; 3]> {
+pub(crate) fn levels() -> Vec<[u32; 3]> {
     let mut levels = vec![FIRST_LEVEL];
     while let Some(last) = levels.last().copied().filter(|last| *last != [1, 1, 1]) {
         levels.push(last.map(|side| (side / 2).max(1)));
@@ -968,7 +968,7 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     }
     // The limit itself: a program declaring one image more than IMAGES_A_PROGRAM is refused.
     let over = CString::new(images_source(&IMAGE_FORMATS[..=IMAGES_A_PROGRAM])).expect("no zero byte");
-    assert!(compiler.glsl_to_nir([None, None, Some(over.as_c_str()), None, None, None]).is_err(), "a program of {} images compiled", IMAGES_A_PROGRAM + 1);
+    assert!(compiler.glsl_to_nir([None, None, Some(over.as_c_str()), None, None, None]).is_err(), "a program of one image more than {IMAGES_A_PROGRAM} compiled");
     let mut expected: Vec<u32> = IMAGE_FORMATS.iter().map(|(_, _, format)| *format).collect();
     expected.sort_unstable();
     formats.sort_unstable();
