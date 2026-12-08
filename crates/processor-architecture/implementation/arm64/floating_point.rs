@@ -31,7 +31,7 @@ pub mod arithmetic;
 pub(crate) mod documented_bits;
 pub mod lanes;
 pub mod moves;
-
+pub mod quotient;
 pub mod rounded;
 pub mod scalable_elements;
 pub mod sum;

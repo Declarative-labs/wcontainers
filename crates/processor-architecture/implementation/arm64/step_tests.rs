@@ -122,7 +122,8 @@ fn every_stated_family_against_every_unstated_control() {
         let fixed = instruction.to_fixed_bits();
         assert_eq!((fixed.mask, fixed.value), row.fixed, "{}", row.name);
         let reads_controls = is_floating_point_operation(row);
-        let (mut stated_floating_point, mut stated_other, mut stated_refused) = (false, false, false);
+        let (mut stated_floating_point, mut stated_other, mut stated_refused) =
+            (false, false, false);
         assert!(!row.words.is_empty(), "{}", row.name);
         for (start, word) in [ZERO_PROCESSOR, patterned()]
             .into_iter()
@@ -153,8 +154,13 @@ fn every_stated_family_against_every_unstated_control() {
                 }
                 Some(Ok(_)) => {
                     for bit in (0..u64::BITS).map(|shift| 1_u64 << shift) {
-                        let (other_outcome, mut other_after) = stepped(instruction, &start, word, bit);
-                        assert_eq!(other_after.floating_point_control, bit, "{} fpcr {bit:#x}", row.name);
+                        let (other_outcome, mut other_after) =
+                            stepped(instruction, &start, word, bit);
+                        assert_eq!(
+                            other_after.floating_point_control, bit,
+                            "{} fpcr {bit:#x}",
+                            row.name
+                        );
                         other_after.floating_point_control = 0;
                         assert_eq!(other_outcome, outcome, "{} fpcr {bit:#x}", row.name);
                         assert_eq!(other_after, after, "{} fpcr {bit:#x}", row.name);
@@ -168,7 +174,10 @@ fn every_stated_family_against_every_unstated_control() {
         refused += usize::from(stated_refused && !stated_floating_point && !stated_other);
         not_stated += usize::from(!stated_floating_point && !stated_other && !stated_refused);
     }
-    // 75 scalar floating-point operations, 386 other instructions with a stated step, 11 the relation only refuses on
+    // 78 scalar floating-point operations, 386 other instructions with a stated step, 11 the relation only refuses on
     // these words, and the rest of the 4,429 stated elsewhere (loads and stores) or not at all.
-    assert_eq!((floating_point, other, refused, not_stated), (75, 386, 11, 3957));
+    assert_eq!(
+        (floating_point, other, refused, not_stated),
+        (78, 386, 11, 3954)
+    );
 }
