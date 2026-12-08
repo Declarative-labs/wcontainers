@@ -6394,3 +6394,77 @@ fn binding_entries_name_every_stage_that_reads_them() {
         }
     }
 }
+
+/// A texture of `width` by `height` for the size rules below.
+fn sized(r: &mut Recorder, width: u32, height: u32, samples: u32) -> Id {
+    r.create_texture(&TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Rgba8Unorm,
+        width,
+        height,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples,
+        usage: TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    })
+    .unwrap()
+}
+
+/// A pass's attachments are of one size: a second target as wide but not as high, or as high but not
+/// as wide, as the first is refused; one of the same size is taken.
+#[test]
+fn a_passs_attachments_agree_in_each_dimension() {
+    for (width, height, refused) in [(4, 2, false), (3, 2, true), (4, 1, true)] {
+        let mut r = full();
+        let first = sized(&mut r, 4, 2, 1);
+        let second = sized(&mut r, width, height, 1);
+        let views = [first, second].map(|t| view(&mut r, &t, Format::Rgba8Unorm));
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        for (i, v) in views.iter().enumerate() {
+            pass.colors[i] = Some(ColorAttachment {
+                view: v,
+                depth_slice: 0,
+                resolve: None,
+                load: LoadOp::Load,
+                store: StoreOp::Store,
+            });
+        }
+        r.begin_pass(&pass);
+        let want: &[&str] = if refused {
+            &["attachments of different sizes"]
+        } else {
+            &[]
+        };
+        assert_eq!(r.violations, want, "{width} by {height}");
+    }
+}
+
+/// A copy between multisampled textures takes whole subresources: an extent as wide but not as high,
+/// or as high but not as wide, as both textures is refused; the whole is taken.
+#[test]
+fn multisampled_copies_take_the_whole_of_each_dimension() {
+    const REFUSED: &str =
+        "a multisampled copy that is not of whole subresources of one sample count";
+    for (width, height, refused) in [(4, 2, false), (3, 2, true), (4, 1, true)] {
+        let mut r = full();
+        let (a, b) = (sized(&mut r, 4, 2, 4), sized(&mut r, 4, 2, 4));
+        r.copy_texture(
+            &region(&a),
+            &region(&b),
+            Extent {
+                width,
+                height,
+                depth_or_layers: 1,
+            },
+        );
+        let want: &[&str] = if refused { &[REFUSED] } else { &[] };
+        assert_eq!(r.violations, want, "{width} by {height}");
+    }
+}
