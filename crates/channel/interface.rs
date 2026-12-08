@@ -447,4 +447,9 @@ pub open spec fn delivers(
     &&& skips_nothing(guarantee, deliveries)
 }
 
+#[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
+pub broadcast group group_channel_default {
+    Channel::lemma_always_true,
+}
+
 } // verus!

@@ -14,6 +14,11 @@ use wcontainers_address_space::AddressSpace as _;
 use wcontainers_capability_table::CapabilityTable as _;
 use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
+#[allow(
+    unused_imports,
+    reason = "only specifications use them, which a build without Verus drops"
+)]
+use wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier;
 
 verus! {
 
@@ -35,6 +40,10 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
                 final(self).allocation_log_at_last_stop(core_index) == old(
                     self,
                 ).allocation_log_at_last_stop(core_index),
+            forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                final(self).allocation_share_at_last_stop(allocation) == old(
+                    self,
+                ).allocation_share_at_last_stop(allocation),
             created matches Ok(task) ==> holds_no_memory(task.memory_capabilities),
             created matches Ok(task) ==> task.memory_capabilities.machine() == old(self).machine(),
     ;
@@ -61,6 +70,12 @@ pub trait TaskLifecycle<Machine: wcontainers_machine::Machine<Self::MemoryCapabi
             old(core).allocation_log_sequence() == old(self).allocation_log_at_last_stop(
                 old(core).index(),
             ),
+            forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                old(self).allocation_share_at_last_stop(allocation)
+                    == address_spaces_allocation_share::<Machine::Memory, _, _>(
+                    old(self).address_spaces(),
+                    allocation,
+                ),
             address_spaces_are_well_formed::<Machine::Memory, _>(
                 old(self).address_spaces(),
                 old(core).machine(),
@@ -76,6 +91,12 @@ pub trait TaskLifecycle<Machine: wcontainers_machine::Machine<Self::MemoryCapabi
                     ==> #[trigger] final(self).allocation_log_at_last_stop(core_index) == old(
                     self,
                 ).allocation_log_at_last_stop(core_index),
+            forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                final(self).allocation_share_at_last_stop(allocation)
+                    == address_spaces_allocation_share::<Machine::Memory, _, _>(
+                    final(self).address_spaces(),
+                    allocation,
+                ),
             changes_only_as_operations_may::<Machine::Memory, _>(
                 old(self).address_spaces(),
                 old(self).destroyed_capabilities(),
@@ -144,6 +165,9 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
         core_index: wcontainers_address_space::CoreIndex,
     ) -> Seq<wcontainers_memory::allocation_log::MemoryAllocationChange>;
 
+    /// The share of the allocation that the address spaces had when the hook last finished on any core.
+    spec fn allocation_share_at_last_stop(&self, allocation: MemoryAllocationIdentifier) -> real;
+
     /// Constructs a new untouched address space.
     fn create_address_space(&mut self) -> (created: Result<
         wcontainers_logical_core::AddressSpaceCapability<Machine::Memory, Self::MemoryCapabilities>,
@@ -156,6 +180,10 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
                 final(self).allocation_log_at_last_stop(core_index) == old(
                     self,
                 ).allocation_log_at_last_stop(core_index),
+            forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                final(self).allocation_share_at_last_stop(allocation) == old(
+                    self,
+                ).allocation_share_at_last_stop(allocation),
             match created {
                 Ok(capability) => {
                     let address_space = final(self).address_spaces().index(capability);
@@ -198,6 +226,10 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
                 final(self).allocation_log_at_last_stop(core_index) == old(
                     self,
                 ).allocation_log_at_last_stop(core_index),
+            forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                final(self).allocation_share_at_last_stop(allocation) == old(
+                    self,
+                ).allocation_share_at_last_stop(allocation),
             match address_spaces {
                 Ok(address_spaces) => {
                     &&& forall|index: int|
@@ -273,6 +305,10 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
                 final(self).allocation_log_at_last_stop(core_index) == old(
                     self,
                 ).allocation_log_at_last_stop(core_index),
+            forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                final(self).allocation_share_at_last_stop(allocation) == old(
+                    self,
+                ).allocation_share_at_last_stop(allocation),
     ;
 }
 
