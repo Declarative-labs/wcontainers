@@ -348,9 +348,10 @@ fn list_accesses(decoded: Decoded, first: u32) -> [(u32, u32); MAXIMUM_BYTES] {
                 place += 1;
             }
         }
+        // A replicating load fills each register whole: its lane is read by nothing.
         Form::Replicate => {
             for structure_element in 0..decoded.structure_elements {
-                accesses[place] = ((first + structure_element) % registers, 0);
+                accesses[place].0 = (first + structure_element) % registers;
                 place += 1;
             }
         }
