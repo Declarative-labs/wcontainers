@@ -2526,6 +2526,77 @@ pub fn signed_normalised_levels_drawn_read_back_at_their_level() {
     }
 }
 
+/// A resolve into a level of a texture kept on the host replaces the level there too: an
+/// `rgba16float` texture written with a signalling NaN in every component, then a four-sample pass
+/// cleared to (1, -2, 0.5, 0.25) resolved into it, reads back those halves (0x3c00, 0xc000,
+/// 0x3800, 0x3400) at every texel, as a resolve writes every texel of its level.
+pub fn a_resolve_into_a_level_kept_on_the_host_replaces_it() {
+    use crate::kit;
+    let f = Format::Rgba16Float;
+    let mut b = host::make();
+    if !b.caps().formats.uses[f as usize].contains(FormatUse::RENDER | FormatUse::RESOLVE)
+        || b.caps().formats.samples[f as usize] & 4 == 0
+    {
+        return not_run_because(format!("{f:?} is not resolved from four samples here"));
+    }
+    let resolved = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        f,
+        [4, 4, 1],
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        false,
+    );
+    let samples = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: f,
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 4,
+            usage: TextureUsage::RENDER,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    b.write_texture(
+        &TextureRegion {
+            texture: &resolved,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+        },
+        &0x7c01u16.to_le_bytes().repeat(64),
+        32,
+        4,
+        WriteMode::Ordered,
+    );
+    let into = kit::target(&mut b, &resolved, f, 0, 0);
+    let drawn = kit::target(&mut b, &samples, f, 0, 0);
+    let mut pass = kit::pass(&drawn, [1f32, -2.0, 0.5, 0.25].map(f32::to_bits), None);
+    if let Some(c) = &mut pass.colors[0] {
+        c.resolve = Some(&into);
+    }
+    b.begin_pass(&pass);
+    b.end_pass();
+    let got = kit::read(&mut b, &resolved, 0, 0, [4, 4, 1], 8, false);
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+    let texel: Vec<u8> = [0x3c00u16, 0xc000, 0x3800, 0x3400]
+        .iter()
+        .flat_map(|h| h.to_le_bytes())
+        .collect();
+    assert_eq!(got, texel.repeat(16));
+}
+
 /// The marks a signed normalised texture keeps per level, each case on its own device with a 4 by
 /// 4 `rgba8snorm` texture: a level holds a minimum (-128) once written with one until a write of
 /// the whole level or of the texels holding it replaces it, and is drawn once a pass changed it

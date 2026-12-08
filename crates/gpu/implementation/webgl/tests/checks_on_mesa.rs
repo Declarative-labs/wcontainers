@@ -442,6 +442,11 @@ fn blend_blocks_webgl_cannot_draw_are_refused() {
 }
 
 #[test]
+fn a_resolve_into_a_level_kept_on_the_host_replaces_it() {
+    reached(checks::a_resolve_into_a_level_kept_on_the_host_replaces_it);
+}
+
+#[test]
 fn interpolated_bc4_and_bc5_values() {
     reached(checks::interpolated_bc4_and_bc5_values);
 }
