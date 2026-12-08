@@ -158,6 +158,7 @@ other = 'It does not start with a verb: a noun phrase, or a sentence with its ow
 "Blocks across and down one level, and its slices (1 but for 3D)." = { answer = "third_person_verb", confidence = 0.7630930104057597, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Boots the program and serves it until it asks for its first order." = { answer = "third_person_verb", confidence = 0.8328300304505537, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Boots the program and serves it until it asks for its first run." = { answer = "third_person_verb", confidence = 0.7998899641030323, model = "perplexity/pplx-decider-v1.2-20261016" }
+"Borrows the address space that the capability refers to, if there is one." = { answer = "third_person_verb", confidence = 0.8625314132716541, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Breaks the block holding `va` into pages over the same frames with the same attributes." = { answer = "third_person_verb", confidence = 0.8299763424680003, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Breaks the block holding `va`, if one does, into pages as `protect` does." = { answer = "third_person_verb", confidence = 0.9449043272106108, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Brings the noted resources up to date, then stamps the ones the command writes." = { answer = "third_person_verb", confidence = 0.8405948958056001, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -568,6 +569,7 @@ other = 'It does not start with a verb: a noun phrase, or a sentence with its ow
 "Connects from a socket the host binds to the peer, giving the connection whatever came of it." = { answer = "third_person_verb", confidence = 0.8684401616787761, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Connects to a full listener and answers the SYN with a destination unreachable error, checking the queued entry." = { answer = "third_person_verb", confidence = 0.8510685499515589, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Connects with fast open, sends the message, and checks that the listener's connection receives it whole." = { answer = "third_person_verb", confidence = 0.917472521037023, model = "perplexity/pplx-decider-v1.2-20261016" }
+"Constructs a new untouched address space." = { answer = "third_person_verb", confidence = 0.8736383184956708, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Consumes the machine instance to return all of its parts as individually owned instances." = { answer = "third_person_verb", confidence = 0.9731330572057444, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Contexts of processes that are gone or have started another program go (`exit_aio`)." = { answer = "other", confidence = 0.9059005962481012, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Contexts, requests on files and pipes, their events, and the checks on each call." = { answer = "other", confidence = 0.945461245866198, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -640,6 +642,7 @@ other = 'It does not start with a verb: a noun phrase, or a sentence with its ow
 "Destroys as much pooled storage as a destroyed buffer's renames made." = { answer = "third_person_verb", confidence = 0.966559535267798, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Destroys as much pooled storage as a destroyed texture's renames made." = { answer = "third_person_verb", confidence = 0.9711952591487912, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Destroys removed segments nothing shows (`shm_destroy`)." = { answer = "third_person_verb", confidence = 0.8883525202591963, model = "perplexity/pplx-decider-v1.2-20261016" }
+"Destroys the address space that the capability refers to, which has no memory and which no core has joined." = { answer = "third_person_verb", confidence = 0.8961270952701893, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Destroys the back-end objects whose front objects went, and forgets what was built from them." = { answer = "third_person_verb", confidence = 0.955352901029072, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Destroys the swap chain once the program released it." = { answer = "third_person_verb", confidence = 0.9830852293214288, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Destroys what the program and layout caches dropped (their `Kept` handles land in the graveyard)." = { answer = "third_person_verb", confidence = 0.930362450439106, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -8934,6 +8937,7 @@ restates_name = "The paragraph only says again what the name and the declaration
 "fn\taddress_sharing_lets_connections_leave_from_one_port\tpub fn address_sharing_lets_connections_leave_from_one_port<S: TcpSockets>(sockets: S) {\tConnections sharing their address leave from one port to different peers; one not sharing cannot take it." = { answer = "adds_information", confidence = 0.386413435486755, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "fn\taddress_sharing_lets_two_sockets_bind_one_port\tpub fn address_sharing_lets_two_sockets_bind_one_port<S: UdpSockets>(sockets: S) {\tTwo sockets that share the address may bind one port; a socket that does not may not." = { answer = "restates_name", confidence = 0.2650352121925068, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "fn\taddress_space\tfn address_space(&self) -> AddressSpace;\tThe addresses every process may use on this host." = { answer = "adds_information", confidence = 0.7268205620170747, model = "perplexity/pplx-decider-v1.2-20261016" }
+"fn\taddress_space_mut\tfn address_space_mut(\tBorrows the address space that the capability refers to, if there is one." = { answer = "adds_information", confidence = 0.5253136891325436, model = "perplexity/pplx-decider-v1.2-20261016" }
 "fn\taddress_words\tfn address_words(rd: Register, address: u64, holds: Holds) -> Vec<u32> {\tThe words that build guest `address`, or its entry slot's address, in `rd`: as many for every address of a movable page." = { answer = "adds_information", confidence = 0.819909367276733, model = "perplexity/pplx-decider-v1.2-20261016" }
 "fn\tadjacency\tpub fn adjacency() -> [Colored; 12] {\tTwo triangles, each corner followed by the far corner of its neighbour across the next edge." = { answer = "adds_information", confidence = 0.9070565585090468, model = "perplexity/pplx-decider-v1.2-20261016" }
 "fn\tadjacency_dropped\tpub fn adjacency_dropped(value: u32, first: u32, count: u32) -> Option<(Topology, Vec<u32>)> {\tAn adjacency topology drawn without a geometry stage, which ignores the adjacent vertices: the list or strip of its own vertices and the vertices of `first..first + count` it keeps; `None` for other topologies. Each vertex of a primitive with adjacency is followed by one adjacent vertex, but a line's ends, which have one before and after." = { answer = "adds_information", confidence = 0.9331446986102898, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -10529,6 +10533,7 @@ restates_name = "The paragraph only says again what the name and the declaration
 "fn\tcreate\tpub(super) fn create<S: crate::System>(\t`inet_create` and `inet6_create`: the protocol a kind names, or what Linux answers." = { answer = "adds_information", confidence = 0.8096683000242133, model = "perplexity/pplx-decider-v1.2-20261016" }
 "fn\tcreate\tpub(super) fn create<S: crate::System>(\t`netlink_create`: NETLINK_ROUTE only." = { answer = "adds_information", confidence = 0.810746342069687, model = "perplexity/pplx-decider-v1.2-20261016" }
 "fn\tcreate10\tunsafe fn create10(\tDirect3D 10's device creation for the program: the hardware driver only (the software, WARP, reference and null drivers are not served), no debug layer. Without an adapter the device's is one of a factory of DXGI 1.0, as Direct3D 10 makes it; a given adapter stands for ours." = { answer = "adds_information", confidence = 0.9570487481833908, model = "perplexity/pplx-decider-v1.2-20261016" }
+"fn\tcreate_address_space\tfn create_address_space(&mut self) -> (created: Result<\tConstructs a new untouched address space." = { answer = "restates_name", confidence = 0.322350191430147, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "fn\tcreate_binding_set\tfn create_binding_set(\tA set of bound resources, as one block. Back ends may return an equal set they already hold." = { answer = "adds_information", confidence = 0.7840455446912842, model = "perplexity/pplx-decider-v1.2-20261016" }
 "fn\tcreate_blend_state110\tpub(super) fn create_blend_state110(\tDirect3D 10.1's blend description is Direct3D 11's, in the same layout." = { answer = "adds_information", confidence = 0.7654421250521546, model = "perplexity/pplx-decider-v1.2-20261016" }
 "fn\tcreate_buffer_srv\tpub fn create_buffer_srv(\tA shader resource view of `count` elements of a buffer from `first`: raw or structured." = { answer = "adds_information", confidence = 0.4225665206287954, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
@@ -10820,6 +10825,7 @@ restates_name = "The paragraph only says again what the name and the declaration
 "fn\tdestroy\tpub fn destroy(self, backend: &mut B) {\tReleases everything the helper made." = { answer = "restates_name", confidence = 0.13953231229792995, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "fn\tdestroy\tpub fn destroy(self, backend: &mut B) {\tReleases everything the route made." = { answer = "adds_information", confidence = 0.047671396289719725, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "fn\tdestroy\tpub fn destroy(self, backend: &mut B) {\tReleases its program and buffers." = { answer = "adds_information", confidence = 0.8506788027797803, model = "perplexity/pplx-decider-v1.2-20261016" }
+"fn\tdestroy_address_space\tfn destroy_address_space(\tDestroys the address space that the capability refers to, which has no memory and which no core has joined." = { answer = "adds_information", confidence = 0.8954305956231368, model = "perplexity/pplx-decider-v1.2-20261016" }
 "fn\tdestroy_after_a_recorded_read_back_waits_for_it\tfn destroy_after_a_recorded_read_back_waits_for_it() {\tDestroying a buffer and a texture after recording a read back of them, before the submit, leaves the recorded read back its bytes." = { answer = "adds_information", confidence = 0.8163956524197198, model = "perplexity/pplx-decider-v1.2-20261016" }
 "fn\tdestroy_chain\tpub fn destroy_chain(&mut self, c: Chain<B>) {\tDestroys the swap chain once the program released it." = { answer = "adds_information", confidence = 0.3046636609413058, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "fn\tdestroy_heap\tpub fn destroy_heap(&mut self, id: MemoryId) {\tThe heap's release; resources placed in it keep their own storage." = { answer = "adds_information", confidence = 0.7485440607921907, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -20472,7 +20478,7 @@ restates_name = "The paragraph only says again what the name and the declaration
 "trait\tHypervisor\tpub trait Hypervisor {\tA way of making hardware virtual machines." = { answer = "adds_information", confidence = 0.7673435355201579, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tIcmpSockets\tpub trait IcmpSockets:\tSockets for [ICMP](https://man7.org/linux/man-pages/man7/icmp.7.html) echo requests and replies." = { answer = "adds_information", confidence = 0.9784796966978916, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tInterrupter\tpub trait Interrupter: Send + Sync {\tA handle that interrupts a container's run, idempotently." = { answer = "adds_information", confidence = 0.9139005515713616, model = "perplexity/pplx-decider-v1.2-20261016" }
-"trait\tKernelCore\tpub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilities>>:\tAll of a kernel except its userspace ABI." = { answer = "adds_information", confidence = 0.7436387617776465, model = "perplexity/pplx-decider-v1.2-20261016" }
+"trait\tKernelCore\tpub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilities>>: KernelMemory<\tAll of a kernel except its userspace ABI." = { answer = "adds_information", confidence = 0.7199849597529528, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tKernelMemory\tpub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabilities>>:\tThe address spaces of a kernel's tasks, each under its capability." = { answer = "adds_information", confidence = 0.6472454186993744, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tLentBytes\tpub trait LentBytes {\tBytes that `read` or `peek` lends." = { answer = "adds_information", confidence = 0.7320915943893154, model = "perplexity/pplx-decider-v1.2-20261016" }
 'trait	LogicalCore	pub trait LogicalCore<	One "logical core", defined as: a unit of execution that runs one task at a time and keeps copies of the memory shards it reads.' = { answer = "adds_information", confidence = 0.946712970097221, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -24063,6 +24069,7 @@ address_preferences = { answer = "no_verb", confidence = 0.8170756684693132, mod
 address_sharing_lets_connections_leave_from_one_port = { answer = "later_word", confidence = 0.8548557952298873, model = "perplexity/pplx-decider-v1.2-20261016" }
 address_sharing_lets_two_sockets_bind_one_port = { answer = "later_word", confidence = 0.8865120047014104, model = "perplexity/pplx-decider-v1.2-20261016" }
 address_space = { answer = "no_verb", confidence = 0.8353262978190775, model = "perplexity/pplx-decider-v1.2-20261016" }
+address_space_mut = { answer = "no_verb", confidence = 0.524652769419233, model = "perplexity/pplx-decider-v1.2-20261016" }
 address_words = { answer = "no_verb", confidence = 0.5678557994536497, model = "perplexity/pplx-decider-v1.2-20261016" }
 addresses = { answer = "no_verb", confidence = 0.6533308529540315, model = "perplexity/pplx-decider-v1.2-20261016" }
 adjacency = { answer = "no_verb", confidence = 0.9864775950994676, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -25266,6 +25273,7 @@ crate_dir = { answer = "no_verb", confidence = 0.7673349829127243, model = "perp
 crc32 = { answer = "no_verb", confidence = 0.897526993609426, model = "perplexity/pplx-decider-v1.2-20261016" }
 create = { answer = "first_word", confidence = 0.9954137462538444, model = "perplexity/pplx-decider-v1.2-20261016" }
 create10 = { answer = "first_word", confidence = 0.9683289281592392, model = "perplexity/pplx-decider-v1.2-20261016" }
+create_address_space = { answer = "first_word", confidence = 0.9969486909770932, model = "perplexity/pplx-decider-v1.2-20261016" }
 create_binding_set = { answer = "first_word", confidence = 0.9943407568673892, model = "perplexity/pplx-decider-v1.2-20261016" }
 create_blend = { answer = "first_word", confidence = 0.960188778726034, model = "perplexity/pplx-decider-v1.2-20261016" }
 create_blend_state = { answer = "first_word", confidence = 0.995598162845456, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -25557,6 +25565,7 @@ deserialize = { answer = "first_word", confidence = 0.9448651546564084, model = 
 deserializer = { answer = "no_verb", confidence = 0.7369288208152487, model = "perplexity/pplx-decider-v1.2-20261016" }
 destination = { answer = "no_verb", confidence = 0.9837763777413056, model = "perplexity/pplx-decider-v1.2-20261016" }
 destroy = { answer = "first_word", confidence = 0.9926992986285902, model = "perplexity/pplx-decider-v1.2-20261016" }
+destroy_address_space = { answer = "first_word", confidence = 0.9984010133232224, model = "perplexity/pplx-decider-v1.2-20261016" }
 destroy_chain = { answer = "first_word", confidence = 0.9975336683711956, model = "perplexity/pplx-decider-v1.2-20261016" }
 destroy_descriptor_heap = { answer = "first_word", confidence = 0.997791054265688, model = "perplexity/pplx-decider-v1.2-20261016" }
 destroy_fence = { answer = "first_word", confidence = 0.9989955155076576, model = "perplexity/pplx-decider-v1.2-20261016" }
