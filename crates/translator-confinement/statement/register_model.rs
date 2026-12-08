@@ -195,7 +195,9 @@ pub proof fn lemma_model_add_lsl(m: Machine, w: u32, d: nat, n: nat, k: nat, amo
             system_call: false,
         }),
 {
-    // The model's step is proven apart, so the postcondition is checked with only its outcome known.
+    // The model's step is proven apart and its definition closed here, so the postcondition is checked with only its
+    // outcome known.
+    hide(model_add);
     let shifted = (m.x[k as int] as int * pow2(amount)) % (pow2(64) as int);
     assert(model_add(m, w) == (Stepped {
         after: Machine { x: m.x.update(d as int, ((m.x[n as int] + shifted) % two_to_64()) as u64), pc: (m.pc + 4) as u64, ..m },
@@ -371,9 +373,12 @@ proof fn lemma_add_outcome(p: Processor<Infallible>, w: u32, operands: Seq<Opera
             == Some((d as u32, ((a + b) % two_to_64()) as u64, RegisterThirtyOne::ZeroRegister)),
 {
     // The register written is the one read as Rd, with what its 31 names there (integer_effect copies both); proven
-    // apart, so the postcondition is checked with only this outcome known.
+    // apart and the effect's definition closed outside that proof, so the postcondition is checked with only this
+    // outcome known.
+    hide(integer_effect);
     let effect = integer_effect(p, w, operands, IntegerOperation::Add(FlagSetting::Preserves));
     assert(effect is Ok && effect->Ok_0.0 == Some((d as u32, ((a + b) % two_to_64()) as u64, RegisterThirtyOne::ZeroRegister))) by {
+        reveal(integer_effect);
         vstd::arithmetic::power2::lemma2_to64();
         vstd::arithmetic::power2::lemma2_to64_rest();
         assert(pow2(64) == 0x1_0000_0000_0000_0000);

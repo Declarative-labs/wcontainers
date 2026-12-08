@@ -170,7 +170,6 @@ pub proof fn lemma_row_after_keeps(lacking: Seq<FixedBits>, j: int, p: Processor
         keeps_unlisted(p, row_after(lacking, j, p, w)),
         row_after(lacking, j, p, w).floating_point_status == p.floating_point_status,
 {
-    lemma_row_effect_shape(j, p, w);
 }
 
 /// Two patterns no word holds both of.
@@ -415,7 +414,6 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, m: Machine, w: u32, 
     lemma_row(k);
     let p = processor_at(m);
     let i = row_instruction(k);
-    lemma_row_effect_shape(k, p, w);
     let q = row_after(lacking, k, p, w);
     if !lacks(lacking, row_fixed(k)) && !matches_any(row_reserved(k), w) {
         match row_effect(k, p, w)->Some_0 {
@@ -502,7 +500,9 @@ pub proof fn lemma_register_only_step(lacking: Seq<FixedBits>, m: Machine, w: u3
             &&& rd_of(w) != 31 ==> s.after.sp == m.sp
         }),
 {
-    // The step is proven apart, so the postcondition is checked with only its outcome known.
+    // The step is proven apart and its definition closed here, so the postcondition is checked with only its outcome
+    // known.
+    hide(arm_step);
     let t = arm_step(lacking)(m, w);
     assert(t.accesses.len() == 0 && !t.system_call && t.after.unlisted == m.unlisted && t.after.x.len() == 31
         && (t.after.ended || t.after.pc == (m.pc + 4) as u64)
@@ -524,8 +524,7 @@ pub proof fn lemma_register_only_step(lacking: Seq<FixedBits>, m: Machine, w: u3
                 Err(_) => {},
                 Ok((write, _)) => {
                     assert(write is None || write->Some_0.0 == rd_of(w) as u32);
-                    let effect = StatedEffect { write, flags: integer_effect(p, w, row_operands(k), operation)->Ok_0.1, target: None, opens_exclusive_monitor: false, vector: None, status: None };
-                    assert(row_effect(k, p, w) == Some(Ok::<StatedEffect, Exception>(effect)));
+                    assert(row_effect(k, p, w)->Some_0->Ok_0.write == write);
                     lemma_registers_view(match write {
                         Some((number, value, _)) => if number < 31 { p.general_purpose_registers@.update(number as int, value) } else { p.general_purpose_registers@ },
                         None => p.general_purpose_registers@,
@@ -714,9 +713,8 @@ pub proof fn lemma_integer_rows_step(lacking: Seq<FixedBits>, m: Machine, w: u32
         Err(_) => {
             assert(s.after.x =~= t.after.x);
         },
-        Ok((write, flags)) => {
-            let effect = StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None, status: None };
-            assert(row_effect(k, p, w) == Some(Ok::<StatedEffect, Exception>(effect)));
+        Ok((write, _)) => {
+            assert(row_effect(k, p, w)->Some_0->Ok_0.write == write);
             let registers = match write {
                 Some((number, value, _)) => if number < 31 { p.general_purpose_registers@.update(number as int, value) } else { p.general_purpose_registers@ },
                 None => p.general_purpose_registers@,
@@ -950,7 +948,8 @@ proof fn arm_add_by_value(lacking: Seq<FixedBits>, m: Machine)
         arm_step(lacking)(Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m }, ADD_X0_X1_X2).after.pc == (m.pc + 4) as u64,
 {
     let a = Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m };
-    // The step is proven apart, so the values are checked with only its outcome known.
+    // The step is proven apart and its definition closed here, so the values are checked with only its outcome known.
+    hide(arm_step);
     let s = arm_step(lacking)(a, ADD_X0_X1_X2);
     assert(s.after.x[0] == ((5 + 7int) % super::access::two_to_64()) as u64 && s.after.pc == (m.pc + 4) as u64) by {
         lemma_arm_add_is_the_bound_add(lacking, a);
