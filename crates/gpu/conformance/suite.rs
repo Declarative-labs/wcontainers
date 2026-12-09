@@ -9960,7 +9960,7 @@ pub fn writes_into_a_drawn_16_bit_float_level_keep_their_bits<B: Gpu>(mut b: B) 
 /// (`POLYGON_MODE_POINT`), with the other provoking vertex or clip depth, clamping depth
 /// (`DEPTH_CLAMP`), with a bias clamp (`DEPTH_BIAS_CLAMP`), a bias with a fraction
 /// (`FRACTIONAL_DEPTH_BIAS`), a wide line (`WIDE_LINES`) or a sample mask (`SAMPLE_MASK`); a blend
-/// whose targets differ (`INDEPENDENT_BLEND`), reading the second source (`DUAL_SOURCE_BLEND`),
+/// whose targets differ, in any one field (`INDEPENDENT_BLEND`), reading the second source (`DUAL_SOURCE_BLEND`),
 /// the constant alpha (`BLEND_CONSTANT_ALPHA`) or with a logic operation (`LOGIC_OP`); a depth and
 /// stencil block whose faces' read or write masks differ (`STENCIL_PER_FACE`) or with depth bounds
 /// (`DEPTH_BOUNDS`). A blend for every target alike is made whatever its other targets hold.
@@ -10091,6 +10091,74 @@ pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut
     ] {
         let made = b.create_blend(&desc).map(|_| ());
         judge(&format!("a blend with {what}"), needs, made);
+    }
+    // Targets that differ in one field alone: blending on or off, each factor and operation of the
+    // colour or the alpha, or the write mask.
+    let t0 = blending(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha);
+    let (c, a) = t0.blend.expect("blends");
+    let one_field = [
+        ("blending", RenderTargetBlend { blend: None, ..t0 }),
+        (
+            "colour source factor",
+            RenderTargetBlend {
+                blend: Some((BlendComponent { src: BlendFactor::One, ..c }, a)),
+                ..t0
+            },
+        ),
+        (
+            "colour destination factor",
+            RenderTargetBlend {
+                blend: Some((BlendComponent { dst: BlendFactor::One, ..c }, a)),
+                ..t0
+            },
+        ),
+        (
+            "colour operation",
+            RenderTargetBlend {
+                blend: Some((BlendComponent { op: BlendOp::Max, ..c }, a)),
+                ..t0
+            },
+        ),
+        (
+            "alpha source factor",
+            RenderTargetBlend {
+                blend: Some((c, BlendComponent { src: BlendFactor::Zero, ..a })),
+                ..t0
+            },
+        ),
+        (
+            "alpha destination factor",
+            RenderTargetBlend {
+                blend: Some((c, BlendComponent { dst: BlendFactor::One, ..a })),
+                ..t0
+            },
+        ),
+        (
+            "alpha operation",
+            RenderTargetBlend {
+                blend: Some((c, BlendComponent { op: BlendOp::Max, ..a })),
+                ..t0
+            },
+        ),
+        (
+            "write mask",
+            RenderTargetBlend {
+                writes: ColorWrites::R,
+                ..t0
+            },
+        ),
+    ];
+    for (what, t1) in one_field {
+        let mut desc = alike;
+        desc.same_for_all = false;
+        desc.targets = [t0; MAX_COLOR_TARGETS];
+        desc.targets[1] = t1;
+        let made = b.create_blend(&desc).map(|_| ());
+        judge(
+            &format!("a blend whose targets differ in their {what} alone"),
+            Features::INDEPENDENT_BLEND,
+            made,
+        );
     }
     let keep = StencilFace {
         compare: CompareFn::Always,
@@ -12046,6 +12114,193 @@ pub fn blends_into_normalised_targets_clamp_the_fragment_first<B: Gpu>(mut b: B)
     }
     assert!(drawn > 0, "every back end blends into rgba8unorm");
     ok(&mut b);
+}
+
+/// With `INDEPENDENT_BLEND`, each colour target takes each field of its own blend. Two targets of
+/// one format, cleared to 128/255 in every channel, under a quad writing 64/255 to both. Target 0
+/// adds source and destination (factors one, one) in colour and alpha and writes every channel:
+/// 192/255. Target 1 differs from it in one field at a time: the colour or alpha operation
+/// (reverse subtract: 64/255), a colour or alpha factor (source zero: 128/255; destination zero:
+/// 64/255), or one channel left out of its write mask (that channel keeps 128/255). For
+/// `rgba8unorm`, and where the device draws into and blends them, `bgrx8unorm` (no alpha stored,
+/// read as one) and `a8unorm` (alpha alone); each target's texels follow WebGPU's blend rule
+/// (`blended`).
+pub fn each_target_takes_each_field_of_its_own_blend<B: Gpu>(mut b: B) {
+    if !b.caps().features.contains(Features::INDEPENDENT_BLEND) {
+        return;
+    }
+    const TWO: &str = "
+    struct Out { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs() -> Out {
+        let v = vec4<f32>(64.0 / 255.0);
+        return Out(v, v);
+    }
+    ";
+    /// The bytes WebGPU's blend leaves where `t` blends a source of 64 over a destination of 128 in
+    /// every channel, for factors one and zero and the operations add and reverse subtract.
+    fn blended(t: &RenderTargetBlend) -> [u8; 4] {
+        let (s, d) = (64i32, 128i32);
+        let (c, a) = t.blend.expect("blended");
+        let one = |component: BlendComponent| {
+            let f = |factor| match factor {
+                BlendFactor::One => 1,
+                BlendFactor::Zero => 0,
+                other => panic!("{other:?} is not modelled here"),
+            };
+            let (x, y) = (s * f(component.src), d * f(component.dst));
+            let v = match component.op {
+                BlendOp::Add => x + y,
+                BlendOp::ReverseSubtract => y - x,
+                other => panic!("{other:?} is not modelled here"),
+            };
+            v.clamp(0, 255) as u8
+        };
+        let rgba = [one(c), one(c), one(c), one(a)];
+        let mask = [ColorWrites::R, ColorWrites::G, ColorWrites::B, ColorWrites::A];
+        core::array::from_fn(|i| if t.writes.contains(mask[i]) { rgba[i] } else { 128 })
+    }
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let base = RenderTargetBlend {
+        blend: Some((add, add)),
+        writes: ColorWrites::all(),
+    };
+    let with = |c: BlendComponent, a: BlendComponent| RenderTargetBlend {
+        blend: Some((c, a)),
+        ..base
+    };
+    let reverse = BlendComponent {
+        op: BlendOp::ReverseSubtract,
+        ..add
+    };
+    let src_zero = BlendComponent {
+        src: BlendFactor::Zero,
+        ..add
+    };
+    let dst_zero = BlendComponent {
+        dst: BlendFactor::Zero,
+        ..add
+    };
+    let without = |w: ColorWrites| RenderTargetBlend {
+        writes: ColorWrites::all() - w,
+        ..base
+    };
+    let cases = [
+        ("colour operation", with(reverse, add)),
+        ("alpha operation", with(add, reverse)),
+        ("colour source factor", with(src_zero, add)),
+        ("colour destination factor", with(dst_zero, add)),
+        ("alpha source factor", with(add, src_zero)),
+        ("alpha destination factor", with(add, dst_zero)),
+        ("red write", without(ColorWrites::R)),
+        ("green write", without(ColorWrites::G)),
+        ("blue write", without(ColorWrites::B)),
+        ("alpha write", without(ColorWrites::A)),
+    ];
+    let p = program(&mut b, TWO, "vs", "fs");
+    let vb = vertex_buffer(&mut b, &QUAD);
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let n = 2;
+    let vp = viewport(n, n);
+    let uses = FormatUse::RENDER | FormatUse::BLEND | FormatUse::COPY_OUT;
+    needs(&b, Format::Rgba8Unorm, uses);
+    for format in [Format::Rgba8Unorm, Format::Bgrx8Unorm, Format::A8Unorm] {
+        if !b.caps().formats.uses[format as usize].contains(uses) {
+            continue;
+        }
+        // The bytes a texel of `format` stores of RGBA bytes.
+        let stored = |rgba: [u8; 4]| -> Vec<u8> {
+            match format {
+                Format::Bgrx8Unorm => vec![rgba[2], rgba[1], rgba[0], 255],
+                Format::A8Unorm => vec![rgba[3]],
+                _ => rgba.to_vec(),
+            }
+        };
+        for (what, second) in &cases {
+            let bl = b
+                .create_blend(&BlendDesc {
+                    targets: core::array::from_fn(|i| if i == 1 { *second } else { base }),
+                    same_for_all: false,
+                    alpha_to_coverage: false,
+                    logic_op: None,
+                })
+                .expect("create_blend");
+            let targets: Vec<_> = (0..2)
+                .map(|_| {
+                    let t = texture(
+                        &mut b,
+                        format,
+                        (n, n),
+                        1,
+                        1,
+                        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+                    );
+                    let v = view(&mut b, &t, format);
+                    (t, v)
+                })
+                .collect();
+            let mut pass = PassDesc {
+                colors: Default::default(),
+                depth: None,
+                empty: None,
+                occlusion: None,
+            };
+            for (i, (_, v)) in targets.iter().enumerate() {
+                pass.colors[i] = Some(ColorAttachment {
+                    view: v,
+                    depth_slice: 0,
+                    resolve: None,
+                    load: LoadOp::Clear(f32_bits([128.0 / 255.0; 4])),
+                    store: StoreOp::Store,
+                });
+            }
+            pass_of(
+                &mut b,
+                &pass,
+                &[call(
+                    &p,
+                    &bl,
+                    &ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &vp,
+                    Topology::TriangleStrip,
+                    vertices(0, 4),
+                )],
+            );
+            for (i, t) in [base, *second].iter().enumerate() {
+                let want = stored(blended(t));
+                let got = read_texture(
+                    &mut b,
+                    region(&targets[i].0, 0, 0, 0, 0),
+                    extent(n, n, 1),
+                    want.len(),
+                );
+                let want = want.repeat((n * n) as usize);
+                let close = got.len() == want.len()
+                    && got.iter().zip(&want).all(|(g, w)| g.abs_diff(*w) <= 1);
+                assert!(
+                    close,
+                    "{format:?}, target 1 differing in its {what}: target {i} holds {got:?}, not \
+                     within one of {want:?}"
+                );
+            }
+            ok(&mut b);
+        }
+    }
 }
 
 /// Draws with blend blocks that each change one field of a target's blend, and states each column.
@@ -17276,6 +17531,11 @@ macro_rules! tests {
         #[test]
         fn blends_into_normalised_targets_clamp_the_fragment_first() {
             $crate::blends_into_normalised_targets_clamp_the_fragment_first($value);
+        }
+
+        #[test]
+        fn each_target_takes_each_field_of_its_own_blend() {
+            $crate::each_target_takes_each_field_of_its_own_blend($value);
         }
 
         #[test]
