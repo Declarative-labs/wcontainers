@@ -3820,8 +3820,9 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - The 10 cache-write survivors (webgl kept.rs): next-object tests for the program (K84) and the vertex layout (K92);
   call counts (calls::Recorded now keeps a log) for the program's link (K83), the uniform block range (K89, K90),
   the empty pass and resolve framebuffers (K75, K82), a fetch's level range (K104); a view drawn again after its
-  levels are generated (K106). At bd586530e: 9 CAUGHT. K108 (stencil mode) SURVIVED: Mesa reads depth whatever the
-  mode, and the read routes measured make no mode switch; open.
+  levels are generated (K106). At bd586530e: 9 CAUGHT. K108 (stencil mode) SURVIVED. (Corrected in run 51: the
+  mode switch is reached 0 times on Mesa, which lacks WEBGL_stencil_texturing; K108 is host-bound, as H20, H21 and
+  H28 are. "Mesa reads depth whatever the mode" was never measured.)
 - calls.rs: a generated test calls each of its 157 methods once with values no other argument shares, on a context
   keeping its arguments. The plant generator now reads signatures over several lines (763 plants, 323 before).
   Run: 453 CAUGHT, 0 SURVIVED; about 310 not run (stopped for time).

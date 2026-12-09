@@ -105,9 +105,10 @@ fn view<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, format: Format, mips: (u32, u32
 fn shader<O: OpenGlEs>(b: &mut Gl<O>, source: &str, entry: &str, stage: ShaderStage) -> Shader {
     use std::hash::{Hash, Hasher};
     let module = naga::front::wgsl::parse_str(source).expect("the program parses");
+    // Immediates need their capability; the back end takes what its caps report.
     let info = naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::empty(),
+        naga::valid::Capabilities::IMMEDIATES,
     )
     .validate(&module)
     .expect("the program validates");
@@ -1132,4 +1133,231 @@ fn a_view_on_a_second_unit_takes_its_base_back_after_a_fetch_of_another_level() 
 #[test]
 fn a_view_on_a_second_unit_takes_its_last_level_back_after_a_fetch_of_its_base() {
     second_unit_after_a_fetch(1, 0);
+}
+
+/// A draw of every kind of state the back end keeps, made twice in one pass: a uniform block, a
+/// sampled texture with its sampler, immediates, blending, the depth and stencil tests with a
+/// reference, culling, a depth offset, the scissor, and an indexed draw of two instances from a
+/// base vertex of 1 and a first instance of 1 (the instance and vertex bases where the device lacks
+/// BASE_VERTEX_INSTANCE: 0). The second draw sets nothing: of its calls, every one but its draw
+/// call reads GL's values (the check of the kept values, [`crate::held`]).
+#[test]
+fn a_draw_made_again_sets_nothing_again() {
+    const PROGRAM: &str = "
+struct Colour { value: vec4<f32> }
+struct Imm { scale: f32 }
+@group(0) @binding(0) var<uniform> colour: Colour;
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(32) var t: texture_2d<f32>;
+var<immediate> k: Imm;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return colour.value * k.scale + textureSampleLevel(t, s, vec2<f32>(0.5), 0.0);
+}
+";
+    let mut b = recorded();
+    let size = 4;
+    let target = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        size,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    let depth = texture(
+        &mut b,
+        Format::Depth24PlusStencil8,
+        size,
+        1,
+        1,
+        TextureUsage::RENDER,
+    );
+    let dv = view(&mut b, &depth, Format::Depth24PlusStencil8, (0, 1));
+    let sampled = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, TextureUsage::SAMPLE);
+    let sv = view(&mut b, &sampled, Format::Rgba8Unorm, (0, 1));
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0, 0x7f7f_ffff],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let uniforms = buffer(&mut b, &floats(&[0.25, 0.5, 0.0, 1.0]), BufferUsage::UNIFORM);
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 0,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: &uniforms,
+                    offset: 0,
+                    size: 16,
+                }),
+            },
+            BindingEntry {
+                binding: 16,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Sampler(&sampler),
+            },
+            BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&sv),
+            },
+        ])
+        .expect("create_binding_set");
+    let vs = shader(&mut b, PROGRAM, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, PROGRAM, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let add = BlendComponent {
+        src: BlendFactor::SrcAlpha,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let blend = b
+        .create_blend(&BlendDesc {
+            targets: [RenderTargetBlend {
+                blend: Some((add, add)),
+                writes: ColorWrites::all(),
+            }; MAX_COLOR_TARGETS],
+            same_for_all: true,
+            alpha_to_coverage: false,
+            logic_op: None,
+        })
+        .expect("create_blend");
+    let face = StencilFace {
+        compare: CompareFn::Always,
+        fail: StencilOp::Keep,
+        depth_fail: StencilOp::Keep,
+        pass: StencilOp::Replace,
+    };
+    let depth_stencil = b
+        .create_depth_stencil(&DepthStencilDesc {
+            depth_compare: Some(CompareFn::LessEqual),
+            depth_write: true,
+            stencil: Some((face, face)),
+            stencil_read_mask: [0xff; 2],
+            stencil_write_mask: [0xff; 2],
+            depth_bounds: None,
+        })
+        .expect("create_depth_stencil");
+    let provoking = if b.caps().features.contains(Features::PROVOKING_VERTEX_FIRST) {
+        ProvokingVertex::First
+    } else {
+        ProvokingVertex::Last
+    };
+    let raster = b
+        .create_raster(&RasterDesc {
+            fill: FillMode::Solid,
+            cull: CullMode::Back,
+            front: FrontFace::CounterClockwise,
+            depth_bias: 1,
+            depth_bias_slope: 0,
+            depth_bias_clamp: 0,
+            depth_clip: true,
+            scissor: true,
+            line_width: 1.0f32.to_bits(),
+            provoking,
+            depth_minus_one: false,
+            sample_mask: !0,
+        })
+        .expect("create_raster");
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(
+        &mut b,
+        &floats(&[9.0, 9.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0]),
+        BufferUsage::VERTEX,
+    );
+    let indices = buffer(
+        &mut b,
+        &[0u16, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect::<Vec<_>>(),
+        BufferUsage::INDEX,
+    );
+    let bases = u32::from(b.caps().features.contains(Features::BASE_VERTEX_INSTANCE));
+    let streams = [Some(VertexBinding {
+        buffer: &vertices,
+        offset: 0,
+    })];
+    let viewports = [Viewport {
+        x: 0,
+        y: 0,
+        width: (size as f32).to_bits(),
+        height: (size as f32).to_bits(),
+        min_depth: 0.0f32.to_bits(),
+        max_depth: 1.0f32.to_bits(),
+    }];
+    let scissors = [ScissorRect {
+        x: 1,
+        y: 0,
+        width: 2,
+        height: 3,
+    }];
+    let mut bindings = [None; MAX_BINDING_SETS];
+    bindings[0] = Some(&set);
+    let call = DrawCall {
+        program: &p,
+        blend: &blend,
+        depth_stencil: &depth_stencil,
+        raster: &raster,
+        vertex_layout: &layout,
+        bindings,
+        vertex_buffers: &streams,
+        index: Some(IndexBinding {
+            buffer: &indices,
+            offset: 0,
+            format: IndexFormat::U16,
+        }),
+        topology: Topology::TriangleList,
+        restart: false,
+        viewports: &viewports,
+        scissors: &scissors,
+        blend_constant: [0; 4],
+        stencil_reference: [0x5a; 2],
+        immediates: &0.5f32.to_le_bytes(),
+        range: DrawRange::Indexed {
+            first: 0,
+            count: 3,
+            base_vertex: bases as i32,
+            first_instance: bases,
+            instances: 2,
+        },
+    };
+    let mut pass = colour_pass(&tv, None);
+    pass.depth = Some(DepthAttachment {
+        view: &dv,
+        depth: Some(AspectOps {
+            load: LoadOp::Clear(1.0f32.to_bits()),
+            store: StoreOp::Store,
+            read_only: false,
+        }),
+        stencil: Some(AspectOps {
+            load: LoadOp::Clear(0),
+            store: StoreOp::Store,
+            read_only: false,
+        }),
+    });
+    b.begin_pass(&pass);
+    let first = calls_of(&mut b, |b| b.draw(&call));
+    let second = calls_of(&mut b, |b| b.draw(&call));
+    b.end_pass();
+    let sets = |calls: &[String]| -> Vec<String> {
+        calls
+            .iter()
+            .filter(|c| !c.starts_with("get_"))
+            .cloned()
+            .collect()
+    };
+    let drawn = sets(&first).pop().expect("the first draw's calls");
+    assert!(drawn.starts_with("draw_elements_instanced("), "{first:?}");
+    assert_eq!(sets(&second), [drawn], "{second:?}");
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
