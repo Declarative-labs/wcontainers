@@ -1213,8 +1213,6 @@ const LISTS: [&[i32]; 7] = [
     &[egl::WIDTH, -1, egl::HEIGHT, i32::MAX, egl::NONE, 5],
 ];
 
-/// Of every 1024 calls, how many are EGL's (each may make a context, which is slow on a real library).
-const EGL_SHARE: u64 = 8;
 /// The most contexts and surfaces the fuzzing keeps; past it, it destroys the oldest.
 const KEPT: usize = 8;
 
@@ -1357,22 +1355,22 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
         handles.surfaces.extend(made.egl.create_pbuffer_surface(&made.display, &config, &[egl::WIDTH, 4, egl::HEIGHT, 4, egl::NONE]));
     }
     assert!(!handles.contexts.is_empty() && !handles.surfaces.is_empty(), "the fuzzing starts with a context and a pbuffer of its own");
-    let methods = u64::try_from(METHODS).unwrap_or(0);
+    let (egl_count, gl_count) = (u64::try_from(EGL_TRAIT_METHODS).unwrap_or(0), u64::try_from(METHODS).unwrap_or(0));
     let mut picked_calls = 0;
     for _ in 0..calls {
-        let picked = next(&mut state);
+        // Every method of both traits as likely as any other: the first EGL_TRAIT_METHODS picks are EGL's methods, the
+        // rest OpenGL ES's in their order, each on either context.
+        let which = next(&mut state) % (egl_count + gl_count);
         picked_calls += 1;
-        if picked % 1024 < EGL_SHARE {
-            let which = (picked >> 10) % u64::try_from(EGL_TRAIT_METHODS).unwrap_or(u64::MAX);
+        if which < egl_count {
             egl_call(&made_egl, &mut handles, which, &mut state);
             continue;
         }
-        let gl = if (picked >> 10).is_multiple_of(4) { &other_gl } else { &made_gl };
+        let gl = if next(&mut state).is_multiple_of(2) { &other_gl } else { &made_gl };
         let Some(fence) = chosen(&fences, &mut state) else { continue };
-        let which = usize::try_from((picked >> 12) % methods).unwrap_or(0);
-        call_one(gl, &fence, which, usize::try_from(next(&mut state) >> 1).unwrap_or(0));
+        call_one(gl, &fence, usize::try_from(which - egl_count).unwrap_or(0), usize::try_from(next(&mut state) >> 1).unwrap_or(0));
     }
-    let gl_methods = made_gl.calls().iter().zip(other_gl.calls()).map(|(made, other)| made + other).collect();
+    let gl_methods = [made_gl.calls(), other_gl.calls()];
     let egl_methods = made_egl.calls();
     let _ = made.egl.make_current(&made.display, None, None, None);
     Fuzzed { calls: picked_calls, refused: (counts.gl)(&made.gl) + (counts.gl)(&other.gl), egl_refused: (counts.egl)(&made.egl), gl_methods, egl_methods }
@@ -1386,8 +1384,9 @@ pub struct Fuzzed {
     pub refused: u64,
     /// EGL calls the implementation refused itself.
     pub egl_refused: u64,
-    /// The calls that reached each OpenGL ES method of the implementation, by its place in the trait.
-    pub gl_methods: Vec<u64>,
+    /// The calls that reached each OpenGL ES method of the implementation, by its place in the trait: on the context
+    /// the fuzzing made first, and on the other.
+    pub gl_methods: [Vec<u64>; 2],
     /// The calls that reached each EGL method of the implementation, by its place in the trait (`load` never: the
     /// library is loaded before).
     pub egl_methods: Vec<u64>,
@@ -1409,27 +1408,29 @@ const MEASURE_DRAWS: u64 = 1_000;
 pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, counts: &Counts<E, G>) {
     let (seed, calls) = (given("WCONTAINERS_FUZZ_SEED", FUZZ_SEED), given("WCONTAINERS_FUZZ_CALLS", FUZZ_CALLS));
     let fuzzed = fuzz::<E, G>(folder, seed, calls, counts);
-    let called = (methods_called(&fuzzed.gl_methods), methods_called(&fuzzed.egl_methods));
+    let called = (methods_called(&fuzzed.gl_methods[0]), methods_called(&fuzzed.gl_methods[1]), methods_called(&fuzzed.egl_methods));
     println!(
-        "FUZZ seed {seed} calls {}, refused by the implementation itself: OpenGL ES {}, EGL {}; methods reached: OpenGL ES {} of {METHODS}, EGL {} of {EGL_TRAIT_METHODS}; calls reached: OpenGL ES {}, EGL {}",
+        "FUZZ seed {seed} calls {}, refused by the implementation itself: OpenGL ES {}, EGL {}; methods reached: OpenGL ES {} and {} of {METHODS} (each context), EGL {} of {EGL_TRAIT_METHODS}; calls reached: OpenGL ES {}, EGL {}",
         fuzzed.calls,
         fuzzed.refused,
         fuzzed.egl_refused,
         called.0,
         called.1,
-        fuzzed.gl_methods.iter().sum::<u64>(),
+        called.2,
+        fuzzed.gl_methods.iter().flatten().sum::<u64>(),
         fuzzed.egl_methods.iter().sum::<u64>()
     );
-    // What the run is for: every method called with hostile arguments, the process still standing, and some calls
-    // refused by the implementation itself (its checks were reached).
+    // What the run is for: every method called with hostile arguments (on each context), the process still standing,
+    // and some calls refused by the implementation itself (its checks were reached).
     assert_eq!(fuzzed.calls, calls, "every call picked");
-    assert_eq!(fuzzed.gl_methods.len(), METHODS, "a count for each OpenGL ES method");
+    assert!(fuzzed.gl_methods.iter().all(|counts| counts.len() == METHODS), "a count for each OpenGL ES method on each context");
     assert_eq!(fuzzed.egl_methods.len(), EGL_TRAIT_METHODS, "a count for each EGL method");
     assert_eq!(
         called,
-        (METHODS, EGL_TRAIT_METHODS),
-        "methods reached in seed {seed}; never called: OpenGL ES {:?}, EGL {:?}",
-        never_called(&fuzzed.gl_methods),
+        (METHODS, METHODS, EGL_TRAIT_METHODS),
+        "methods reached in seed {seed}; never called: OpenGL ES {:?} and {:?} (each context), EGL {:?}",
+        never_called(&fuzzed.gl_methods[0]),
+        never_called(&fuzzed.gl_methods[1]),
         never_called(&fuzzed.egl_methods)
     );
     assert!(fuzzed.refused > 0 && fuzzed.egl_refused > 0, "the implementation refused no call in seed {seed}: {} {}", fuzzed.refused, fuzzed.egl_refused);
