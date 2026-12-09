@@ -843,7 +843,7 @@ pub fn to_square_root(op: u64, precision: Precision, fpcr: u64) -> (result: (u64
     } else if negative {
         ((((1u64 << e) - 1) << f) | (1u64 << (f - 1)), INVALID_OPERATION)
     } else {
-        let (m, k) = to_mantissa(op, precision, Ghost(fpcr));
+        let (m, k) = to_mantissa(op, precision);
         let (root, flags) = to_rounded_root(m, k, precision, fpcr);
         // The planted bug never raises Inexact.
         if crate::planted::is(482) {

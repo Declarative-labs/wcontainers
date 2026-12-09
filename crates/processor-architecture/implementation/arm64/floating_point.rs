@@ -27,6 +27,9 @@ use crate::registers::{read_register, write_register};
 use crate::{Exception, Instruction, Processor};
 
 pub mod arithmetic;
+pub mod convert;
+pub mod extremum;
+pub mod fixed;
 #[cfg(test)]
 pub(crate) mod documented_bits;
 pub mod lanes;
@@ -658,8 +661,8 @@ pub enum FloatingPointOperation {
         bits: u32,
         rounding: Option<Rounding>,
     },
-    /// FCVT between precisions.
-    ConvertPrecision,
+    /// FCVT between precisions, to the one named.
+    ConvertPrecision { to: Precision },
     /// FCVT to a general-purpose register, with a scale for a fixed-point result.
     ConvertToInteger {
         rounding: Option<Rounding>,
@@ -885,12 +888,15 @@ macro_rules! floating_point_table {
                     rounding: Some(Rounding::TowardZero),
                 })
             }
-            Instruction::FcvtSingleToDouble
-            | Instruction::FcvtSingleToHalf
-            | Instruction::FcvtDoubleToSingle
-            | Instruction::FcvtDoubleToHalf
-            | Instruction::FcvtHalfToSingle
-            | Instruction::FcvtHalfToDouble => Some(FloatingPointOperation::ConvertPrecision),
+            Instruction::FcvtDoubleToSingle | Instruction::FcvtHalfToSingle => {
+                Some(FloatingPointOperation::ConvertPrecision { to: Precision::Single })
+            }
+            Instruction::FcvtSingleToDouble | Instruction::FcvtHalfToDouble => {
+                Some(FloatingPointOperation::ConvertPrecision { to: Precision::Double })
+            }
+            Instruction::FcvtSingleToHalf | Instruction::FcvtDoubleToHalf => {
+                Some(FloatingPointOperation::ConvertPrecision { to: Precision::Half })
+            }
             Instruction::FcvtasIntegerSingleTo32
             | Instruction::FcvtasIntegerDoubleTo32
             | Instruction::FcvtasIntegerHalfTo32
@@ -1229,9 +1235,12 @@ pub open spec fn decoded_one_source(fixed: FixedBits, ftype: nat) -> Option<Floa
             } else if opcode == 0b00_0011 {
                 Some(FloatingPointOperation::SquareRoot)
             // FCVT to single (opcode 000100), double (000101) and half (000111) precision, from another one.
-            } else if (opcode == 0b00_0100 && ftype != 0b00) || (opcode == 0b00_0101 && ftype != 0b01) || (opcode
-                == 0b00_0111 && ftype != 0b11) {
-                Some(FloatingPointOperation::ConvertPrecision)
+            } else if opcode == 0b00_0100 && ftype != 0b00 {
+                Some(FloatingPointOperation::ConvertPrecision { to: Precision::Single })
+            } else if opcode == 0b00_0101 && ftype != 0b01 {
+                Some(FloatingPointOperation::ConvertPrecision { to: Precision::Double })
+            } else if opcode == 0b00_0111 && ftype != 0b11 {
+                Some(FloatingPointOperation::ConvertPrecision { to: Precision::Half })
             // BFCVT: ftype 01, opcode 000110.
             } else if opcode == 0b00_0110 && ftype == 0b01 {
                 Some(FloatingPointOperation::ConvertToBFloat16)
@@ -1811,7 +1820,7 @@ fn apply(
                 context,
             )
         }
-        O::ConvertPrecision => {
+        O::ConvertPrecision { .. } => {
             context.conversion = true;
             let Some(Destination::FloatingPoint {
                 precision: target, ..

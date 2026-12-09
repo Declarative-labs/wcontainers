@@ -27,6 +27,9 @@ use crate::floating_point::FloatingPointOperation;
 use crate::floating_point::arithmetic::arithmetic_effect;
 use crate::floating_point::arithmetic::simulate_stated_arithmetic;
 #[cfg(verus_keep_ghost)]
+use crate::floating_point::fixed::fixed_effect;
+use crate::floating_point::fixed::simulate_stated_fixed;
+#[cfg(verus_keep_ghost)]
 use crate::floating_point::moves::move_effect;
 use crate::floating_point::moves::simulate_stated_move;
 use crate::floating_point::unrounded::simulate_stated_unrounded;
@@ -358,8 +361,9 @@ pub open spec fn operation_effect<L>(
 }
 
 /// What a scalar floating-point instruction does with the word and its listed operands, where its step is stated: a move
-/// ([`move_effect`]), one that rounds nothing ([`unrounded_effect`]), which may set the flags and FPSR, or a multiply
-/// ([`arithmetic_effect`]), which sets FPSR.
+/// ([`move_effect`]), one that rounds nothing ([`unrounded_effect`]), which may set the flags and FPSR, one that rounds
+/// into a SIMD and floating-point register ([`arithmetic_effect`]), which sets FPSR, or a conversion into a
+/// general-purpose register ([`fixed_effect`]), which sets FPSR.
 pub open spec fn floating_point_effect<L>(
     processor: Processor<L>,
     word: u32,
@@ -378,7 +382,23 @@ pub open spec fn floating_point_effect<L>(
             ),
             Some(Some(None)) => None,
             None => match arithmetic_effect(processor, word, operation) {
-                None | Some(Some(None)) => None,
+                Some(Some(None)) => None,
+                None => match fixed_effect(processor, word, operation) {
+                    None | Some(Some(None)) => None,
+                    Some(None) => Some(Err(Exception::UndefinedInstruction)),
+                    Some(Some(Some(((number, value), status)))) => Some(
+                        Ok(
+                            StatedEffect {
+                                write: Some((number, value, RegisterThirtyOne::ZeroRegister)),
+                                flags: None,
+                                target: None,
+                                opens_exclusive_monitor: false,
+                                vector: None,
+                                status: Some(status),
+                            },
+                        ),
+                    ),
+                },
                 Some(None) => Some(Err(Exception::UndefinedInstruction)),
                 Some(Some(Some((vector, status)))) => Some(
                     Ok(
@@ -657,7 +677,15 @@ fn simulate_floating_point_outcome<LevelSpecific>(
             Some(true) => Some(Ok(None)),
             Some(false) => Some(Err(Exception::UndefinedInstruction)),
             None => match simulate_stated_arithmetic(processor, word, operation) {
-                None => None,
+                None => match simulate_stated_fixed(processor, word, operation) {
+                    None => None,
+                    Some(None) => Some(Err(Exception::UndefinedInstruction)),
+                    Some(Some(((number, value), status))) => {
+                        write_register(processor, number, value, RegisterThirtyOne::ZeroRegister);
+                        processor.floating_point_status = status;
+                        Some(Ok(None))
+                    },
+                },
                 Some(true) => Some(Ok(None)),
                 Some(false) => Some(Err(Exception::UndefinedInstruction)),
             },

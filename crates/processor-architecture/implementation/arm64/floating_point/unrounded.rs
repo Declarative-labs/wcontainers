@@ -607,7 +607,7 @@ pub(crate) fn to_unpacked_type(op: u64, precision: Precision, fpcr: u64) -> (unp
 
 /// The order of two values that are not NaNs, as `value_order` states, from the bits below the sign, a Zero's taken as
 /// none: they grow with the magnitude, and an infinity's lie above every finite value's.
-fn to_value_order(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (order: i8)
+pub(crate) fn to_value_order(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (order: i8)
     requires
         !(precision is BFloat16),
         !is_nan(unpacked_type(op1, precision, fpcr)),

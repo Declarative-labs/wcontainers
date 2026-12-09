@@ -359,8 +359,8 @@ pub fn to_divided(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (resul
                 0,
             )
         } else {
-            let (m1, k1) = to_mantissa(op1, precision, Ghost(fpcr));
-            let (m2, k2) = to_mantissa(op2, precision, Ghost(fpcr));
+            let (m1, k1) = to_mantissa(op1, precision);
+            let (m2, k2) = to_mantissa(op2, precision);
             let (quotient, flags) = to_rounded_quotient(sign, m1, k1, m2, k2, precision, fpcr);
             // The planted bugs raise Underflow for an exact quotient below the normal range, or never raise Inexact.
             if crate::planted::is(84) && (quotient & !sign_mask) >> f == 0 && flags & INEXACT == 0 {

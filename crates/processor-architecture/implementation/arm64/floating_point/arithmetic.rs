@@ -6,7 +6,7 @@
 //! with the [FPMul](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPMul.3),
 //! [FPProcessNaNs](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPProcessNaNs.4)
 //! and [FPRound](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPRoundBase.5)
-//! they use. A product of two values is held exactly, so that it rounds once.
+//! they use; FADD, FSUB, FMADD and its forms, FDIV and FSQRT, and FCVT between precisions (`convert`). A product of two values is held exactly, so that it rounds once.
 
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::{
@@ -16,6 +16,12 @@ use vstd::prelude::*;
 
 use crate::Processor;
 use crate::encoding::{Field, RD, RM, RN};
+use crate::floating_point::convert::to_converted;
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::convert::converted;
+use crate::floating_point::extremum::to_extremum;
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::extremum::{extremum, numbered};
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::quotient::divided;
 use crate::floating_point::quotient::to_divided;
@@ -24,7 +30,7 @@ use crate::floating_point::root::square_root;
 use crate::floating_point::root::to_square_root;
 use crate::floating_point::rounded::to_rounded;
 #[cfg(verus_keep_ghost)]
-use crate::floating_point::rounded::{floor_log2, minimum_exponent, rounded, scaled_down};
+use crate::floating_point::rounded::{floor_log2, minimum_exponent, rounded, rounded_in, scaled_down};
 use crate::floating_point::sum::{Term, to_rounded_sum};
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::sum::{rounded_sum, signed};
@@ -286,10 +292,12 @@ pub open spec fn multiplied_added(addend: u64, op1: u64, op2: u64, precision: Pr
     (result, raised | denormal)
 }
 
-/// Whether the operation is one of this file's.
+/// Whether the operation is one of this file's: an FCVT to a precision other than BFloat16, which BFCVT converts to.
 pub open spec fn is_arithmetic(operation: FloatingPointOperation) -> bool {
     operation is Multiply || operation is MultiplyNegated || operation is ConvertFromInteger || operation is Add
         || operation is Subtract || operation is MultiplyAdd || operation is Divide || operation is SquareRoot
+        || (operation is ConvertPrecision && !(operation->to is BFloat16)) || operation is Maximum || operation is Minimum
+        || operation is MaximumNumber || operation is MinimumNumber
 }
 
 /// Ra<14:10>, the addend of FMADD and its forms.
@@ -301,14 +309,15 @@ pub const SIXTY_FOUR: Field = Field { lowest_bit: 31, width: 1 };
 /// scale<15:10> of a fixed-point conversion, whose fraction bits are `64 - UInt(scale)`.
 pub const SCALE: Field = Field { lowest_bit: 10, width: 6 };
 
-/// Whether the decode of a fixed-point conversion of a 32-bit register ends as UNDEFINED: where scale<5> is clear, so
-/// that its fraction bits would exceed 32.
+/// Whether the decode of a fixed-point conversion from or to a 32-bit register ends as UNDEFINED: where scale<5> is
+/// clear, so that its fraction bits would exceed 32.
 pub open spec fn is_refused_scale(operation: FloatingPointOperation, word: u32) -> bool {
-    match operation {
-        FloatingPointOperation::ConvertFromInteger { fixed_point, .. } => fixed_point && SIXTY_FOUR.value(word) == 0
-            && SCALE.value(word) < 32,
+    let fixed_point = match operation {
+        FloatingPointOperation::ConvertFromInteger { fixed_point, .. } => fixed_point,
+        FloatingPointOperation::ConvertToInteger { fixed_point, .. } => fixed_point,
         _ => false,
-    }
+    };
+    fixed_point && SIXTY_FOUR.value(word) == 0 && SCALE.value(word) < 32
 }
 
 /// FixedToFP of the integer with `fbits` fraction bits: positive zero for zero, else the value `int / 2^fbits` rounded.
@@ -358,7 +367,9 @@ pub open spec fn integer_operand<L>(processor: Processor<L>, word: u32, unsigned
 /// SCVTF and UCVTF FixedToFP of the integer, with no fraction bits or `64 - UInt(scale)` for a fixed-point one; FADD
 /// and FSUB FPAdd and FPSub of `V[n]` and `V[m]`; FMADD FPMulAdd of `V[a]`, `V[n]` and `V[m]`, FMSUB with `V[n]`
 /// negated, FNMADD with both `V[a]` and `V[n]` negated and FNMSUB with `V[a]` negated, by FPNeg, before NaNs are
-/// processed; FDIV FPDiv of `V[n]` by `V[m]`; FSQRT FPSqrt of `V[n]`.
+/// processed; FDIV FPDiv of `V[n]` by `V[m]`; FSQRT FPSqrt of `V[n]`; FCVT FPConvert of `V[n]` to the precision opc
+/// names (the operation's), which it writes; FMAX and FMIN FPMax and FPMin of `V[n]` and `V[m]`, FMAXNM and FMINNM
+/// FPMaxNum and FPMinNum.
 pub open spec fn arithmetic_result<L>(
     processor: Processor<L>,
     word: u32,
@@ -382,6 +393,17 @@ pub open spec fn arithmetic_result<L>(
         FloatingPointOperation::Add => added(op1, op2, false, precision, fpcr),
         FloatingPointOperation::Divide => divided(op1, op2, precision, fpcr),
         FloatingPointOperation::SquareRoot => square_root(op1, precision, fpcr),
+        FloatingPointOperation::ConvertPrecision { to } => converted(op1, precision, to, fpcr),
+        FloatingPointOperation::Maximum => extremum(op1, op2, true, precision, fpcr),
+        FloatingPointOperation::Minimum => extremum(op1, op2, false, precision, fpcr),
+        FloatingPointOperation::MaximumNumber => {
+            let (first, second) = numbered(op1, op2, true, precision, fpcr);
+            extremum(first, second, true, precision, fpcr)
+        },
+        FloatingPointOperation::MinimumNumber => {
+            let (first, second) = numbered(op1, op2, false, precision, fpcr);
+            extremum(first, second, false, precision, fpcr)
+        },
         FloatingPointOperation::Subtract => added(op1, op2, true, precision, fpcr),
         FloatingPointOperation::MultiplyAdd { negate_product, negate_addend } => multiplied_added(
             register_bits(processor, ADDEND.value(word), precision) ^ if negate_addend {
@@ -506,7 +528,7 @@ pub(crate) proof fn lemma_between(n: nat, k: nat)
 }
 
 /// Rounding a number at a place: scaling it up by `2^j` moves the place j up.
-proof fn lemma_scaled_down_scales(num: nat, j: nat, t: int)
+pub(crate) proof fn lemma_scaled_down_scales(num: nat, j: nat, t: int)
     ensures
         scaled_down(num * pow2(j), t) == scaled_down(num, t + j),
 {
@@ -559,12 +581,20 @@ proof fn lemma_scaled_down_scales(num: nat, j: nat, t: int)
     }
 }
 
-/// FPRound of a number times `2^j` at an exponent is FPRound of the number at that exponent plus j.
-pub proof fn lemma_rounded_scales(sign: bool, num: nat, j: nat, exp: int, precision: Precision, fpcr: u64)
+/// FPRoundBase of a number times `2^j` at an exponent is FPRoundBase of the number at that exponent plus j, in either
+/// format.
+pub proof fn lemma_rounded_scales(sign: bool, num: nat, j: nat, exp: int, precision: Precision, fpcr: u64, alternative: bool)
     requires
         num >= 1,
     ensures
-        rounded(sign, num * pow2(j), exp, precision, fpcr) == rounded(sign, num, exp + j, precision, fpcr),
+        rounded_in(sign, num * pow2(j), exp, precision, fpcr, alternative) == rounded_in(
+            sign,
+            num,
+            exp + j,
+            precision,
+            fpcr,
+            alternative,
+        ),
 {
     lemma_floor_log2_scales(num, j);
     let exponent = floor_log2(num) + exp + j;
@@ -636,12 +666,12 @@ pub(crate) fn to_processed_nans(op1: u64, op2: u64, precision: Precision, fpcr: 
     )
 }
 
-/// An operand that is a number, as a mantissa and a power of two its value scaled by the smallest denormal is: `2^F +
-/// frac` and `exp - 1` for a normal number, the fraction and none for a denormal.
-pub(crate) fn to_mantissa(op: u64, precision: Precision, Ghost(fpcr): Ghost<u64>) -> (parts: (u64, u64))
+/// An operand whose exponent or fraction is not zero, as a mantissa and a power of two its value scaled by the smallest
+/// denormal is: `2^F + frac` and `exp - 1` for a nonzero exponent, the fraction and none for a zero one.
+pub(crate) fn to_mantissa(op: u64, precision: Precision) -> (parts: (u64, u64))
     requires
         !(precision is BFloat16),
-        unpacked_type(op, precision, fpcr) is Nonzero || unpacked_type(op, precision, fpcr) is Denormal,
+        exponent_field(op, precision) != 0 || fraction_field(op, precision) != 0,
     ensures
         parts.0 >= 1,
         parts.0 < pow2(fraction_width(precision) as nat + 1),
@@ -736,8 +766,8 @@ fn to_multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (result
         } else if zero1 || zero2 {
             (sign_bits, 0)
         } else {
-            let (m1, k1) = to_mantissa(op1, precision, Ghost(fpcr));
-            let (m2, k2) = to_mantissa(op2, precision, Ghost(fpcr));
+            let (m1, k1) = to_mantissa(op1, precision);
+            let (m2, k2) = to_mantissa(op2, precision);
             let minimum: i64 = match precision {
                 Precision::Half => -14,
                 Precision::Single | Precision::BFloat16 => -126,
@@ -773,6 +803,7 @@ fn to_multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (result
                     2 * (minimum_exponent(precision) - fraction_width(precision)),
                     precision,
                     fpcr,
+                    false,
                 );
             }
             let product = m1 as u128 * m2 as u128;
@@ -838,7 +869,7 @@ fn to_unpacked_magnitude(op: u64, fptype: FloatingPointType, precision: Precisio
         }
         (0, 0)
     } else {
-        to_mantissa(op, precision, Ghost(fpcr))
+        to_mantissa(op, precision)
     }
 }
 
@@ -1033,8 +1064,8 @@ fn to_multiplied_added(addend: u64, op1: u64, op2: u64, precision: Precision, fp
             }
             (0, 0)
         } else {
-            let (m1, k1) = to_mantissa(op1, precision, Ghost(input));
-            let (m2, k2) = to_mantissa(op2, precision, Ghost(input));
+            let (m1, k1) = to_mantissa(op1, precision);
+            let (m2, k2) = to_mantissa(op2, precision);
             proof {
                 lemma2_to64();
                 vstd::arithmetic::power2::lemma2_to64_rest();
@@ -1205,6 +1236,20 @@ fn to_arithmetic_result<LevelSpecific>(
             let (result, raised) = to_square_root(op1, precision, fpcr);
             return ((d, result as u128), kept | raised);
         },
+        FloatingPointOperation::ConvertPrecision { to } => {
+            let (result, raised) = to_converted(op1, precision, to, fpcr);
+            return ((d, result as u128), kept | raised);
+        },
+        FloatingPointOperation::Maximum | FloatingPointOperation::Minimum | FloatingPointOperation::MaximumNumber
+        | FloatingPointOperation::MinimumNumber => {
+            let maximum = matches!(operation, FloatingPointOperation::Maximum | FloatingPointOperation::MaximumNumber);
+            let number = matches!(
+                operation,
+                FloatingPointOperation::MaximumNumber | FloatingPointOperation::MinimumNumber
+            );
+            let (result, raised) = to_extremum(op1, op2, maximum, number, precision, fpcr);
+            return ((d, result as u128), kept | raised);
+        },
         FloatingPointOperation::MultiplyAdd { negate_product, negate_addend } => {
             proof {
                 ADDEND.lemma_value_below(word, 5);
@@ -1282,6 +1327,9 @@ pub fn simulate_stated_arithmetic<LevelSpecific>(
             | FloatingPointOperation::ConvertFromInteger { .. } | FloatingPointOperation::Add
             | FloatingPointOperation::Subtract | FloatingPointOperation::MultiplyAdd { .. }
             | FloatingPointOperation::Divide | FloatingPointOperation::SquareRoot
+            | FloatingPointOperation::ConvertPrecision { to: Precision::Half | Precision::Single | Precision::Double }
+            | FloatingPointOperation::Maximum | FloatingPointOperation::Minimum | FloatingPointOperation::MaximumNumber
+            | FloatingPointOperation::MinimumNumber
     ) {
         return None;
     }

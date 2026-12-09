@@ -1,7 +1,8 @@
 //! [FPRound](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPRoundBase.5)
 //! with FPCR.AH clear, of a nonzero value held exactly as a sign, a whole number and a power of two: NormalizeReal's
 //! exponent, the flush to zero below the minimum exponent, the mantissa rounded down at the precision's last place with
-//! the error compared with one half, each rounding mode's choice, and the overflow, underflow and inexact exceptions.
+//! the error compared with one half, each rounding mode's choice, and the overflow, underflow and inexact exceptions;
+//! and half precision's alternative format, which FPConvert's FPRoundCV reads FPCR.AHP for.
 
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::{
@@ -14,7 +15,8 @@ use crate::floating_point::unrounded::{
     exponent_width, flushes_inputs, fraction_width, low_ones, sign_bit,
 };
 use crate::floating_point::{
-    FLUSH_HALF_TO_ZERO, FLUSH_TO_ZERO, INEXACT, OVERFLOW, Precision, ROUNDING_MODE_SHIFT, UNDERFLOW,
+    FLUSH_HALF_TO_ZERO, FLUSH_TO_ZERO, INEXACT, INVALID_OPERATION, OVERFLOW, Precision, ROUNDING_MODE_SHIFT,
+    UNDERFLOW,
 };
 
 verus! {
@@ -84,12 +86,22 @@ pub open spec fn overflows_to_infinity(rmode: u64, sign: bool) -> bool {
     rmode == 0 || (rmode == 1 && !sign) || (rmode == 2 && sign)
 }
 
-/// FPRound of the nonzero value `(-1)^sign * num * 2^exp`: its bits and the FPSR flags it raises. Below the minimum
-/// exponent, where FPCR flushes the precision (FZ16 for half precision, FZ otherwise), a zero and Underflow; else the
-/// mantissa `RoundDown(value * 2^(F - scale))`, its scale the exponent or for a denormal the minimum exponent, rounded
-/// up as the mode says, Underflow for an inexact denormal, Overflow and Inexact where the biased exponent reaches all
-/// ones (infinity or the largest normal value), Inexact where inexact.
+/// FPRound of the nonzero value `(-1)^sign * num * 2^exp`, which leaves FPCR.AHP out: FPRoundBase in IEEE format.
 pub open spec fn rounded(sign: bool, num: nat, exp: int, precision: Precision, fpcr: u64) -> (u64, u64) {
+    rounded_in(sign, num, exp, precision, fpcr, false)
+}
+
+/// FPRoundBase of the nonzero value `(-1)^sign * num * 2^exp`: its bits and the FPSR flags it raises, in half
+/// precision's alternative format where `alternative`. Below the minimum exponent, where FPCR flushes the precision
+/// (FZ16 for half precision, FZ otherwise), a zero and Underflow; else the mantissa `RoundDown(value * 2^(F - scale))`,
+/// its scale the exponent or for a denormal the minimum exponent, rounded up as the mode says, Underflow for an inexact
+/// denormal; in IEEE format Overflow and Inexact where the biased exponent reaches all ones (infinity or the largest
+/// normal value), in the alternative format, which has no infinity, the largest value and Invalid Operation where the
+/// biased exponent passes all ones; Inexact where inexact.
+pub open spec fn rounded_in(sign: bool, num: nat, exp: int, precision: Precision, fpcr: u64, alternative: bool) -> (
+    u64,
+    u64,
+) {
     let (e, f) = (exponent_width(precision), fraction_width(precision));
     let minimum = minimum_exponent(precision);
     let exponent = floor_log2(num) + exp;
@@ -134,7 +146,9 @@ pub open spec fn rounded(sign: bool, num: nat, exp: int, precision: Precision, f
         } else {
             0
         };
-        if final_biased >= low_ones(e) {
+        if alternative && final_biased > low_ones(e) {
+            (sign_bits | (low_ones(e) << f) | low_ones(f), underflow | INVALID_OPERATION)
+        } else if !alternative && final_biased >= low_ones(e) {
             (
                 if overflows_to_infinity(rounding_mode(fpcr), sign) {
                     sign_bits | (low_ones(e) << f)
@@ -377,6 +391,18 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
     ensures
         result == rounded(sign, m as nat, e as int, precision, fpcr),
 {
+    to_rounded_in(sign, m, e, precision, fpcr, false)
+}
+
+/// FPRoundBase of the nonzero value `(-1)^sign * m * 2^e`, as `rounded_in` states.
+pub fn to_rounded_in(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64, alternative: bool) -> (result: (u64, u64))
+    requires
+        m > 0,
+        -0x10000 <= e <= 0x10000,
+        !(precision is BFloat16),
+    ensures
+        result == rounded_in(sign, m as nat, e as int, precision, fpcr, alternative),
+{
     let (bits, f, width) = crate::floating_point::unrounded::to_widths(precision);
     proof {
         crate::floating_point::unrounded::lemma_widths(precision);
@@ -469,7 +495,9 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
     } else {
         INEXACT
     };
-    if final_biased >= ones as i64 {
+    if alternative && final_biased > ones as i64 {
+        (sign_bits | (ones << f) | ((1u64 << f) - 1), underflow | INVALID_OPERATION)
+    } else if !alternative && final_biased >= ones as i64 {
         let infinity = rmode == 0 || (rmode == 1 && !sign) || (rmode == 2 && sign);
         (
             if infinity {

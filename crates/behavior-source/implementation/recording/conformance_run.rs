@@ -165,8 +165,11 @@ const UNROUNDED_CASES: usize = 3 + 3 + 3 + 12 + 6;
 
 /// The deciding state of each scalar floating-point instruction that rounds, in half, single and double precision:
 /// FMUL and FNMUL (6), SCVTF and UCVTF of a 32-bit and a 64-bit register, as an integer and as a fixed-point value
-/// (24), FADD and FSUB (6), FMADD, FMSUB, FNMADD and FNMSUB (12), FDIV (3) and FSQRT (3).
-const ROUNDED_CASES: usize = 3 + 3 + 2 * 2 * 2 * 3 + 3 + 3 + 4 * 3 + 3 + 3;
+/// (24), FADD and FSUB (6), FMADD, FMSUB, FNMADD and FNMSUB (12), FDIV (3) and FSQRT (3); FMAX, FMIN, FMAXNM and
+/// FMINNM (12); FCVT from each precision to each other one (6); and FCVTNS, FCVTNU, FCVTPS, FCVTPU, FCVTMS, FCVTMU, FCVTZS, FCVTZU, FCVTAS and FCVTAU into a W
+/// and an X register (60) and FCVTZS and FCVTZU into a fixed-point value in either (12).
+const ROUNDED_CASES: usize =
+    3 + 3 + 2 * 2 * 2 * 3 + 3 + 3 + 4 * 3 + 3 + 3 + 4 * 3 + 6 + 5 * 2 * 2 * 3 + 2 * 2 * 3;
 
 /// The deciding states of MRS: of CTR_EL0, whose value the Neoverse V2's choices fix, and of MIDR_EL1, which EL1 traps
 /// with FEAT_IDST, as the Neoverse V2's choices say, and which is undefined without it.
