@@ -3924,12 +3924,12 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
 }
 
 /// The occlusion counter counts draws that write depth on a copy of each pass's own depth target. One
-/// counter over depth targets each differing from the one before in one of width, height, format and
-/// sample count (20 by 24, 40 by 24, 40 by 12 and 40 by 24 of `depth32float` with one sample, then
-/// `depth16unorm` with one sample, four, and one), each cleared to depth 0.5. Each query holds two
-/// draws of 1,100 instances of a quad at depth 0.25 over all but three columns and rows, testing less
-/// and writing depth: the first instance passes everywhere, every later one nowhere (the first wrote
-/// 0.25), so each counts the quad's pixels times the samples.
+/// counter over depth targets each differing from the one before in one of width, height and
+/// format (20 by 24, 40 by 24, 40 by 12 and 40 by 24 of `depth32float`, then 40 by 24 of
+/// `depth16unorm`), one sample each (WebGL 2 copies no multisampled depth), each cleared to depth
+/// 0.5. Each query holds two draws of 1,100 instances of a quad at depth 0.25 over all but three
+/// columns and rows, testing less and writing depth: the first instance passes everywhere, every
+/// later one nowhere (the first wrote 0.25), so each counts the quad's pixels.
 pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_target<B: Gpu>(
     mut b: B,
 ) {
@@ -3969,8 +3969,6 @@ pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_
         (40, 24, d32, 1),
         (40, 12, d32, 1),
         (40, 24, d32, 1),
-        (40, 24, d16, 1),
-        (40, 24, d16, 4),
         (40, 24, d16, 1),
     ];
     for (width, height, format, samples) in cases {
