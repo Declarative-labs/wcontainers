@@ -193,7 +193,7 @@ fn plants(source: &str, lent: &[(String, String)]) -> Result<String, String> {
 ///
 /// `lent`: the methods whose glue lends a copy only a change shows (`gallium_serve::lending_copies`), each one method.
 pub fn generate(methods: &[(bool, String, Vec<String>, String)], header: &crate::cheader::Header, crate_folder: &Path, lent: &[&str]) -> Result<String, String> {
-    let (_, _, filled) = crate::gallium_glue::caps_filled(header)?;
+    let (_, filled) = crate::gallium_glue::caps_filled(header)?;
     for name in lent {
         if methods.iter().filter(|(_, method, _, _)| method == name).count() != 1 {
             return Err(format!("recording: {name} is lent a copy but is not one method"));

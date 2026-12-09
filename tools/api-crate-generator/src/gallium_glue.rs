@@ -672,7 +672,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     write(direct.join("table.h"), &table_h)?;
     let (fills_c, fills_rust) = caller_fills(header)?;
     let (resource_c, resource_rust) = resource_fills(header)?;
-    let (caps_c, caps_checks, _) = caps_filled(header)?;
+    let (caps_c, _) = caps_filled(header)?;
     let (programs_c, programs_rust) = program_fills(header)?;
     // (Each structure with a flattening function: `served` here is the serving glue's report, so the structures are asked
     // again.)
@@ -680,7 +680,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     let copied: Vec<&String> = writer.done.iter().filter(|name| !name.contains('.') && !filled_or_held(name) && served_structures.contains(name.as_str())).collect();
     let (flat_c_filled, flat_rust_filled, flat_report) = flat_filled(header, &copied)?;
     write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FUZZ FILLED */\n", &fuzz_fills(header, &copied)?).replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c).replace("/* RESOURCE FILLED */\n", &resource_c).replace("/* PROGRAMS FILLED */\n", &programs_c).replace("/* FLAT FILLED */\n", &flat_c_filled)))?;
-    write(direct.join("tests").join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// CAPS CHECKS\n", &caps_checks).replace("// RESOURCE FILLED\n", &resource_rust).replace("// PROGRAMS FILLED\n", &programs_rust).replace("// FLAT FILLED\n", &flat_rust_filled)))?;
+    write(direct.join("tests").join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// RESOURCE FILLED\n", &resource_rust).replace("// PROGRAMS FILLED\n", &programs_rust).replace("// FLAT FILLED\n", &flat_rust_filled)))?;
     // The plant list goes beside the crates written, never into a crate: only source is kept in the repository.
     let plants = crate_folder.ancestors().nth(2).ok_or("the crate's folder is under <out>/crates")?.join("plants");
     std::fs::create_dir_all(&plants).map_err(|error| error.to_string())?;
@@ -730,7 +730,7 @@ fn fuzz_fills(header: &Header, copied: &[&String]) -> Result<String, String> {
 /// by flat.rs); and the report's line. A structure `filled_seeded` cannot fill is named in the report as left out.
 fn flat_filled(header: &Header, copied: &[&String]) -> Result<(String, String, String), String> {
     let seeds = crate::gallium_interface::NARROW_SEEDS + 1;
-    let mut c = "/* Each plain structure Mesa passes (numbers and flags alone) filled for a seed of the generator's filled_seeded and\n * copied by its flat.c function into `flat`, `room` bytes of the test's (tests/served.rs's FLAT_FILLED says what each must\n * reach the trait as): 0, or 1 where `room` is short or no case is `which` and `seed`. */\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room);\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room)\n{\n    switch (which * SEEDS + seed) {\n".replace("SEEDS", &seeds.to_string());
+    let mut c = "/* Each plain structure Mesa passes (numbers and flags alone) filled for a seed of the generator's filled_seeded and\n * copied by its flat.c function into `flat`, `room` bytes of the test's (tests/served.rs's FLAT_FILLED says what each must\n * reach the trait as): 0, or 1 where `room` is short or no case is `which` and `seed` (a seed past the SEEDS seeds is\n * none). */\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room);\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room)\n{\n    if (seed >= SEEDS)\n        return 1;\n    switch (which * SEEDS + seed) {\n".replace("SEEDS", &seeds.to_string());
     let mut cases = String::from("/// Each case of caller.c's `wc_caller_flat_filled`: the structure, its number, the seed, and the owned structure it must\n/// reach the trait as (its Debug text), every field the value caller.c set.\nconst FLAT_FILLED: &[(&str, u32, u32, &str)] = &[\n");
     let mut owned = String::from("/// The owned structure flat.rs makes of case `which`'s flat copy in `bytes`, as its Debug text; none for no case.\nfn flat_filled_owned(which: u32, bytes: &[u8]) -> Option<String> {\n    use wcontainers_gallium_direct::flat;\n    let held = wcontainers_gallium_direct::held::Held::<Recording>::new();\n    match which {\n");
     let (mut which, mut left) = (0_u32, Vec::new());
@@ -838,26 +838,23 @@ fn program_fills(header: &Header) -> Result<(String, String), String> {
 }
 
 /// The hostile caller's resource template, every field the trait carries a value of its own (`filled_resource`), and
-/// its check that a resource made from it holds those values (`resource_as_templated`, each check numbered); and
-/// served.rs's `RESOURCE_FILLED` (the call the implementation must receive) and `RESOURCE_CHECKS` (each check's name).
+/// its check that a resource made from it holds those values (`resource_as_templated`, each check numbered, the number
+/// its status); and served.rs's `RESOURCE_FILLED` (the call the implementation must receive).
 fn resource_fills(header: &Header) -> Result<(String, String), String> {
     // (Past every value the first case's states take, so no two fields of the two share one.)
     let mut counter = 5000_u64;
     let (assignments, debug, _) = crate::gallium_interface::filled(header, "pipe_resource", "templat->", &mut counter)?;
-    let mut c = format!("/* A resource template with every field the trait carries set to a value of its own (written by the generator, which\n * states in tests/served.rs the template the implementation must receive). */\nstatic void filled_resource(struct pipe_resource *templat)\n{{\n    memset(templat, 0, sizeof *templat);\n{assignments}}}\n\n/* 0 when a resource made from filled_resource's template holds every value it set, else the number of the first it\n * does not (tests/served.rs's RESOURCE_CHECKS names each). */\nstatic int resource_as_templated(const struct pipe_resource *made)\n{{\n    int status = 0;\n");
-    let mut names = String::from("/// What each check of caller.c's `resource_as_templated` holds, by its number less one.\nconst RESOURCE_CHECKS: &[&str] = &[\n");
+    let mut c = format!("/* A resource template with every field the trait carries set to a value of its own (written by the generator, which\n * states in tests/served.rs the template the implementation must receive). */\nstatic void filled_resource(struct pipe_resource *templat)\n{{\n    memset(templat, 0, sizeof *templat);\n{assignments}}}\n\n/* 0 when a resource made from filled_resource's template holds every value it set, else the number of the first it\n * does not, in the order of filled_resource's assignments. */\nstatic int resource_as_templated(const struct pipe_resource *made)\n{{\n    int status = 0;\n");
     let mut number = 0_usize;
     for line in assignments.lines() {
         if let Some((place, value)) = line.trim().strip_suffix(';').and_then(|statement| statement.split_once(" = ")) {
             number += 1;
             let made = place.replacen("templat->", "made->", 1);
             let _ = writeln!(c, "    if (status == 0 && {made} != {value})\n        status = {number};");
-            let _ = writeln!(names, "    \"{made} = {value}\",");
         }
     }
     c.push_str("    return status;\n}\n\n");
-    names.push_str("];\n\n");
-    let rust = format!("{names}/// The call a resource made from caller.c's `filled_resource` must reach the implementation as.\nconst RESOURCE_FILLED: &str = {:?};\n", format!("resource_create templat {debug}"));
+    let rust = format!("/// The call a resource made from caller.c's `filled_resource` must reach the implementation as.\nconst RESOURCE_FILLED: &str = {:?};\n", format!("resource_create templat {debug}"));
     Ok((c, rust))
 }
 
@@ -929,27 +926,24 @@ const CAPS_SEEDS: [(u64, u32); 2 + crate::gallium_interface::NARROW_SEEDS as usi
     seeds
 };
 
-/// One numbered check of caller.c's `wc_caller_caps_filled` for each assignment `filled` wrote, and its name in
-/// served.rs's `CAPS_CHECKS`.
-fn caps_checks(assignments: &str, seed: usize, number: &mut usize, c: &mut String, names: &mut String) {
+/// One numbered check of caller.c's `wc_caller_caps_filled` for each assignment `filled` wrote.
+fn caps_checks(assignments: &str, number: &mut usize, c: &mut String) {
     for line in assignments.lines() {
         if let Some((place, value)) = line.trim().strip_suffix(';').and_then(|statement| statement.split_once(" = ")) {
             *number += 1;
             let _ = writeln!(c, "        if (status == 0 && {place} != {value})\n            status = {number};");
-            let _ = writeln!(names, "    \"seed {seed}: {place} = {value}\",");
         }
     }
 }
 
 /// For the capabilities test: caller.c's `wc_caller_caps_filled`, which holds Mesa's screen to the values the
-/// recording implementation sets for a seed, each check numbered; served.rs's `CAPS_CHECKS`, naming each check; and the
-/// recording crate's functions giving those values (`filled_shader_caps`, `filled_caps`, `filled_compute_caps`).
-pub(crate) fn caps_filled(header: &Header) -> Result<(String, String, String), String> {
+/// recording implementation sets for a seed, each check numbered (a seed past the seeds refused); and the recording
+/// crate's functions giving those values (`filled_shader_caps`, `filled_caps`, `filled_compute_caps`).
+pub(crate) fn caps_filled(header: &Header) -> Result<(String, String), String> {
     let stages = header.known_numbers.get("MESA_SHADER_MESH_STAGES").copied().ok_or("no value for MESA_SHADER_MESH_STAGES")?;
     let mut c = String::from(
-        "/* Mesa's screen held, field by field, to the capabilities the recording implementation sets for `seed`\n * (Recording::filling_caps): 0 when every field holds its value, else the number of the first that does not\n * (tests/served.rs's CAPS_CHECKS names each). The screen is destroyed. */\nint wc_caller_caps_filled(uintptr_t address, int seed);\nint wc_caller_caps_filled(uintptr_t address, int seed)\n{\n    struct pipe_screen *screen = (struct pipe_screen *)address;\n    int status = 0;\n",
+        "/* Mesa's screen held, field by field, to the capabilities the recording implementation sets for `seed`\n * (Recording::filling_caps): 0 when every field holds its value, else the number of the first that does not, in\n * the order of the seed's assignments; -1 for a seed past the seeds. The screen is destroyed. */\nint wc_caller_caps_filled(uintptr_t address, int seed);\nint wc_caller_caps_filled(uintptr_t address, int seed)\n{\n    struct pipe_screen *screen = (struct pipe_screen *)address;\n    int status = seed < 0 || seed >= SEEDS ? -1 : 0;\n".replace("SEEDS", &CAPS_SEEDS.len().to_string()),
     );
-    let mut names = String::from("/// What each check of caller.c's `wc_caller_caps_filled` holds, by its number less one.\nconst CAPS_CHECKS: &[&str] = &[\n");
     let (mut shader, mut caps, mut compute) = (String::new(), String::new(), String::new());
     let mut number = 0;
     for (seed, (start, filling)) in CAPS_SEEDS.iter().enumerate() {
@@ -957,24 +951,23 @@ pub(crate) fn caps_filled(header: &Header) -> Result<(String, String, String), S
         let _ = writeln!(c, "    if (seed == {seed}) {{");
         for stage in 0..stages {
             let (assignments, _, rust) = crate::gallium_interface::filled_seeded(header, "pipe_shader_caps", &format!("screen->shader_caps[{stage}]."), &mut counter, *filling)?;
-            caps_checks(&assignments, seed, &mut number, &mut c, &mut names);
+            caps_checks(&assignments, &mut number, &mut c);
             let _ = writeln!(shader, "        ({seed}, {stage}) => {rust},");
         }
         let (assignments, _, rust) = crate::gallium_interface::filled_seeded(header, "pipe_caps", "screen->caps.", &mut counter, *filling)?;
-        caps_checks(&assignments, seed, &mut number, &mut c, &mut names);
+        caps_checks(&assignments, &mut number, &mut c);
         let _ = writeln!(caps, "        {seed} => {rust},");
         let (assignments, _, rust) = crate::gallium_interface::filled_seeded(header, "pipe_compute_caps", "screen->compute_caps.", &mut counter, *filling)?;
-        caps_checks(&assignments, seed, &mut number, &mut c, &mut names);
+        caps_checks(&assignments, &mut number, &mut c);
         let _ = writeln!(compute, "        {seed} => {rust},");
         let _ = writeln!(c, "    }}");
     }
     c.push_str("    screen->destroy(screen);\n    return status;\n}\n");
-    names.push_str("];\n");
     let rust = format!(
         "\n/// The seeds `filling_caps` takes.\npub const CAPS_SEEDS: usize = {};\n\n/// Every field of a stage's `ShaderCaps` set to a value of its own, by seed (the direct crate's caller.c holds Mesa's\n/// screen to the same values); Mesa's defaults past the seeds and the stages.\npub fn filled_shader_caps(seed: usize, stage: usize) -> ShaderCaps {{\n    match (seed, stage) {{\n{shader}        _ => ShaderCaps::default(),\n    }}\n}}\n\n/// Every field of `Caps` set to a value of its own, by seed; Mesa's defaults past the seeds.\npub fn filled_caps(seed: usize) -> Caps {{\n    match seed {{\n{caps}        _ => Caps::default(),\n    }}\n}}\n\n/// Every field of `ComputeCaps` set to a value of its own, by seed; Mesa's defaults past the seeds.\npub fn filled_compute_caps(seed: usize) -> ComputeCaps {{\n    match seed {{\n{compute}        _ => ComputeCaps::default(),\n    }}\n}}\n",
         CAPS_SEEDS.len()
     );
-    Ok((c, names, rust))
+    Ok((c, rust))
 }
 
 /// The head of the capabilities' plant list.

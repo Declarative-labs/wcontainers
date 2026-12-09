@@ -62,7 +62,7 @@ int wc_caller_texture_subdata(uintptr_t first, uintptr_t second);
 void wc_caller_scribble(void);
 void wc_caller_subdata_client(uint8_t *into);
 void wc_gallium_refuse_allocation(int64_t count);
-int wc_caller_mixed_view(uintptr_t address);
+int wc_caller_mixed_view(uintptr_t address, int member);
 uintptr_t wc_caller_context(uintptr_t address);
 void wc_caller_context_destroy(uintptr_t context);
 int wc_caller_slots(uintptr_t context, int call, uint32_t start, uint32_t count, uint32_t unbind);
@@ -512,7 +512,7 @@ static void filled_resource(struct pipe_resource *templat)
 }
 
 /* 0 when a resource made from filled_resource's template holds every value it set, else the number of the first it
- * does not (tests/served.rs's RESOURCE_CHECKS names each). */
+ * does not, in the order of filled_resource's assignments. */
 static int resource_as_templated(const struct pipe_resource *made)
 {
     int status = 0;
@@ -2517,10 +2517,10 @@ int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds)
     return status;
 }
 
-/* A view whose template says its union is tex2d_from_buf while its target is a buffer (filled_view's member 3), made of
- * a resource and let go of. 0 when Mesa's view holds the template whole (2 nothing made, 10 plus a check of
+/* A view of filled_view's `member` (the test gives 3: its union said tex2d_from_buf while its target is a buffer), made
+ * of a resource and let go of. 0 when Mesa's view holds the template whole (2 nothing made, 10 plus a check of
  * view_as_templated); all is destroyed. */
-int wc_caller_mixed_view(uintptr_t address)
+int wc_caller_mixed_view(uintptr_t address, int member)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
     struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
@@ -2528,7 +2528,7 @@ int wc_caller_mixed_view(uintptr_t address)
     filled_resource(&templat);
     struct pipe_resource *resource = ctx ? screen->resource_create(screen, &templat) : NULL;
     struct pipe_sampler_view view_templat;
-    filled_view(&view_templat, 3);
+    filled_view(&view_templat, member);
     struct pipe_sampler_view *view = resource ? ctx->create_sampler_view(ctx, resource, &view_templat) : NULL;
     int status = 0;
     if (!view)
@@ -3983,13 +3983,13 @@ int wc_caller_caps(uintptr_t address)
 }
 
 /* Mesa's screen held, field by field, to the capabilities the recording implementation sets for `seed`
- * (Recording::filling_caps): 0 when every field holds its value, else the number of the first that does not
- * (tests/served.rs's CAPS_CHECKS names each). The screen is destroyed. */
+ * (Recording::filling_caps): 0 when every field holds its value, else the number of the first that does not, in
+ * the order of the seed's assignments; -1 for a seed past the seeds. The screen is destroyed. */
 int wc_caller_caps_filled(uintptr_t address, int seed);
 int wc_caller_caps_filled(uintptr_t address, int seed)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
-    int status = 0;
+    int status = seed < 0 || seed >= 11 ? -1 : 0;
     if (seed == 0) {
         if (status == 0 && screen->shader_caps[0].max_instructions != 2147549185u)
             status = 1;
@@ -19601,10 +19601,13 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
 
 /* Each plain structure Mesa passes (numbers and flags alone) filled for a seed of the generator's filled_seeded and
  * copied by its flat.c function into `flat`, `room` bytes of the test's (tests/served.rs's FLAT_FILLED says what each must
- * reach the trait as): 0, or 1 where `room` is short or no case is `which` and `seed`. */
+ * reach the trait as): 0, or 1 where `room` is short or no case is `which` and `seed` (a seed past the 10 seeds is
+ * none). */
 int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room);
 int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room)
 {
+    if (seed >= 10)
+        return 1;
     switch (which * 10 + seed) {
     case 0: {
         struct pipe_blend_color in;

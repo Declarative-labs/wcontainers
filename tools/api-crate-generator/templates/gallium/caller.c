@@ -61,7 +61,7 @@ int wc_caller_texture_subdata(uintptr_t first, uintptr_t second);
 void wc_caller_scribble(void);
 void wc_caller_subdata_client(uint8_t *into);
 void wc_gallium_refuse_allocation(int64_t count);
-int wc_caller_mixed_view(uintptr_t address);
+int wc_caller_mixed_view(uintptr_t address, int member);
 uintptr_t wc_caller_context(uintptr_t address);
 void wc_caller_context_destroy(uintptr_t context);
 int wc_caller_slots(uintptr_t context, int call, uint32_t start, uint32_t count, uint32_t unbind);
@@ -951,10 +951,10 @@ int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds)
     return status;
 }
 
-/* A view whose template says its union is tex2d_from_buf while its target is a buffer (filled_view's member 3), made of
- * a resource and let go of. 0 when Mesa's view holds the template whole (2 nothing made, 10 plus a check of
+/* A view of filled_view's `member` (the test gives 3: its union said tex2d_from_buf while its target is a buffer), made
+ * of a resource and let go of. 0 when Mesa's view holds the template whole (2 nothing made, 10 plus a check of
  * view_as_templated); all is destroyed. */
-int wc_caller_mixed_view(uintptr_t address)
+int wc_caller_mixed_view(uintptr_t address, int member)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
     struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
@@ -962,7 +962,7 @@ int wc_caller_mixed_view(uintptr_t address)
     filled_resource(&templat);
     struct pipe_resource *resource = ctx ? screen->resource_create(screen, &templat) : NULL;
     struct pipe_sampler_view view_templat;
-    filled_view(&view_templat, 3);
+    filled_view(&view_templat, member);
     struct pipe_sampler_view *view = resource ? ctx->create_sampler_view(ctx, resource, &view_templat) : NULL;
     int status = 0;
     if (!view)

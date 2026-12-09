@@ -66,7 +66,7 @@ unsafe extern "C" {
     fn wc_caller_constant_buffers(first: usize, second: usize) -> i32;
     fn wc_caller_sample_positions(address: usize, positions: *mut f32) -> i32;
     fn wc_caller_subdata_client(into: *mut u8);
-    fn wc_caller_mixed_view(address: usize) -> i32;
+    fn wc_caller_mixed_view(address: usize, member: i32) -> i32;
     fn wc_caller_context(address: usize) -> usize;
     fn wc_caller_context_destroy(context: usize);
     fn wc_caller_slots(context: usize, call: i32, start: u32, count: u32, unbind: u32) -> i32;
@@ -247,19 +247,37 @@ fn read_flat<T: Copy>(bytes: &[u8]) -> T {
 /// fills it for each seed of the generator's `filled_seeded` (seed 0 every number a value of its own; each later seed
 /// every flag and narrow number one bit of its own number, so that any two fields differ in some seed), flat.c copies it
 /// and flat.rs makes its owned structure, which must be FLAT_FILLED's: a copy that takes one field from another shows.
+/// FLAT_FILLED holds exactly the cases caller.c answers, in order: each structure's seeds from 0 until caller.c answers
+/// no such case, the structures from 0 until one answers none.
 #[test]
 fn every_plain_copy_keeps_each_field_s_own_value() {
     // (In a process of its own: a crash in C fails this test by its name.)
     alone("every_plain_copy_keeps_each_field_s_own_value", || {
+        // Each case caller.c answers, with the owned structure flat.rs makes of its copy.
+        let mut answered = Vec::new();
+        for which in 0_u32.. {
+            let before = answered.len();
+            for seed in 0_u32.. {
+                let mut flat = vec![0_u8; FLAT_ROOM];
+                #[expect(unsafe_code, reason = "caller.c: wc_caller_flat_filled writes at most `room` bytes to `flat`, ours and live for the call")]
+                // SAFETY: `flat` holds FLAT_ROOM bytes, the room given.
+                let status = unsafe { wc_caller_flat_filled(which, seed, flat.as_mut_ptr(), FLAT_ROOM) };
+                if status != 0 {
+                    break;
+                }
+                answered.push((which, seed, flat_filled_owned(which, &flat)));
+            }
+            if answered.len() == before {
+                break;
+            }
+        }
+        let cases: Vec<(u32, u32)> = answered.iter().map(|(which, seed, _)| (*which, *seed)).collect();
+        let listed: Vec<(u32, u32)> = FLAT_FILLED.iter().map(|(_, which, seed, _)| (*which, *seed)).collect();
+        assert_eq!(listed, cases, "FLAT_FILLED's cases against the cases caller.c answers");
         let mut wrong = Vec::new();
-        for (name, which, seed, expected) in FLAT_FILLED {
-            let mut flat = vec![0_u8; FLAT_ROOM];
-            #[expect(unsafe_code, reason = "caller.c: wc_caller_flat_filled writes at most `room` bytes to `flat`, ours and live for the call")]
-            // SAFETY: `flat` holds FLAT_ROOM bytes, the room given.
-            let status = unsafe { wc_caller_flat_filled(*which, *seed, flat.as_mut_ptr(), FLAT_ROOM) };
-            let owned = flat_filled_owned(*which, &flat);
-            if status != 0 || owned.as_deref() != Some(*expected) {
-                wrong.push(format!("{name} seed {seed}: status {status}, owned {owned:?}, expected {expected}"));
+        for ((name, _, seed, expected), (_, _, owned)) in FLAT_FILLED.iter().zip(&answered) {
+            if owned.as_deref() != Some(*expected) {
+                wrong.push(format!("{name} seed {seed}: owned {owned:?}, expected {expected}"));
             }
         }
         assert!(!FLAT_FILLED.is_empty(), "the generator wrote cases");
@@ -447,11 +465,10 @@ fn caps_are_mesas_defaults_where_the_implementation_panics() {
     });
 }
 
-// CAPS CHECKS
-
 /// Every field of every capability the implementation sets reaches Mesa's screen: a recording implementation that sets
-/// each field to a value of its own (two seeds, so that every flag takes both values) is served, and caller.c holds the
-/// screen's shader_caps of each stage, its caps and its compute_caps to those values, field by field. The two caps Mesa
+/// each field to a value of its own (for each of the recording crate's CAPS_SEEDS seeds) is served, and caller.c holds
+/// the screen's shader_caps of each stage, its caps and its compute_caps to those values, field by field; caller.c
+/// refuses the seed past them, so that both sides hold the same seeds. The two caps Mesa
 /// computes from the stages' reach the implementation as Mesa computes them (u_screen.c:209 to 221): the fragment
 /// stage's max_const_buffer0_size, and hardware selection only where the geometry stage has both indirect addressing
 /// and storage buffers.
@@ -468,8 +485,7 @@ fn every_cap_reaches_mesas_screen() {
             #[expect(unsafe_code, reason = "caller.c: wc_caller_caps_filled takes the address serve returned (serve.c's live struct pipe_screen) and a seed, reads its capabilities and destroys it")]
             // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
             let status = unsafe { wc_caller_caps_filled(address, i32::try_from(seed).unwrap_or(i32::MAX)) };
-            let check = usize::try_from(status).ok().and_then(|number| number.checked_sub(1)).and_then(|at| CAPS_CHECKS.get(at));
-            assert_eq!(status, 0, "seed {seed}: Mesa's screen differs first at check {status}: {check:?}");
+            assert_eq!(status, 0, "seed {seed}: Mesa's screen differs first at caller.c's check {status} of the seed");
             let fragment = filled_shader_caps(seed, stage(MesaShaderStage::MESA_SHADER_FRAGMENT));
             let geometry = filled_shader_caps(seed, stage(MesaShaderStage::MESA_SHADER_GEOMETRY));
             let calls = log.calls();
@@ -480,6 +496,12 @@ fn every_cap_reaches_mesas_screen() {
             assert!(fields.contains(&constant.as_str()), "seed {seed}: the caps received without {constant}: {received}");
             assert!(fields.contains(&select.as_str()), "seed {seed}: the caps received without {select}: {received}");
         }
+        let past = Recording::filling_caps(CAPS_SEEDS);
+        let address = wcontainers_gallium_direct::serve::serve(past).expect("the screen is served");
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_caps_filled takes the address serve returned (serve.c's live struct pipe_screen) and a seed, reads its capabilities and destroys it")]
+        // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+        let status = unsafe { wc_caller_caps_filled(address, i32::try_from(CAPS_SEEDS).unwrap_or(i32::MAX)) };
+        assert_eq!(status, -1, "the seed past the seeds is none of caller.c's");
     });
 }
 
@@ -581,8 +603,7 @@ fn resource_run(run: &str) -> Option<Result<(), String>> {
             #[expect(unsafe_code, reason = "caller.c: wc_caller_resources takes the address serve returned (serve.c's live struct pipe_screen), makes and lets go of resources and destroys the screen")]
             // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
             let status = unsafe { wc_caller_resources(address) };
-            let check = usize::try_from(status).ok().and_then(|number| number.checked_sub(101)).and_then(|at| RESOURCE_CHECKS.get(at));
-            same(status, 0, &format!("C's status (check {check:?})"))?;
+            same(status, 0, "C's status (100 plus the number of resource_as_templated's first check that failed)")?;
             same(after(&log), Some(vec![RESOURCE_FILLED.to_string(), RESOURCE_FILLED.to_string(), "destroy".to_string()]), "after the screen was made")?;
             same(log.deaths(), vec!["Resource", "Resource", "screen"], "each resource ended at its release, the screen last")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
@@ -2191,9 +2212,9 @@ fn slot_run(run: &str) -> Option<Result<(), String>> {
             let recording = Recording::new();
             let log = Arc::clone(&recording.log);
             let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
-            #[expect(unsafe_code, reason = "caller.c: wc_caller_mixed_view takes the address serve returned (serve.c's live struct pipe_screen), makes and lets go of a view of a resource and destroys the screen")]
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_mixed_view takes the address serve returned (serve.c's live struct pipe_screen) and a member of filled_view, makes and lets go of a view of a resource and destroys the screen")]
             // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
-            let status = unsafe { wc_caller_mixed_view(address) };
+            let status = unsafe { wc_caller_mixed_view(address, i32::try_from(MIXED_VIEW).unwrap_or(i32::MAX)) };
             same(status, 0, "C's status (wc_caller_mixed_view's numbers)")?;
             let expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), view_filled(MIXED_VIEW), "destroy".to_string(), "destroy".to_string()];
             same(log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec), Some(expected), "after the screen was made")?;
