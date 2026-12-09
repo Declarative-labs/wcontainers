@@ -162,6 +162,21 @@ proof fn lemma_descs_ranked(rank: Seq<int>, descs: Seq<Desc>, k: int, b: int)
     }
 }
 
+/// WHAT A RANK SAYS, for every word and every block: each word of a ranked piece has a rank from 0 to one less than
+/// its length, and every block's moves inside the piece raise it.
+pub proof fn lemma_ranked_says_each(descs: Seq<Desc>, rank: Seq<int>, len: int, i: int, b: int)
+    requires
+        ranked(descs, rank, len),
+        0 <= i < len,
+        0 <= b < descs.len(),
+    ensures
+        0 <= rank[i] < len,
+        desc_ranked(rank, descs[b]),
+{
+    lemma_ranks_below(rank, len, i);
+    lemma_descs_ranked(rank, descs, descs.len() as int, b);
+}
+
 proof fn lemma_rank_line(rank: Seq<int>, j: int, n: int, i: int)
     requires
         rank_line(rank, j, n),
