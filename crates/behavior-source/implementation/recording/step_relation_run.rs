@@ -29,9 +29,10 @@ const FIRST_SLICE: [&str; 2] = [
     concat!(env!("CARGO_MANIFEST_DIR"), "/recordings/apple-m5"),
 ];
 
-/// The Arm features of the Apple M5 the recordings were made on that the list's feature column names: each one macOS
-/// shows (`sysctl hw.optional.arm`), and FEAT_FP, which its FEAT_AdvSIMD needs.
-const APPLE_M5_FEATURES: [&str; 38] = [
+/// The Arm features of the Apple M5 the recordings were made on that the list's feature column or an optional encoding
+/// (FEAT_PMULL's PMULL of doublewords) names: each one macOS shows (`sysctl hw.optional.arm`), and FEAT_FP, which its
+/// FEAT_AdvSIMD needs.
+const APPLE_M5_FEATURES: [&str; 39] = [
     "FEAT_CRC32",
     "FEAT_FlagM",
     "FEAT_FlagM2",
@@ -44,6 +45,7 @@ const APPLE_M5_FEATURES: [&str; 38] = [
     "FEAT_SHA512",
     "FEAT_SHA1",
     "FEAT_AES",
+    "FEAT_PMULL",
     "FEAT_SB",
     "FEAT_FRINTTS",
     "FEAT_LRCPC",

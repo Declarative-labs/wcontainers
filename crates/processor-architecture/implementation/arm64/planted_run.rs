@@ -728,12 +728,10 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
 
 /// The planted bugs of MRS and MSR (register), each on a word and a processor where it changes the outcome: with no bug
 /// planted, what the [register index](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers) gives;
-/// with the bug, what its description gives. MRS through the step relation with the Neoverse V2's choices, MSR through
-/// the simulation of a write. Called by the one test, since a plant holds for the whole process.
+/// with the bug, what its description gives. MRS and MSR through the step relation with the Neoverse V2's choices.
+/// Called by the one test, since a plant holds for the whole process.
 fn each_planted_system_register_bug_does_what_it_says() {
-    use wcontainers_processor_architecture_arm64::system_register::{
-        NEOVERSE_V2_SYSTEM_REGISTERS, simulate_system_register_move,
-    };
+    use wcontainers_processor_architecture_arm64::system_register::NEOVERSE_V2_SYSTEM_REGISTERS;
     // MRS of (op0, op1, CRn, CRm, op2) into X5, and MSR (register) from X5.
     let mrs = |op0: u32, op1: u32, crn: u32, crm: u32, op2: u32| {
         0xD530_0000 | ((op0 - 2) << 19) | (op1 << 16) | (crn << 12) | (crm << 8) | (op2 << 5) | 5
@@ -774,14 +772,25 @@ fn each_planted_system_register_bug_does_what_it_says() {
     };
     let write = |word: u32| {
         let mut processor = start.clone();
-        let result = simulate_system_register_move(
+        let memory: &[MemoryDelta<'_, Arm64<User>>] = &[];
+        let stepped = step_word(
+            &ChipChoices {
+                lacking: &[],
+                decided: &[],
+                system: Some(NEOVERSE_V2_SYSTEM_REGISTERS),
+            },
             &mut processor,
+            memory,
             word,
-            AccessDirection::Write,
-            NEOVERSE_V2_SYSTEM_REGISTERS,
+            &[Instruction::MsrRegister],
+            &mut Vec::new(),
         );
+        assert!(stepped, "{word:#010x}");
         (
-            result,
+            match processor.exception {
+                Some(exception) => Err(exception),
+                None => Ok(()),
+            },
             processor.software_thread_id,
             processor.floating_point_status,
             processor.process_state_controls,

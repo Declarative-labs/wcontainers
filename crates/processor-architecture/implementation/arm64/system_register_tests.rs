@@ -6,7 +6,7 @@ use core::convert::Infallible;
 
 use wcontainers_processor_architecture::MemoryDelta;
 
-use super::{SystemRegisterChoices, simulate_system_register_move, to_undecided_registers};
+use super::{SystemRegisterChoices, to_undecided_registers};
 use crate::encoding::FixedBits;
 use crate::exception::{AccessDirection, SystemAccess};
 use crate::step::{ChipChoices, step_word};
@@ -290,6 +290,58 @@ fn telling_processor() -> Processor<()> {
 }
 
 /// Steps the MRS word on the chip, giving whether the relation states a step and the processor after it.
+/// MSR (register) through the step relation on a chip that decides the system registers with the choices.
+fn step_msr(
+    choices: &SystemRegisterChoices,
+    start: &Processor<()>,
+    word: u32,
+) -> (bool, Processor<()>) {
+    step_one(
+        &ChipChoices {
+            lacking: &[],
+            decided: &[],
+            system: Some(*choices),
+        },
+        start,
+        word,
+        Instruction::MsrRegister,
+    )
+}
+
+/// MSR (register) through the step relation on a chip that decides no system register.
+fn step_msr_undecided(start: &Processor<()>, word: u32) -> (bool, Processor<()>) {
+    step_one(
+        &ChipChoices {
+            lacking: &[],
+            decided: &[],
+            system: None,
+        },
+        start,
+        word,
+        Instruction::MsrRegister,
+    )
+}
+
+/// The instruction through the step relation on the chip.
+fn step_one(
+    chip: &ChipChoices<'_>,
+    start: &Processor<()>,
+    word: u32,
+    instruction: Instruction<Infallible>,
+) -> (bool, Processor<()>) {
+    let memory: &[MemoryDelta<'static, Arm64<User>>] = &[];
+    let mut processor = start.clone();
+    let stepped = step_word(
+        chip,
+        &mut processor,
+        memory,
+        word,
+        &[instruction],
+        &mut Vec::new(),
+    );
+    (stepped, processor)
+}
+
 fn step_mrs(chip: &ChipChoices<'_>, start: &Processor<()>, word: u32) -> (bool, Processor<()>) {
     let memory: &[MemoryDelta<'static, Arm64<User>>] = &[];
     let mut processor = start.clone();
@@ -455,8 +507,8 @@ fn every_mrs_steps_as_the_chip_s_other_choices_say() {
     }
 }
 
-/// Every MSR (register) word, from X3 and from XZR, on each of the 256 chips that mix every choice: the step the
-/// register index gives, from a processor whose SP is not zero and whose PSTATE controls differ from the value written at SSBS<12>, DIT<24> and
+/// Every MSR (register) word, from X3 and from XZR, on each of the 256 chips that mix every choice, through the step
+/// relation: the step the register index gives, completing with the next instruction or raising the exception, from a processor whose SP is not zero and whose PSTATE controls differ from the value written at SSBS<12>, DIT<24> and
 /// TCO<25>: undefined where the chip lacks the register's feature; else NZCV takes the value's bits 31 to 28; FPCR and
 /// FPSR the bits the chip holds; TPIDR_EL0 the whole value; a PSTATE control its own bit, TCO only where MSR reaches
 /// it; a write of the debug channel nothing; EL1 traps a trapped register; every other write is undefined.
@@ -536,18 +588,24 @@ fn every_system_register_write_does_what_the_register_index_says_on_every_mix_of
                     _ => undefined,
                 };
                 written += usize::from(outcome.is_ok() && after != start);
-                let mut processor = start.clone();
-                let result = simulate_system_register_move(
-                    &mut processor,
-                    word,
-                    AccessDirection::Write,
-                    choices,
-                );
+                let expected = match outcome {
+                    Ok(()) => {
+                        after.program_counter = start.program_counter.wrapping_add(4);
+                        after
+                    }
+                    Err(exception) => {
+                        let mut raised = start.clone();
+                        raised.exception = Some(exception);
+                        raised
+                    }
+                };
                 assert_eq!(
-                    (result, processor),
-                    (outcome, after),
+                    step_msr(&choices, &start, word),
+                    (true, expected),
                     "{word:#010x} {choices:?}"
                 );
+                // A chip that decides no system register states no step of MSR.
+                assert_eq!(step_msr_undecided(&start, word), (false, start.clone()));
                 // A write leaves nothing undecided.
                 assert_eq!(
                     to_undecided_registers(word, AccessDirection::Write, choices),

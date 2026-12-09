@@ -115,13 +115,23 @@ impl Instruction<Infallible> {
     }
 }
 
-/// The fixed bits of every listed encoding a chip with these Arm features lacks: the encodings the step relation's
+/// The fixed bits of every listed encoding a chip with these Arm features lacks, and of every optional form inside an
+/// encoding it has whose feature it lacks (PMULL of doublewords without FEAT_PMULL): the encodings the step relation's
 /// `lacking` names.
 pub fn to_lacking_encodings(features: &[&str]) -> Vec<FixedBits> {
     LISTED_INSTRUCTIONS
         .into_iter()
-        .filter(|instruction| !instruction.is_implemented_with(features))
-        .filter_map(|instruction| Some(instruction.to_record()?.fixed_bits))
+        .filter_map(|instruction| {
+            if !instruction.is_implemented_with(features) {
+                Some(instruction.to_record()?.fixed_bits)
+            } else if crate::advanced_simd::to_optional_encoding(instruction)
+                .is_some_and(|optional| !features.contains(&optional.to_feature()))
+            {
+                crate::advanced_simd::to_optional_fixed_bits(instruction)
+            } else {
+                None
+            }
+        })
         .collect()
 }
 

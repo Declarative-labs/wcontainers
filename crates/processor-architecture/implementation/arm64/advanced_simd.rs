@@ -7,8 +7,8 @@ use core::convert::Infallible;
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
-use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
-use crate::encoding::{Field, RD, RM, RN};
+use crate::encoding::{CACHE_TYPE_READ, fixed_bits};
+use crate::encoding::{Field, FixedBits, RD, RM, RN};
 use crate::floating_point::lanes::{LaneComparison, LaneOperation, compute_lane};
 use crate::floating_point::{
     FloatingPointOperation, Precision, Rounding, WITHIN_DOUBLEWORD, WITHIN_WORD,
@@ -322,10 +322,30 @@ pub enum OptionalEncoding {
     PolynomialMultiplyLongOfDoublewords,
 }
 
-/// The immh of a half-precision fixed-point conversion, its low bit aside.
-const HALF_PRECISION_IMMH: u32 = 0b0010;
-/// The size of PMULL of 64-bit elements.
-const DOUBLEWORD_SIZE: u32 = 0b11;
+impl OptionalEncoding {
+    /// The feature the optional encodings need, as Arm names it.
+    pub const fn to_feature(self) -> &'static str {
+        match self {
+            Self::HalfPrecisionFixedPoint => "FEAT_FP16",
+            Self::PolynomialMultiplyLongOfDoublewords => "FEAT_PMULL",
+        }
+    }
+
+    /// The bits that set the optional encodings apart inside their instruction's: immh<22:19> 001x, so immh<22:20>
+    /// 001; or size<23:22> 11.
+    pub const fn to_distinguishing_bits(self) -> FixedBits {
+        match self {
+            Self::HalfPrecisionFixedPoint => FixedBits {
+                mask: 0b111 << 20,
+                value: 0b001 << 20,
+            },
+            Self::PolynomialMultiplyLongOfDoublewords => FixedBits {
+                mask: 0b11 << 22,
+                value: 0b11 << 22,
+            },
+        }
+    }
+}
 
 /// The optional encodings of each instruction that has some, none for every other instruction.
 pub const fn to_optional_encoding(
@@ -346,17 +366,20 @@ pub const fn to_optional_encoding(
     })
 }
 
+/// The fixed bits of the instruction's optional encodings: its own with the bits that set them apart, which a chip
+/// without their feature lacks; none for an instruction without optional encodings.
+pub fn to_optional_fixed_bits(instruction: Instruction<Infallible>) -> Option<FixedBits> {
+    let distinguishing = to_optional_encoding(instruction)?.to_distinguishing_bits();
+    let fixed = instruction.to_record()?.fixed_bits;
+    Some(FixedBits {
+        mask: fixed.mask | distinguishing.mask,
+        value: fixed.value | distinguishing.value,
+    })
+}
+
 /// Whether the word is one of the instruction's optional encodings.
-pub const fn is_optional_encoding(instruction: Instruction<Infallible>, word: u32) -> bool {
-    match to_optional_encoding(instruction) {
-        Some(OptionalEncoding::HalfPrecisionFixedPoint) => {
-            IMMH.read(word) & !1 == HALF_PRECISION_IMMH
-        }
-        Some(OptionalEncoding::PolynomialMultiplyLongOfDoublewords) => {
-            SIZE.read(word) == DOUBLEWORD_SIZE
-        }
-        None => false,
-    }
+pub fn is_optional_encoding(instruction: Instruction<Infallible>, word: u32) -> bool {
+    to_optional_fixed_bits(instruction).is_some_and(|fixed| fixed.is_matching(word))
 }
 
 /// The operation of each modeled instruction of this module, none for every other instruction: written once, for

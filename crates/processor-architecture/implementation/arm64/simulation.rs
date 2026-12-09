@@ -16,7 +16,7 @@ use crate::operand::RegisterThirtyOne;
 use crate::registers::write_register;
 use crate::step::{ChipChoices, apply_listed, complete, fetch, raise};
 use crate::sve::simulate_scalable;
-use crate::system_register::{simulate_system_register_move, to_undecided_registers};
+use crate::system_register::to_undecided_registers;
 use crate::{
     AccessDirection, Arm64, ConditionFlags, Exception, Instruction, PagePermission,
     PreciseInstruction, Processor, ProcessorExpectation, User, VectorLengthReading,
@@ -95,8 +95,9 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         // Where the step relation states this instruction's step on the word, its own step is the simulation: it raised
         // or completed the instruction. A behavior of a chip without the instruction is the relation's step on a chip
         // that lacks its encoding; a load or store's, on one that decides its open cases with the behavior's choices; an
-        // MRS's, on one that decides the system registers with the behavior's choices; every other behavior's, on one
-        // that lacks none and decides no load or store and no system register.
+        // MRS's or MSR (register)'s, on one that decides the system registers with the behavior's choices; a behavior without an
+        // instruction's optional encodings, on one that lacks those; every other behavior's, on one that lacks none and
+        // decides no load or store and no system register.
         if let Ok(word) = fetched {
             let stepped = match *self {
                 Self::Unimplemented(instruction) => instruction.to_record().is_some_and(|record| {
@@ -133,21 +134,40 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                         )
                     })
                 }
-                Self::SystemRegisterMove {
-                    direction: AccessDirection::Read,
-                    choices,
-                } => apply_listed(
+                Self::SystemRegisterMove { direction, choices } => apply_listed(
                     &ChipChoices {
                         lacking: &[],
                         decided: &[],
                         system: Some(choices),
                     },
-                    Instruction::Mrs,
+                    match direction {
+                        AccessDirection::Read => Instruction::Mrs,
+                        AccessDirection::Write => Instruction::MsrRegister,
+                    },
                     processor,
                     memory,
                     word,
                     mutation_hook,
                 ),
+                Self::WithoutOptionalEncodings(documented) => {
+                    let instruction = documented.instruction();
+                    crate::advanced_simd::to_optional_fixed_bits(instruction).is_some_and(
+                        |optional| {
+                            apply_listed(
+                                &ChipChoices {
+                                    lacking: &[optional],
+                                    decided: &[],
+                                    system: None,
+                                },
+                                instruction,
+                                processor,
+                                memory,
+                                word,
+                                mutation_hook,
+                            )
+                        },
+                    )
+                }
                 _ => self
                     .to_implemented_instruction()
                     .is_some_and(|instruction| {
@@ -205,10 +225,11 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                     }))
                 }
                 Self::WaitForInterrupt(WaitForInterruptBehavior::Completes) => Ok(()),
+                // The step relation states every MSR (register) and every MRS but one of a random number register the chip
+                // has, whose value and NZCV are undecided: the expectation compares neither, so the processor keeps them.
                 Self::SystemRegisterMove { direction, choices } => {
-                    simulate_system_register_move(processor, word, direction, choices).map(|()| {
-                        undecided = to_undecided_registers(word, direction, choices);
-                    })
+                    undecided = to_undecided_registers(word, direction, choices);
+                    Ok(())
                 }
                 Self::Rdvl(VectorLengthReading::Undefined) => Err(Exception::UndefinedInstruction),
                 Self::Rdvl(VectorLengthReading::SmeTrapped(code)) => Err(Exception::SmeTrap(code)),

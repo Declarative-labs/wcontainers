@@ -175,12 +175,12 @@ fn every_stated_family_against_every_unstated_control() {
         refused += usize::from(stated_refused && !stated_floating_point && !stated_other);
         not_stated += usize::from(!stated_floating_point && !stated_other && !stated_refused);
     }
-    // 205 floating-point operations (171 scalar and 34 Advanced SIMD lanewise ones), 386 other instructions with a
-    // stated step, 11 the relation only refuses on these words, and the rest of the 4,429 stated elsewhere (loads and
-    // stores) or not at all.
+    // 205 floating-point operations (171 scalar and 34 Advanced SIMD lanewise ones), 387 other instructions with a
+    // stated step (PMULL among them), 11 the relation only refuses on these words, and the rest of the 4,429 stated
+    // elsewhere (loads and stores) or not at all.
     assert_eq!(
         (floating_point, other, refused, not_stated),
-        (205, 386, 11, 3827)
+        (205, 387, 11, 3826)
     );
 }
 

@@ -5,11 +5,13 @@
 use vstd::prelude::*;
 
 use crate::Processor;
-use crate::condition_flags::{ConditionFlags, Nzcv};
+use crate::condition_flags::Nzcv;
 use crate::encoding::{Field, RT};
 use crate::exception::{AccessDirection, Exception, SystemAccess};
 use crate::operand::RegisterThirtyOne;
 use crate::registers::read_register;
+#[cfg(verus_keep_ghost)]
+use crate::registers::register_read;
 
 verus! {
 
@@ -680,6 +682,208 @@ pub fn to_system_register_read<L>(choices: SystemRegisterChoices, processor: &Pr
     }
 }
 
+/// What an MSR (register) writes of the system state outside NZCV and FPSR: FPCR, TPIDR_EL0 or the PSTATE controls,
+/// each whole as it is after the write.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SystemWrite {
+    Control(u64),
+    ThreadId(u64),
+    ProcessStateControls(u64),
+}
+
+/// What an MSR (register) changes: NZCV, FPSR and the rest of the system state, each none where it keeps its value.
+pub type Written = (Option<Nzcv>, Option<u64>, Option<SystemWrite>);
+
+/// The PSTATE controls with the control at `bit` set to the value's bit at that place, the others kept.
+pub open spec fn control_written(controls: u64, bit: u64, value: u64) -> u64 {
+    if value & bit != 0 {
+        controls | bit
+    } else {
+        controls & !bit
+    }
+}
+
+/// What MSR (register) writes of the value to a register the processor state holds: NZCV the value's bits 31 to 28,
+/// FPCR and FPSR the bits the chip holds (a write leaves the others zero), TPIDR_EL0 the whole value, a PSTATE control
+/// its own bit, SSBS<12>, DIT<24> and TCO<25>; TCO nothing where the chip does not reach it.
+pub open spec fn held_write<L>(register: HeldRegister, choices: SystemRegisterChoices, processor: Processor<L>, value: u64) -> Written {
+    let controls = processor.process_state_controls;
+    match register {
+        HeldRegister::ConditionFlags => (
+            Some(
+                Nzcv {
+                    negative: value & (1u64 << 31u64) != 0,
+                    zero: value & (1u64 << 30u64) != 0,
+                    carry: value & (1u64 << 29u64) != 0,
+                    overflow: value & (1u64 << 28u64) != 0,
+                },
+            ),
+            None,
+            None,
+        ),
+        HeldRegister::FloatingPointControl => (None, None, Some(SystemWrite::Control(value & choices.floating_point_control_bits))),
+        HeldRegister::FloatingPointStatus => (None, Some(value & choices.floating_point_status_bits), None),
+        HeldRegister::SoftwareThreadId => (None, None, Some(SystemWrite::ThreadId(value))),
+        HeldRegister::SpeculativeStoreBypassSafe => (
+            None,
+            None,
+            Some(SystemWrite::ProcessStateControls(control_written(controls, 1u64 << 12u64, value))),
+        ),
+        HeldRegister::DataIndependentTiming => (
+            None,
+            None,
+            Some(SystemWrite::ProcessStateControls(control_written(controls, 1u64 << 24u64, value))),
+        ),
+        HeldRegister::TagCheckOverride => if choices.tag_check_override {
+            (None, None, Some(SystemWrite::ProcessStateControls(control_written(controls, 1u64 << 25u64, value))))
+        } else {
+            (None, None, None)
+        },
+    }
+}
+
+/// What an [MSR (register)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--register---Move-general-purpose-register-to-system-register-)
+/// of the word does at EL0 on a chip with these choices, writing `X[t]` (zero for 31): what it changes, or its
+/// exception: undefined for a register the chip lacks (`has_register`) and for one EL0 cannot write, trapped to EL1 with
+/// its op0, op1, CRn, CRm, op2 and Rt where EL1 traps it; a write of the debug channel changes nothing.
+pub open spec fn system_register_write<L>(choices: SystemRegisterChoices, processor: Processor<L>, word: u32) -> Result<
+    Written,
+    Exception,
+> {
+    let field = SYSTEM_REGISTER.value(word) as u32;
+    let named = register_named(field);
+    let value = register_read(
+        processor.general_purpose_registers@,
+        processor.stack_pointer,
+        RT.value(word),
+        RegisterThirtyOne::ZeroRegister,
+    );
+    if !has_register(field, choices) {
+        Err(Exception::UndefinedInstruction)
+    } else {
+        match system_register_access(field) {
+            SystemRegisterAccess::Held(register) => Ok(held_write(register, choices, processor, value)),
+            SystemRegisterAccess::ReadsZero => Ok((None, None, None)),
+            SystemRegisterAccess::Trapped => Err(
+                Exception::SystemAccessTrapped(
+                    SystemAccess {
+                        op0: named.0 as u8,
+                        op1: named.1 as u8,
+                        crn: named.2 as u8,
+                        crm: named.3 as u8,
+                        op2: named.4 as u8,
+                        rt: RT.value(word) as u8,
+                        direction: AccessDirection::Write,
+                    },
+                ),
+            ),
+            _ => Err(Exception::UndefinedInstruction),
+        }
+    }
+}
+
+/// The PSTATE controls after a write of the value to the control at `bit`, as `control_written` states.
+fn to_control_written(controls: u64, bit: u64, value: u64) -> (written: u64)
+    ensures
+        written == control_written(controls, bit, value),
+{
+    if value & bit != 0 {
+        controls | bit
+    } else {
+        controls & !bit
+    }
+}
+
+/// Gives what MSR (register) writes of the value to a register the processor state holds, as `held_write` states.
+fn to_held_write<L>(register: HeldRegister, choices: SystemRegisterChoices, processor: &Processor<L>, value: u64) -> (written: Written)
+    ensures
+        written == held_write(register, choices, *processor, value),
+{
+    let controls = processor.process_state_controls;
+    match register {
+        HeldRegister::ConditionFlags => (
+            Some(
+                Nzcv {
+                    negative: value & (1u64 << 31u64) != 0,
+                    zero: value & (1u64 << 30u64) != 0,
+                    carry: value & (1u64 << 29u64) != 0,
+                    overflow: value & (1u64 << 28u64) != 0,
+                },
+            ),
+            None,
+            None,
+        ),
+        HeldRegister::FloatingPointControl => (None, None, Some(SystemWrite::Control(value & choices.floating_point_control_bits))),
+        // The planted bug keeps every bit written to FPSR.
+        HeldRegister::FloatingPointStatus => if crate::planted::is(430) {
+            (None, Some(value), None)
+        } else {
+            (None, Some(value & choices.floating_point_status_bits), None)
+        },
+        // The planted bug keeps only the low word of TPIDR_EL0.
+        HeldRegister::SoftwareThreadId => if crate::planted::is(431) {
+            (None, None, Some(SystemWrite::ThreadId(value & 0xFFFF_FFFF)))
+        } else {
+            (None, None, Some(SystemWrite::ThreadId(value)))
+        },
+        HeldRegister::SpeculativeStoreBypassSafe => (
+            None,
+            None,
+            Some(SystemWrite::ProcessStateControls(to_control_written(controls, 1u64 << 12u64, value))),
+        ),
+        // The planted bug writes nothing to DIT.
+        HeldRegister::DataIndependentTiming => if crate::planted::is(4703) {
+            (None, None, None)
+        } else {
+            (None, None, Some(SystemWrite::ProcessStateControls(to_control_written(controls, 1u64 << 24u64, value))))
+        },
+        HeldRegister::TagCheckOverride => if choices.tag_check_override {
+            (None, None, Some(SystemWrite::ProcessStateControls(to_control_written(controls, 1u64 << 25u64, value))))
+        } else {
+            (None, None, None)
+        },
+    }
+}
+
+/// Gives what an MSR (register) of the word does at EL0 on a chip with these choices, as `system_register_write`
+/// states.
+pub fn to_system_register_write<L>(choices: SystemRegisterChoices, processor: &Processor<L>, word: u32) -> (written: Result<
+    Written,
+    Exception,
+>)
+    ensures
+        written == system_register_write(choices, *processor, word),
+{
+    let field = SYSTEM_REGISTER.read(word);
+    let number = RT.read(word);
+    let named = to_register_named(field);
+    let access = to_system_register_access(field);
+    if !to_has_register(field, access, named, choices) {
+        return Err(Exception::UndefinedInstruction);
+    }
+    let value = read_register(processor, number, RegisterThirtyOne::ZeroRegister);
+    match access {
+        SystemRegisterAccess::Held(register) => Ok(to_held_write(register, choices, processor, value)),
+        SystemRegisterAccess::ReadsZero => Ok((None, None, None)),
+        // The planted bug lets a write of RNDR or RNDRRS change nothing instead of being undefined.
+        SystemRegisterAccess::RandomNumber if crate::planted::is(510) => Ok((None, None, None)),
+        SystemRegisterAccess::Trapped => Err(
+            Exception::SystemAccessTrapped(
+                SystemAccess {
+                    op0: named.0 as u8,
+                    op1: named.1 as u8,
+                    crn: named.2 as u8,
+                    crm: named.3 as u8,
+                    op2: named.4 as u8,
+                    rt: number as u8,
+                    direction: AccessDirection::Write,
+                },
+            ),
+        ),
+        _ => Err(Exception::UndefinedInstruction),
+    }
+}
+
 } // verus!
 
 /// What a Neoverse V2 under KVM shows, MEASURED by the measured set's `system_registers` survey on a Graviton4: its
@@ -743,88 +947,13 @@ pub const PRESENTED_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoi
     identification_trap: true,
 };
 
-/// [MRS](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MRS--Move-system-register-to-general-purpose-register-)
-/// of a random number register the chip has, and [MSR (register)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--register---Move-general-purpose-register-to-system-register-).
-/// The step relation states every other MRS (`step::apply_listed`, with `system_register_read`), so only these come here.
-pub fn simulate_system_register_move<LevelSpecific>(
-    processor: &mut Processor<LevelSpecific>,
-    word: u32,
-    direction: AccessDirection,
-    choices: SystemRegisterChoices,
-) -> Result<(), Exception> {
-    use SystemRegisterAccess as A;
-    let field = SYSTEM_REGISTER.read(word);
-    let number = RT.read(word);
-    // The value and NZCV are undecided (`to_undecided_registers`): the expectation compares neither, so the processor
-    // keeps them.
-    if direction == AccessDirection::Read {
-        return Ok(());
-    }
-    let named = to_register_named(field);
-    let access = to_system_register_access(field);
-    if !to_has_register(field, access, named, choices) {
-        return Err(Exception::UndefinedInstruction);
-    }
-    let register = match access {
-        A::Held(register) => register,
-        A::RandomNumber if crate::planted::is(510) => return Ok(()),
-        A::ReadsZero => return Ok(()),
-        A::Trapped => {
-            return Err(Exception::SystemAccessTrapped(SystemAccess {
-                op0: named.0 as u8,
-                op1: named.1 as u8,
-                crn: named.2 as u8,
-                crm: named.3 as u8,
-                op2: named.4 as u8,
-                rt: number as u8,
-                direction,
-            }));
-        }
-        A::Fixed(_) | A::ReadOnlyZero | A::ReadTrapped | A::RandomNumber | A::Undefined => {
-            return Err(Exception::UndefinedInstruction);
-        }
-    };
-    let value = read_register(processor, number, RegisterThirtyOne::ZeroRegister);
-    match register {
-        HeldRegister::ConditionFlags => {
-            processor.condition_flags =
-                Nzcv::from(ConditionFlags::from_bits_truncate(value as u32));
-        }
-        HeldRegister::FloatingPointControl => {
-            processor.floating_point_control = value & choices.floating_point_control_bits;
-        }
-        HeldRegister::FloatingPointStatus => {
-            processor.floating_point_status = if crate::planted::is(430) {
-                value
-            } else {
-                value & choices.floating_point_status_bits
-            };
-        }
-        HeldRegister::SoftwareThreadId if crate::planted::is(431) => {
-            processor.software_thread_id = value & 0xFFFF_FFFF;
-        }
-        HeldRegister::SoftwareThreadId => processor.software_thread_id = value,
-        HeldRegister::SpeculativeStoreBypassSafe
-        | HeldRegister::DataIndependentTiming
-        | HeldRegister::TagCheckOverride => {
-            if register != HeldRegister::TagCheckOverride || choices.tag_check_override {
-                write_process_state_control(processor, register, value);
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Sets a PSTATE control to the value's bit at its place, as MSR (register) and MSR (immediate) write it.
+/// Sets a PSTATE control to the value's bit at its place, as MSR (immediate) writes it.
 pub(crate) fn write_process_state_control<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     register: HeldRegister,
     value: u64,
 ) {
     let bit = register.to_process_state_bit().unwrap_or(0);
-    if crate::planted::is(4703) && register == HeldRegister::DataIndependentTiming {
-        return;
-    }
     processor.process_state_controls = if value & bit != 0 {
         processor.process_state_controls | bit
     } else {

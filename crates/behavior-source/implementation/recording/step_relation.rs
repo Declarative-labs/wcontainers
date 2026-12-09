@@ -21,15 +21,16 @@ use wcontainers_processor_architecture_arm64::{
 };
 
 /// The Arm features of the Neoverse V2 r0p1 (an AWS Graviton4) the recordings were made on that the list's feature
-/// column names: each one Linux shows (`/proc/cpuinfo`), LOR and RAS, which Armv8.1 and Armv8.2 make mandatory and
+/// column or an optional encoding (FEAT_PMULL's PMULL of doublewords) names: each one Linux shows (`/proc/cpuinfo`), LOR and RAS, which Armv8.1 and Armv8.2 make mandatory and
 /// Linux shows neither of,
 /// [MTE](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv8-5-architecture-extension#:~:text=FEAT_MTE%2C%20Memory%20Tagging%20Extension),
 /// whose instructions alone it has, and SPE and TRF, which the core's
 /// [technical reference manual](https://developer.arm.com/documentation/102375/latest) lists and Linux shows neither of.
-pub const NEOVERSE_V2_FEATURES: [&str; 37] = [
+pub const NEOVERSE_V2_FEATURES: [&str; 38] = [
     "FEAT_FP",
     "FEAT_AdvSIMD",
     "FEAT_AES",
+    "FEAT_PMULL",
     "FEAT_SHA1",
     "FEAT_SHA256",
     "FEAT_CRC32",

@@ -62,6 +62,9 @@ use crate::simd::copy::simulate_stated_copy;
 use crate::simd::floating_point::lanewise_effect;
 use crate::simd::floating_point::simulate_stated_lanewise;
 #[cfg(verus_keep_ghost)]
+use crate::simd::polynomial::polynomial_effect;
+use crate::simd::polynomial::simulate_stated_polynomial;
+#[cfg(verus_keep_ghost)]
 use crate::simd::rearrange::rearranged_effect;
 use crate::simd::rearrange::simulate_stated_rearranged;
 #[cfg(verus_keep_ghost)]
@@ -70,9 +73,11 @@ use crate::simd::shift::simulate_stated_shift;
 #[cfg(verus_keep_ghost)]
 use crate::simd::vector_effect;
 use crate::simd::{VectorOperation, simulate_stated_vector};
+use crate::system_register::{
+    SystemRegisterChoices, SystemWrite, to_system_register_read, to_system_register_write,
+};
 #[cfg(verus_keep_ghost)]
-use crate::system_register::system_register_read;
-use crate::system_register::{SystemRegisterChoices, to_system_register_read};
+use crate::system_register::{system_register_read, system_register_write};
 use crate::{
     AccessDirection, Exception, ExclusiveMonitor, FaultStatus, INSTRUCTION_SIZE, Instruction,
     InstructionFetch, Nzcv, PagePermission, Processor, WaitInstruction,
@@ -182,7 +187,8 @@ pub fn fetch<Architecture: ProcessorArchitecture<PagePermission = PagePermission
 
 /// What a documented instruction that completes does: the register it writes, as (number, value, what 31 names), the
 /// flags it sets, where the next instruction is when it branches, whether it opens the exclusive monitor, the SIMD and
-/// floating-point register it writes whole, as (number, value), and FPSR after it where it writes FPSR.
+/// floating-point register it writes whole, as (number, value), FPSR after it where it writes FPSR, and what an MSR
+/// (register) writes of FPCR, TPIDR_EL0 or the PSTATE controls.
 pub struct StatedEffect {
     pub write: Option<(u32, u64, RegisterThirtyOne)>,
     pub flags: Option<Nzcv>,
@@ -190,6 +196,7 @@ pub struct StatedEffect {
     pub opens_exclusive_monitor: bool,
     pub vector: Option<(u32, u128)>,
     pub status: Option<u64>,
+    pub system: Option<SystemWrite>,
 }
 
 /// A load or store's step is not stated here: `stated_effect` is none for it, as no family of `decoded_documented`
@@ -247,7 +254,8 @@ pub proof fn lemma_load_store_step_changes_only_accessed_bytes<L>(
 /// ([`cryptography_value`]), the Advanced SIMD instructions of `simd` ([`vector_effect`]), the scalar floating-point
 /// moves, those that round nothing and the multiplies ([`floating_point_effect`]), the Advanced SIMD floating-point
 /// instructions whose lanes take a scalar one's formula ([`lanewise_effect`]), which set FPSR, and the Advanced SIMD
-/// copies, modified immediates and bytewise instructions ([`advanced_simd_effect`]); none for the others.
+/// copies, modified immediates, bytewise instructions, shifts by an immediate and PMULL ([`advanced_simd_effect`]); none
+/// for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
 {
@@ -265,9 +273,9 @@ pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processo
 }
 
 /// What the listed instruction does with this word on a chip that decides the system registers with `system`, where its
-/// step is stated: its documented effect, or an MRS's read of the register its word names into Rt (31 reads into
-/// nothing), with the chip's choices ([`system_register_read`]); none for an MRS where the chip decides no system
-/// register.
+/// step is stated: its documented effect, an MRS's read of the register its word names into Rt (31 reads into
+/// nothing), with the chip's choices ([`system_register_read`]), or an MSR (register)'s write of Rt to it
+/// ([`system_register_write`]); none for an MRS or MSR where the chip decides no system register.
 pub open spec fn chip_effect<L>(
     system: Option<SystemRegisterChoices>,
     instruction: Instruction<Infallible>,
@@ -287,11 +295,29 @@ pub open spec fn chip_effect<L>(
                             opens_exclusive_monitor: false,
                             vector: None,
                             status: None,
+                            system: None,
                         },
                     ),
                 ),
                 Some(Err(exception)) => Some(Err(exception)),
                 None => None,
+            }
+        } else if instruction is MsrRegister && system is Some {
+            match system_register_write(system->Some_0, processor, word) {
+                Ok((flags, status, written)) => Some(
+                    Ok(
+                        StatedEffect {
+                            write: None,
+                            flags,
+                            target: None,
+                            opens_exclusive_monitor: false,
+                            vector: None,
+                            status,
+                            system: written,
+                        },
+                    ),
+                ),
+                Err(exception) => Some(Err(exception)),
             }
         } else {
             None
@@ -311,19 +337,19 @@ pub open spec fn operation_effect<L>(
     match operation {
         Some(DocumentedOperation::Integer(operation)) => Some(
             match integer_effect(processor, word, operands, operation) {
-                Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None, status: None }),
+                Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None, status: None, system: None }),
                 Err(exception) => Err(exception),
             },
         ),
         Some(DocumentedOperation::Branch(operation)) => Some(
             match branch_effect(processor, word, operands, operation) {
-                Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None, status: None }),
+                Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None, status: None, system: None }),
                 Err(exception) => Err(exception),
             },
         ),
         Some(DocumentedOperation::PointerAuthentication(operation)) => Some(
             match pointer_authentication_effect(processor, word, operation) {
-                Ok(write) => Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector: None, status: None }),
+                Ok(write) => Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector: None, status: None, system: None }),
                 Err(exception) => Err(exception),
             },
         ),
@@ -335,6 +361,7 @@ pub open spec fn operation_effect<L>(
             opens_exclusive_monitor: clrex,
             vector: None,
             status: None,
+            system: None,
         })),
         Some(DocumentedOperation::Cryptography(operation)) => Some(Ok(StatedEffect {
             write: None,
@@ -343,10 +370,11 @@ pub open spec fn operation_effect<L>(
             opens_exclusive_monitor: false,
             vector: Some(cryptography_effect(processor, word, operation)),
             status: None,
+            system: None,
         })),
         Some(DocumentedOperation::Vector(operation)) => Some(
             match vector_effect(processor, word, operands, operation) {
-                Some(vector) => Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None }),
+                Some(vector) => Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None, system: None }),
                 None => Err(Exception::UndefinedInstruction),
             },
         ),
@@ -355,12 +383,12 @@ pub open spec fn operation_effect<L>(
             Some(None) => Some(Err(Exception::UndefinedInstruction)),
             Some(Some(None)) => None,
             Some(Some(Some((vector, status)))) => Some(
-                Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector: Some(vector), status: Some(status) }),
+                Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector: Some(vector), status: Some(status), system: None }),
             ),
             None => match advanced_simd_effect(processor, word, operation) {
                 None => None,
                 Some(Some((write, vector))) => Some(
-                    Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None }),
+                    Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None, system: None }),
                 ),
                 Some(None) => Some(Err(Exception::UndefinedInstruction)),
             },
@@ -383,13 +411,13 @@ pub open spec fn floating_point_effect<L>(
 ) -> Option<Result<StatedEffect, Exception>> {
     match move_effect(processor, word, operands, operation) {
         Some(Some((write, vector))) => Some(
-            Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None }),
+            Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None, system: None }),
         ),
         Some(None) => Some(Err(Exception::UndefinedInstruction)),
         None => match unrounded_effect(processor, word, operation) {
             Some(None) => Some(Err(Exception::UndefinedInstruction)),
             Some(Some(Some((flags, vector, status)))) => Some(
-                Ok(StatedEffect { write: None, flags, target: None, opens_exclusive_monitor: false, vector, status: Some(status) }),
+                Ok(StatedEffect { write: None, flags, target: None, opens_exclusive_monitor: false, vector, status: Some(status), system: None }),
             ),
             Some(Some(None)) => None,
             None => match arithmetic_effect(processor, word, operation) {
@@ -406,6 +434,7 @@ pub open spec fn floating_point_effect<L>(
                                 opens_exclusive_monitor: false,
                                 vector: None,
                                 status: Some(status),
+                                system: None,
                             },
                         ),
                     ),
@@ -420,6 +449,7 @@ pub open spec fn floating_point_effect<L>(
                             opens_exclusive_monitor: false,
                             vector: Some(vector),
                             status: Some(status),
+                            system: None,
                         },
                     ),
                 ),
@@ -428,7 +458,7 @@ pub open spec fn floating_point_effect<L>(
     }
 }
 
-/// What an Advanced SIMD instruction of `simd::copy`, `simd::rearrange` or `simd::shift` does with the word: the general-purpose
+/// What an Advanced SIMD instruction of `simd::copy`, `simd::rearrange`, `simd::shift` or `simd::polynomial` does with the word: the general-purpose
 /// register and the SIMD and floating-point register it writes, each where it writes one; none inside (UNDEFINED) where
 /// its decode ends so; none for any other Advanced SIMD operation.
 pub open spec fn advanced_simd_effect<L>(processor: Processor<L>, word: u32, operation: AdvancedSimdOperation) -> Option<
@@ -442,7 +472,11 @@ pub open spec fn advanced_simd_effect<L>(processor: Processor<L>, word: u32, ope
             None => match shift_effect(processor, word, operation) {
                 Some(Some(vector)) => Some(Some((None, Some(vector)))),
                 Some(None) => Some(None),
-                None => None,
+                None => match polynomial_effect(processor, word, operation) {
+                    Some(Some(vector)) => Some(Some((None, Some(vector)))),
+                    Some(None) => Some(None),
+                    None => None,
+                },
             },
         },
     }
@@ -475,8 +509,8 @@ pub open spec fn monitor_set<L>(processor: Processor<L>, effect: StatedEffect) -
     }
 }
 
-/// Whether `after` is `before` with the effect's register writes, flags, SIMD and floating-point register write and
-/// FPSR.
+/// Whether `after` is `before` with the effect's register writes, flags, SIMD and floating-point register write, FPSR,
+/// and FPCR, TPIDR_EL0 or PSTATE controls.
 pub open spec fn stated_applied<L>(before: Processor<L>, effect: StatedEffect, after: Processor<L>) -> bool {
     &&& after.vector_registers@ == match effect.vector {
         Some((number, value)) => before.vector_registers@.update(number as int, value),
@@ -488,6 +522,18 @@ pub open spec fn stated_applied<L>(before: Processor<L>, effect: StatedEffect, a
             floating_point_status: match effect.status {
                 Some(status) => status,
                 None => before.floating_point_status,
+            },
+            floating_point_control: match effect.system {
+                Some(SystemWrite::Control(control)) => control,
+                _ => before.floating_point_control,
+            },
+            software_thread_id: match effect.system {
+                Some(SystemWrite::ThreadId(thread_id)) => thread_id,
+                _ => before.software_thread_id,
+            },
+            process_state_controls: match effect.system {
+                Some(SystemWrite::ProcessStateControls(controls)) => controls,
+                _ => before.process_state_controls,
             },
             ..before
         },
@@ -530,6 +576,26 @@ fn simulate_chip<LevelSpecific>(
         return Some(outcome);
     }
     let choices = system?;
+    if matches!(instruction, Instruction::MsrRegister) {
+        return match to_system_register_write(choices, processor, word) {
+            Err(exception) => Some(Err(exception)),
+            Ok((flags, status, written)) => {
+                if let Some(flags) = flags {
+                    processor.condition_flags = flags;
+                }
+                if let Some(status) = status {
+                    processor.floating_point_status = status;
+                }
+                match written {
+                    Some(SystemWrite::Control(control)) => processor.floating_point_control = control,
+                    Some(SystemWrite::ThreadId(thread_id)) => processor.software_thread_id = thread_id,
+                    Some(SystemWrite::ProcessStateControls(controls)) => processor.process_state_controls = controls,
+                    None => {},
+                }
+                Some(Ok(None))
+            },
+        };
+    }
     if !matches!(instruction, Instruction::Mrs) {
         return None;
     }
@@ -721,7 +787,7 @@ fn simulate_advanced_simd_outcome<LevelSpecific>(
             Some(None) => outcome == Some(Err::<Option<u64>, Exception>(Exception::UndefinedInstruction))
                 && *final(processor) == *old(processor),
             Some(Some((write, vector))) => {
-                let effect = StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None };
+                let effect = StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None, system: None };
                 outcome == Some(Ok::<Option<u64>, Exception>(None)) && stated_applied(*old(processor), effect, *final(processor))
             },
         },
@@ -733,7 +799,11 @@ fn simulate_advanced_simd_outcome<LevelSpecific>(
             Some(true) => Some(Ok(None)),
             Some(false) => Some(Err(Exception::UndefinedInstruction)),
             None => match simulate_stated_shift(processor, word, operation) {
-                None => None,
+                None => match simulate_stated_polynomial(processor, word, operation) {
+                    None => None,
+                    Some(true) => Some(Ok(None)),
+                    Some(false) => Some(Err(Exception::UndefinedInstruction)),
+                },
                 Some(true) => Some(Ok(None)),
                 Some(false) => Some(Err(Exception::UndefinedInstruction)),
             },
@@ -848,10 +918,18 @@ pub open spec fn completed<L>(processor: Processor<L>, effect: StatedEffect) -> 
 /// whose encodings a chip without their feature executes as HINT, changing nothing.
 pub const HINT_SPACE: FixedBits = FixedBits { mask: 0xFFFF_F01F, value: 0xD503_201F };
 
-/// Whether a chip lacks the encoding with these fixed bits: its features leave out every encoding of `lacking`, named by
-/// its fixed bits, and it has every other listed encoding.
-pub open spec fn lacks(lacking: Seq<FixedBits>, fixed: FixedBits) -> bool {
-    exists|index: int| 0 <= index < lacking.len() && #[trigger] lacking[index] == fixed
+/// Whether a chip lacks the word of the encoding with these fixed bits: its features leave out every encoding of
+/// `lacking`, named by its fixed bits, and it has every other. An entry names a whole listed encoding, or a form inside
+/// one that an optional feature adds (FEAT_PMULL's PMULL of doublewords), which the word holds.
+pub open spec fn lacks(lacking: Seq<FixedBits>, fixed: FixedBits, word: u32) -> bool {
+    exists|index: int| 0 <= index < lacking.len() && #[trigger] is_lacked_in(lacking[index], fixed, word)
+}
+
+/// Whether the lacked entry is the encoding with these fixed bits, or a form inside it (its fixed bits include the
+/// encoding's) that the word holds.
+pub open spec fn is_lacked_in(lacked: FixedBits, fixed: FixedBits, word: u32) -> bool {
+    lacked == fixed || (lacked.mask & fixed.mask == fixed.mask && lacked.value & fixed.mask == fixed.value && word
+        & lacked.mask == lacked.value)
 }
 
 /// Whether a chip that lacks the instruction, whose encoding has these fixed bits, executes it as a hint that changes
@@ -938,7 +1016,7 @@ pub open spec fn is_applied<L>(
     after: Processor<L>,
     after_memory: Memory<PagePermission>,
 ) -> bool {
-    if lacks(lacking, fixed_bits(instruction)) {
+    if lacks(lacking, fixed_bits(instruction), word) {
         &&& after_memory == memory
         &&& if is_hint_without_feature(instruction, fixed_bits(instruction)) {
             after == finished(before, None)
@@ -1011,7 +1089,7 @@ pub open spec fn is_stated<L>(
 ) -> bool {
     &&& !(instruction is MrsCtrEl0)
     &&& !(instruction is LevelSpecific)
-    &&& (lacks(lacking, fixed_bits(instruction)) || matches_any(listed_reserved(instruction), word)
+    &&& (lacks(lacking, fixed_bits(instruction), word) || matches_any(listed_reserved(instruction), word)
         || chip_effect(system, instruction, before, word) is Some || is_decided_load_store(decided, instruction))
 }
 
@@ -1064,19 +1142,24 @@ pub fn matches_any_pattern(patterns: &[FixedBits], word: u32) -> (matching: bool
     false
 }
 
-/// Whether the chip lacks the encoding with these fixed bits, as `lacks` states.
-pub fn lacks_encoding(lacking: &[FixedBits], fixed: FixedBits) -> (lacked: bool)
+/// Whether the chip lacks the word of the encoding with these fixed bits, as `lacks` states.
+pub fn lacks_encoding(lacking: &[FixedBits], fixed: FixedBits, word: u32) -> (lacked: bool)
     ensures
-        lacked == lacks(lacking@, fixed),
+        lacked == lacks(lacking@, fixed, word),
 {
     let mut index: usize = 0;
     while index < lacking.len()
         invariant
             index <= lacking@.len(),
-            forall|earlier: int| 0 <= earlier < index ==> #[trigger] lacking@[earlier] != fixed,
+            forall|earlier: int| 0 <= earlier < index ==> !#[trigger] is_lacked_in(lacking@[earlier], fixed, word),
         decreases lacking@.len() - index,
     {
-        if lacking[index].mask == fixed.mask && lacking[index].value == fixed.value {
+        let lacked = lacking[index];
+        if (lacked.mask == fixed.mask && lacked.value == fixed.value) || (lacked.mask & fixed.mask == fixed.mask
+            && lacked.value & fixed.mask == fixed.value && word & lacked.mask == lacked.value) {
+            proof {
+                assert(is_lacked_in(lacking@[index as int], fixed, word));
+            }
             return true;
         }
         index += 1;
@@ -1187,7 +1270,7 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
     let Some(encoding) = to_listed_encoding(instruction) else {
         return false;
     };
-    if lacks_encoding(chip.lacking, encoding.fixed_bits) {
+    if lacks_encoding(chip.lacking, encoding.fixed_bits, word) {
         if (runs_as_hint_without_feature(instruction, encoding.fixed_bits) && !crate::planted::is(508))
             || crate::planted::is(512)
         {
@@ -1204,7 +1287,7 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
         raise(processor, Exception::UndefinedInstruction);
         proof {
             // The relation takes a lacked encoding before an unallocated value.
-            assert(!lacks(chip.lacking@, encoding.fixed_bits));
+            assert(!lacks(chip.lacking@, encoding.fixed_bits, word));
             assert(receives(hook, *mutation_hook, unchanged));
         }
         return true;

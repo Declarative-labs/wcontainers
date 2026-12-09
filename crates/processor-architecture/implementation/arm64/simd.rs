@@ -32,6 +32,7 @@ use crate::{Instruction, Processor};
 
 pub mod copy;
 pub mod floating_point;
+pub mod polynomial;
 pub mod rearrange;
 pub mod shift;
 

@@ -1794,12 +1794,22 @@ fn a_chip_that_lacks_an_encoding_runs_a_hint_as_nop_and_any_other_as_undefined()
         ),
         (true, undefined.clone())
     );
-    // An encoding is lacked only where both its mask and its value are those of a lacking one.
+    // An encoding is lacked where a lacking entry is it, or a form inside it (its fixed bits and more) that the word
+    // holds: Rd<0> clear, as in ADD X0; not where the entry is a form the word does not hold (Rd<0> set), nor where
+    // its value has a bit its mask does not fix.
     let add_bits = fixed(I::AddShiftedRegister64);
+    let inside = FixedBits {
+        mask: add_bits.mask | 1,
+        ..add_bits
+    };
+    assert_eq!(
+        step(&[inside], I::AddShiftedRegister64, add),
+        (true, undefined.clone())
+    );
     let near = [
         FixedBits {
-            mask: add_bits.mask ^ 1,
-            ..add_bits
+            mask: add_bits.mask | 1,
+            value: add_bits.value | 1,
         },
         FixedBits {
             value: add_bits.value ^ 1,
@@ -1940,6 +1950,14 @@ fn a_chip_has_an_instruction_where_its_features_meet_the_lists_feature_column() 
     every.sort_unstable();
     every.dedup();
     assert_eq!(every.len(), 118);
+    // FEAT_PMULL, which only PMULL's doubleword form needs, is in no row's feature column: without it, that form alone
+    // is lacked.
+    let pmull = FixedBits {
+        mask: fixed(I::PmullAsimddiffL).mask | (0b11 << 22),
+        value: fixed(I::PmullAsimddiffL).value | (0b11 << 22),
+    };
+    assert_eq!(to_lacking_encodings(&every), [pmull]);
+    every.push("FEAT_PMULL");
     assert_eq!(to_lacking_encodings(&every), Vec::new());
     // With SVE alone, it lacks an SVE2 encoding but not one SVE or SME gives.
     let sve = to_lacking_encodings(&["FEAT_SVE"]);
