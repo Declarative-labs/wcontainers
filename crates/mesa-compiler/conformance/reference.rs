@@ -970,7 +970,7 @@ mod tests {
     fn vector_operations_and_undefined_values() {
         let f = f32::to_bits;
         let (nan, negative_zero) = (f(f32::NAN), f(-0.0));
-        let cases: [(&str, [u32; 4], [u32; 4], u32); 14] = [
+        let cases: [(&str, [u32; 4], [u32; 4], u32); 15] = [
             ("fdot2", [f(1.0), f(2.0), f(3.0), f(4.0)], [f(5.0), f(6.0), f(7.0), f(8.0)], f(17.0)),
             ("fdot3", [f(1.0), f(2.0), f(3.0), f(4.0)], [f(5.0), f(6.0), f(7.0), f(8.0)], f(38.0)),
             ("fdot4", [f(1.0), f(2.0), f(3.0), f(4.0)], [f(5.0), f(6.0), f(7.0), f(8.0)], f(70.0)),
@@ -985,6 +985,7 @@ mod tests {
             ("bany_inequal2", [nan, 0, 7, 0], [nan, 0, 8, 0], 0),
             ("bany_fnequal3", [f(1.0), f(2.0), f(3.0), 0], [f(1.0), f(2.0), f(4.0), 0], 1),
             ("bany_inequal4", [1, 2, 3, 4], [1, 2, 3, 5], 1),
+            ("bany_fnequal2", [f(1.0), f(2.0), 0, 0], [f(1.0), f(2.0), 0, 0], 0),
         ];
         for (op, a, b, expected) in cases {
             let (types, vars) = one_output();
@@ -1159,6 +1160,80 @@ mod tests {
         assert_eq!(loaded([3, 1, 0, 0]), Ok(()));
         assert_eq!(loaded([4, 1, 0, 0]), Err("a texel load outside level 0: [4, 1, 0, 0] of [4, 2, 1]".to_string()));
         assert_eq!(loaded([3, 2, 0, 0]), Err("a texel load outside level 0: [3, 2, 0, 0] of [4, 2, 1]".to_string()));
+    }
+
+    /// The texture operations on a texture of two levels (4x2x1 and 2x1x1): a level's size, the count of levels, a
+    /// float texture's one colour from a sample; and a primitive's end, which changes nothing.
+    #[test]
+    fn texture_sizes_levels_and_samples() {
+        let types = vec![ty(constants::TYPE_VECTOR, constants::SCALAR_UINT, 4, 0, 0, 0), ty(constants::TYPE_TEXTURE, 0, 0, 0, 0, 0)];
+        let vars = vec![
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0),
+            var(constants::VAR_HANDLE, 1, constants::BUILTIN_NONE, 0, 0, 2),
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 4, 0, 0),
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 5, 0, 0),
+        ];
+        let tex = |op: u32, def: u32| {
+            let mut made = instr(constants::FLAT_TEX, op, def, &[], [0; 4], 4, "");
+            made.tex[usize::try_from(constants::TEX_SRC_TEXTURE).unwrap_or(0)] = 30;
+            made.tex[usize::try_from(constants::TEX_SRC_LOD).unwrap_or(0)] = 1;
+            made
+        };
+        let whole = |def: u32, var: u32| intrinsic("store_output", u32::MAX, &[def], [var, 0, 0b1111, 0], 4);
+        let program = flat(
+            types,
+            vars,
+            vec![
+                constant(1, [1, 0, 0, 0]),
+                instr(constants::FLAT_DEREF, constants::DEREF_VAR, 30, &[], [1, 0, 0, 0], 1, ""),
+                tex(constants::TEX_SIZE, 31),
+                tex(constants::TEX_LEVELS, 32),
+                tex(constants::TEX_SAMPLE, 33),
+                intrinsic("end_primitive", u32::MAX, &[], [0; 4], 0),
+                whole(31, 0),
+                whole(32, 2),
+                whole(33, 3),
+            ],
+        );
+        let mut given = Given::default();
+        given.textures.insert((0, 2), Texture { sizes: vec![[4, 2, 1], [2, 1, 1]], integer: false, colour: [9, 8, 7, 6] });
+        let (outputs, emitted) = run(&program, &given).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[2, 1, 1, 0]));
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 4)), Some(&[2, 0, 0, 0]));
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 5)), Some(&[9, 8, 7, 6]));
+        assert!(emitted.is_empty());
+    }
+
+    /// A per-vertex input (an array of vec4s, one a vertex) given by its components' count where its location is the
+    /// linker's, the vertex picked by its index; a buffer's load of two words takes the word at the place and the next.
+    #[test]
+    fn per_vertex_inputs_and_wide_loads() {
+        let types = vec![ty(constants::TYPE_VECTOR, constants::SCALAR_UINT, 4, 0, 0, 0), ty(constants::TYPE_ARRAY, 0, 0, 0, 3, 0), ty(constants::TYPE_ARRAY, 0, 0, 0, 8, 4)];
+        let vars = vec![var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0), var(constants::VAR_INPUT, 1, constants::BUILTIN_NONE, 7, 0, 0), var(constants::VAR_UNIFORM_BUFFER, 2, constants::BUILTIN_NONE, 0, 0, 1)];
+        let mut words = instr(constants::FLAT_DEREF, constants::DEREF_VAR, 20, &[], [2, 0, 0, 0], 1, "");
+        words.type_ = 2;
+        let mut element = instr(constants::FLAT_DEREF, constants::DEREF_ARRAY, 21, &[20, 1], [0; 4], 1, "");
+        element.type_ = 0;
+        let mut second = intrinsic("store_output", u32::MAX, &[22], [0, 0, 0b11, 0], 2);
+        second.component = 2;
+        let program = flat(
+            types,
+            vars,
+            vec![
+                constant(1, [1, 0, 0, 0]),
+                intrinsic("load_per_vertex_input", 2, &[1], [1, 0, 0, 0], 2),
+                intrinsic("store_output", u32::MAX, &[2], [0, 0, 0b11, 0], 2),
+                words,
+                element,
+                intrinsic("load_deref", 22, &[21], [0; 4], 2),
+                second,
+            ],
+        );
+        let mut given = Given::default();
+        given.generic.insert(4, vec![[10, 11, 12, 13], [20, 21, 22, 23], [30, 31, 32, 33]]);
+        given.buffers.insert((0, 1), (100..108).collect());
+        let (outputs, _) = run(&program, &given).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[20, 21, 101, 102]));
     }
 
     /// A return ends the run: what is stored before it is kept, nothing after it runs.

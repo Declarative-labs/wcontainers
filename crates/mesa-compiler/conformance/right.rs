@@ -1143,6 +1143,9 @@ mod helpers_tests {
         ];
         assert_eq!(corners([0.0, 0.0, 0.5, 2.0], 3.0, 2.0, block), expected);
         assert_eq!(corners([0.0, 0.0, 0.5, 2.0], 0.25, 8.0, block)[0].0, [-0.25, 0.5, 0.5, 2.0]);
+        // t's direction a half: the coordinate's t from 0.25 to 0.75.
+        let coordinates: Vec<[f32; 2]> = corners([0.0, 0.0, 0.5, 2.0], 1.0, 8.0, [2.0, 0.125, -0.25, 0.5]).into_iter().map(|(_, coordinate)| coordinate).collect();
+        assert_eq!(coordinates, [[0.0, 0.25], [1.0, 0.25], [0.0, 0.75], [1.0, 0.75]]);
     }
 
     /// A variant of the given bindings (kind, binding, new binding).
