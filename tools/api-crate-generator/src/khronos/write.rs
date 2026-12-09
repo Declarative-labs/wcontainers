@@ -1572,6 +1572,8 @@ pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], egl:
             write(tests.join("conformance.rs"), &format!("{}{}", header(set), templates.gl_direct_test))?;
             write(tests.join("kept.rs"), &format!("{}{}", header(set), templates.gl_direct_kept))?;
             write(tests.join("arguments.rs"), &format!("{}{}", header(set), templates.gl_direct_arguments.replace("// METHODS\n", &write_arguments(set, classified)?)))?;
+            std::fs::create_dir_all(tests.join("own_process")).map_err(|e| e.to_string())?;
+            write(tests.join("own_process").join("mod.rs"), &format!("{}{}", header(set), templates.own_process))?;
             write(conformance.join("suite.rs"), &write_suite(set, classified, egl, templates.gl_suite))?;
             write(conformance.join("Cargo.toml"), templates.gl_suite_manifest)?;
         } else {
@@ -1611,6 +1613,8 @@ pub struct Templates {
     pub gl_suite: &'static str,
     pub gl_suite_manifest: &'static str,
     pub gl_direct_arguments: &'static str,
+    /// The runner of one test alone in a process of its own, which the direct crate's test binaries share.
+    pub own_process: &'static str,
     pub fake: &'static str,
 }
 

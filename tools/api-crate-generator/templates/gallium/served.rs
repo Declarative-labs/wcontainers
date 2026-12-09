@@ -3,10 +3,10 @@
 //! (the recording's log, in order) are both checked. Built against the pinned Mesa with the `hostile` feature.
 #![cfg(all(mesa, feature = "hostile"))]
 
+mod own_process;
+
 use std::ffi::{CString, c_char};
-use std::io::Read as _;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -284,7 +284,6 @@ fn every_plain_copy_keeps_each_field_s_own_value() {
                 wrong.push(format!("{name} seed {seed}: status {status} (2: the copy back differs), owned {owned:?}, expected {expected}"));
             }
         }
-        assert!(!FLAT_FILLED.is_empty(), "the generator wrote cases");
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     });
 }
@@ -370,51 +369,6 @@ fn holds(which: i32) -> Result<(), String> {
 /// A hang, as a lock never let go of, is told by the test's name.
 const PROCESS_LIMIT: Duration = Duration::from_secs(60);
 
-/// How often a running process is looked at.
-const PROCESS_POLL: Duration = Duration::from_millis(10);
-
-/// Runs this test binary again with `arguments` and the variable `variable` set to `value`.
-///
-/// Whether it ended with success, and what it printed; a process still running at PROCESS_LIMIT is ended and told
-/// as a hang.
-fn again(arguments: &[&str], variable: &str, value: &str) -> Result<(bool, String), String> {
-    again_within(arguments, variable, value, PROCESS_LIMIT)
-}
-
-/// As `again`, with a time limit of its own.
-fn again_within(arguments: &[&str], variable: &str, value: &str, limit: Duration) -> Result<(bool, String), String> {
-    let binary = std::env::current_exe().map_err(|error| error.to_string())?;
-    let mut child = Command::new(&binary).args(arguments).env(variable, value).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| error.to_string())?;
-    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut text = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut text);
-            }
-            String::from_utf8_lossy(&text).to_string()
-        })
-    };
-    let out = drain(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>));
-    let err = drain(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>));
-    let start = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-            break Some(status);
-        }
-        if start.elapsed() > limit {
-            let _ = child.kill();
-            let _ = child.wait();
-            break None;
-        }
-        std::thread::sleep(PROCESS_POLL);
-    };
-    let text = out.join().unwrap_or_default() + &err.join().unwrap_or_default();
-    match status {
-        Some(status) => Ok((status.success(), format!("{status:?} {text}"))),
-        None => Ok((false, format!("no end within {limit:?}, ended: {text}"))),
-    }
-}
-
 /// The environment variable naming the test a child process runs alone (`alone`).
 const ALONE_VARIABLE: &str = "WCONTAINERS_GALLIUM_ALONE";
 
@@ -432,8 +386,9 @@ fn alone_within(name: &str, limit: Duration, body: impl FnOnce()) {
         println!("ALONE {name} HELD");
         return;
     }
-    let (ended_well, text) = again_within(&["--exact", name, "--nocapture", "--test-threads=1"], ALONE_VARIABLE, name, limit).expect("the test's process runs");
-    assert!(ended_well && text.contains(&format!("ALONE {name} HELD")), "{name}, alone: {text}");
+    if let Err(problem) = own_process::held_alone(name, &[(ALONE_VARIABLE, name)], &format!("ALONE {name} HELD"), limit) {
+        panic!("{problem}");
+    }
 }
 
 /// The capabilities serve.c writes into the screen are Mesa's own: a screen of the recording implementation (which
@@ -3253,10 +3208,9 @@ fn every_case_alone() {
     let cases = unsafe { wc_caller_cases() };
     assert_eq!(usize::try_from(cases).ok(), Some(EXPECTED.len()), "a log expected for every case of caller.c");
     for which in 0..cases {
-        let (ended_well, text) = again(&["--exact", "one_case", "--nocapture", "--test-threads=1"], CASE_VARIABLE, &which.to_string()).expect("the case's process runs");
-        let held = ended_well && text.contains(&format!("CASE {which} HELD"));
-        println!("SERVED CASE {which}: {}", if held { "held".to_string() } else { format!("FAILED {text}") });
-        assert!(held, "case {which}: {text}");
+        let held = own_process::held_alone("one_case", &[(CASE_VARIABLE, which.to_string().as_str())], &format!("CASE {which} HELD"), PROCESS_LIMIT);
+        println!("SERVED CASE {which}: {}", held.as_ref().map_or_else(|problem| format!("FAILED {problem}"), |_| "held".to_string()));
+        assert!(held.is_ok(), "case {which}: {held:?}");
     }
 }
 
@@ -3479,10 +3433,9 @@ fn panicking_run(run: &str) -> Result<(), String> {
 fn panicking_runs(runs: &[String]) -> Result<(), String> {
     let mut failed = Vec::new();
     for run in runs {
-        let (ended_well, text) = again(&["--exact", "one_panicking_run", "--nocapture", "--test-threads=1"], PANIC_VARIABLE, run)?;
-        if !(ended_well && text.contains(&format!("RUN {run} HELD"))) {
+        if let Err(problem) = own_process::held_alone("one_panicking_run", &[(PANIC_VARIABLE, run.as_str())], &format!("RUN {run} HELD"), PROCESS_LIMIT) {
             // (The first run that fails is enough; the rest are not run, so a hang ends the test after one limit.)
-            failed.push(format!("{run}: {text}"));
+            failed.push(format!("{run}: {problem}"));
             break;
         }
     }

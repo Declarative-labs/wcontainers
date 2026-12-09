@@ -697,6 +697,8 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     write(direct.join("tests").join("linked.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/linked.rs")))?;
     std::fs::create_dir_all(direct.join("tests").join("clang_layouts")).map_err(|error| error.to_string())?;
     write(direct.join("tests").join("clang_layouts").join("mod.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/clang_layouts.rs")))?;
+    std::fs::create_dir_all(direct.join("tests").join("own_process")).map_err(|error| error.to_string())?;
+    write(direct.join("tests").join("own_process").join("mod.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/own_process.rs")))?;
     let counted: Vec<&str> = COUNTED.to_vec();
     Ok(crate::plants::reported("gallium-caps", &caps) + &crate::plants::reported("gallium-flags", &flags) + &crate::plants::reported("gallium-cleanup", &cleanup) + &flat_report + &format!("GALLIUM GLUE: {} flat structures ({} with a flattening function), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), writer.done.iter().filter(|name| !name.contains('.')).count(), counted.join(" ")))
 }

@@ -10,6 +10,8 @@
 //! of their own (this test run again), which the log's variable is set for.
 #![cfg(not(target_arch = "wasm32"))]
 
+mod own_process;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -24,6 +26,10 @@ use wcontainers_opengl_es_direct::OpenGlEsContext;
 const LOG_VARIABLE: &str = "FAKE_LOG";
 /// The variable naming the folder the stand-in was built into.
 const FOLDER_VARIABLE: &str = "WCONTAINERS_FAKE_FOLDER";
+/// What the calls' process prints once every argument held there.
+const ARGUMENTS_MARK: &str = "ARGUMENTS HELD";
+/// How long the calls' process is given.
+const ARGUMENTS_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
 /// The bytes every pixel transfer and optional byte range is given: more than any call here reaches.
 const ROOM: usize = 8192;
 /// The bytes a compressed transfer is given.
@@ -354,16 +360,11 @@ fn every_argument_reaches_the_library() {
         for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, OTHER_CLIENT_EXTENSIONS, AMONG_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
             let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
         }
-        let binary = std::env::current_exe().expect("the test binary");
-        let output = Command::new(binary)
-            .args(["--exact", "every_argument_reaches_the_library", "--nocapture", "--test-threads=1"])
-            .env(LOG_VARIABLE, &log)
-            .env(FOLDER_VARIABLE, &folder)
-            .output()
-            .expect("the calls' process runs");
-        let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
-        println!("{}", text.find("ARGUMENTS ").and_then(|at| text[at..].lines().next()).unwrap_or("ARGUMENTS: no count"));
-        assert!(output.status.success(), "the calls' process failed: {text}");
+        let (log, folder) = (log.to_str().expect("a log path of UTF-8"), folder.to_str().expect("a folder path of UTF-8"));
+        match own_process::held_alone("every_argument_reaches_the_library", &[(LOG_VARIABLE, log), (FOLDER_VARIABLE, folder)], ARGUMENTS_MARK, ARGUMENTS_LIMIT) {
+            Ok(text) => println!("{}", text.find("ARGUMENTS ").and_then(|at| text[at..].lines().next()).unwrap_or_default()),
+            Err(problem) => panic!("{problem}"),
+        }
         return;
     };
     let folder = PathBuf::from(std::env::var_os(FOLDER_VARIABLE).expect("the stand-in's folder named"));
@@ -424,6 +425,7 @@ fn every_argument_reaches_the_library() {
     calls.read = calls.lines().len();
     println!("ARGUMENTS {} methods checked, {} received otherwise; GIVEN BACK {} checked", calls.checked, calls.failures.len(), calls.given_back);
     assert!(calls.failures.is_empty(), "{}", calls.failures.join("\n"));
+    println!("{ARGUMENTS_MARK}");
 }
 
 /// Every EGL method with handles of its own (two contexts, one sharing the other's objects; a surface to draw and

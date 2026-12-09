@@ -8,6 +8,9 @@ fn folder() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+mod own_process;
+
+#[cfg(not(target_arch = "wasm32"))]
 mod direct {
     wcontainers_opengl_es_conformance::tests!(
         wcontainers_egl_direct::Library,
@@ -56,6 +59,8 @@ mod owned {
     const ALONE_VARIABLE: &str = "WCONTAINERS_ES_TEST_ALONE";
     /// How long that process is given.
     const ALONE_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+    /// What that process prints once the test held there.
+    const ALONE_MARK: &str = "ALONE refused_make_current_reaches_no_context HELD";
 
     /// The blend color this thread's own context is given, and the one the refused binding asks for.
     const OWN_BLEND: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
@@ -70,25 +75,10 @@ mod owned {
         // Alone in a process of its own (this test run again), so that no other test's thread shares the EGL library's
         // state with its two threads, and ended by name when it does not finish in ALONE_LIMIT.
         if std::env::var_os(ALONE_VARIABLE).is_none() {
-            let binary = std::env::current_exe().expect("the test binary");
-            let mut child = std::process::Command::new(binary)
-                .args(["--exact", "owned::refused_make_current_reaches_no_context", "--nocapture", "--test-threads=1"])
-                .env(ALONE_VARIABLE, "1")
-                .spawn()
-                .expect("the test's own process runs");
-            let started = std::time::Instant::now();
-            loop {
-                if let Some(status) = child.try_wait().expect("the test's own process is waited for") {
-                    assert!(status.success(), "refused_make_current_reaches_no_context, in its own process: {status}");
-                    return;
-                }
-                if started.elapsed() > ALONE_LIMIT {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    panic!("refused_make_current_reaches_no_context did not end in {ALONE_LIMIT:?}");
-                }
-                std::thread::sleep(std::time::Duration::from_millis(20));
+            if let Err(problem) = crate::own_process::held_alone("owned::refused_make_current_reaches_no_context", &[(ALONE_VARIABLE, "1")], ALONE_MARK, ALONE_LIMIT) {
+                panic!("{problem}");
             }
+            return;
         }
         let library = Library::load(super::folder().as_deref()).expect("EGL loads from the folder named");
         let display = library.get_display().expect("the default display");
@@ -139,6 +129,7 @@ mod owned {
             assert!(library.destroy_surface(display, surface));
             assert!(library.destroy_context(display, context));
         }
+        println!("{ALONE_MARK}");
     }
 }
 

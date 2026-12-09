@@ -20,6 +20,7 @@ const TEMPLATES: write::Templates = write::Templates {
     gl_suite: include_str!("../../templates/khronos/opengl-es-suite.rs"),
     gl_suite_manifest: include_str!("../../templates/khronos/opengl-es-suite.toml"),
     gl_direct_arguments: include_str!("../../templates/khronos/opengl-es-direct-arguments.rs"),
+    own_process: include_str!("../../templates/own_process.rs"),
     fake: include_str!("../../templates/khronos/fake-egl.c"),
 };
 
