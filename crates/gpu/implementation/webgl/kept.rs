@@ -444,8 +444,9 @@ fn the_vertex_layout_numbered_next_draws_by_its_own_stride() {
 }
 
 /// Reading a `depth24plus-stencil8` texture's depth, then its stencil, then its depth gives each
-/// aspect as cleared: depth 1 (24-bit unorm 0xffffff in the low bits of a word), stencil 0x5a. The
-/// back end switches the texture's stencil mode for the stencil and back for the depth.
+/// aspect as cleared: depth 0.25 (24-bit unorm 0x400000, 0.25 of 2^24 - 1 rounded, in the low bits of
+/// a word; one step either way allowed), stencil 0x5a. The back end switches the texture's stencil
+/// mode for the stencil and back for the depth.
 #[test]
 fn depth_then_stencil_then_depth_reads_each_aspect() {
     let mut b = device();
@@ -465,7 +466,7 @@ fn depth_then_stencil_then_depth_reads_each_aspect() {
         depth: Some(DepthAttachment {
             view: &tv,
             depth: Some(AspectOps {
-                load: LoadOp::Clear(1.0f32.to_bits()),
+                load: LoadOp::Clear(0.25f32.to_bits()),
                 store: StoreOp::Store,
                 read_only: false,
             }),
@@ -479,14 +480,14 @@ fn depth_then_stencil_then_depth_reads_each_aspect() {
         occlusion: None,
     });
     b.end_pass();
-    for (stencil, expected) in [
-        (false, &[0xff, 0xff, 0xff][..]),
-        (true, &[0x5a][..]),
-        (false, &[0xff, 0xff, 0xff][..]),
-    ] {
-        let got = texel(&mut b, &t, 0, stencil, if stencil { 1 } else { 4 });
-        assert_eq!(&got[..expected.len()], expected, "stencil {stencil}");
-    }
+    let depth = |b: &mut Gl<Direct>| {
+        let got = texel(b, &t, 0, false, 4);
+        let word = u32::from_le_bytes([got[0], got[1], got[2], got[3]]) & 0xff_ffff;
+        assert!(word.abs_diff(0x40_0000) <= 1, "depth {word:#x}");
+    };
+    depth(&mut b);
+    assert_eq!(texel(&mut b, &t, 0, true, 1), [0x5a], "stencil");
+    depth(&mut b);
 }
 
 /// After `generate_mips` fills levels 1 and 2 of a 4 by 4 texture whose level 0 is a red and black
@@ -645,7 +646,8 @@ struct Colour { value: vec4<f32> }
     assert_eq!(texel(&mut b, &target, 0, false, 4), [0, 255, 0, 255]);
 }
 
-/// An empty pass binds the framebuffer it makes for itself; its first draw binds none.
+/// An empty pass binds the framebuffer it makes for itself once, when it makes it; its first draw
+/// binds none.
 #[test]
 fn the_first_draw_of_a_new_empty_pass_binds_no_framebuffer() {
     let mut b = recorded();
@@ -655,16 +657,20 @@ fn the_first_draw_of_a_new_empty_pass_binds_no_framebuffer() {
     let blocks = blocks(&mut b);
     let layout = positions(&mut b, 8);
     let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
-    b.begin_pass(&PassDesc {
-        colors: Default::default(),
-        depth: None,
-        empty: Some(EmptyPass {
-            width: 4,
-            height: 4,
-            samples: 1,
-        }),
-        occlusion: None,
+    let begun = calls_of(&mut b, |b| {
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: Some(EmptyPass {
+                width: 4,
+                height: 4,
+                samples: 1,
+            }),
+            occlusion: None,
+        })
     });
+    let draw_target = format!("bind_framebuffer({}", gles::DRAW_FRAMEBUFFER);
+    assert_eq!(count(&begun, &draw_target), 1, "{begun:?}");
     let drawn = calls_of(&mut b, |b| {
         draw(
             b,
@@ -995,4 +1001,117 @@ fn a_multisampled_copy_into_another_count_or_width_is_refused() {
             "{samples} samples, {width} wide"
         );
     }
+}
+
+/// A program reading an `rgba8unorm` texture at set 0, binding 32 (unit 0) and level `level` of a
+/// `depth32float` view of both levels of a texture at binding 33 (unit 1), whose level 0 is cleared to
+/// depth 0.25 and level 1 to 0.75. Drawn, then the back end's own read of the depth texture at level
+/// `fetched` (which sets that level alone as the texture's range on unit 0), then drawn again: unit
+/// 1 still holds the view, and the second draw sets its range back, so both draws read `level`'s
+/// depth (0.25 as red 64, 0.75 as 191).
+fn second_unit_after_a_fetch(level: u32, fetched: u32) {
+    let source = format!(
+        "
+@group(0) @binding(32) var other: texture_2d<f32>;
+@group(0) @binding(33) var depth: texture_depth_2d;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(p, 0.5, 1.0);
+}}
+@fragment fn fs() -> @location(0) vec4<f32> {{
+    return vec4<f32>(textureLoad(depth, vec2<i32>(0, 0), {level}), textureLoad(other, vec2<i32>(0, 0), 0).g, 0.0, 1.0);
+}}
+"
+    );
+    let mut b = device();
+    let f = Format::Depth32Float;
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_SRC;
+    let d = texture(&mut b, f, 2, 2, 1, usage);
+    for (mip, value) in [(0, 0.25f32), (1, 0.75)] {
+        let at = view(&mut b, &d, f, (mip, 1));
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: Some(DepthAttachment {
+                view: &at,
+                depth: Some(AspectOps {
+                    load: LoadOp::Clear(value.to_bits()),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+                stencil: None,
+            }),
+            empty: None,
+            occlusion: None,
+        });
+        b.end_pass();
+    }
+    let both = view(&mut b, &d, f, (0, 2));
+    let other = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, TextureUsage::SAMPLE);
+    let other_view = view(&mut b, &other, Format::Rgba8Unorm, (0, 1));
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&other_view),
+            },
+            BindingEntry {
+                binding: 33,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&both),
+            },
+        ])
+        .expect("create_binding_set");
+    let target = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        1,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    let vs = shader(&mut b, &source, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, &source, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let red = [64, 191][level as usize];
+    let drawn = |b: &mut Gl<Direct>| {
+        b.begin_pass(&colour_pass(&tv, None));
+        draw(
+            b,
+            &Draw {
+                program: &p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: Some(&set),
+                size: 1,
+            },
+        );
+        b.end_pass();
+        texel(b, &target, 0, false, 4)[0]
+    };
+    assert_eq!(drawn(&mut b), red, "the first draw");
+    let fetched_depth = [0.25f32, 0.75][fetched as usize].to_le_bytes();
+    assert_eq!(
+        texel(&mut b, &d, fetched, false, 4),
+        fetched_depth,
+        "the read of level {fetched}"
+    );
+    assert_eq!(drawn(&mut b), red, "the draw after the read");
+}
+
+/// [`second_unit_after_a_fetch`] with the read setting a range whose base differs from the view's.
+#[test]
+fn a_view_on_a_second_unit_takes_its_base_back_after_a_fetch_of_another_level() {
+    second_unit_after_a_fetch(0, 1);
+}
+
+/// [`second_unit_after_a_fetch`] with the read setting a range whose last level differs from the
+/// view's.
+#[test]
+fn a_view_on_a_second_unit_takes_its_last_level_back_after_a_fetch_of_its_base() {
+    second_unit_after_a_fetch(1, 0);
 }
