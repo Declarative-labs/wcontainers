@@ -107,6 +107,27 @@ pub proof fn lemma_process_exits_are_entries_and_slots(pc: u64)
     lemma_process_entries_are_the_floors(pc);
 }
 
+/// WHAT [`is_confined`] GIVES A WHOLE RUN of its piece: from every machine the entry rule allows, after every number of
+/// steps, x28 still holds the frame and the registers `run_instructions` does not list are as the run found them.
+pub proof fn lemma_confined_run_keeps(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, start: Machine, n: nat)
+    requires
+        is_confined(step, instructions, a),
+        entered(a, start),
+    ensures
+        run(step, instructions, a, start, n).x.len() == 31,
+        run(step, instructions, a, start, n).x[frame_register()] as int == a.frame,
+        run(step, instructions, a, start, n).unlisted == start.unlisted,
+    decreases n,
+{
+    if n > 0 {
+        lemma_confined_run_keeps(step, instructions, a, start, (n - 1) as nat);
+        let before = run(step, instructions, a, start, (n - 1) as nat);
+        if runs(a, before) {
+            assert(confined_step(a, before, step(before, word_at(instructions, a, before.pc))));
+        }
+    }
+}
+
 /// A byte from the first slot table's first byte to the last one's end.
 pub open spec fn a_slot_table_byte(address: int) -> bool {
     PROCESS_SLOTS as int <= address && address < 2 * PROCESS_SLOTS + SLOT_TABLE_BYTES
