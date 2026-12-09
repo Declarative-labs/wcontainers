@@ -2787,6 +2787,150 @@ fn each_load_and_store_has_the_cases_the_manual_leaves_open() {
     }
 }
 
+/// A chip's choices for a load or store keep each choice exactly where the instruction has the case of that name open,
+/// and drop it everywhere else: for every modeled load and store, from choices that make every one, each field of the
+/// restricted choices is the choice made where the instruction's open case of the same name is, and none where it is
+/// closed. Both are taken apart field by field, so a case added to either is not built until it is paired here.
+#[test]
+fn a_load_or_store_keeps_each_choice_exactly_where_its_case_is_open() {
+    let every = LoadStoreChoices {
+        misaligned_stack_pointer: Some(MisalignedStackPointer::Faults),
+        across_fault: Some(StoreAcrossFault::WritesBytesBelowFault),
+        load_into_base: Some(LoadIntoBaseWithWriteback::WritebackOverwritesLoad),
+        store_of_base: Some(StoreOfBaseWithWriteback::StoresOriginalValue),
+        load_pair_into_one_register: Some(LoadPairIntoOneRegister::KeepsSecondValue),
+        failed_store_exclusive: Some(FailedStoreExclusive::ChecksAccess),
+        store_exclusive_overlap: Some(StoreExclusiveOverlap::Runs),
+        misaligned_exclusive: Some(MisalignedExclusive::WithinSixteenBytes),
+        misaligned_ordered_or_atomic: Some(MisalignedOrderedOrAtomic::AlignmentFault),
+        fault_address_tag: Some(FaultAddressTag::ClearsTopNibble),
+        reservation_granule_bytes: Some(64),
+    };
+    let mut modeled = 0;
+    // How often each case is open, in the order of the fields.
+    let mut open_count = [0_usize; 11];
+    for instruction in LISTED_INSTRUCTIONS {
+        let Some(load_store) = LoadStoreInstruction::new(instruction) else {
+            continue;
+        };
+        modeled += 1;
+        let load_store::OpenCases {
+            misaligned_stack_pointer,
+            across_fault,
+            load_into_base,
+            store_of_base,
+            load_pair_into_one_register,
+            failed_store_exclusive,
+            store_exclusive_overlap,
+            misaligned_exclusive,
+            misaligned_ordered_or_atomic,
+            fault_address_tag,
+            reservation_granule,
+        } = load_store.to_open_cases();
+        let LoadStoreChoices {
+            misaligned_stack_pointer: kept_stack_pointer,
+            across_fault: kept_across_fault,
+            load_into_base: kept_load_into_base,
+            store_of_base: kept_store_of_base,
+            load_pair_into_one_register: kept_load_pair,
+            failed_store_exclusive: kept_failed_store,
+            store_exclusive_overlap: kept_overlap,
+            misaligned_exclusive: kept_misaligned_exclusive,
+            misaligned_ordered_or_atomic: kept_misaligned_ordered,
+            fault_address_tag: kept_fault_tag,
+            reservation_granule_bytes: kept_granule,
+        } = every.restrict_to(load_store);
+        let at = alloc::format!("{instruction:?}");
+        assert_eq!(
+            kept_stack_pointer,
+            every
+                .misaligned_stack_pointer
+                .filter(|_| misaligned_stack_pointer),
+            "{at}"
+        );
+        assert_eq!(
+            kept_across_fault,
+            every.across_fault.filter(|_| across_fault),
+            "{at}"
+        );
+        assert_eq!(
+            kept_load_into_base,
+            every.load_into_base.filter(|_| load_into_base),
+            "{at}"
+        );
+        assert_eq!(
+            kept_store_of_base,
+            every.store_of_base.filter(|_| store_of_base),
+            "{at}"
+        );
+        assert_eq!(
+            kept_load_pair,
+            every
+                .load_pair_into_one_register
+                .filter(|_| load_pair_into_one_register),
+            "{at}"
+        );
+        assert_eq!(
+            kept_failed_store,
+            every
+                .failed_store_exclusive
+                .filter(|_| failed_store_exclusive),
+            "{at}"
+        );
+        assert_eq!(
+            kept_overlap,
+            every
+                .store_exclusive_overlap
+                .filter(|_| store_exclusive_overlap),
+            "{at}"
+        );
+        assert_eq!(
+            kept_misaligned_exclusive,
+            every.misaligned_exclusive.filter(|_| misaligned_exclusive),
+            "{at}"
+        );
+        assert_eq!(
+            kept_misaligned_ordered,
+            every
+                .misaligned_ordered_or_atomic
+                .filter(|_| misaligned_ordered_or_atomic),
+            "{at}"
+        );
+        assert_eq!(
+            kept_fault_tag,
+            every.fault_address_tag.filter(|_| fault_address_tag),
+            "{at}"
+        );
+        assert_eq!(
+            kept_granule,
+            every
+                .reservation_granule_bytes
+                .filter(|_| reservation_granule),
+            "{at}"
+        );
+        for (count, open) in open_count.iter_mut().zip([
+            misaligned_stack_pointer,
+            across_fault,
+            load_into_base,
+            store_of_base,
+            load_pair_into_one_register,
+            failed_store_exclusive,
+            store_exclusive_overlap,
+            misaligned_exclusive,
+            misaligned_ordered_or_atomic,
+            fault_address_tag,
+            reservation_granule,
+        ]) {
+            *count += usize::from(open);
+        }
+    }
+    // Each case is open for some modeled load or store and closed for another, so each pairing is tried both ways.
+    assert!(
+        open_count.iter().all(|&count| count > 0 && count < modeled),
+        "{open_count:?} of {modeled}"
+    );
+}
+
 #[test]
 fn every_level_has_the_listed_instructions_and_the_mrs_of_ctr_el0_but_no_level_s_own() {
     assert_eq!(
