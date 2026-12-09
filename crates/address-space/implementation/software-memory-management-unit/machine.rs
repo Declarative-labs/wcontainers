@@ -29,6 +29,7 @@ use crate::entries::*;
 use crate::memory::{AllocateError, SoftwareMemory};
 use crate::numbers::*;
 use crate::shared::*;
+use crate::slots::Slots;
 use crate::table::{
     clone_capability, find_sorted, SoftwareAddressSpaceCapability, SoftwareMemoryCapabilityTable,
 };
@@ -3179,9 +3180,9 @@ pub struct CoreParts<V: CachedView> {
     pub table: SoftwareMemoryCapabilityTable<V>,
     pub joined: Tracked<Map<SoftwareAddressSpaceCapability, JoinedSpace<V>>>,
     // The capabilities of the address spaces the core has joined, so a load can tell which ones it lacks.
-    pub known: Vec<SoftwareAddressSpaceCapability>,
+    pub known: Slots<SoftwareAddressSpaceCapability>,
     // The board of each address space in `known`, at the same position, which a miss reads through.
-    pub boards: Vec<Shared<V>>,
+    pub boards: Slots<Shared<V>>,
     // The place of the numbers of the machine's address spaces.
     pub spaces: Ghost<Loc>,
     // the core's record of the address spaces it has joined, each one's number and length.
@@ -3222,6 +3223,8 @@ pub open spec fn entry_is_placed<V: CachedView>(
 
 pub open spec fn core_parts_are_well_formed<V: CachedView>(parts: CoreParts<V>, core: nat) -> bool {
     &&& parts.table.state() == parts.memory_capabilities@.state()
+    &&& parts.known.is_well_formed()
+    &&& parts.boards.is_well_formed()
     &&& parts.known@.no_duplicates()
     &&& capabilities_are_sorted(parts.known@)
     &&& forall|capability: SoftwareAddressSpaceCapability|
@@ -3361,209 +3364,6 @@ proof fn lemma_remove_contains<X>(items: Seq<X>, position: int, item: X)
             assert(removed[found - 1] == item);
         }
     }
-}
-
-/// Copies the sorted known capabilities with one more at the place that keeps them sorted.
-fn known_inserted(
-    known: &[SoftwareAddressSpaceCapability],
-    position: usize,
-    added: SoftwareAddressSpaceCapability,
-) -> (made: Vec<SoftwareAddressSpaceCapability>)
-    requires
-        position <= known@.len(),
-        capabilities_are_sorted(known@),
-        forall|at: int| 0 <= at < position ==> capability_precedes(#[trigger] known@[at], added),
-        forall|at: int|
-            position <= at < known@.len() ==> capability_precedes(added, #[trigger] known@[at]),
-    ensures
-        made@ == known@.insert(position as int, added),
-        capabilities_are_sorted(made@),
-{
-    let mut made: Vec<SoftwareAddressSpaceCapability> = Vec::new();
-    let mut index = 0;
-    while index < known.len()
-        invariant
-            index <= known@.len(),
-            position <= known@.len(),
-            index <= position ==> made@ == known@.subrange(0, index as int),
-            index > position ==> made@ == known@.subrange(0, position as int).push(added)
-                + known@.subrange(position as int, index as int),
-        decreases known@.len() - index,
-    {
-        if index == position {
-            made.push(clone_capability(&added));
-            proof {
-                assert(made@ =~= known@.subrange(0, position as int).push(added) + known@.subrange(
-                    position as int,
-                    index as int,
-                ));
-            }
-        }
-        made.push(clone_capability(&known[index]));
-        index += 1;
-        proof {
-            if index <= position {
-                assert(made@ =~= known@.subrange(0, index as int));
-            } else {
-                assert(made@ =~= known@.subrange(0, position as int).push(added) + known@.subrange(
-                    position as int,
-                    index as int,
-                ));
-            }
-        }
-    }
-    if position == known.len() {
-        made.push(added);
-    }
-    proof {
-        assert(made@ =~= known@.insert(position as int, added));
-        assert forall|first: int, second: int|
-            0 <= first < second < made@.len() implies capability_precedes(
-            #[trigger] made@[first],
-            #[trigger] made@[second],
-        ) by {
-            if second < position {
-            } else if second == position {
-            } else if first < position {
-                assert(capability_precedes(known@[first], added));
-                assert(capability_precedes(added, known@[second - 1]));
-            } else if first == position {
-            } else {
-                assert(capability_precedes(known@[first - 1], known@[second - 1]));
-            }
-        }
-    }
-    made
-}
-
-/// Copies the boards, with one more at `position`.
-fn boards_inserted<V: CachedView>(boards: &[Shared<V>], position: usize, added: Shared<V>) -> (made:
-    Vec<Shared<V>>)
-    requires
-        position <= boards@.len(),
-    ensures
-        made@ == boards@.insert(position as int, added),
-{
-    let mut made: Vec<Shared<V>> = Vec::new();
-    let mut index = 0;
-    while index < boards.len()
-        invariant
-            index <= boards@.len(),
-            position <= boards@.len(),
-            index <= position ==> made@ == boards@.subrange(0, index as int),
-            index > position ==> made@ == boards@.subrange(0, position as int).push(added)
-                + boards@.subrange(position as int, index as int),
-        decreases boards@.len() - index,
-    {
-        if index == position {
-            made.push(Arc::clone(&added));
-            proof {
-                assert(made@ =~= boards@.subrange(0, position as int).push(added)
-                    + boards@.subrange(position as int, index as int));
-            }
-        }
-        made.push(Arc::clone(&boards[index]));
-        index += 1;
-        proof {
-            if index <= position {
-                assert(made@ =~= boards@.subrange(0, index as int));
-            } else {
-                assert(made@ =~= boards@.subrange(0, position as int).push(added)
-                    + boards@.subrange(position as int, index as int));
-            }
-        }
-    }
-    if position == boards.len() {
-        made.push(added);
-    }
-    proof {
-        assert(made@ =~= boards@.insert(position as int, added));
-    }
-    made
-}
-
-/// Copies the boards without the one at `position`.
-fn boards_without<V: CachedView>(boards: &[Shared<V>], position: usize) -> (made: Vec<Shared<V>>)
-    requires
-        position < boards@.len(),
-    ensures
-        made@ == boards@.remove(position as int),
-{
-    let mut made: Vec<Shared<V>> = Vec::new();
-    let mut index = 0;
-    while index < boards.len()
-        invariant
-            index <= boards@.len(),
-            position < boards@.len(),
-            index <= position ==> made@ == boards@.subrange(0, index as int),
-            index > position ==> made@ == boards@.subrange(0, position as int) + boards@.subrange(
-                position + 1,
-                index as int,
-            ),
-        decreases boards@.len() - index,
-    {
-        if index != position {
-            made.push(Arc::clone(&boards[index]));
-        }
-        index += 1;
-        proof {
-            if index <= position {
-                assert(made@ =~= boards@.subrange(0, index as int));
-            } else {
-                assert(made@ =~= boards@.subrange(0, position as int) + boards@.subrange(
-                    position + 1,
-                    index as int,
-                ));
-            }
-        }
-    }
-    proof {
-        assert(made@ =~= boards@.remove(position as int));
-    }
-    made
-}
-
-/// Copies the known capabilities without the one at `position`.
-fn known_without(known: &[SoftwareAddressSpaceCapability], position: usize) -> (made: Vec<
-    SoftwareAddressSpaceCapability,
->)
-    requires
-        position < known@.len(),
-    ensures
-        made@ == known@.remove(position as int),
-{
-    let mut made: Vec<SoftwareAddressSpaceCapability> = Vec::new();
-    let mut index = 0;
-    while index < known.len()
-        invariant
-            index <= known@.len(),
-            position < known@.len(),
-            index <= position ==> made@ == known@.subrange(0, index as int),
-            index > position ==> made@ == known@.subrange(0, position as int) + known@.subrange(
-                position + 1,
-                index as int,
-            ),
-        decreases known@.len() - index,
-    {
-        if index != position {
-            made.push(clone_capability(&known[index]));
-        }
-        index += 1;
-        proof {
-            if index <= position {
-                assert(made@ =~= known@.subrange(0, index as int));
-            } else {
-                assert(made@ =~= known@.subrange(0, position as int) + known@.subrange(
-                    position + 1,
-                    index as int,
-                ));
-            }
-        }
-    }
-    proof {
-        assert(made@ =~= known@.remove(position as int));
-    }
-    made
 }
 
 /// How many tables a core remembers it found fully joined, besides the one it reads through.
@@ -3822,8 +3622,9 @@ impl<V: CachedView> CoreParts<V> {
     fn commit_start(
         parts: &mut CoreParts<V>,
         core: u64,
-        known: Vec<SoftwareAddressSpaceCapability>,
-        boards: Vec<Shared<V>>,
+        at: usize,
+        added_capability: SoftwareAddressSpaceCapability,
+        added_board: Shared<V>,
         Ghost(position): Ghost<int>,
         Ghost(capability): Ghost<SoftwareAddressSpaceCapability>,
         Ghost(board): Ghost<Shared<V>>,
@@ -3832,9 +3633,21 @@ impl<V: CachedView> CoreParts<V> {
         requires
             core_parts_are_well_formed(*old(parts), core as nat),
             0 <= position <= old(parts).known@.len(),
-            known@ == old(parts).known@.insert(position, capability),
-            boards@ == old(parts).boards@.insert(position, board),
-            capabilities_are_sorted(known@),
+            at as int == position,
+            added_capability == capability,
+            added_board == board,
+            old(parts).known.room() > 0,
+            old(parts).boards.room() > 0,
+            forall|place: int|
+                0 <= place < position ==> capability_precedes(
+                    #[trigger] old(parts).known@[place],
+                    capability,
+                ),
+            forall|place: int|
+                position <= place < old(parts).known@.len() ==> capability_precedes(
+                    capability,
+                    #[trigger] old(parts).known@[place],
+                ),
             !old(parts).joined@.contains_key(capability),
             joined_is_well_formed(joined, board.pred(), core as nat),
             joined.name.id() == old(parts).spaces@,
@@ -3854,9 +3667,29 @@ impl<V: CachedView> CoreParts<V> {
         no_unwind
     {
         let ghost before = *parts;
-        parts.known = known;
-        parts.boards = boards;
+        parts.known.insert(at, added_capability);
+        parts.boards.insert(at, added_board);
         proof {
+            let inserted = before.known@.insert(position, capability);
+            assert(parts.known@ == inserted);
+            assert forall|first: int, second: int|
+                0 <= first < second < inserted.len() implies capability_precedes(
+                #[trigger] inserted[first],
+                #[trigger] inserted[second],
+            ) by {
+                if second < position {
+                } else if second == position {
+                } else if first < position {
+                    assert(capability_precedes(before.known@[first], capability));
+                    assert(capability_precedes(capability, before.known@[second - 1]));
+                } else if first == position {
+                } else {
+                    assert(capability_precedes(
+                        before.known@[first - 1],
+                        before.known@[second - 1],
+                    ));
+                }
+            }
             let tracked mut joined = joined;
             joined.copies = Set::empty();
             joined.positions = Map::empty();
@@ -3944,8 +3777,7 @@ impl<V: CachedView> CoreParts<V> {
         parts: &mut CoreParts<V>,
         core: u64,
         entries: Vec<CachedShard<V>>,
-        known: Vec<SoftwareAddressSpaceCapability>,
-        boards: Vec<Shared<V>>,
+        at: usize,
         Ghost(position): Ghost<int>,
         Ghost(capability): Ghost<SoftwareAddressSpaceCapability>,
     ) -> (joined: Tracked<JoinedSpace<V>>)
@@ -3954,9 +3786,8 @@ impl<V: CachedView> CoreParts<V> {
             old(parts).joined@.contains_key(capability),
             entries@.len() == 0,
             0 <= position < old(parts).known@.len(),
+            at as int == position,
             old(parts).known@[position] == capability,
-            known@ == old(parts).known@.remove(position),
-            boards@ == old(parts).boards@.remove(position),
         ensures
             core_parts_are_well_formed(*final(parts), core as nat),
             final(parts).spaces == old(parts).spaces,
@@ -3969,8 +3800,8 @@ impl<V: CachedView> CoreParts<V> {
     {
         let ghost before = *parts;
         parts.entries = entries;
-        parts.known = known;
-        parts.boards = boards;
+        parts.known.remove(at);
+        parts.boards.remove(at);
         let tracked joined;
         proof {
             joined = parts.joined.borrow_mut().tracked_remove(capability);
@@ -4035,8 +3866,9 @@ impl<V: CachedView> CoreParts<V> {
         row_core: u64,
         members: Vec<bool>,
         cleared: Vec<u64>,
-        known: Vec<SoftwareAddressSpaceCapability>,
-        boards: Vec<Shared<V>>,
+        at: usize,
+        added_capability: SoftwareAddressSpaceCapability,
+        added_board: Shared<V>,
         Ghost(position): Ghost<int>,
         Ghost(capability): Ghost<SoftwareAddressSpaceCapability>,
         Ghost(added): Ghost<Shared<V>>,
@@ -4052,9 +3884,21 @@ impl<V: CachedView> CoreParts<V> {
             row_core == core,
             !old(parts).joined@.contains_key(capability),
             0 <= position <= old(parts).known@.len(),
-            known@ == old(parts).known@.insert(position, capability),
-            boards@ == old(parts).boards@.insert(position, added),
-            capabilities_are_sorted(known@),
+            at as int == position,
+            added_capability == capability,
+            added_board == added,
+            old(parts).known.room() > 0,
+            old(parts).boards.room() > 0,
+            forall|place: int|
+                0 <= place < position ==> capability_precedes(
+                    #[trigger] old(parts).known@[place],
+                    capability,
+                ),
+            forall|place: int|
+                position <= place < old(parts).known@.len() ==> capability_precedes(
+                    capability,
+                    #[trigger] old(parts).known@[place],
+                ),
             parts_are_well_formed(*old(space_parts), added.pred()),
             !old(space_parts).members@[row_core as int],
             members@ == old(space_parts).members@.update(row_core as int, true),
@@ -4134,8 +3978,9 @@ impl<V: CachedView> CoreParts<V> {
         Self::commit_start(
             parts,
             core,
-            known,
-            boards,
+            at,
+            added_capability,
+            added_board,
             Ghost(position),
             Ghost(capability),
             Ghost(added),
@@ -4220,8 +4065,7 @@ impl<V: CachedView> CoreParts<V> {
         row_core: u64,
         members: Vec<bool>,
         entries: Vec<CachedShard<V>>,
-        known: Vec<SoftwareAddressSpaceCapability>,
-        boards: Vec<Shared<V>>,
+        at: usize,
         Ghost(position): Ghost<int>,
         Ghost(capability): Ghost<SoftwareAddressSpaceCapability>,
         Ghost(records): Ghost<Map<nat, Loc>>,
@@ -4245,9 +4089,8 @@ impl<V: CachedView> CoreParts<V> {
             ),
             entries@.len() == 0,
             0 <= position < old(parts).known@.len(),
+            at as int == position,
             old(parts).known@[position] == capability,
-            known@ == old(parts).known@.remove(position),
-            boards@ == old(parts).boards@.remove(position),
         ensures
             core_parts_are_well_formed(*final(parts), core as nat),
             memberships_match(*final(parts), machine),
@@ -4284,8 +4127,7 @@ impl<V: CachedView> CoreParts<V> {
             parts,
             core,
             entries,
-            known,
-            boards,
+            at,
             Ghost(position),
             Ghost(capability),
         );
@@ -4649,8 +4491,8 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                 memory_capabilities: Ghost(*memory),
                 table: memory.copy(),
                 joined: Tracked(Map::tracked_empty()),
-                known: Vec::new(),
-                boards: Vec::new(),
+                known: Slots::new(),
+                boards: Slots::new(),
                 spaces: Ghost(spaces_of(number)),
                 memberships: Tracked(memberships),
             },
@@ -5062,6 +4904,17 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         self.fills
     }
 
+    /// Counts the times an entry moved one place in the core's vectors of joined capabilities and of their boards, to make room
+    /// for a join or to close the place of a leave.
+    pub fn moved_in_place(&self) -> u64 {
+        add_saturating(self.parts.known.moved(), self.parts.boards.moved())
+    }
+
+    /// Counts the times the core's vectors of joined capabilities and of their boards were made again, longer.
+    pub fn places_made(&self) -> u64 {
+        add_saturating(self.parts.known.made(), self.parts.boards.made())
+    }
+
     /// Counts the entries this core holds.
     pub fn copy_count(&self) -> usize {
         self.parts.entries.len()
@@ -5177,7 +5030,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                 return None;
             },
         };
-        let shared = &self.parts.boards[position];
+        let shared = self.parts.boards.get(position);
         let handle = shared.acquire_read();
         let board = handle.borrow();
         proof {
@@ -5415,7 +5268,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         }
     }
 
-    /// Finds a capability among those of the address spaces this core has joined, without a lock.
+    /// Finds a capability among those of the address spaces this core has joined, without a lock, by binary search.
     fn find_known(&self, capability: &SoftwareAddressSpaceCapability) -> (found: Option<usize>)
         requires
             capability.machine@ == MachineIdentifier(self.number@.loc()),
@@ -5427,29 +5280,15 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
             },
     {
         proof {
+            use_type_invariant(self);
             self.lemma_known_of_machine();
         }
-        let mut position = 0;
-        while position < self.parts.known.len()
-            invariant
-                position <= self.parts.known@.len(),
-                forall|at: int|
-                    0 <= at < self.parts.known@.len() ==> (
-                    #[trigger] self.parts.known@[at]).machine@ == capability.machine@,
-                forall|earlier: int|
-                    0 <= earlier < position ==> #[trigger] self.parts.known@[earlier]
-                        != *capability,
-            decreases self.parts.known@.len() - position,
-        {
-            proof {
-                crate::table::lemma_eq_is_same();
-            }
-            if self.parts.known[position] == *capability {
-                return Some(position);
-            }
-            position += 1;
+        let (position, found, _) = find_sorted(&self.parts.known, capability);
+        if found {
+            Some(position)
+        } else {
+            None
         }
-        None
     }
 
     /// Every capability of an address space this core joined is of its machine.
@@ -5550,8 +5389,6 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                         );
                         self.lemma_row_is_of(&*address_space);
                     }
-                    let known = known_without(&self.parts.known, position);
-                    let boards = boards_without(&self.parts.boards, position);
                     proof {
                         assert(self.parts.known@[position as int] == capability);
                     }
@@ -5567,8 +5404,7 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                         row_core,
                         members,
                         entries,
-                        known,
-                        boards,
+                        position,
                         Ghost(position as int),
                         Ghost(capability),
                         Ghost(memberships_of(address_space.tie@)),
@@ -5636,11 +5472,18 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                     proof {
                         self.lemma_known_of_machine();
                     }
+                    // A full vector of the core's is made again, twice as long, before the step that cannot unwind adds to it.
+                    let spare_known = self.parts.known.spare_places();
+                    self.parts.known.take_places(spare_known);
+                    let spare_boards = self.parts.boards.spare_places();
+                    self.parts.boards.take_places(spare_boards);
+                    proof {
+                        use_type_invariant(&*self);
+                        self.lemma_known_of_machine();
+                    }
                     let (place, _, _) = find_sorted(&self.parts.known, &found_capability);
-                    let known = known_inserted(&self.parts.known, place, found_capability);
                     let added = Arc::clone(&address_space.shared);
                     let ghost added_board = added;
-                    let boards = boards_inserted(&self.parts.boards, place, added);
                     CoreParts::commit_join(
                         &mut self.parts,
                         self.index,
@@ -5650,8 +5493,9 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                         row_core,
                         members,
                         cleared,
-                        known,
-                        boards,
+                        place,
+                        found_capability,
+                        added,
                         Ghost(place as int),
                         Ghost(capability),
                         Ghost(added_board),

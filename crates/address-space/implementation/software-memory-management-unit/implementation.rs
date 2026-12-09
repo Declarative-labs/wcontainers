@@ -14,6 +14,7 @@ pub mod machine;
 pub mod memory;
 pub mod numbers;
 pub mod shared;
+pub mod slots;
 pub mod table;
 pub mod view;
 pub mod window;

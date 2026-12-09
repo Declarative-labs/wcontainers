@@ -19,6 +19,7 @@ use crate::entries::*;
 use crate::machine::SoftwareAddressSpace;
 use crate::numbers::*;
 use crate::shared::*;
+use crate::slots::Slots;
 
 use crate::memory::SoftwareMemory;
 use crate::view::CachedView;
@@ -134,10 +135,11 @@ pub open spec fn capabilities_are_sorted(known: Seq<SoftwareAddressSpaceCapabili
 /// Finds where a capability is, or would go, in sorted capabilities, whether it is there, and how many capability comparisons
 /// that took.
 pub fn find_sorted(
-    known: &[SoftwareAddressSpaceCapability],
+    known: &Slots<SoftwareAddressSpaceCapability>,
     capability: &SoftwareAddressSpaceCapability,
 ) -> (found: (usize, bool, u64))
     requires
+        known.is_well_formed(),
         capabilities_are_sorted(known@),
         forall|at: int|
             0 <= at < known@.len() ==> (#[trigger] known@[at]).machine@ == capability.machine@,
@@ -154,11 +156,12 @@ pub fn find_sorted(
             ),
 {
     let mut low: usize = 0;
-    let mut high: usize = known.len();
+    let mut high: usize = known.count();
     let mut compared: u64 = 0;
     while low < high
         invariant
             low <= high <= known@.len(),
+            known.is_well_formed(),
             capabilities_are_sorted(known@),
             forall|at: int|
                 0 <= at < known@.len() ==> (#[trigger] known@[at]).machine@ == capability.machine@,
@@ -172,7 +175,7 @@ pub fn find_sorted(
         decreases high - low,
     {
         let middle = low + (high - low) / 2;
-        let here = &known[middle];
+        let here = known.get(middle);
         compared =
         if compared < u64::MAX {
             compared + 1
@@ -666,8 +669,11 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
     }
 
     /// Lists the starts whose capabilities are not among the sorted known ones.
-    pub fn starts_not_in(&self, known: &Vec<SoftwareAddressSpaceCapability>) -> (missing: Vec<u64>)
+    pub fn starts_not_in(&self, known: &Slots<SoftwareAddressSpaceCapability>) -> (missing: Vec<
+        u64,
+    >)
         requires
+            known.is_well_formed(),
             capabilities_are_sorted(known@),
             forall|at: int|
                 0 <= at < known@.len() ==> (#[trigger] known@[at]).machine() == self.machine(),
@@ -683,14 +689,12 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
     }
 
     /// Lists the starts whose capabilities are not among the sorted known ones, with how many capability comparisons that took.
-    // VERUS: a slice made from a field of a type with an invariant must go to a call marked as one that cannot unwind, so the core
-    // passes its vector itself.
-    #[allow(clippy::ptr_arg, reason = "Verus refuses the slice form, as the note above says")]
-    pub fn starts_not_in_counted(&self, known: &Vec<SoftwareAddressSpaceCapability>) -> (made: (
+    pub fn starts_not_in_counted(&self, known: &Slots<SoftwareAddressSpaceCapability>) -> (made: (
         Vec<u64>,
         u64,
     ))
         requires
+            known.is_well_formed(),
             capabilities_are_sorted(known@),
             forall|at: int|
                 0 <= at < known@.len() ==> (#[trigger] known@[at]).machine() == self.machine(),
@@ -712,6 +716,7 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
         while index < self.capabilities.len()
             invariant
                 index <= self.capabilities@.len(),
+                known.is_well_formed(),
                 capabilities_are_placed(self.capabilities@),
                 capabilities_are_of(self.capabilities@, MachineIdentifier(self.table_machine())),
                 capabilities_are_sorted(known@),

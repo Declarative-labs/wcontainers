@@ -172,7 +172,8 @@ impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
             self.chunks.push(Box::leak(block));
             self.next = 0;
         }
-        let memory = *self.chunks.last()?;
+        // Before the first block, the only allocation that fits is one of no bytes, which takes them from no block.
+        let memory = self.chunks.last().copied().unwrap_or_default();
         let start = self.next;
         self.next += length;
         Some(StaticBytes {

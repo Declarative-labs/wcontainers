@@ -243,6 +243,62 @@ fn stops_taking_back_bytes_that_are_not_right_after_a_view() {
 }
 
 #[test]
+fn stops_taking_back_bytes_of_another_block_that_start_where_a_view_ends_by_number() {
+    let mut core = one_core();
+    let half = LENGTH / 2;
+    // The first allocation fills a block of `LENGTH`; the next block holds as much as all taken before, `LENGTH`, and its two
+    // halves are the next two allocations, so the second of them starts at `half` in that block.
+    let mut front = view_of(&mut core, LENGTH);
+    let _first_half_of_the_second_block = view_of(&mut core, half);
+    let mut elsewhere = view_of(&mut core, half);
+    elsewhere.write_at(0, &[NEIGHBOUR_BYTE]);
+    let elsewhere_position = (LENGTH + half) as usize;
+    assert_eq!(
+        read_made_byte(&core, elsewhere_position),
+        Some(NEIGHBOUR_BYTE)
+    );
+    assert_eq!(read_made_byte(&core, elsewhere_position - 1), Some(u8::MIN));
+    // The front half of the first block ends at `half`, the number the other block's view starts at.
+    let back = front.split_off(half);
+    assert!(stops(|| front.unsplit(elsewhere)));
+    assert_eq!(front.len(), half);
+    assert!(stops(|| front.write_array_at(half, [1])));
+    // Its own back half, in its own block right after it, is taken back.
+    front.unsplit(back);
+    assert_eq!(front.len(), LENGTH);
+}
+
+#[test]
+fn stops_an_offset_whose_end_wraps_past_the_largest_number_on_a_view_inside_its_block() {
+    // The neighbour starts `LENGTH` bytes into its block, so an end that wrapped would land on the view right before it.
+    let (core, mut view, mut neighbour) = view_with_a_neighbour();
+    view.write_at(0, &[0x3C; LENGTH_BYTES]);
+    assert!(stops(|| {
+        neighbour.read_array_at::<1>(u64::MAX);
+    }));
+    assert!(stops(|| neighbour.write_array_at(u64::MAX, [1])));
+    assert!(stops(|| neighbour.write_at(u64::MAX, &[1])));
+    let source = view.slice(0, LENGTH);
+    assert!(stops(|| neighbour.copy_from(0, &source, u64::MAX, 1)));
+    assert!(stops(|| view.copy_from(0, &neighbour, u64::MAX, 1)));
+    assert!(stops(|| {
+        neighbour.slice(u64::MAX, 1);
+    }));
+    assert_eq!(view.read_array_at::<LENGTH_BYTES>(0), [0x3C; LENGTH_BYTES]);
+    neighbour_is_untouched(&core, &neighbour);
+}
+
+#[test]
+fn stops_a_copy_whose_source_alone_reaches_past_its_end() {
+    let (core, mut view, mut neighbour) = view_with_a_neighbour();
+    // The target range lies inside the neighbour; the source range runs one byte past the view, onto the neighbour's first byte.
+    let source = view.slice(0, LENGTH);
+    assert!(stops(|| neighbour.copy_from(0, &source, LENGTH - 1, 2)));
+    assert!(stops(|| neighbour.copy_from(0, &source, LENGTH, 1)));
+    neighbour_is_untouched(&core, &neighbour);
+}
+
+#[test]
 fn hands_out_the_bytes_of_each_block_in_order_and_starts_a_block_only_when_one_is_full() {
     let mut core = one_core();
     // A block of 4; then a block at least as large as everything taken, 4, holding 1 and then the 3 that fit beside it; then a
@@ -289,4 +345,22 @@ fn each_core_allocates_from_memory_of_its_own() {
     assert_eq!(read_made_byte(&cores[0], LENGTH_BYTES), None);
     cores[0].deallocate(first);
     cores[1].deallocate(second);
+}
+
+#[test]
+fn allocates_no_bytes_before_and_after_the_core_has_a_block() {
+    let mut core = one_core();
+    let empty = view_of(&mut core, 0);
+    assert_eq!(empty.len(), 0);
+    // No block was taken for it.
+    assert_eq!(read_made_byte(&core, 0), None);
+    let mut view = view_of(&mut core, LENGTH);
+    let again = view_of(&mut core, 0);
+    assert_eq!(again.len(), 0);
+    // The allocation of no bytes took none: the view starts at the first byte the core made.
+    view.write_at(0, &[0x77; LENGTH_BYTES]);
+    assert_eq!(read_made_byte(&core, 0), Some(0x77));
+    assert_eq!(read_made_byte(&core, LENGTH_BYTES - 1), Some(0x77));
+    core.deallocate(empty);
+    core.deallocate(again);
 }
