@@ -371,15 +371,11 @@ pub const fn to_optional_encoding(
 pub fn to_optional_fixed_bits(instruction: Instruction<Infallible>) -> Option<FixedBits> {
     let distinguishing = to_optional_encoding(instruction)?.to_distinguishing_bits();
     let fixed = instruction.to_record()?.fixed_bits;
+    // The instruction's encoding leaves the distinguishing bits free: apart bits, so they are added.
     Some(FixedBits {
-        mask: fixed.mask | distinguishing.mask,
-        value: fixed.value | distinguishing.value,
+        mask: fixed.mask + distinguishing.mask,
+        value: fixed.value + distinguishing.value,
     })
-}
-
-/// Whether the word is one of the instruction's optional encodings.
-pub fn is_optional_encoding(instruction: Instruction<Infallible>, word: u32) -> bool {
-    to_optional_fixed_bits(instruction).is_some_and(|fixed| fixed.is_matching(word))
 }
 
 /// The operation of each modeled instruction of this module, none for every other instruction: written once, for

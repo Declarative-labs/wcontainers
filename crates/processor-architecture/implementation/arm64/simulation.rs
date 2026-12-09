@@ -192,20 +192,13 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         let outcome = match fetched {
             Err(exception) => Err(exception),
             Ok(word) => match *self {
-                Self::Documented(documented) => documented
-                    .simulate(processor, word)
-                    .map(|target| branch_target = target),
-                Self::WithoutOptionalEncodings(documented)
-                    if crate::advanced_simd::is_optional_encoding(
-                        documented.instruction(),
-                        word,
-                    ) =>
-                {
-                    Err(Exception::UndefinedInstruction)
+                // An optional encoding of a behavior without them never comes here: the step relation raises it, as a
+                // chip that lacks it does.
+                Self::Documented(documented) | Self::WithoutOptionalEncodings(documented) => {
+                    documented
+                        .simulate(processor, word)
+                        .map(|target| branch_target = target)
                 }
-                Self::WithoutOptionalEncodings(documented) => documented
-                    .simulate(processor, word)
-                    .map(|target| branch_target = target),
                 Self::LoadStore { .. } => {
                     unreachable!(
                         "the step relation steps every load or store on a chip that decides it with its choices"

@@ -619,3 +619,46 @@ fn every_system_register_write_does_what_the_register_index_says_on_every_mix_of
     // the 128 with FEAT_DIT; TCO from X3 on the 64 with FEAT_MTE whose MSR reaches it.
     assert_eq!(written, 4 * 2 * 256 + 128 + 2 * 128 + 64);
 }
+
+/// MSR (immediate) of SSBS, DIT and TCO, op1 3 with op2 1, 2 and 4, on a chip with their features: the control takes
+/// CRm<0> and every other control keeps its value, from a start with each control set and from one with each clear:
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--immediate---Move-immediate-value-to-special-register-
+#[test]
+fn msr_immediate_sets_each_control_to_crm_bit_zero() {
+    use crate::system_instruction::{SystemFeatures, SystemInstructionBehavior};
+    let features = SystemFeatures::SPECULATIVE_STORE_BYPASS_SAFE
+        .union(SystemFeatures::DATA_INDEPENDENT_TIMING)
+        .union(SystemFeatures::MEMORY_TAGGING);
+    // (op2, the control's bit of the processor state): SSBS<12>, DIT<24>, TCO<25>.
+    let controls: [(u32, u64); 3] = [(1, 1 << 12), (2, 1 << 24), (4, 1 << 25)];
+    let every = (1 << 12) | (1 << 24) | (1 << 25);
+    let memory: &[MemoryDelta<'static, Arm64<User>>] = &[];
+    for (op2, bit) in controls {
+        for (start_controls, crm) in [
+            (0, 1),
+            (every, 0),
+            (0, 0),
+            (every, 1),
+            (0, 0b1111),
+            (every, 0b1110),
+        ] {
+            // MSR (immediate): 1101 0101 0000 0 op1<18:16> 0100 CRm<11:8> op2<7:5> 11111.
+            let word = 0xD500_401F | (3 << 16) | (crm << 8) | (op2 << 5);
+            let mut processor = ZERO_PROCESSOR;
+            processor.process_state_controls = start_controls;
+            let outcome = SystemInstructionBehavior::PstateWrite(features).simulate(
+                &mut processor,
+                memory,
+                word,
+                &mut Vec::new(),
+            );
+            let expected = if crm & 1 == 1 {
+                start_controls | bit
+            } else {
+                start_controls & !bit
+            };
+            assert_eq!(outcome, Ok(()), "{word:#010x}");
+            assert_eq!(processor.process_state_controls, expected, "{word:#010x}");
+        }
+    }
+}
