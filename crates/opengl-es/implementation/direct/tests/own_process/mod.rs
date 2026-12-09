@@ -10,17 +10,26 @@ use std::time::{Duration, Instant};
 /// How often a running process is looked at.
 const POLL: Duration = Duration::from_millis(10);
 
+/// The variable every process `held_alone` starts is given: such a process starts no other, so that no process starts
+/// processes without end.
+const STARTED: &str = "WCONTAINERS_OWN_PROCESS";
+
 /// Runs the test `test` of this test binary alone in a process of its own, with each variable of `variables` set to
 /// its value.
 ///
 /// The process leads a process group of its own; one still running at `limit` is ended with every process of that
 /// group. What the process printed, where it ended successfully and printed `mark` (which the test prints once what
 /// it ran held: a name no test has runs nothing and prints no mark); otherwise what went wrong, with what it printed.
+/// In a process `held_alone` started, nothing is started.
 pub fn held_alone(test: &str, variables: &[(&str, &str)], mark: &str, limit: Duration) -> Result<String, String> {
+    if std::env::var_os(STARTED).is_some() {
+        return Err(format!("{test}: a test's own process starts no other"));
+    }
     let binary = std::env::current_exe().map_err(|error| format!("{test}: the test binary: {error}"))?;
     let mut child = Command::new(&binary)
         .args(["--exact", test, "--nocapture", "--test-threads=1"])
         .envs(variables.iter().copied())
+        .env(STARTED, test)
         .process_group(0)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -88,6 +97,10 @@ fn a_child() {
             println!("{MARK}");
             panic!("failed after printing its mark");
         }
+        "starts another" => match held_alone(CHILD, &[(WAY, "holds")], MARK, LONG) {
+            Err(problem) if problem.contains("starts no other") => println!("{MARK}"),
+            other => panic!("a test's own process started another: {other:?}"),
+        },
         "hangs" => {
             let mut started = Command::new("sleep").arg(ASLEEP.as_secs().to_string()).spawn().expect("a process of the group starts");
             println!("STARTED {}", started.id());
@@ -110,6 +123,13 @@ fn a_run_that_prints_its_mark_holds() {
 fn a_name_no_test_has_does_not_hold() {
     let held = held_alone("own_process::no_test_has_this_name", &[(WAY, "holds")], MARK, LONG);
     assert!(held.as_ref().is_err_and(|problem| problem.contains("did not print")), "{held:?}");
+}
+
+/// A test's own process starts no other: there, `held_alone` starts nothing and says so.
+#[test]
+fn a_process_of_its_own_starts_no_other() {
+    let held = held_alone(CHILD, &[(WAY, "starts another")], MARK, LONG);
+    assert!(held.is_ok(), "{held:?}");
 }
 
 /// A run that prints its mark and then fails does not hold.
