@@ -11,7 +11,7 @@ use wcontainers_wasmtime_direct::DirectWasmtime;
 mod own_memory;
 mod process_map;
 
-use own_memory::{WEBASSEMBLY_PAGE_BYTES, instantiate, own_memory_module, reserving_engine};
+use own_memory::{WEBASSEMBLY_PAGE_BYTES, guarded_engine, instantiate, own_memory_module};
 
 use process_map::{MAPS, PRIVATE_NOTHING, addresses, alone, permissions};
 
@@ -79,9 +79,9 @@ fn guard_is_unmapped_with_the_memory() {
 fn own_memory_unmaps_each_reservation_it_moves_from() {
     let _alone = alone();
     let wasmtime = DirectWasmtime::default();
-    let engine = reserving_engine(&wasmtime, WEBASSEMBLY_PAGE_BYTES, true);
+    let engine = guarded_engine(&wasmtime, WEBASSEMBLY_PAGE_BYTES, WEBASSEMBLY_PAGE_BYTES, true);
     let mut store = Store::new(&engine, ());
-    let (memory, grow) = instantiate(&engine, &mut store, &own_memory_module(1));
+    let (memory, grow, _) = instantiate(&engine, &mut store, &own_memory_module(1));
     let mut left = Vec::new();
     for pages in 1..MOVING_PAGES {
         let before = memory.data_ptr(&store).addr() as u64;

@@ -16,8 +16,8 @@ mod process_map;
 
 use memory_grow::GROW_FAILED;
 use own_memory::{
-    GROW_EXPORT, OWN_MEMORY_EXPORT, WEBASSEMBLY_PAGE_BYTES, bounded_memory_module, instantiate,
-    own_memory_module, reserving_engine,
+    GROW_EXPORT, OWN_MEMORY_EXPORT, WEBASSEMBLY_PAGE_BYTES, bounded_memory_module, guarded_engine,
+    instantiate, own_memory_module,
 };
 use process_map::{MAPS, PRIVATE_NOTHING, addresses, alone, permissions};
 
@@ -193,7 +193,12 @@ fn guard_past_the_address_space_is_refused() {
 
 /// Returns an engine that takes its memories from the value, reserving one WebAssembly page and a guard of one.
 fn own_memory_engine(wasmtime: &DirectWasmtime) -> Engine {
-    reserving_engine(wasmtime, WEBASSEMBLY_PAGE_BYTES, true)
+    guarded_engine(
+        wasmtime,
+        WEBASSEMBLY_PAGE_BYTES,
+        WEBASSEMBLY_PAGE_BYTES,
+        true,
+    )
 }
 
 /// The offset of the last byte of the page.
@@ -217,7 +222,7 @@ fn own_memory_that_may_move_grows_past_its_reservation_keeping_its_bytes() {
     let wasmtime = DirectWasmtime::default();
     let engine = own_memory_engine(&wasmtime);
     let mut store = Store::new(&engine, ());
-    let (memory, grow) = instantiate(&engine, &mut store, &own_memory_module(1));
+    let (memory, grow, _) = instantiate(&engine, &mut store, &own_memory_module(1));
     let mut bases = vec![memory.data_ptr(&store).addr()];
     memory
         .write(&mut store, last_byte_of(u64::MIN), &[mark_of(u64::MIN)])
@@ -298,9 +303,14 @@ fn own_memory_that_may_move_grows_by_many_pages_from_any_size() {
         (3, 3, 2),
     ] {
         let row = format!("{first} pages reserving {reserved}, grown by {grown}");
-        let engine = reserving_engine(&wasmtime, reserved * WEBASSEMBLY_PAGE_BYTES, true);
+        let engine = guarded_engine(
+            &wasmtime,
+            reserved * WEBASSEMBLY_PAGE_BYTES,
+            WEBASSEMBLY_PAGE_BYTES,
+            true,
+        );
         let mut store = Store::new(&engine, ());
-        let (memory, grow) = instantiate(&engine, &mut store, &own_memory_module(first));
+        let (memory, grow, _) = instantiate(&engine, &mut store, &own_memory_module(first));
         for page in u64::MIN..first {
             memory
                 .write(&mut store, last_byte_of(page), &[mark_of(page)])
@@ -343,7 +353,7 @@ fn own_memory_that_may_move_grows_up_to_its_maximum() {
     let engine = own_memory_engine(&wasmtime);
     let mut store = Store::new(&engine, ());
     let maximum = 3;
-    let (memory, grow) = instantiate(
+    let (memory, grow, _) = instantiate(
         &engine,
         &mut store,
         &bounded_memory_module(1, Some(maximum)),
@@ -375,12 +385,12 @@ fn growth_cost() {
     let wasmtime = DirectWasmtime::default();
     let total = COST_PAGES * WEBASSEMBLY_PAGE_BYTES;
     for (name, reservation) in [("in place", total), ("moving", WEBASSEMBLY_PAGE_BYTES)] {
-        let engine = reserving_engine(&wasmtime, reservation, true);
+        let engine = guarded_engine(&wasmtime, reservation, WEBASSEMBLY_PAGE_BYTES, true);
         let mut fastest = Duration::MAX;
         let mut slowest_growth = Duration::ZERO;
         for _ in 0..COST_RUNS {
             let mut store = Store::new(&engine, ());
-            let (memory, grow) = instantiate(&engine, &mut store, &own_memory_module(1));
+            let (memory, grow, _) = instantiate(&engine, &mut store, &own_memory_module(1));
             let start = Instant::now();
             let mut slowest = Duration::ZERO;
             for pages in 1..COST_PAGES {
@@ -409,7 +419,12 @@ fn growth_cost() {
 fn own_memory_that_may_not_move_grows_only_inside_its_reservation() {
     let _alone = alone();
     let wasmtime = DirectWasmtime::default();
-    let engine = reserving_engine(&wasmtime, WEBASSEMBLY_PAGE_BYTES, false);
+    let engine = guarded_engine(
+        &wasmtime,
+        WEBASSEMBLY_PAGE_BYTES,
+        WEBASSEMBLY_PAGE_BYTES,
+        false,
+    );
     let mut store = Store::new(&engine, ());
     let module = wasmtime::Module::new(&engine, own_memory_module(1)).expect("a module");
     let instance = Instance::new(&mut store, &module, &[]).expect("an instance");
