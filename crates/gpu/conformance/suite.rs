@@ -4009,7 +4009,11 @@ pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_
             target: target(&mut b, color, TextureUsage::RENDER),
             resolve: None,
         });
-        let depth = target(&mut b, format, TextureUsage::RENDER | TextureUsage::COPY_SRC);
+        let depth = target(
+            &mut b,
+            format,
+            TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        );
         passes
             .set_targets(
                 &mut b,
@@ -10101,42 +10105,78 @@ pub fn states_needing_a_feature_are_made_exactly_when_it_is_reported<B: Gpu>(mut
         (
             "colour source factor",
             RenderTargetBlend {
-                blend: Some((BlendComponent { src: BlendFactor::One, ..c }, a)),
+                blend: Some((
+                    BlendComponent {
+                        src: BlendFactor::One,
+                        ..c
+                    },
+                    a,
+                )),
                 ..t0
             },
         ),
         (
             "colour destination factor",
             RenderTargetBlend {
-                blend: Some((BlendComponent { dst: BlendFactor::One, ..c }, a)),
+                blend: Some((
+                    BlendComponent {
+                        dst: BlendFactor::One,
+                        ..c
+                    },
+                    a,
+                )),
                 ..t0
             },
         ),
         (
             "colour operation",
             RenderTargetBlend {
-                blend: Some((BlendComponent { op: BlendOp::Max, ..c }, a)),
+                blend: Some((
+                    BlendComponent {
+                        op: BlendOp::Max,
+                        ..c
+                    },
+                    a,
+                )),
                 ..t0
             },
         ),
         (
             "alpha source factor",
             RenderTargetBlend {
-                blend: Some((c, BlendComponent { src: BlendFactor::Zero, ..a })),
+                blend: Some((
+                    c,
+                    BlendComponent {
+                        src: BlendFactor::Zero,
+                        ..a
+                    },
+                )),
                 ..t0
             },
         ),
         (
             "alpha destination factor",
             RenderTargetBlend {
-                blend: Some((c, BlendComponent { dst: BlendFactor::One, ..a })),
+                blend: Some((
+                    c,
+                    BlendComponent {
+                        dst: BlendFactor::One,
+                        ..a
+                    },
+                )),
                 ..t0
             },
         ),
         (
             "alpha operation",
             RenderTargetBlend {
-                blend: Some((c, BlendComponent { op: BlendOp::Max, ..a })),
+                blend: Some((
+                    c,
+                    BlendComponent {
+                        op: BlendOp::Max,
+                        ..a
+                    },
+                )),
                 ..t0
             },
         ),
@@ -12228,8 +12268,19 @@ pub fn each_target_takes_each_field_of_its_own_blend<B: Gpu>(mut b: B) {
             v.clamp(0, 255) as u8
         };
         let rgba = [one(c), one(c), one(c), one(a)];
-        let mask = [ColorWrites::R, ColorWrites::G, ColorWrites::B, ColorWrites::A];
-        core::array::from_fn(|i| if t.writes.contains(mask[i]) { rgba[i] } else { 128 })
+        let mask = [
+            ColorWrites::R,
+            ColorWrites::G,
+            ColorWrites::B,
+            ColorWrites::A,
+        ];
+        core::array::from_fn(|i| {
+            if t.writes.contains(mask[i]) {
+                rgba[i]
+            } else {
+                128
+            }
+        })
     }
     let add = BlendComponent {
         src: BlendFactor::One,
@@ -13946,11 +13997,8 @@ pub fn the_pass_tracker_fits_each_target_differing_in_one_dimension<B: Gpu>(mut 
         let colour = target(&mut b, (cw, ch), format, samples);
         let resolved = resolve.map(|size| target(&mut b, size, format, 1));
         let read_from = resolved.as_ref().unwrap_or(&colour);
-        let (read_texture_of, rw, rh) = (
-            read_from.texture.clone(),
-            read_from.width,
-            read_from.height,
-        );
+        let (read_texture_of, rw, rh) =
+            (read_from.texture.clone(), read_from.width, read_from.height);
         let common = (
             dw.min(cw).min(resolve.map_or(cw, |r| r.0)),
             dh.min(ch).min(resolve.map_or(ch, |r| r.1)),
@@ -13993,7 +14041,11 @@ pub fn the_pass_tracker_fits_each_target_differing_in_one_dimension<B: Gpu>(mut 
             "depth {dw} by {dh}, {samples} samples; colour {cw} by {ch} {format:?}; resolve {resolve:?}"
         );
         ok(&mut b);
-        let texel: &[u8] = if format == r8 { &[255] } else { &[255, 0, 0, 255] };
+        let texel: &[u8] = if format == r8 {
+            &[255]
+        } else {
+            &[255, 0, 0, 255]
+        };
         assert_eq!(
             read_texture(
                 &mut b,

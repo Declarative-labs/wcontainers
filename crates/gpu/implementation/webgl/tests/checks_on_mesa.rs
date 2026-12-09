@@ -631,11 +631,11 @@ fn a_draw_reading_one_texture_through_two_mip_ranges_loses_the_device() {
     use wcontainers_gpu::{
         Gpu,
         caps::Features,
-        draw::Topology,
         error::{DeviceStatus, LossReason},
         format::Format,
         resource::*,
         shader::*,
+        state::Topology,
     };
     const TWO: &str = "
 @group(0) @binding(32) var a: texture_2d<f32>;
@@ -673,7 +673,15 @@ fn a_draw_reading_one_texture_through_two_mip_ranges_loses_the_device() {
             ])
             .expect("create_binding_set");
         let out_usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-        let out = kit::texture(&mut b, TextureDimension::D2, f, [1, 1, 1], 1, out_usage, false);
+        let out = kit::texture(
+            &mut b,
+            TextureDimension::D2,
+            f,
+            [1, 1, 1],
+            1,
+            out_usage,
+            false,
+        );
         let out_view = kit::target(&mut b, &out, f, 0, 0);
         let vp = [kit::viewport(0.0, 0.0, 1.0, 1.0)];
         b.begin_pass(&kit::pass(&out_view, [0; 4], None));
@@ -686,7 +694,10 @@ fn a_draw_reading_one_texture_through_two_mip_ranges_loses_the_device() {
             3,
         ));
         b.end_pass();
-        let what = format!("views of levels 0 to 1 and {first} to {}", first + levels - 1);
+        let what = format!(
+            "views of levels 0 to 1 and {first} to {}",
+            first + levels - 1
+        );
         if lost {
             assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{what}");
             assert!(

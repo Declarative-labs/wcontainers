@@ -313,9 +313,15 @@ fn each_kept_value_gl_does_not_hold_is_named() {
         ("blend factors", |v| v.targets[0].func[1] = gles::SRC_ALPHA),
         ("blend factors", |v| v.targets[0].func[2] = gles::SRC_ALPHA),
         ("blend factors", |v| v.targets[0].func[3] = gles::SRC_ALPHA),
-        ("colour mask", |v| v.targets[0].mask[0] = !v.targets[0].mask[0]),
-        ("colour mask", |v| v.targets[0].mask[3] = !v.targets[0].mask[3]),
-        ("alpha to coverage", |v| v.alpha_to_coverage = !v.alpha_to_coverage),
+        ("colour mask", |v| {
+            v.targets[0].mask[0] = !v.targets[0].mask[0]
+        }),
+        ("colour mask", |v| {
+            v.targets[0].mask[3] = !v.targets[0].mask[3]
+        }),
+        ("alpha to coverage", |v| {
+            v.alpha_to_coverage = !v.alpha_to_coverage
+        }),
         ("depth test", |v| v.depth_test = !v.depth_test),
         ("depth compare", |v| v.depth_func = gles::NOTEQUAL),
         ("depth write", |v| v.depth_mask = !v.depth_mask),
@@ -398,7 +404,9 @@ fn each_kept_value_gl_does_not_hold_is_named() {
 
 /// A draw or read framebuffer kept as bound that GL does not hold fails the check.
 #[test]
-#[should_panic(expected = "the back end keeps GL values GL does not hold: [\"draw framebuffer: kept 4321")]
+#[should_panic(
+    expected = "the back end keeps GL values GL does not hold: [\"draw framebuffer: kept 4321"
+)]
 fn a_draw_framebuffer_gl_does_not_hold_fails_the_check() {
     let mut b = device();
     b.applied.draw_framebuffer = Some(4321);
@@ -407,7 +415,9 @@ fn a_draw_framebuffer_gl_does_not_hold_fails_the_check() {
 
 /// The same for the read framebuffer.
 #[test]
-#[should_panic(expected = "the back end keeps GL values GL does not hold: [\"read framebuffer: kept 4321")]
+#[should_panic(
+    expected = "the back end keeps GL values GL does not hold: [\"read framebuffer: kept 4321"
+)]
 fn a_read_framebuffer_gl_does_not_hold_fails_the_check() {
     let mut b = device();
     b.applied.read_framebuffer = Some(4321);
