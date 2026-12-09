@@ -8,7 +8,49 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-09, run 74: every argument of every fallback, and a refused move that changes nothing (newest)
+## X2, 2026-12-09, run 75: the memory growth rule proven in its own crate (newest)
+
+His main is still `12a735520`, already merged (MEASURED, fetched at the start and before each commit); 117 owner files,
+0 differ. No executor milestone started: X3 and X4 wait on scheduling.
+
+By his ruling (3) every crate of this track is plain code Verus does not check, so each keeps its suite. Code lines (not
+blank, not comment) at `5f18841db`, READ: `wasmtime` interface 49; `wasmtime/conformance` 1,140 (suite);
+`wasmtime/implementation/direct` 456 product and 1,834 test; `executor/implementation/wasmtime` 2,855 product and 3,351
+test; `executor/conformance` 1,553 (suite). New: `wasmtime/implementation/direct/memory-growth`, 41 lines, verified.
+
+Pure logic with no outside call that could be proven in a crate of its own:
+- direct: the growth rule (done, below); `Reservation::range` (start, end, length: `start <= end <= length`);
+  `inside` (the clamped start and count of a read or write); the page-multiple checks of `new_host_memory` and
+  `map_file`; the end-inside-size sum of `check_file`; `new_memory`'s fit rule (maximum, reservation and guard inside the
+  host memory) and an own memory's first capacity (`max(reservation, minimum)`); `Reservation::new`'s mapped length
+  (`max(length + guard, host page)`); `open`'s bound.
+- executor glue (to be removed with the old executors, so nothing is invested there): `pages_of`, `split_at_windows`,
+  `overlaps`, the permission bits of `Pages`, `code_pages`, `slot_entry`, `inside` again, `to_system_access`, `reusable`.
+
+Done: `memory_growth(length, maximum, new_size) -> Option<MemoryGrowth>` (`InPlace` or `Moved { capacity }`), in Verus's
+syntax, verified normally and in strict mode (`--no-cheating`): 2 verified, 0 errors, 0 trust markers. Its clauses: none
+exactly when past the maximum; in place exactly when not refused and inside the reservation; a move's capacity holds
+the size asked, is at least twice the length inside the maximum, and is one of the two. `OwnMemory::grow_to` calls it;
+`moved_capacity` is gone. Direct product code 461 -> 456 lines. Tests unchanged by the move; two were added after:
+`own_memory_reserving_past_its_maximum_grows_only_up_to_its_maximum` (plant N03 survived without it) and guest loads
+of each new page in `own_memory_that_may_move_grows_by_many_pages_from_any_size` (Y11 is now an assert, not only a
+signal). Evidence: `evidence/run75/`.
+
+Results at `5f18841db` (MEASURED, fresh clone, jobs `xw75-bar3`, `-a1c`, `-a2c`, `-n3`, `-rule3`, `-mud3`, `-ny11`):
+- Proof plants: 15 of 15 refused in strict mode (4 carried from the old capacity code: R08, R09, X13, Y06; 10 new; the
+  control `assume(false)` is accepted normally and refused strictly). Unplanted, strict: 2 verified, 0 errors.
+- Plain plants: 85; 80 caught, 5 survive (G11, G13, G33, F02, F03, as before), 0 not applied. The 20 earlier plants on
+  `grow_to` were ported (`port75.py`), with Y07 to Y11 of check 74 and four new ones on the call to the rule.
+  `resource_limit` alone 20 of 20. Unplanted first and last: 189 passed, 0 failed.
+- G11 and G13 now rest on proven clauses: a move's capacity is the size asked or at most twice the length, and the
+  length is below the size asked, so half the capacity and the old length are below it; `open` refuses with `EINVAL`.
+- cargo-mutants 27.1.0 over `direct/implementation.rs`: 83 mutants, 74 caught, 0 missed, 9 unviable. Over
+  `memory_growth.rs` it finds 0 (it does not look inside `verus!`), so the proof plants cover it (`xw75-mur`, `8dbb507c`).
+- Bar: META, VERUSFMT, FMT (5), CHECK (6), CLIPPY, DIRECT, SUITE all 0. Direct 18, 17, 11, 10 (1 ignored), 1, 2, 14;
+  pointer 19; executor 1, 23, 11, 9, 1, 26, 5, 4, 14, 22; all 0 failed. Linter pairs 57: run 74's 55 plus `stray_source`
+  and `conformance_missing` on the new crate, the same `stray_source` his `standard-library-assumptions` gets.
+
+## X2, 2026-12-09, run 74: every argument of every fallback, and a refused move that changes nothing
 
 His main `12a735520` ("removed redundant spec clauses", after `6d9cb0d73`, the channel's `read_into`) merged
 (`943a2b1ae`); no conflict. 117 owner files, 0 differ (MEASURED, `owner_files.sh`). Nothing here calls `read_into` or
