@@ -1217,6 +1217,17 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
 @fragment fn white() -> @location(0) vec4<f32> {
     return vec4<f32>(1.0);
 }
+struct Both {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) v: f32,
+    @location(1) @interpolate(linear) w: f32,
+}
+@vertex fn flat_beside_linear(@location(0) p: vec2<f32>, @location(1) v: f32) -> Both {
+    return Both(vec4<f32>(p, 0.5, 1.0), v, 0.0);
+}
+@fragment fn red_beside_linear(i: Both) -> @location(0) vec4<f32> {
+    return vec4<f32>(i.v, i.w, 0.0, 1.0);
+}
 struct Masked { @location(0) color: vec4<f32>, @builtin(sample_mask) mask: u32 }
 @fragment fn masked() -> Masked {
     return Masked(vec4<f32>(1.0, 0.0, 0.0, 1.0), 0u);
@@ -1288,7 +1299,8 @@ pub fn edges_through_pixel_centres_follow_the_top_left_rule<B: Gpu>(mut b: B) {
 }
 
 /// A strip of two triangles with a flat value per vertex: triangle i takes vertex i's value with the
-/// first vertex provoking and vertex i + 2's with the last, odd triangles included.
+/// first vertex provoking and vertex i + 2's with the last, odd triangles included; so too where the
+/// program passes a linear value beside the flat one.
 pub fn strips_take_flat_values_from_the_provoking_vertex<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     // Vertices 0 bottom left, 1 top left, 2 bottom right, 3 top right; values 0, 0.2, 0.6, 1.
@@ -1297,7 +1309,8 @@ pub fn strips_take_flat_values_from_the_provoking_vertex<B: Gpu>(mut b: B) {
     ];
     let vb = buffer(&mut b, 48, BufferUsage::VERTEX | BufferUsage::COPY_DST);
     b.write_buffer(&vb, 0, &floats(&verts), WriteMode::Discard);
-    let p = program(&mut b, VALUES, "flat", "red");
+    let alone = program(&mut b, VALUES, "flat", "red");
+    let beside = program(&mut b, VALUES, "flat_beside_linear", "red_beside_linear");
     let bl = blend(&mut b, opaque());
     let ds = depth_test(&mut b, None, false);
     let vl = positions_and_values(&mut b);
@@ -1318,34 +1331,36 @@ pub fn strips_take_flat_values_from_the_provoking_vertex<B: Gpu>(mut b: B) {
             continue;
         }
         ran += 1;
-        let (t, v) = rgba8_target(&mut b, N);
-        let rs = raster_with(&mut b, provoking);
-        b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
-        draw(
-            &mut b,
-            &p,
-            &bl,
-            &ds,
-            &rs,
-            &vl,
-            &vb,
-            Topology::TriangleStrip,
-            0,
-            4,
-            N,
-        );
-        b.end_pass();
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        // Triangle 0 lies below the diagonal, triangle 1 above it; centres on it are left out.
-        for y in 0..N as usize {
-            for x in 0..N as usize {
-                if x != y {
-                    let want = values[usize::from(x > y)];
-                    assert_eq!(
-                        got[(y * N as usize + x) * 4],
-                        want,
-                        "{provoking:?}: texel ({x}, {y})"
-                    );
+        for (p, with) in [(&alone, "alone"), (&beside, "beside a linear value")] {
+            let (t, v) = rgba8_target(&mut b, N);
+            let rs = raster_with(&mut b, provoking);
+            b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
+            draw(
+                &mut b,
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &vb,
+                Topology::TriangleStrip,
+                0,
+                4,
+                N,
+            );
+            b.end_pass();
+            let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+            // Triangle 0 lies below the diagonal, triangle 1 above it; centres on it are left out.
+            for y in 0..N as usize {
+                for x in 0..N as usize {
+                    if x != y {
+                        let want = values[usize::from(x > y)];
+                        assert_eq!(
+                            got[(y * N as usize + x) * 4],
+                            want,
+                            "{provoking:?}, the flat value {with}: texel ({x}, {y})"
+                        );
+                    }
                 }
             }
         }
