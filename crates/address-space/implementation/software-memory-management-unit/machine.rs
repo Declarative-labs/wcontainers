@@ -28,6 +28,10 @@ use wcontainers_volatile_bytes_counted::fresh_token;
 use crate::entries::*;
 use crate::memory::{AllocateError, SoftwareMemory};
 use crate::numbers::*;
+use crate::order::handling_order;
+// VERUS: spec functions exist only when Verus checks the crate, so their import is left out of plain builds.
+#[cfg(verus_keep_ghost)]
+use crate::order::{is_order_of, names};
 use crate::shared::*;
 use crate::slots::Slots;
 use crate::table::{
@@ -6000,12 +6004,37 @@ impl<V: CachedView + 'static> LogicalCore<
         let ghost core_before = *self;
         let ghost original = core_before.translation_lookaside_buffer();
         let count = address_spaces.len();
-        let mut position: usize = 0;
-        while position < count
+        // The handed address spaces are handled in increasing order of capability number, so that the core's sorted vectors change
+        // in increasing order of place and each of their entries moves at most once in this load.
+        let mut keys: Vec<u64> = Vec::new();
+        let mut index: usize = 0;
+        while index < count
             invariant
-                count <= address_spaces@.len(),
+                count == address_spaces@.len(),
+                address_spaces@ == before,
+                index <= count,
+                keys@.len() == index,
+            decreases count - index,
+        {
+            let capability = address_spaces[index].as_capability();
+            keys.push(capability.number);
+            index += 1;
+        }
+        let order = handling_order(&keys);
+        let ghost mut handled: Set<int> = Set::empty();
+        let mut step: usize = 0;
+        while step < count
+            invariant
+                count == address_spaces@.len(),
                 address_spaces@.len() == before.len(),
-                position <= count,
+                is_order_of(order@, count as int),
+                step <= count,
+                forall|at: int|
+                    #![trigger order@[at]]
+                    0 <= at < step ==> handled.contains(order@[at] as int),
+                forall|index: int| #[trigger]
+                    handled.contains(index) ==> exists|at: int|
+                        0 <= at < step && #[trigger] order@[at] == index,
                 self.index == core_before.index,
                 self.number == core_before.number,
                 self.host == core_before.host,
@@ -6018,10 +6047,10 @@ impl<V: CachedView + 'static> LogicalCore<
                     0 <= index < before.len() ==> *final(#[trigger] address_spaces@[index])
                         == *final(before[index]),
                 forall|index: int|
-                    position <= index < before.len() ==> *#[trigger] address_spaces@[index]
-                        == *before[index],
+                    0 <= index < before.len() && !handled.contains(index)
+                        ==> *#[trigger] address_spaces@[index] == *before[index],
                 forall|index: int|
-                    0 <= index < position ==> joins_or_leaves::<
+                    0 <= index < before.len() && handled.contains(index) ==> joins_or_leaves::<
                         SoftwareMemory<V>,
                         SoftwareMemoryCapabilityTable<V>,
                     >(
@@ -6040,8 +6069,8 @@ impl<V: CachedView + 'static> LogicalCore<
                             (u64, MemoryShard<V>),
                         >::empty()
                         &&& exists|index: int|
-                            0 <= index < position && #[trigger] (*before[index]).capability()
-                                == capability && !(
+                            0 <= index < before.len() && handled.contains(index) && #[trigger] (
+                            *before[index]).capability() == capability && !(
                             *before[index]).presumed_translation_lookaside_buffers().contains_key(
                                 core_before.index(),
                             ) && (*address_spaces@[index]).presumed_translation_lookaside_buffers()
@@ -6055,8 +6084,8 @@ impl<V: CachedView + 'static> LogicalCore<
                         && !self.translation_lookaside_buffer().contains_key(capability) ==> {
                         &&& !memory.state().values().contains(capability)
                         &&& exists|index: int|
-                            0 <= index < position && #[trigger] (*before[index]).capability()
-                                == capability && (
+                            0 <= index < before.len() && handled.contains(index) && #[trigger] (
+                            *before[index]).capability() == capability && (
                             *before[index]).presumed_translation_lookaside_buffers().contains_key(
                                 core_before.index(),
                             ) && (*address_spaces@[index]).presumed_translation_lookaside_buffers()
@@ -6068,8 +6097,17 @@ impl<V: CachedView + 'static> LogicalCore<
                     self.translation_lookaside_buffer().contains_key(capability)
                         && original.contains_key(capability)
                         ==> self.translation_lookaside_buffer()[capability] == original[capability],
-            decreases count - position,
+            decreases count - step,
         {
+            let position = order[step];
+            proof {
+                // Each place of the order names its own address space, so this one was not handled before.
+                if handled.contains(position as int) {
+                    let at = choose|at: int|
+                        0 <= at < step && #[trigger] order@[at] == position as int;
+                    assert(order@[at] != order@[step as int]);
+                }
+            }
             let ghost copies_before = self.translation_lookaside_buffer();
             let ghost space_before = *address_spaces@[position as int];
             self.reconcile_one(&mut *address_spaces[position], memory);
@@ -6077,7 +6115,8 @@ impl<V: CachedView + 'static> LogicalCore<
                 let copies = self.translation_lookaside_buffer();
                 let capability = space_before.capability();
                 let held = memory.state().values().contains(capability);
-                assert forall|index: int| 0 <= index < position implies joins_or_leaves::<
+                assert forall|index: int|
+                    0 <= index < before.len() && handled.contains(index) implies joins_or_leaves::<
                     SoftwareMemory<V>,
                     SoftwareMemoryCapabilityTable<V>,
                 >(
@@ -6107,8 +6146,8 @@ impl<V: CachedView + 'static> LogicalCore<
                     &&& memory.state().values().contains(other)
                     &&& copies[other] == Set::<(u64, MemoryShard<V>)>::empty()
                     &&& exists|index: int|
-                        0 <= index < position + 1 && #[trigger] (*before[index]).capability()
-                            == other && !(
+                        0 <= index < before.len() && handled.insert(position as int).contains(index)
+                            && #[trigger] (*before[index]).capability() == other && !(
                         *before[index]).presumed_translation_lookaside_buffers().contains_key(
                             core_before.index(),
                         ) && (*address_spaces@[index]).presumed_translation_lookaside_buffers() == (
@@ -6120,8 +6159,8 @@ impl<V: CachedView + 'static> LogicalCore<
                     if copies_before.contains_key(other) {
                         assert(copies_before.contains_key(other) && !original.contains_key(other));
                         let index = choose|index: int|
-                            0 <= index < position && #[trigger] (*before[index]).capability()
-                                == other && !(
+                            0 <= index < before.len() && handled.contains(index) && #[trigger] (
+                            *before[index]).capability() == other && !(
                             *before[index]).presumed_translation_lookaside_buffers().contains_key(
                                 core_before.index(),
                             ) && (*address_spaces@[index]).presumed_translation_lookaside_buffers()
@@ -6129,7 +6168,7 @@ impl<V: CachedView + 'static> LogicalCore<
                                 core_before.index(),
                                 Set::empty(),
                             );
-                        assert(0 <= index < position + 1);
+                        assert(handled.insert(position as int).contains(index));
                     } else {
                         assert(other == capability);
                         assert((*before[position as int]).capability() == other);
@@ -6139,8 +6178,8 @@ impl<V: CachedView + 'static> LogicalCore<
                     original.contains_key(other) && !copies.contains_key(other) implies {
                     &&& !memory.state().values().contains(other)
                     &&& exists|index: int|
-                        0 <= index < position + 1 && #[trigger] (*before[index]).capability()
-                            == other && (
+                        0 <= index < before.len() && handled.insert(position as int).contains(index)
+                            && #[trigger] (*before[index]).capability() == other && (
                         *before[index]).presumed_translation_lookaside_buffers().contains_key(
                             core_before.index(),
                         ) && (*address_spaces@[index]).presumed_translation_lookaside_buffers() == (
@@ -6150,22 +6189,46 @@ impl<V: CachedView + 'static> LogicalCore<
                 } by {
                     if !copies_before.contains_key(other) {
                         let index = choose|index: int|
-                            0 <= index < position && #[trigger] (*before[index]).capability()
-                                == other && (
+                            0 <= index < before.len() && handled.contains(index) && #[trigger] (
+                            *before[index]).capability() == other && (
                             *before[index]).presumed_translation_lookaside_buffers().contains_key(
                                 core_before.index(),
                             ) && (*address_spaces@[index]).presumed_translation_lookaside_buffers()
                                 == (*before[index]).presumed_translation_lookaside_buffers().remove(
                                 core_before.index(),
                             );
-                        assert(0 <= index < position + 1);
+                        assert(handled.insert(position as int).contains(index));
                     } else {
                         assert(other == capability);
                         assert((*before[position as int]).capability() == other);
                     }
                 }
             }
-            position += 1;
+            proof {
+                handled = handled.insert(position as int);
+                assert forall|at: int|
+                    #![trigger order@[at]]
+                    0 <= at < step + 1 implies handled.contains(order@[at] as int) by {}
+                assert forall|index: int| #[trigger] handled.contains(index) implies exists|at: int|
+
+                    0 <= at < step + 1 && #[trigger] order@[at] == index by {
+                    if index != position as int {
+                        let at = choose|at: int| 0 <= at < step && #[trigger] order@[at] == index;
+                        assert(0 <= at < step + 1);
+                    } else {
+                        assert(order@[step as int] == index);
+                    }
+                }
+            }
+            step += 1;
+        }
+        proof {
+            // The order names every handed address space, so the load handled each one.
+            assert forall|index: int| 0 <= index < count implies handled.contains(index) by {
+                assert(names(order@, count as int, index));
+                let at = choose|at: int| 0 <= at < count && #[trigger] order@[at] == index;
+                assert(handled.contains(order@[at] as int));
+            }
         }
         proof {
             use_type_invariant(&*self);

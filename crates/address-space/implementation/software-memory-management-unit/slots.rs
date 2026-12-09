@@ -1,16 +1,20 @@
-//! Entries kept in the first places of a vector whose later places are empty: one is added or taken out in place, with no step
-//! that can unwind, and the vector is made again, twice as long, only when every place is taken.
+//! Entries kept in order in a vector whose free places are one run between them, the gap. An entry is added or taken out at the
+//! gap, with no step that can unwind; reaching its place first moves each entry between the gap and that place across the gap, one
+//! move each. Changes made in increasing order of place therefore move each entry at most once, however many there are. The vector
+//! is made again, twice as long, only when every place is taken.
 use alloc::vec::Vec;
 use vstd::prelude::*;
 
 verus! {
 
-/// A sequence kept in the first places of a vector; every later place is empty.
+/// A sequence kept in a vector in order, with every free place in one run, the gap, after the first `front` entries.
 #[verifier::reject_recursive_types(T)]
 pub struct Slots<T> {
     places: Vec<Option<T>>,
+    // How many entries come before the gap.
+    front: usize,
     live: usize,
-    // How many times an entry moved one place, to make room for an added one or to close the place of one taken out.
+    // How many times an entry moved across the gap.
     moved: u64,
     // How many times the vector was made again, longer.
     made: u64,
@@ -72,17 +76,32 @@ impl<T> View for Slots<T> {
     type V = Seq<T>;
 
     closed spec fn view(&self) -> Seq<T> {
-        Seq::new(self.live as nat, |place: int| self.places@[place]->0)
+        Seq::new(self.live as nat, |position: int| self.places@[self.place_of(position)]->0)
     }
 }
 
 impl<T> Slots<T> {
-    /// Whether the entries fill exactly the first places.
+    /// How many places the gap holds.
+    closed spec fn gap(&self) -> int {
+        self.places@.len() - self.live
+    }
+
+    /// The place of the entry at a position: before the gap for the first `front` entries, after it for the rest.
+    closed spec fn place_of(&self, position: int) -> int {
+        if position < self.front {
+            position
+        } else {
+            position + self.gap()
+        }
+    }
+
+    /// Whether the entries fill every place outside the gap, and only those.
     pub closed spec fn is_well_formed(&self) -> bool {
         &&& self.live <= self.places@.len()
+        &&& self.front <= self.live
         &&& forall|place: int|
-            0 <= place < self.places@.len() ==> (#[trigger] self.places@[place] is Some <==> place
-                < self.live)
+            0 <= place < self.places@.len() ==> (#[trigger] self.places@[place] is Some <==> (place
+                < self.front || place >= self.front + self.gap()))
     }
 
     /// How many places are free.
@@ -96,7 +115,7 @@ impl<T> Slots<T> {
             made.is_well_formed(),
             made@ == Seq::<T>::empty(),
     {
-        let made = Slots { places: Vec::new(), live: 0, moved: 0, made: 0 };
+        let made = Slots { places: Vec::new(), front: 0, live: 0, moved: 0, made: 0 };
         proof {
             assert(made@ =~= Seq::<T>::empty());
         }
@@ -120,13 +139,19 @@ impl<T> Slots<T> {
         ensures
             *item == self@[position as int],
     {
+        let place = if position < self.front {
+            position
+        } else {
+            position + (self.places.len() - self.live)
+        };
         proof {
-            assert(self.places@[position as int] is Some);
+            assert(place == self.place_of(position as int));
+            assert(self.places@[place as int] is Some);
         }
-        self.places[position].as_ref().unwrap()
+        self.places[place].as_ref().unwrap()
     }
 
-    /// Counts the times an entry moved one place.
+    /// Counts the times an entry moved across the gap.
     pub fn moved(&self) -> u64 {
         self.moved
     }
@@ -174,7 +199,8 @@ impl<T> Slots<T> {
     }
 
     /// Moves the entries into the spare places when there is no free place, so that one is free after, without a step that can
-    /// unwind.
+    /// unwind. With no free place, each entry is at the place of its position, and it keeps that place; the gap is then every
+    /// place after the last entry.
     pub fn take_places(&mut self, spare: Vec<Option<T>>)
         requires
             old(self).is_well_formed(),
@@ -198,6 +224,7 @@ impl<T> Slots<T> {
                 live == self.live,
                 live == self.places@.len(),
                 live < spare@.len(),
+                self.front == old(self).front,
                 self.moved == old(self).moved,
                 self.places@.len() == old(self).places@.len(),
                 old(self).is_well_formed(),
@@ -214,19 +241,147 @@ impl<T> Slots<T> {
             place += 1;
         }
         self.places = spare;
+        self.front = live;
         self.made = one_more(self.made);
         proof {
             assert forall|at: int| 0 <= at < self.places@.len() implies (
-            #[trigger] self.places@[at] is Some <==> at < self.live) by {
+            #[trigger] self.places@[at] is Some <==> (at < self.front || at >= self.front
+                + self.gap())) by {
                 if at < live {
                     assert(old(self).places@[at] is Some);
                 }
+            }
+            assert forall|position: int| 0 <= position < live implies self@[position] == old(
+                self,
+            )@[position] by {
+                assert(old(self).place_of(position) == position);
+                assert(self.place_of(position) == position);
             }
             assert(self@ =~= old(self)@);
         }
     }
 
-    /// Adds an entry at a position, moving each later one a place on, without a step that can unwind.
+    /// Moves the gap so that the first `target` entries come before it, moving each entry between the gap and the target across
+    /// it, without a step that can unwind. With no free place there is nothing to move across.
+    fn move_gap(&mut self, target: usize)
+        requires
+            old(self).is_well_formed(),
+            target <= old(self)@.len(),
+        ensures
+            final(self).is_well_formed(),
+            final(self)@ == old(self)@,
+            final(self).front == target,
+            final(self).live == old(self).live,
+            final(self).places@.len() == old(self).places@.len(),
+            final(self).made == old(self).made,
+        no_unwind
+    {
+        // VERUS: the prover does not bound a vector's length by usize::MAX from its view, so the length is read, which bounds every
+        // place below.
+        let length = self.places.len();
+        let gap = length - self.live;
+        if gap == 0 {
+            self.front = target;
+            proof {
+                assert forall|position: int| 0 <= position < self.live implies self@[position]
+                    == old(self)@[position] by {
+                    assert(old(self).place_of(position) == position);
+                    assert(self.place_of(position) == position);
+                }
+                assert(self@ =~= old(self)@);
+            }
+            return;
+        }
+        while self.front > target
+            invariant
+                self.is_well_formed(),
+                self@ == old(self)@,
+                target <= self.live,
+                length == self.places@.len(),
+                gap > 0,
+                gap == self.places@.len() - self.live,
+                self.live == old(self).live,
+                self.places@.len() == old(self).places@.len(),
+                self.made == old(self).made,
+            decreases self.front,
+        {
+            // The entry right before the gap goes to the gap's last place.
+            let ghost before = *self;
+            let front = self.front;
+            swap_places(&mut self.places, front - 1, front - 1 + gap);
+            self.front = front - 1;
+            self.moved = one_more(self.moved);
+            proof {
+                assert forall|place: int| 0 <= place < self.places@.len() implies (
+                #[trigger] self.places@[place] is Some <==> (place < self.front || place
+                    >= self.front + self.gap())) by {
+                    if place != front - 1 && place != front - 1 + gap {
+                        assert(self.places@[place] == before.places@[place]);
+                    }
+                }
+                assert forall|position: int| 0 <= position < self.live implies self@[position]
+                    == before@[position] by {
+                    if position < front - 1 {
+                        assert(self.place_of(position) == position);
+                        assert(before.place_of(position) == position);
+                    } else if position == front - 1 {
+                        assert(self.place_of(position) == front - 1 + gap);
+                        assert(before.place_of(position) == front - 1);
+                    } else {
+                        assert(self.place_of(position) == position + gap);
+                        assert(before.place_of(position) == position + gap);
+                    }
+                }
+                assert(self@ =~= before@);
+            }
+        }
+        while self.front < target
+            invariant
+                self.is_well_formed(),
+                self@ == old(self)@,
+                self.front <= target,
+                target <= self.live,
+                length == self.places@.len(),
+                gap > 0,
+                gap == self.places@.len() - self.live,
+                self.live == old(self).live,
+                self.places@.len() == old(self).places@.len(),
+                self.made == old(self).made,
+            decreases target - self.front,
+        {
+            // The entry right after the gap goes to the gap's first place.
+            let ghost before = *self;
+            let front = self.front;
+            swap_places(&mut self.places, front, front + gap);
+            self.front = front + 1;
+            self.moved = one_more(self.moved);
+            proof {
+                assert forall|place: int| 0 <= place < self.places@.len() implies (
+                #[trigger] self.places@[place] is Some <==> (place < self.front || place
+                    >= self.front + self.gap())) by {
+                    if place != front && place != front + gap {
+                        assert(self.places@[place] == before.places@[place]);
+                    }
+                }
+                assert forall|position: int| 0 <= position < self.live implies self@[position]
+                    == before@[position] by {
+                    if position < front {
+                        assert(self.place_of(position) == position);
+                        assert(before.place_of(position) == position);
+                    } else if position == front {
+                        assert(self.place_of(position) == front);
+                        assert(before.place_of(position) == front + gap);
+                    } else {
+                        assert(self.place_of(position) == position + gap);
+                        assert(before.place_of(position) == position + gap);
+                    }
+                }
+                assert(self@ =~= before@);
+            }
+        }
+    }
+
+    /// Adds an entry at a position, at the gap moved there, without a step that can unwind.
     pub fn insert(&mut self, position: usize, item: T)
         requires
             old(self).is_well_formed(),
@@ -237,52 +392,45 @@ impl<T> Slots<T> {
             final(self)@ == old(self)@.insert(position as int, item),
         no_unwind
     {
-        let live = self.live;
+        self.move_gap(position);
+        let ghost before = *self;
+        let front = self.front;
+        // VERUS: as in `move_gap`, the length is read to bound the counts.
         let length = self.places.len();
-        let mut held = Some(item);
-        exchange(&mut self.places, live, &mut held);
-        let mut place = live;
-        while place > position
-            invariant
-                position <= place <= live,
-                live == self.live,
-                live < self.places@.len(),
-                length == self.places@.len(),
-                self.places@.len() == old(self).places@.len(),
-                old(self).is_well_formed(),
-                old(self).live == live,
-                forall|at: int|
-                    0 <= at < place ==> #[trigger] self.places@[at] == old(self).places@[at],
-                self.places@[place as int] == Some(item),
-                forall|at: int|
-                    place < at <= live ==> #[trigger] self.places@[at] == old(self).places@[at - 1],
-                forall|at: int|
-                    live < at < self.places@.len() ==> #[trigger] self.places@[at] == old(
-                        self,
-                    ).places@[at],
-            decreases place,
-        {
-            swap_places(&mut self.places, place - 1, place);
-            self.moved = one_more(self.moved);
-            place -= 1;
-        }
-        self.live = live + 1;
         proof {
-            assert forall|at: int| 0 <= at < self.places@.len() implies (
-            #[trigger] self.places@[at] is Some <==> at < self.live) by {
+            assert(front <= self.live && self.live < length);
+        }
+        let mut held = Some(item);
+        exchange(&mut self.places, front, &mut held);
+        self.front = front + 1;
+        self.live = self.live + 1;
+        proof {
+            assert(before.places@[front as int] is None);
+            assert forall|place: int| 0 <= place < self.places@.len() implies (
+            #[trigger] self.places@[place] is Some <==> (place < self.front || place >= self.front
+                + self.gap())) by {
+                if place != front {
+                    assert(self.places@[place] == before.places@[place]);
+                }
+            }
+            assert forall|at: int| 0 <= at < self.live implies self@[at] == old(self)@.insert(
+                position as int,
+                item,
+            )[at] by {
                 if at < position {
-                    assert(old(self).places@[at] is Some);
-                } else if at > position && at <= live {
-                    assert(old(self).places@[at - 1] is Some);
-                } else if at > live {
-                    assert(old(self).places@[at] is None);
+                    assert(self.place_of(at) == at);
+                    assert(before.place_of(at) == at);
+                } else if at == position {
+                    assert(self.place_of(at) == front);
+                } else {
+                    assert(self.place_of(at) == before.place_of(at - 1));
                 }
             }
             assert(self@ =~= old(self)@.insert(position as int, item));
         }
     }
 
-    /// Takes out the entry at a position, moving each later one a place back, without a step that can unwind.
+    /// Takes out the entry at a position, at the gap moved there, without a step that can unwind.
     pub fn remove(&mut self, position: usize) -> (removed: Option<T>)
         requires
             old(self).is_well_formed(),
@@ -294,47 +442,34 @@ impl<T> Slots<T> {
             final(self).room() > 0,
         no_unwind
     {
-        let live = self.live;
-        let mut place = position;
-        while place + 1 < live
-            invariant
-                position <= place < live,
-                live == self.live,
-                live <= self.places@.len(),
-                self.places@.len() == old(self).places@.len(),
-                old(self).is_well_formed(),
-                old(self).live == live,
-                forall|at: int|
-                    0 <= at < position ==> #[trigger] self.places@[at] == old(self).places@[at],
-                forall|at: int|
-                    position <= at < place ==> #[trigger] self.places@[at] == old(self).places@[at
-                        + 1],
-                self.places@[place as int] == old(self).places@[position as int],
-                forall|at: int|
-                    place < at < self.places@.len() ==> #[trigger] self.places@[at] == old(
-                        self,
-                    ).places@[at],
-            decreases live - place,
-        {
-            swap_places(&mut self.places, place, place + 1);
-            self.moved = one_more(self.moved);
-            place += 1;
-        }
+        self.move_gap(position);
+        let ghost before = *self;
+        // The entry at the position is the first one after the gap.
+        let at = self.front + (self.places.len() - self.live);
         proof {
-            assert(old(self).places@[position as int] is Some);
+            assert(at == before.place_of(position as int));
+            assert(before.places@[at as int] is Some);
         }
         let mut removed: Option<T> = None;
-        exchange(&mut self.places, live - 1, &mut removed);
-        self.live = live - 1;
+        exchange(&mut self.places, at, &mut removed);
+        self.live = self.live - 1;
         proof {
-            assert forall|at: int| 0 <= at < self.places@.len() implies (
-            #[trigger] self.places@[at] is Some <==> at < self.live) by {
-                if at < position {
-                    assert(old(self).places@[at] is Some);
-                } else if at < live - 1 {
-                    assert(old(self).places@[at + 1] is Some);
-                } else if at >= live {
-                    assert(old(self).places@[at] is None);
+            assert(removed == Some(before@[position as int]));
+            assert forall|place: int| 0 <= place < self.places@.len() implies (
+            #[trigger] self.places@[place] is Some <==> (place < self.front || place >= self.front
+                + self.gap())) by {
+                if place != at {
+                    assert(self.places@[place] == before.places@[place]);
+                }
+            }
+            assert forall|index: int| 0 <= index < self.live implies self@[index] == old(
+                self,
+            )@.remove(position as int)[index] by {
+                if index < position {
+                    assert(self.place_of(index) == index);
+                    assert(before.place_of(index) == index);
+                } else {
+                    assert(self.place_of(index) == before.place_of(index + 1));
                 }
             }
             assert(self@ =~= old(self)@.remove(position as int));

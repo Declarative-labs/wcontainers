@@ -13,6 +13,7 @@ pub mod entries;
 pub mod machine;
 pub mod memory;
 pub mod numbers;
+pub mod order;
 pub mod shared;
 pub mod slots;
 pub mod table;
