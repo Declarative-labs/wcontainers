@@ -1357,7 +1357,7 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
     }
     assert!(!handles.contexts.is_empty() && !handles.surfaces.is_empty(), "the fuzzing starts with a context and a pbuffer of its own");
     let (egl_count, gl_count) = (u64::try_from(EGL_TRAIT_METHODS).unwrap_or(0), u64::try_from(METHODS).unwrap_or(0));
-    let mut picked_calls = 0;
+    let (mut picked_calls, mut gl_calls) = (0, 0);
     for _ in 0..calls {
         // Every method of both traits as likely as any other: the first EGL_TRAIT_METHODS picks are EGL's methods, the
         // rest OpenGL ES's in their order, each on either context.
@@ -1369,18 +1369,21 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
         }
         let gl = if next(&mut state).is_multiple_of(2) { &other_gl } else { &made_gl };
         let Some(fence) = chosen(&fences, &mut state) else { continue };
+        gl_calls += 1;
         call_one(gl, &fence, usize::try_from(which - egl_count).unwrap_or(0), usize::try_from(next(&mut state) >> 1).unwrap_or(0));
     }
     let gl_methods = [made_gl.calls(), other_gl.calls()];
     let egl_methods = made_egl.calls();
     let _ = made.egl.make_current(&made.display, None, None, None);
-    Fuzzed { calls: picked_calls, refused: (counts.gl)(&made.gl) + (counts.gl)(&other.gl), egl_refused: (counts.egl)(&made.egl), gl_methods, egl_methods }
+    Fuzzed { calls: picked_calls, gl_calls, refused: (counts.gl)(&made.gl) + (counts.gl)(&other.gl), egl_refused: (counts.egl)(&made.egl), gl_methods, egl_methods }
 }
 
 /// What `fuzz` did.
 pub struct Fuzzed {
     /// The calls picked.
     pub calls: u64,
+    /// The OpenGL ES calls made, each of one method on one context.
+    pub gl_calls: u64,
     /// OpenGL ES calls the implementation refused itself.
     pub refused: u64,
     /// EGL calls the implementation refused itself.
@@ -1425,6 +1428,7 @@ pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, cou
     // and some calls refused by the implementation itself (its checks were reached).
     assert_eq!(fuzzed.calls, calls, "every call picked");
     assert!(fuzzed.gl_methods.iter().all(|counts| counts.len() == METHODS), "a count for each OpenGL ES method on each context");
+    assert_eq!(fuzzed.gl_methods.iter().flatten().sum::<u64>(), fuzzed.gl_calls, "each OpenGL ES call made reached its one method on one context");
     assert_eq!(fuzzed.egl_methods.len(), EGL_TRAIT_METHODS, "a count for each EGL method");
     assert_eq!(
         called,
