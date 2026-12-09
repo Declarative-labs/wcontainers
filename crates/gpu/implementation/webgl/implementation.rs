@@ -1529,7 +1529,9 @@ fn copy_samples<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region) {
     if s.desc.samples != d.desc.samples
         || s.desc.width != d.desc.width
         || s.desc.height != d.desc.height
-        || FORMAT_FACTS[s.desc.format as usize].block != FORMAT_FACTS[d.desc.format as usize].block
+        // Formats taking samples have blocks of one texel, so their blocks differ only in bytes.
+        || FORMAT_FACTS[s.desc.format as usize].block.2
+            != FORMAT_FACTS[d.desc.format as usize].block.2
     {
         return invalid(
             gpu,
