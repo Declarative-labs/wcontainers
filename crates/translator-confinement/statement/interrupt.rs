@@ -694,20 +694,81 @@ pub proof fn ranked_leaves(step: spec_fn(Machine, u32) -> Stepped, instructions:
         runs_each_word_once(step, instructions, a),
         leaves_within(step, instructions, a, instructions.len() as nat),
 {
-    assert forall|start: Machine, n: nat|
-        #![trigger run(step, instructions, a, start, n)]
-        handed(a, start) && runs(a, run(step, instructions, a, start, n)) implies n < instructions.len() by {
-        lemma_rank_rises(step, instructions, a, descs, rank, start, 0, n);
-        let i = index(a, run(step, instructions, a, start, n).pc);
-        lemma_ranks_below(rank, instructions.len() as int, i);
-        assert(index(a, start.pc) == 0);
-        lemma_ranks_below(rank, instructions.len() as int, 0);
-    }
     assert forall|start: Machine, n1: nat, n2: nat|
         #![trigger run(step, instructions, a, start, n1), run(step, instructions, a, start, n2)]
         handed(a, start) && n1 < n2 && runs(a, run(step, instructions, a, start, n2)) implies
             run(step, instructions, a, start, n1).pc != run(step, instructions, a, start, n2).pc by {
         lemma_rank_rises(step, instructions, a, descs, rank, start, n1, n2);
+    }
+    lemma_once_leaves_within(step, instructions, a);
+}
+
+/// A RUN AT NO WORD TWICE IS LEFT WITHIN ITS WORDS: from every machine a run hands on, a piece whose run is at each
+/// word once goes on for fewer steps than it has words, since each step it goes on at is at another of them.
+pub proof fn lemma_once_leaves_within(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed)
+    requires
+        a.length == instructions.len() * 4,
+        runs_each_word_once(step, instructions, a),
+    ensures
+        leaves_within(step, instructions, a, instructions.len() as nat),
+{
+    assert forall|start: Machine, n: nat|
+        #![trigger run(step, instructions, a, start, n)]
+        handed(a, start) && runs(a, run(step, instructions, a, start, n)) implies n < instructions.len() by {
+        let at: spec_fn(int) -> int = |i: int| index(a, run(step, instructions, a, start, i as nat).pc);
+        assert forall|i: int| 0 <= i <= n implies 0 <= #[trigger] at(i) < instructions.len() by {
+            lemma_ran_before(step, instructions, a, start, i as nat, n);
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(run(step, instructions, a, start, i as nat).pc as int - a.code, 4);
+        }
+        assert forall|i: int, j: int| 0 <= i < j <= n implies #[trigger] at(i) != #[trigger] at(j) by {
+            lemma_ran_before(step, instructions, a, start, i as nat, n);
+            lemma_ran_before(step, instructions, a, start, j as nat, n);
+            let one = run(step, instructions, a, start, i as nat).pc as int - a.code;
+            let other = run(step, instructions, a, start, j as nat).pc as int - a.code;
+            assert(run(step, instructions, a, start, i as nat).pc != run(step, instructions, a, start, j as nat).pc);
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(one, 4);
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(other, 4);
+        }
+        lemma_distinct_fit(at, n as int, instructions.len() as int);
+    }
+}
+
+/// A run that goes on after `n` steps went on after every step before.
+proof fn lemma_ran_before(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, start: Machine, i: nat, n: nat)
+    requires
+        i <= n,
+        runs(a, run(step, instructions, a, start, n)),
+    ensures
+        runs(a, run(step, instructions, a, start, i)),
+{
+    if !runs(a, run(step, instructions, a, start, i)) {
+        lemma_stopped_stays(step, instructions, a, start, i, n);
+    }
+}
+
+/// `n + 1` values apart from each other, each in `[0, len)`, need `n < len`.
+proof fn lemma_distinct_fit(f: spec_fn(int) -> int, n: int, len: int)
+    requires
+        0 <= n,
+        forall|i: int| 0 <= i <= n ==> 0 <= #[trigger] f(i) < len,
+        forall|i: int, j: int| 0 <= i < j <= n ==> #[trigger] f(i) != #[trigger] f(j),
+    ensures
+        n < len,
+    decreases n,
+{
+    assert(0 <= f(n) < len);
+    if n > 0 {
+        // The values but the last, with `len - 1` (where one is) moved to where the last was.
+        let g: spec_fn(int) -> int = |i: int| if f(i) == len - 1 { f(n) } else { f(i) };
+        assert forall|i: int| 0 <= i <= n - 1 implies 0 <= #[trigger] g(i) < len - 1 by {
+            assert(f(i) != f(n));
+        }
+        assert forall|i: int, j: int| 0 <= i < j <= n - 1 implies #[trigger] g(i) != #[trigger] g(j) by {
+            assert(f(i) != f(j));
+            assert(f(i) != f(n));
+            assert(f(j) != f(n));
+        }
+        lemma_distinct_fit(g, n - 1, len - 1);
     }
 }
 
@@ -740,6 +801,72 @@ pub proof fn whole_run_looks(
         assert(leaves_within(step, pieces[w.0].instructions, pieces[w.0].a, bound));
         assert(w.1 == run(step, pieces[w.0].instructions, pieces[w.0].a, s0, n0));
     }
+}
+
+/// WHAT THE BOUND GIVES: once the interrupter is used, at any step `u` of a whole run that keeps within `bound` steps
+/// of its last look, a step `n` the run goes on to with no look since `u` (no step into the slot table, whose re-entry
+/// looks, after `u`) is fewer than `bound` steps on.
+pub proof fn lemma_looked_within(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    bound: nat,
+    u: nat,
+    n: nat,
+)
+    requires
+        looks_within(step, pieces, reenter, k, start, bound),
+        u <= n,
+        runs(pieces[whole_run(step, pieces, reenter, k, start, n).0].a, whole_run(step, pieces, reenter, k, start, n).1),
+        forall|t: nat| u < t <= n ==> #[trigger] since_look(step, pieces, reenter, k, start, t) != 0,
+    ensures
+        n - u < bound,
+{
+    lemma_since_look_counts(step, pieces, reenter, k, start, u, n);
+}
+
+/// With no look after step `u`, the steps since the last look at step `n` count every step after `u`.
+proof fn lemma_since_look_counts(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    u: nat,
+    n: nat,
+)
+    requires
+        u <= n,
+        forall|t: nat| u < t <= n ==> #[trigger] since_look(step, pieces, reenter, k, start, t) != 0,
+    ensures
+        since_look(step, pieces, reenter, k, start, n) >= n - u,
+    decreases n - u,
+{
+    if u < n {
+        lemma_since_look_counts(step, pieces, reenter, k, start, u, (n - 1) as nat);
+        assert(since_look(step, pieces, reenter, k, start, n) != 0);
+    }
+}
+
+/// WHAT THE GUEST BOUND GIVES, at every step: a whole run within it that goes on after any number of steps has begun
+/// at most `bound` guest instructions since its last look.
+pub proof fn lemma_guest_looked_within(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    bound: nat,
+    t: nat,
+)
+    requires
+        guest_looks_within(step, pieces, reenter, k, start, bound),
+        runs(pieces[whole_run(step, pieces, reenter, k, start, t).0].a, whole_run(step, pieces, reenter, k, start, t).1),
+    ensures
+        guest_since_look(step, pieces, reenter, k, start, t) <= bound,
+{
 }
 
 /// A BRANCH TO ITSELF IS A LOOP INSIDE ITS PIECE: a word that goes on to the next, whose next branches back to it,

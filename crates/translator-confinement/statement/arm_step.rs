@@ -105,21 +105,6 @@ pub open spec fn keeps_unlisted(p: Processor<Infallible>, q: Processor<Infallibl
     &&& q.first_fault_register == p.first_fault_register
 }
 
-/// [`keeps_unlisted`] COUNTS EACH UNLISTED REGISTER: a processor kept as it was keeps them, and one with only its PSTATE
-/// controls, only its predicate registers or only its first fault register changed does not.
-pub proof fn lemma_keeps_unlisted_counts_each(p: Processor<Infallible>, controls: u64, predicates: [u16; 16], fault: u16)
-    requires
-        controls != p.process_state_controls,
-        predicates != p.predicate_registers,
-        fault != p.first_fault_register,
-    ensures
-        keeps_unlisted(p, p),
-        !keeps_unlisted(p, Processor { process_state_controls: controls, ..p }),
-        !keeps_unlisted(p, Processor { predicate_registers: predicates, ..p }),
-        !keeps_unlisted(p, Processor { first_fault_register: fault, ..p }),
-{
-}
-
 /// The machine's step read off the model's processor after it: x0 to x30, the stack pointer, the program counter, the
 /// run ended by an exception (or already ended), a system call where the exception is SVC, and the unlisted registers
 /// kept where the model kept them, with the bytes it touches.
@@ -143,22 +128,85 @@ pub open spec fn changed_unlisted(u: (u64, Seq<u16>, u16)) -> (u64, Seq<u16>, u1
     (u.0, u.1.push(0), u.2)
 }
 
-/// [`stepped_from`] TAKES THE SYSTEM CALL AND THE UNLISTED REGISTERS FROM THE MODEL'S PROCESSOR AFTER THE STEP: a
-/// processor that raised SVC makes the step a system call, one that raised UNDEFINED or none does not; a processor
-/// that kept the unlisted registers leaves the machine's as they were, and one whose PSTATE controls changed does not.
-pub proof fn lemma_stepped_from_reads_the_model(m: Machine, accesses: Seq<(int, nat)>, immediate: u16, controls: u64)
-    requires
-        controls != processor_at(m).process_state_controls,
+/// [`stepped_from`] READS THE MODEL'S PROCESSOR AFTER THE STEP, whatever that processor is: x0 to x30, the stack
+/// pointer and the program counter are its own; the run has ended exactly where it raised an exception or had ended;
+/// the step is a system call exactly where it raised SVC; and the machine's unlisted registers are as they were exactly
+/// where its PSTATE controls, predicate registers and first fault register are those it started with.
+pub proof fn lemma_stepped_from_reads_the_model(m: Machine, q: Processor<Infallible>, accesses: Seq<(int, nat)>)
     ensures
-        stepped_from(m, Processor { exception: Some(Exception::SupervisorCall { immediate }), ..processor_at(m) }, accesses).system_call,
-        !stepped_from(m, Processor { exception: Some(Exception::UndefinedInstruction), ..processor_at(m) }, accesses).system_call,
-        !stepped_from(m, Processor { exception: None, ..processor_at(m) }, accesses).system_call,
-        stepped_from(m, processor_at(m), accesses).after.unlisted == m.unlisted,
-        stepped_from(m, Processor { process_state_controls: controls, ..processor_at(m) }, accesses).after.unlisted != m.unlisted,
+        ({
+            let s = stepped_from(m, q, accesses);
+            let p = processor_at(m);
+            &&& s.after.x.len() == m.x.len()
+            &&& forall|r: int| 0 <= r < 31 && r < m.x.len() ==> #[trigger] s.after.x[r] == q.general_purpose_registers@[r]
+            &&& s.after.sp == q.stack_pointer && s.after.pc == q.program_counter
+            &&& s.after.ended == (m.ended || q.exception is Some)
+            &&& s.system_call == (q.exception matches Some(Exception::SupervisorCall { .. }))
+            &&& s.accesses == accesses
+            &&& (s.after.unlisted == m.unlisted) == (q.process_state_controls == p.process_state_controls
+                && q.predicate_registers == p.predicate_registers && q.first_fault_register == p.first_fault_register)
+        }),
 {
-    let changed = Processor { process_state_controls: controls, ..processor_at(m) };
-    assert(!keeps_unlisted(processor_at(m), changed));
     assert(changed_unlisted(m.unlisted).1.len() != m.unlisted.1.len());
+}
+
+/// EVERY STEP THE MODEL GIVES A ROW'S WORD KEEPS EACH UNLISTED REGISTER, from every processor in every memory: its
+/// PSTATE controls, predicate registers and first fault register after the step are those before it. The model's step
+/// is hidden here: this is read off only what the confinement proofs take from it ([`keeps_unlisted`], by
+/// [`lemma_row_after_keeps`]'s rows and [`lemma_access_step`]), so those proofs need that definition's whole meaning.
+pub proof fn lemma_listed_step_keeps_each_unlisted(
+    lacking: Seq<FixedBits>,
+    decided: Decided,
+    p: Processor<Infallible>,
+    memory: GuestMemory,
+    w: u32,
+    q: Processor<Infallible>,
+    after: GuestMemory,
+    j: int,
+)
+    requires
+        0 <= j < row_count() + access_count(),
+        w & listed_fixed(j).mask == listed_fixed(j).value,
+        listed_step(lacking, decided, p, memory, w, q, after),
+    ensures
+        q.process_state_controls == p.process_state_controls,
+        q.predicate_registers == p.predicate_registers,
+        q.first_fault_register == p.first_fault_register,
+{
+    hide(listed_step);
+    lemma_listed_step_keeps(lacking, decided, p, memory, w, q, after, j);
+}
+
+/// A row's step keeps the unlisted registers: an integer or branch row's by its one step ([`lemma_row_applied_unique`]),
+/// a load and store row's by [`lemma_access_step`].
+proof fn lemma_listed_step_keeps(
+    lacking: Seq<FixedBits>,
+    decided: Decided,
+    p: Processor<Infallible>,
+    memory: GuestMemory,
+    w: u32,
+    q: Processor<Infallible>,
+    after: GuestMemory,
+    j: int,
+)
+    requires
+        0 <= j < row_count() + access_count(),
+        w & listed_fixed(j).mask == listed_fixed(j).value,
+        listed_step(lacking, decided, p, memory, w, q, after),
+    ensures
+        keeps_unlisted(p, q),
+{
+    hide(held_access);
+    hide(operation_effect);
+    if j < row_count() {
+        lemma_first_decoded(w, j);
+        lemma_row(j);
+        assert(is_applied(lacking, decided.0, decided.1, row_instruction(j), p, memory, w, q, after));
+        assert(row_applied(lacking, j, p, w, q));
+        lemma_row_applied_unique(lacking, j, p, w, q);
+    } else {
+        lemma_access_step(lacking, decided, p, w, j - row_count(), memory, q, after);
+    }
 }
 
 /// Whether the model's step of the word, on a chip that lacks the encodings of `lacking` and decides the open cases of

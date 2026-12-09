@@ -1,11 +1,15 @@
-//! DEFINITIONS WITH A CASE EACH WAY. A definition that only a theorem's conclusion names could be made `true` unseen,
-//! and the theorem would then say nothing; one that only a hypothesis names could be made `false` unseen. Each
-//! definition that no other proof holds in a direction has here a case it does not hold of (the theorems and
-//! witnesses.rs give the cases it holds of) or a case it holds of.
+//! WHAT DEFINITIONS SAY, FOR EVERY CASE. A definition that only a theorem's conclusion names could be made weaker
+//! unseen, and the theorem would then say less; one that only a hypothesis names could be made stronger unseen. Each
+//! definition that no other proof holds in a direction is read here in the statement's own terms for every value it
+//! takes, so that any change to it fails a proof (cases at chosen values would let a change that avoids them pass).
+//! The bounds' reading is interrupt.rs's (`lemma_looked_within`, `lemma_guest_looked_within`, and `ranked_leaves`,
+//! which takes its words' bound from `runs_each_word_once`); the marks' is met_access.rs's
+//! (`lemma_marks_agree_says_each`); the unlisted registers' is arm_step.rs's (`lemma_stepped_from_reads_the_model`,
+//! `lemma_listed_step_keeps_each_unlisted`).
 
 use super::*;
 use super::access::registers;
-use super::compose::in_slot_tables;
+use super::compose::{in_slot_tables, placed};
 use super::met::calls;
 use super::met_access::mark_agrees;
 use super::access_model::{lemma_field, register_at};
@@ -52,30 +56,31 @@ pub proof fn lemma_a_loop_runs_a_word_twice(instructions: Seq<u32>, a: Allowed, 
     assert(run(stays_put(), instructions, a, start, 1) == start);
 }
 
-/// THE SLOT TABLE IS ITS BYTES AND NO OTHER: its first and last byte are in it, the bytes either side are not.
-pub proof fn lemma_in_table_is_the_slot_table(a: Allowed)
+/// THE SLOT TABLE IS EVERY EXIT BUT THE FLOOR'S: at every address, a step goes into the slot table, where the chain
+/// asks that it hands on, exactly where it reaches an exit ([`is_exit`]) outside the floor's page.
+pub proof fn lemma_in_table_is_the_exits_past_the_floor(a: Allowed, pc: u64)
     requires
-        0 < slot_table(a),
-        slot_table(a) + SLOT_TABLE_BYTES < 0x1_0000_0000_0000_0000,
+        slot_table(a) >= FLOOR_PAGE + 4096,
     ensures
-        in_table(a, slot_table(a) as u64),
-        in_table(a, (slot_table(a) + SLOT_TABLE_BYTES - 1) as u64),
-        !in_table(a, (slot_table(a) - 1) as u64),
-        !in_table(a, (slot_table(a) + SLOT_TABLE_BYTES) as u64),
+        in_table(a, pc) == (is_exit(a, pc) && !(FLOOR_PAGE <= pc && (pc as int) < FLOOR_PAGE as int + 4096)),
 {
 }
 
-/// THE GUEST REGISTERS THE ACCESS PIECES NAME: a load into x2 through x1 and a store of x24 are among them; a load into
-/// x24 or x28, which hold the window's base and the frame, and a base of x31 are not.
-pub proof fn lemma_registers_named(store: bool)
+/// EVERY SLOT TABLE IS IN THE SLOT TABLES: each byte of the slot table of every placed piece is.
+pub proof fn lemma_slot_table_in_slot_tables(a: Allowed, instructions: Seq<u32>, pc: u64)
+    requires
+        placed(a, instructions),
+        in_table(a, pc),
     ensures
-        registers(1, 2, store),
-        registers(1, 24, true),
-        registers(1, 28, true),
-        !registers(1, 24, false),
-        !registers(1, 28, false),
-        !registers(31, 2, store),
-        !registers(1, 32, store),
+        in_slot_tables(pc as int, 1),
+{
+}
+
+/// THE ACCESS PIECES NAME EVERY REGISTER BUT THE RUN'S OWN: any of x0 to x30 as base, and any register as the one
+/// moved, but that a load writes neither the frame's register nor the window base's.
+pub proof fn lemma_registers_are_all_but_the_runs(n: u32, t: u32, store: bool)
+    ensures
+        registers(n, t, store) == (n < 31 && t < 32 && (store || (t as int != frame_register() && t as int != base_register()))),
 {
 }
 

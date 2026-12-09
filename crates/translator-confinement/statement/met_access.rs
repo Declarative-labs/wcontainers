@@ -5955,6 +5955,21 @@ pub open spec fn marks_agree(ops: Seq<Operand>, w: u32, before: Machine, after: 
     forall|i: int| 0 <= i < ops.len() ==> mark_agrees(#[trigger] ops[i], w, before, after, written)
 }
 
+/// WHERE THE MARKS AGREE, EACH SAYS WHAT IT MARKS, for every operand of every word and step: a general register other
+/// than x31 that an operand marks Read keeps its value over the step, and one it marks Written is one `written` holds.
+pub proof fn lemma_marks_agree_says_each(ops: Seq<Operand>, w: u32, before: Machine, after: Machine, written: Set<int>, i: int)
+    requires
+        marks_agree(ops, w, before, after, written),
+        0 <= i < ops.len(),
+    ensures
+        ops[i] matches Operand::GeneralPurposeRegister { number, access, .. } ==> {
+            &&& access == OperandAccess::Read && number.value(w) < 31 ==> after.x[number.value(w) as int] == before.x[number.value(w) as int]
+            &&& access == OperandAccess::Written ==> written.contains(number.value(w) as int)
+        },
+{
+    assert(mark_agrees(ops[i], w, before, after, written));
+}
+
 /// THE PAIRS' MARKS IN THE TABLE AGREE WITH THEIR STEPS: `ldp x1, x2, [x3, #16]!` writes x1 and x2 (Arm ARM, LDP) and
 /// changes both, so it may mark neither Read; `stp x1, x2, [sp, #16]!` writes no general register (Arm ARM, STP) and
 /// keeps both, so it may mark neither Written. Their base and offset operands are no registers, so they mark nothing.
