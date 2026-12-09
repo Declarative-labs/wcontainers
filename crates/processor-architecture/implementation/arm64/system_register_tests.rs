@@ -456,7 +456,7 @@ fn every_mrs_steps_as_the_chip_s_other_choices_say() {
 }
 
 /// Every MSR (register) word, from X3 and from XZR, on each of the 256 chips that mix every choice: the step the
-/// register index gives, from a processor whose PSTATE controls differ from the value written at SSBS<12>, DIT<24> and
+/// register index gives, from a processor whose SP is not zero and whose PSTATE controls differ from the value written at SSBS<12>, DIT<24> and
 /// TCO<25>: undefined where the chip lacks the register's feature; else NZCV takes the value's bits 31 to 28; FPCR and
 /// FPSR the bits the chip holds; TPIDR_EL0 the whole value; a PSTATE control its own bit, TCO only where MSR reaches
 /// it; a write of the debug channel nothing; EL1 traps a trapped register; every other write is undefined.
@@ -464,6 +464,8 @@ fn every_mrs_steps_as_the_chip_s_other_choices_say() {
 fn every_system_register_write_does_what_the_register_index_says_on_every_mix_of_choices() {
     let mut start = ZERO_PROCESSOR;
     start.general_purpose_registers[3] = 0x8765_4321_A200_1000;
+    // SP holds a value of its own, so a write from XZR that reads SP writes something other than zero.
+    start.stack_pointer = 0xF0E1_D2C3_B4A5_9687;
     start.condition_flags = Nzcv {
         negative: false,
         zero: true,
