@@ -67865,15 +67865,11 @@ struct LimitReport {
     wrong_past: Vec<String>,
 }
 
-/// Returns the label a line of the limit drive notes a call under.
-///
-/// It is the text before what the implementation received, or before the call's answer.
+/// Returns the label a line of what the implementation received notes a call under: the text before what it received.
 fn limit_line_label(line: &str) -> &str {
-    let label = line
-        .split(": the implementation received ")
+    line.split(": the implementation received ")
         .next()
-        .unwrap_or(line);
-    label.split(" -> ").next().unwrap_or(label)
+        .unwrap_or(line)
 }
 
 /// Returns the label of every call of the limit drive, in its order (`LIMITS`).
@@ -68170,6 +68166,15 @@ fn renamed_since(from: usize) -> Vec<String> {
         .collect()
 }
 
+/// Asserts that no call is misplaced: each was logged under its own method (`Answers::misplaced_since`).
+fn assert_placed(misplaced: &[(String, String)]) {
+    assert_eq!(
+        misplaced,
+        &[] as &[(String, String)],
+        "directly, a call was logged under another method than its own"
+    );
+}
+
 /// Returns one call of a place, whatever was called: a log of calls in which no call is ever new.
 fn the_same_calls(place: &str) -> Vec<String> {
     vec![format!("{place}()")]
@@ -68195,7 +68200,7 @@ fn a_misplaced_call_is_reported<R: direct3d_11::Direct3D11>(
         ("no new call logged", uncalled),
     ] {
         let (_, misplaced, held) = drive_received(reference(), received);
-        let reported: Vec<String> = misplaced.into_iter().map(|(label, _)| label).collect();
+        let reported: Vec<String> = misplaced.iter().map(|(label, _)| label.clone()).collect();
         println!(
             "MISPLACED CHECK, {what}: {} calls held, {} reported",
             held.len(),
@@ -68205,6 +68210,10 @@ fn a_misplaced_call_is_reported<R: direct3d_11::Direct3D11>(
         assert_eq!(
             reported, held,
             "with {what}, the calls reported misplaced are not every call held"
+        );
+        assert!(
+            std::panic::catch_unwind(|| assert_placed(&misplaced)).is_err(),
+            "with {what}, no call is refused as misplaced"
         );
     }
     *UNCHANGED_SINCE
@@ -68424,11 +68433,7 @@ pub fn every_answer_and_argument_equals_the_reference<
         wanted.len(),
         "through both glues, a different number of answers"
     );
-    assert_eq!(
-        misplaced,
-        Vec::<(String, String)>::new(),
-        "directly, a call was logged under another method than its own"
-    );
+    assert_placed(&misplaced);
     a_misplaced_call_is_reported(reference, logged, since, calls);
 }
 
