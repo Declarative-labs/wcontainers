@@ -4747,8 +4747,8 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         made
     }
 
-    /// The core's own way to the host's memory, for this crate's platform code.
-    pub(crate) fn host(&self) -> &<V::Bare as BareBytes>::CoreMemory {
+    /// The core's own way to the host's memory.
+    pub fn host(&self) -> &<V::Bare as BareBytes>::CoreMemory {
         &self.host
     }
 

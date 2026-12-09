@@ -1,13 +1,12 @@
-//! Plain builds only: the memory each logical core allocates from on the host the tests run on, and the one public way to make a
-//! machine's memory and its cores' memories over it. Its bytes and its memories have private fields, so no code outside this crate
-//! can make either, and each core's memory is the only holder of its blocks: it takes fresh blocks of its own and never hands a byte
-//! out twice.
-// VERUS: no code outside the interface files can prove that a read byte was held or make an allocation log, so the platform's bytes
-// and memories cannot be verified; they are left out of Verus builds, and a verified kernel is handed its cores and never makes one.
-use crate::counted::Counted;
-use crate::machine::SoftwareLogicalCore;
-use crate::memory::SoftwareMemory;
-use crate::numbers::Registry;
+//! The memory each logical core allocates from on the host: blocks of atomic bytes it takes for itself, never handing a byte out
+//! twice. Its bytes and its memories have private fields, so no code outside this crate can make bytes, and a core's memory is the
+//! only holder of its blocks.
+// VERUS: no code outside the interface files can prove that a read byte was held or make an allocation log, so this crate is
+// plain Rust that Verus takes on trust through the traits it implements; it holds nothing else.
+#![no_std]
+
+extern crate alloc;
+
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU8, Ordering};
@@ -74,8 +73,16 @@ impl VolatileBytesMut for StaticBytes {
             self.range(offset, length),
             source.range(source_offset, length),
         );
-        for (byte, copied) in into.iter().zip(from) {
-            byte.store(copied.load(Ordering::SeqCst), Ordering::SeqCst);
+        let pairs = into.iter().zip(from);
+        let store = |(byte, copied): (&AtomicU8, &AtomicU8)| {
+            byte.store(copied.load(Ordering::SeqCst), Ordering::SeqCst)
+        };
+        // Two views of one block may overlap: a copy toward the end goes from the last byte, so each source byte is read before
+        // the copy writes over it.
+        if into.as_ptr() <= from.as_ptr() {
+            pairs.for_each(store);
+        } else {
+            pairs.rev().for_each(store);
         }
     }
 }
@@ -122,6 +129,16 @@ pub struct StaticCoreMemory {
 }
 
 impl StaticCoreMemory {
+    /// A memory for each of `cores` cores, each holding no block yet.
+    pub fn for_cores(cores: u64) -> Vec<StaticCoreMemory> {
+        (u64::MIN..cores)
+            .map(|_| StaticCoreMemory {
+                chunks: Vec::new(),
+                next: 0,
+            })
+            .collect()
+    }
+
     /// Reads back the byte at the position in all the memory this core has made, in the order it made it; none past its end.
     /// Scaffolding for the tests: it reads and never writes.
     pub fn read_made_byte(&self, position: usize) -> Option<u8> {
@@ -171,31 +188,5 @@ impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
         _bytes: StaticBytes,
         _allocation: Tracked<FracGhost<MemoryAllocationIdentifier>>,
     ) {
-    }
-}
-
-/// A machine's memory over the platform memory.
-pub type StaticMemoryOfMachine = SoftwareMemory<Counted<StaticBytes>>;
-
-impl SoftwareMemory<Counted<StaticBytes>> {
-    /// A machine's memory, the registry of its `cores` core numbers and a fresh memory for each of its cores that only that core
-    /// holds.
-    pub fn over_static_memory(cores: u64) -> (Self, Tracked<Registry>, Vec<StaticCoreMemory>) {
-        let (memory, registry) = SoftwareMemory::new(cores);
-        let hosts = (u64::MIN..cores)
-            .map(|_| StaticCoreMemory {
-                chunks: Vec::new(),
-                next: 0,
-            })
-            .collect();
-        (memory, registry, hosts)
-    }
-}
-
-impl SoftwareLogicalCore<Counted<StaticBytes>> {
-    /// Reads back the byte at the position in all the memory this core has made, in the order it made it; none past its end.
-    /// Scaffolding for the tests: it reads and never writes.
-    pub fn read_made_byte(&self, position: usize) -> Option<u8> {
-        self.host().read_made_byte(position)
     }
 }

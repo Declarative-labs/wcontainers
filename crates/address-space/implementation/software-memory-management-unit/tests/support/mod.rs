@@ -1,4 +1,4 @@
-//! What the tests of the software memory management unit share: machines over the platform's memory, and makers.
+//! What the tests of the software memory management unit share: machines over blocks of atomic bytes, and makers.
 #![allow(
     dead_code,
     unused_imports,
@@ -10,17 +10,19 @@ pub use wcontainers_address_space_software_memory_management_unit::counted::Coun
 pub use wcontainers_address_space_software_memory_management_unit::machine::{
     SoftwareAddressSpace, SoftwareLogicalCore,
 };
-pub use wcontainers_address_space_software_memory_management_unit::platform::{
-    StaticBytes, StaticMemoryOfMachine,
-};
+pub use wcontainers_address_space_software_memory_management_unit::memory::SoftwareMemory;
 pub use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
 pub use wcontainers_capability_table::CapabilityTable;
 pub use wcontainers_logical_core::LogicalCore;
 pub use wcontainers_memory::Memory;
 pub use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+pub use wcontainers_volatile_bytes_atomic_byte_blocks::{StaticBytes, StaticCoreMemory};
 
 /// The views the tests' machines make.
 pub type View = Counted<StaticBytes>;
+
+/// The memory of the tests' machines.
+pub type StaticMemoryOfMachine = SoftwareMemory<View>;
 
 /// How many addresses the tests' address spaces cover.
 pub const SPACE_LENGTH: u64 = u16::MAX as u64 + 1;
@@ -40,10 +42,11 @@ pub fn new_table(memory: &StaticMemoryOfMachine) -> SoftwareMemoryCapabilityTabl
     SoftwareMemoryCapabilityTable::new(memory).expect("an empty table")
 }
 
-/// Makes a machine of `cores` cores over fresh platform memory: its memory, and its cores in order, each pointed at an empty
+/// Makes a machine of `cores` cores over fresh blocks of atomic bytes: its memory, and its cores in order, each pointed at an empty
 /// table.
 pub fn new_machine(cores: u64) -> (StaticMemoryOfMachine, Vec<SoftwareLogicalCore<View>>) {
-    let (memory, registry, hosts) = StaticMemoryOfMachine::over_static_memory(cores);
+    let (memory, registry) = SoftwareMemory::new(cores);
+    let hosts = StaticCoreMemory::for_cores(cores);
     let table = new_table(&memory);
     let made = SoftwareLogicalCore::new_machine(registry, &kinds_of(cores), hosts, &table);
     assert_eq!(made.len() as u64, cores);
@@ -66,31 +69,4 @@ pub fn space_on(memory: &StaticMemoryOfMachine, length: u64) -> SoftwareAddressS
 /// Makes a view of a new allocation of `length` bytes that the core makes.
 pub fn view_of(core: &mut SoftwareLogicalCore<View>, length: u64) -> View {
     core.allocate(length).expect("the core allocates the bytes")
-}
-
-/// Makes the last core of a new machine of `cores` cores with the machine's memory, for the address space suite.
-pub fn memory_and_core(
-    cores: u64,
-) -> wcontainers_address_space_conformance::MemoryAndCore<
-    StaticMemoryOfMachine,
-    SoftwareLogicalCore<View>,
-> {
-    let (memory, core) = last_core(cores);
-    wcontainers_address_space_conformance::MemoryAndCore { memory, core }
-}
-
-/// Makes the last core of a new machine of `cores` cores, with its memory and a maker of address spaces.
-pub fn machine(
-    cores: u64,
-) -> wcontainers_logical_core_conformance::CoreUnderTest<
-    SoftwareLogicalCore<View>,
-    StaticMemoryOfMachine,
-    impl FnMut(&StaticMemoryOfMachine, u64) -> SoftwareAddressSpace<View>,
-> {
-    let (memory, core) = last_core(cores);
-    wcontainers_logical_core_conformance::CoreUnderTest {
-        core,
-        memory,
-        new_space: space_on,
-    }
 }

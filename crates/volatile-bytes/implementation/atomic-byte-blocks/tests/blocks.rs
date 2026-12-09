@@ -1,13 +1,65 @@
-//! Checks the views of the platform's memory that the tests run on: each byte reads back what was last written to it, two
-//! allocations never share a byte, and plain code that reaches past a view's end, which the interface forbids, stops there and
-//! never reaches the allocation made right after it in the same block.
+//! Checks the views over blocks of atomic bytes, as the cores of the software memory management unit make them: each byte reads
+//! back what was last written to it, two allocations never share a byte, and plain code that reaches past a view's end, which the
+//! interface forbids, stops there and never reaches the allocation made right after it in the same block.
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use wcontainers_volatile_bytes::SharedVolatileBytesMut;
+use wcontainers_address_space_software_memory_management_unit::counted::Counted;
+use wcontainers_address_space_software_memory_management_unit::machine::SoftwareLogicalCore;
+use wcontainers_address_space_software_memory_management_unit::memory::SoftwareMemory;
+use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
+use wcontainers_capability_table::CapabilityTable;
+use wcontainers_logical_core::LogicalCore;
+use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes_atomic_byte_blocks::{StaticBytes, StaticCoreMemory};
 
-mod support;
+/// The views the checks make.
+type View = Counted<StaticBytes>;
 
-use support::*;
+/// How many bytes each view the owner's volatile bytes suite runs on holds.
+const SUITE_LENGTH: u64 = u16::MAX as u64;
+
+/// Makes a machine of `cores` cores over fresh blocks, each core pointed at an empty table, and returns its cores in order.
+fn new_machine(cores: u64) -> Vec<SoftwareLogicalCore<View>> {
+    let (memory, registry) = SoftwareMemory::new(cores);
+    let table = SoftwareMemoryCapabilityTable::new(&memory).expect("an empty table");
+    let kinds: Vec<u64> = (u64::MIN..cores).collect();
+    let made = SoftwareLogicalCore::new_machine(
+        registry,
+        &kinds,
+        StaticCoreMemory::for_cores(cores),
+        &table,
+    );
+    assert_eq!(made.len() as u64, cores);
+    made
+}
+
+/// Makes the one core of a new machine.
+fn one_core() -> SoftwareLogicalCore<View> {
+    new_machine(1).pop().expect("the machine has a core")
+}
+
+/// Makes a view of a new allocation of `length` bytes that the core makes.
+fn view_of(core: &mut SoftwareLogicalCore<View>, length: u64) -> View {
+    core.allocate(length).expect("the core allocates the bytes")
+}
+
+/// Reads back the byte at the position in all the memory the core has made, in the order it made it.
+fn read_made_byte(core: &SoftwareLogicalCore<View>, position: usize) -> Option<u8> {
+    core.host().read_made_byte(position)
+}
+
+/// Makes a view of `SUITE_LENGTH` bytes from the one core of a new machine, for the owner's volatile bytes suite.
+fn suite_view() -> View {
+    view_of(&mut one_core(), SUITE_LENGTH)
+}
+
+mod volatile_bytes_suite {
+    use super::*;
+
+    wcontainers_volatile_bytes_conformance::tests!(suite_view());
+
+    wcontainers_volatile_bytes_conformance::shared_tests!(suite_view());
+}
 
 /// How many bytes each view the checks make holds.
 const LENGTH: u64 = LENGTH_BYTES as u64;
@@ -30,15 +82,15 @@ fn stops(call: impl FnOnce()) -> bool {
 /// the last one is full: a first allocation of two views' worth fills the first block, so the next block holds two views' worth,
 /// and the view and its neighbour are its first and second halves.
 fn view_with_a_neighbour() -> (SoftwareLogicalCore<View>, View, View) {
-    let (_, mut core) = last_core(1);
+    let mut core = one_core();
     let first_block = view_of(&mut core, LENGTH * 2);
     let view = view_of(&mut core, LENGTH);
     let mut neighbour = view_of(&mut core, LENGTH);
     neighbour.write_at(0, &[NEIGHBOUR_BYTE; LENGTH_BYTES]);
     // The neighbour's first byte is the byte right after the view's last, in the order the core made its memory.
     let view_end = (first_block.len() + view.len()) as usize;
-    assert_eq!(core.read_made_byte(view_end), Some(NEIGHBOUR_BYTE));
-    assert_eq!(core.read_made_byte(view_end - 1), Some(u8::MIN));
+    assert_eq!(read_made_byte(&core, view_end), Some(NEIGHBOUR_BYTE));
+    assert_eq!(read_made_byte(&core, view_end - 1), Some(u8::MIN));
     (core, view, neighbour)
 }
 
@@ -52,13 +104,13 @@ fn neighbour_is_untouched(core: &SoftwareLogicalCore<View>, neighbour: &View) {
     );
     let neighbour_start = (LENGTH * 3) as usize;
     for position in neighbour_start..neighbour_start + LENGTH_BYTES {
-        assert_eq!(core.read_made_byte(position), Some(NEIGHBOUR_BYTE));
+        assert_eq!(read_made_byte(core, position), Some(NEIGHBOUR_BYTE));
     }
 }
 
 #[test]
 fn reads_back_each_byte_written_and_keeps_allocations_apart() {
-    let (_, mut core) = last_core(1);
+    let mut core = one_core();
     let mut first = view_of(&mut core, LENGTH);
     let mut second = view_of(&mut core, LENGTH);
     for offset in u64::MIN..LENGTH {
@@ -90,7 +142,7 @@ fn reads_back_each_byte_written_and_keeps_allocations_apart() {
 
 #[test]
 fn stores_every_byte_of_an_array_and_of_a_buffer() {
-    let (_, mut core) = last_core(1);
+    let mut core = one_core();
     let mut view = view_of(&mut core, LENGTH);
     // An array of four bytes at the second byte, then a buffer of three at the sixth: each byte is read back alone, and through
     // the core's own record of the memory it made, which reads the block and shares no code with the view.
@@ -99,7 +151,7 @@ fn stores_every_byte_of_an_array_and_of_a_buffer() {
     let expected = [0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77];
     for (offset, byte) in expected.into_iter().enumerate() {
         assert_eq!(view.read_array_at::<1>(offset as u64), [byte]);
-        assert_eq!(core.read_made_byte(offset), Some(byte));
+        assert_eq!(read_made_byte(&core, offset), Some(byte));
     }
     // An array as long as the view, written at its start.
     view.write_array_at(0, [0xF0, 0xE1, 0xD2, 0xC3, 0xB4, 0xA5, 0x96, 0x87]);
@@ -107,7 +159,7 @@ fn stores_every_byte_of_an_array_and_of_a_buffer() {
         .into_iter()
         .enumerate()
     {
-        assert_eq!(core.read_made_byte(offset), Some(byte));
+        assert_eq!(read_made_byte(&core, offset), Some(byte));
     }
 }
 
@@ -179,7 +231,7 @@ fn stops_a_slice_that_reaches_past_its_view_before_it_is_used() {
 
 #[test]
 fn stops_taking_back_bytes_that_are_not_right_after_a_view() {
-    let (_, mut core) = last_core(1);
+    let mut core = one_core();
     let mut first = view_of(&mut core, LENGTH);
     let second = view_of(&mut core, LENGTH);
     let mut front = view_of(&mut core, LENGTH);
@@ -192,7 +244,7 @@ fn stops_taking_back_bytes_that_are_not_right_after_a_view() {
 
 #[test]
 fn hands_out_the_bytes_of_each_block_in_order_and_starts_a_block_only_when_one_is_full() {
-    let (_, mut core) = last_core(1);
+    let mut core = one_core();
     // A block of 4; then a block at least as large as everything taken, 4, holding 1 and then the 3 that fit beside it; then a
     // block of 8 for the 2 that no longer fit.
     let lengths = [4u64, 1, 3, 2];
@@ -212,7 +264,7 @@ fn hands_out_the_bytes_of_each_block_in_order_and_starts_a_block_only_when_one_i
     .chain([None])
     .collect();
     let read: Vec<Option<u8>> = (0..expected.len())
-        .map(|position| core.read_made_byte(position))
+        .map(|position| read_made_byte(&core, position))
         .collect();
     assert_eq!(read, expected);
     for (made, view) in views.iter().enumerate() {
@@ -227,14 +279,14 @@ fn hands_out_the_bytes_of_each_block_in_order_and_starts_a_block_only_when_one_i
 
 #[test]
 fn each_core_allocates_from_memory_of_its_own() {
-    let (_, mut cores) = new_machine(2);
+    let mut cores = new_machine(2);
     let mut first = view_of(&mut cores[0], LENGTH);
     let mut second = view_of(&mut cores[1], LENGTH);
     first.write_at(0, &[1; LENGTH_BYTES]);
     second.write_at(0, &[2; LENGTH_BYTES]);
-    assert_eq!(cores[0].read_made_byte(0), Some(1));
-    assert_eq!(cores[1].read_made_byte(0), Some(2));
-    assert_eq!(cores[0].read_made_byte(LENGTH_BYTES), None);
+    assert_eq!(read_made_byte(&cores[0], 0), Some(1));
+    assert_eq!(read_made_byte(&cores[1], 0), Some(2));
+    assert_eq!(read_made_byte(&cores[0], LENGTH_BYTES), None);
     cores[0].deallocate(first);
     cores[1].deallocate(second);
 }

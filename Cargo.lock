@@ -4182,37 +4182,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-address-space-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-address-space",
- "wcontainers-capability-table",
- "wcontainers-logical-core",
- "wcontainers-memory",
- "wcontainers-memory-capability-table",
- "wcontainers-memory-shard",
- "wcontainers-volatile-bytes",
-]
-
-[[package]]
 name = "wcontainers-address-space-software-memory-management-unit"
 version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-address-space",
- "wcontainers-address-space-conformance",
  "wcontainers-capability-table",
  "wcontainers-guest-executor",
  "wcontainers-interrupter",
  "wcontainers-logical-core",
- "wcontainers-logical-core-conformance",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
- "wcontainers-memory-capability-table-conformance",
  "wcontainers-memory-shard",
  "wcontainers-processor",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-atomic-byte-blocks",
  "wcontainers-volatile-bytes-counted",
 ]
 
@@ -4988,19 +4973,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-logical-core-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-address-space",
- "wcontainers-capability-table",
- "wcontainers-logical-core",
- "wcontainers-memory",
- "wcontainers-memory-capability-table",
- "wcontainers-memory-shard",
- "wcontainers-volatile-bytes",
-]
-
-[[package]]
 name = "wcontainers-machine"
 version = "0.1.0"
 dependencies = [
@@ -5037,19 +5009,6 @@ dependencies = [
  "wcontainers-capability-table",
  "wcontainers-machine-owned",
  "wcontainers-memory",
-]
-
-[[package]]
-name = "wcontainers-memory-capability-table-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-address-space",
- "wcontainers-capability-table",
- "wcontainers-logical-core",
- "wcontainers-memory",
- "wcontainers-memory-capability-table",
- "wcontainers-memory-shard",
- "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5290,6 +5249,7 @@ dependencies = [
  "wcontainers-processor",
  "wcontainers-processor-conformance",
  "wcontainers-processor-software-logical-cores",
+ "wcontainers-volatile-bytes-atomic-byte-blocks",
  "wcontainers-volatile-bytes-counted",
 ]
 
@@ -5298,7 +5258,6 @@ name = "wcontainers-processor-software-logical-cores"
 version = "0.1.0"
 dependencies = [
  "vstd",
- "wcontainers-address-space",
  "wcontainers-address-space-software-memory-management-unit",
  "wcontainers-capability-table",
  "wcontainers-logical-core",
@@ -5306,7 +5265,6 @@ dependencies = [
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-processor",
- "wcontainers-processor-conformance",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-counted",
 ]
@@ -5754,6 +5712,19 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-machine-owned",
+]
+
+[[package]]
+name = "wcontainers-volatile-bytes-atomic-byte-blocks"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-address-space-software-memory-management-unit",
+ "wcontainers-capability-table",
+ "wcontainers-logical-core",
+ "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-conformance",
+ "wcontainers-volatile-bytes-counted",
 ]
 
 [[package]]

@@ -7,9 +7,7 @@ use std::thread;
 use wcontainers_address_space::AddressSpace;
 use wcontainers_address_space_software_memory_management_unit::counted::Counted;
 use wcontainers_address_space_software_memory_management_unit::machine::SoftwareAddressSpace;
-use wcontainers_address_space_software_memory_management_unit::platform::{
-    StaticBytes, StaticMemoryOfMachine,
-};
+use wcontainers_address_space_software_memory_management_unit::memory::SoftwareMemory;
 use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
 use wcontainers_capability_table::CapabilityTable;
 use wcontainers_linux_cpu_affinity::LinuxCpuAffinity;
@@ -17,6 +15,10 @@ use wcontainers_linux_cpu_affinity_direct::DirectCpuAffinity;
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_processor::Processor;
 use wcontainers_processor_linux::{LinuxLogicalCore, LinuxProcessor, RunOnCpuError};
+use wcontainers_volatile_bytes_atomic_byte_blocks::{StaticBytes, StaticCoreMemory};
+
+/// The memory of the tests' machines.
+type StaticMemoryOfMachine = SoftwareMemory<View>;
 
 /// The views the tests' machines make.
 type View = Counted<StaticBytes>;
@@ -31,12 +33,13 @@ fn online() -> Vec<(u64, u64)> {
         .expect("the online CPUs are listed")
 }
 
-/// Makes the processor of a machine with a core for each CPU listed, over fresh platform memory, with the machine's memory.
+/// Makes the processor of a machine with a core for each CPU listed, over fresh blocks of atomic bytes, with the machine's memory.
 fn processor_of<Affinity: LinuxCpuAffinity + Send + 'static>(
     affinity: Affinity,
     cpus: &[(u64, u64)],
 ) -> (LinuxProcessor<View, Affinity>, StaticMemoryOfMachine) {
-    let (memory, registry, hosts) = StaticMemoryOfMachine::over_static_memory(cpus.len() as u64);
+    let (memory, registry) = SoftwareMemory::new(cpus.len() as u64);
+    let hosts = StaticCoreMemory::for_cores(cpus.len() as u64);
     let table = SoftwareMemoryCapabilityTable::new(&memory).expect("an empty table");
     (
         LinuxProcessor::new(affinity, cpus, registry, hosts, &table),

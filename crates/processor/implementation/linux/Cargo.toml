@@ -28,6 +28,7 @@ vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features 
 wcontainers-capability-table = { path = "../../../capability-table" }
 wcontainers-linux-cpu-affinity-direct = { path = "../../../linux-cpu-affinity/implementation/direct" }
 wcontainers-processor-conformance = { path = "../../conformance" }
+wcontainers-volatile-bytes-atomic-byte-blocks = { path = "../../../volatile-bytes/implementation/atomic-byte-blocks" }
 
 [[test]]
 name = "conformance"

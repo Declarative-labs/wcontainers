@@ -38,9 +38,7 @@ impl<V: CachedView> SoftwareMemory<V> {
     }
 
     /// Makes a machine's memory with the registry of its `cores` core numbers, which its cores are made from.
-    ///
-    /// It is private to this crate, so no code outside it makes a registry of its own beside a machine's memory.
-    pub(crate) fn new(cores: u64) -> (made: (Self, Tracked<Registry>))
+    pub fn new(cores: u64) -> (made: (Self, Tracked<Registry>))
         ensures
             registry_is_well_formed(made.1@),
             made.1@.numbers.value()->Owned_0 == numbers_below(cores as nat),

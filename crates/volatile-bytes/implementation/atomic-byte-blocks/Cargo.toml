@@ -1,0 +1,26 @@
+[package]
+name = "wcontainers-volatile-bytes-atomic-byte-blocks"
+description = "The bare bytes each logical core allocates from on the host: blocks of atomic bytes it takes for itself, never handing a byte out twice."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-volatile-bytes = { path = "../.." }
+wcontainers-volatile-bytes-counted = { path = "../counted" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+wcontainers-address-space-software-memory-management-unit = { path = "../../../address-space/implementation/software-memory-management-unit" }
+wcontainers-capability-table = { path = "../../../capability-table" }
+wcontainers-logical-core = { path = "../../../logical-core" }
+wcontainers-volatile-bytes-conformance = { path = "../../conformance" }
+
+[lints]
+workspace = true

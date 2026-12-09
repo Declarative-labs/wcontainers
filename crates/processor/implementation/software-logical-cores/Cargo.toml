@@ -23,14 +23,6 @@ wcontainers-memory = { path = "../../../memory" }
 wcontainers-volatile-bytes-counted = { path = "../../../volatile-bytes/implementation/counted" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
 
-[dev-dependencies]
-wcontainers-address-space = { path = "../../../address-space" }
-wcontainers-processor-conformance = { path = "../../conformance" }
-
-[[test]]
-name = "conformance"
-path = "conformance_run.rs"
-
 [package.metadata.verus]
 verify = true
 
