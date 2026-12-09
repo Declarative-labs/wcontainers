@@ -48,6 +48,17 @@ pub enum Lie {
     MadeKeyNone,
     /// `every_argument_tells`: a draw's variant made for set 0, whatever set is asked for.
     SetIgnored,
+    /// `samplers_right`: a draw's variant made without the swizzles asked for.
+    SwizzlesDropped,
+    /// `binding_strides_right`: every binding of a draw's variant at the draw's set, not the program's.
+    BindingsAtDrawSet,
+    /// `flat_layout_right`: a flat form's count of values its largest value, not past it.
+    ValuesOneShort,
+    /// `flat_layout_right`: a flat form's first instruction reading a value reading the count of values (one past every
+    /// value).
+    SourcePastValues,
+    /// `flat_layout_right`: every type of float scalars of a flat form of 16 bits.
+    FloatsNarrowed,
 }
 
 /// `inner`, with every answer `lie` names changed.
@@ -81,11 +92,19 @@ impl<M: MesaCompiler> Lying<M> {
         if self.is(Lie::SamplersDropped) { &[] } else { samplers }
     }
 
-    fn form<V>(&self, mut form: VariantForm<V>) -> VariantForm<V> {
+    fn swizzles<'a>(&self, swizzles: &'a [TextureSwizzle]) -> &'a [TextureSwizzle] {
+        if self.is(Lie::SwizzlesDropped) { &[] } else { swizzles }
+    }
+
+    /// A draw's variant form, the draw asking for `set`.
+    fn form<V>(&self, mut form: VariantForm<V>, set: u32) -> VariantForm<V> {
         if self.is(Lie::VariantUnmade) {
             form.result = u32::MAX;
         }
         for binding in &mut form.bindings {
+            if self.is(Lie::BindingsAtDrawSet) {
+                binding.set = set;
+            }
             if self.is(Lie::BindingsMoved) {
                 binding.new_binding = u32::MAX;
             }
@@ -112,6 +131,19 @@ impl<M: MesaCompiler> Lying<M> {
         }
         if self.is(Lie::WorkgroupTurned) {
             flat.workgroup_size.swap(0, 1);
+        }
+        if self.is(Lie::ValuesOneShort) {
+            flat.values = flat.instrs.iter().map(|instr| instr.def).filter(|def| *def != u32::MAX).max().unwrap_or(flat.values);
+        }
+        if self.is(Lie::SourcePastValues)
+            && let Some(instr) = flat.instrs.iter_mut().find(|instr| instr.sources > 0)
+        {
+            instr.src[0].def = flat.values;
+        }
+        if self.is(Lie::FloatsNarrowed) {
+            for ty in flat.types.iter_mut().filter(|ty| ty.scalar == constants::SCALAR_FLOAT) {
+                ty.bits = 16;
+            }
         }
         let images: Vec<bool> = flat.vars.iter().map(|var| usize::try_from(var.type_).ok().and_then(|ty| flat.types.get(ty)).is_some_and(|ty| ty.kind == constants::TYPE_IMAGE)).collect();
         for (var, is_image) in flat.vars.iter_mut().zip(images) {
@@ -229,27 +261,33 @@ impl<M: MesaCompiler> MesaCompiler for Lying<M> {
     }
 
     fn prepared_vertex_variant(&self, shader: &Self::PreparedVertex, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant> {
-        self.form(self.inner.prepared_vertex_variant(shader, self.settings(settings), swizzles, self.samplers(samplers)))
+        let set = settings.set;
+        self.form(self.inner.prepared_vertex_variant(shader, self.settings(settings), self.swizzles(swizzles), self.samplers(samplers)), set)
     }
 
     fn prepared_fragment_variant(&self, shader: &Self::PreparedFragment, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant> {
-        self.form(self.inner.prepared_fragment_variant(shader, self.settings(settings), swizzles, self.samplers(samplers)))
+        let set = settings.set;
+        self.form(self.inner.prepared_fragment_variant(shader, self.settings(settings), self.swizzles(swizzles), self.samplers(samplers)), set)
     }
 
     fn prepared_compute_variant(&self, shader: &Self::PreparedCompute, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant> {
-        self.form(self.inner.prepared_compute_variant(shader, self.settings(settings), swizzles, self.samplers(samplers)))
+        let set = settings.set;
+        self.form(self.inner.prepared_compute_variant(shader, self.settings(settings), self.swizzles(swizzles), self.samplers(samplers)), set)
     }
 
     fn prepared_geometry_variant(&self, shader: &Self::PreparedGeometry, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant> {
-        self.form(self.inner.prepared_geometry_variant(shader, self.settings(settings), swizzles, self.samplers(samplers)))
+        let set = settings.set;
+        self.form(self.inner.prepared_geometry_variant(shader, self.settings(settings), self.swizzles(swizzles), self.samplers(samplers)), set)
     }
 
     fn prepared_tess_control_variant(&self, shader: &Self::PreparedTessControl, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant> {
-        self.form(self.inner.prepared_tess_control_variant(shader, self.settings(settings), swizzles, self.samplers(samplers)))
+        let set = settings.set;
+        self.form(self.inner.prepared_tess_control_variant(shader, self.settings(settings), self.swizzles(swizzles), self.samplers(samplers)), set)
     }
 
     fn prepared_tess_evaluation_variant(&self, shader: &Self::PreparedTessEvaluation, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant> {
-        self.form(self.inner.prepared_tess_evaluation_variant(shader, self.settings(settings), swizzles, self.samplers(samplers)))
+        let set = settings.set;
+        self.form(self.inner.prepared_tess_evaluation_variant(shader, self.settings(settings), self.swizzles(swizzles), self.samplers(samplers)), set)
     }
 
     fn prepared_vertex_points_as_squares(&self, vs: &Self::PreparedVertex, at: u32, largest: f32) -> Squares<Self::Made> {
@@ -273,7 +311,8 @@ impl<M: MesaCompiler> MesaCompiler for Lying<M> {
     }
 
     fn made_variant(&self, shader: &Self::Made, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant> {
-        self.form(self.inner.made_variant(shader, self.settings(settings), swizzles, self.samplers(samplers)))
+        let set = settings.set;
+        self.form(self.inner.made_variant(shader, self.settings(settings), self.swizzles(swizzles), self.samplers(samplers)), set)
     }
 
     fn variant_flatten(&self, taken: Self::Variant, points_in: u32) -> Option<Flat> {

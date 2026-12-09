@@ -4,7 +4,7 @@
 //! wc_glsl_name`), a variant's bindings, and whether squares are sized. Each value is the program's meaning in GLSL or
 //! the bridge's documentation of the field, worked by hand.
 
-use wcontainers_mesa_compiler::{Flat, FlatVar, GlslName, MesaCompiler, SlotRange, VariantSettings, constants};
+use wcontainers_mesa_compiler::{Flat, FlatVar, GlslName, MesaCompiler, VariantSettings, constants};
 
 use crate::right::{compiled, declared, made, settings, type_of};
 
@@ -570,7 +570,7 @@ pub fn binding_strides_right<M: MesaCompiler>(compiler: M) {
     let compiler = &compiler;
     let program = compiled(compiler, [None, None, Some(BLOCKS_COMPUTE_SOURCE), None, None, None]);
     let prepared = compiler.received_compute_prepare(program.compute.expect("a compute stage")).shader.expect("prepared");
-    let set_three = VariantSettings { set: 3, ranges: [0, 1, 2, 3].map(|_| SlotRange { first: 0, slots: 64 }), ..settings() };
+    let set_three = VariantSettings { set: 3, ..settings() };
     let variant = made(compiler, compiler.prepared_compute_variant(&prepared, set_three, &[], &[]));
     let mut found: Vec<(u32, u32, u32)> = variant.bindings.iter().map(|binding| (binding.kind, binding.set, binding.stride)).collect();
     found.sort_unstable();
@@ -674,9 +674,14 @@ pub fn flat_layout_right<M: MesaCompiler>(compiler: M) {
     let plane = constants::DIM_2D;
     assert_eq!(sampled, [(plane, 0, 0, 32), (plane, 0, 1, 32), (plane, 1, 0, 32), (plane, 1, 1, 32)], "the texture instructions' (dimension, arrayed, shadow, bits)");
     assert!(flat.instrs.iter().filter(|i| i.kind == constants::FLAT_ALU).all(|i| i.bits == 32 || i.bits == 1), "every operation's value of 32 bits (or a boolean's 1)");
-    for ty in flat.types.iter().filter(|ty| (ty.kind == constants::TYPE_VECTOR || ty.kind == constants::TYPE_SCALAR) && ty.scalar != constants::SCALAR_BOOL) {
-        assert_eq!((ty.bits, ty.columns), (32, 1), "a 32-bit vector or scalar's bits and columns: {ty:?}");
-    }
+    // (Each program's vector and scalar types but a boolean's: this one's and, below, the stage programs', which hold
+    // float ones.)
+    let thirty_two = |flat: &Flat| {
+        for ty in flat.types.iter().filter(|ty| (ty.kind == constants::TYPE_VECTOR || ty.kind == constants::TYPE_SCALAR) && ty.scalar != constants::SCALAR_BOOL) {
+            assert_eq!((ty.bits, ty.columns), (32, 1), "a 32-bit vector or scalar's bits and columns: {ty:?}");
+        }
+    };
+    thirty_two(&flat);
     // Each image by its binding: `read_only` at 0, `write_only` at 1, `both` at 2.
     let mut images: Vec<(u32, u32, u32)> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_IMAGE).map(|var| (var.binding, var.readable, var.writable)).collect();
     images.sort_unstable();
@@ -723,6 +728,9 @@ pub fn flat_layout_right<M: MesaCompiler>(compiler: M) {
     let stages: Vec<u32> = [&vertex, &fragment, &geometry, &control, &evaluation].iter().map(|flat| flat.stage).collect();
     assert_eq!(stages, [constants::FLAT_VERTEX, constants::FLAT_FRAGMENT, constants::FLAT_GEOMETRY, constants::FLAT_TESS_CONTROL, constants::FLAT_TESS_EVALUATION], "each program's stage");
     assert!([&vertex, &fragment, &geometry, &control, &evaluation].iter().all(|flat| numbered(flat)), "every value numbered below the program's values");
+    for flat in [&vertex, &fragment, &geometry, &control, &evaluation] {
+        thirty_two(flat);
+    }
     let mut streams: Vec<(u32, u32)> = geometry.vars.iter().filter(|var| var.mode == constants::VAR_OUTPUT && var.builtin == constants::BUILTIN_NONE).map(|var| (var.location, var.stream)).collect();
     streams.sort_unstable();
     assert_eq!(streams, [(0, 0), (1, 1)], "spirv/streams.spv's outputs' (location, stream): {}", declared(&geometry));

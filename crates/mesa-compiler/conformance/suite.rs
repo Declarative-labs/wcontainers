@@ -1534,6 +1534,26 @@ macro_rules! tests {
             $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(every_argument_tells_refuses_a_lie)), "suite.rs", || $crate::every_argument_tells($crate::lies::Lying::telling($value, $crate::lies::Lie::SetIgnored)));
         }
         #[test]
+        fn samplers_right_refuses_swizzles_dropped() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(samplers_right_refuses_swizzles_dropped)), "right.rs", || $crate::samplers_right($crate::lies::Lying::telling($value, $crate::lies::Lie::SwizzlesDropped)));
+        }
+        #[test]
+        fn binding_strides_right_refuses_bindings_at_the_draws_set() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(binding_strides_right_refuses_bindings_at_the_draws_set)), "read_out.rs", || $crate::binding_strides_right($crate::lies::Lying::telling($value, $crate::lies::Lie::BindingsAtDrawSet)));
+        }
+        #[test]
+        fn flat_layout_right_refuses_values_one_short() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_values_one_short)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::ValuesOneShort)));
+        }
+        #[test]
+        fn flat_layout_right_refuses_a_source_past_values() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_a_source_past_values)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::SourcePastValues)));
+        }
+        #[test]
+        fn flat_layout_right_refuses_narrowed_floats() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_narrowed_floats)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::FloatsNarrowed)));
+        }
+        #[test]
         fn fuzz_from_the_environment_refuses_a_lie() {
             $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(fuzz_from_the_environment_refuses_a_lie)), "suite.rs", || $crate::fuzz_from_the_environment($crate::lies::Lying::telling($value, $crate::lies::Lie::MadeKeyNone)));
         }

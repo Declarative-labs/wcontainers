@@ -642,7 +642,7 @@ pub(crate) mod build {
 mod tests {
     use super::build::{alu, constant, control, flat, instr, intrinsic, ty, var};
     use super::{Given, Outputs, Texture, componentwise, run};
-    use wcontainers_mesa_compiler::constants;
+    use wcontainers_mesa_compiler::{FlatField, constants};
 
     /// The operations by NIR's meaning (nir_opcodes.py), each on numbers worked by hand: every operation the reference
     /// takes.
@@ -961,6 +961,204 @@ mod tests {
         assert_eq!(run(&turning(Turn::Else, 8, 111_110), &Given::default()).err().unwrap_or_default(), "more steps than a run takes");
         assert!(run(&turning(Turn::Continue, 4, 124_999), &Given::default()).is_ok());
         assert_eq!(run(&turning(Turn::Continue, 5, 124_999), &Given::default()).err().unwrap_or_default(), "more steps than a run takes");
+    }
+
+    /// The vector operations: dot products of two, three and four components; all-equal and any-unequal of two, three
+    /// and four, by float (not a number unequal to itself, -0 equal to 0) or by bits; vectors made of their sources'
+    /// first components; an undefined value zero.
+    #[test]
+    fn vector_operations_and_undefined_values() {
+        let f = f32::to_bits;
+        let (nan, negative_zero) = (f(f32::NAN), f(-0.0));
+        let cases: [(&str, [u32; 4], [u32; 4], u32); 14] = [
+            ("fdot2", [f(1.0), f(2.0), f(3.0), f(4.0)], [f(5.0), f(6.0), f(7.0), f(8.0)], f(17.0)),
+            ("fdot3", [f(1.0), f(2.0), f(3.0), f(4.0)], [f(5.0), f(6.0), f(7.0), f(8.0)], f(38.0)),
+            ("fdot4", [f(1.0), f(2.0), f(3.0), f(4.0)], [f(5.0), f(6.0), f(7.0), f(8.0)], f(70.0)),
+            ("ball_fequal2", [1, 2, 3, 4], [1, 2, 9, 9], 1),
+            ("ball_fequal3", [f(1.0), f(2.0), f(3.0), 0], [f(1.0), f(2.0), f(4.0), 0], 0),
+            ("ball_fequal4", [0, 0, 0, negative_zero], [0, 0, 0, 0], 1),
+            ("ball_fequal2", [nan, 0, 0, 0], [nan, 0, 0, 0], 0),
+            ("ball_iequal2", [nan, 0, 0, 0], [nan, 0, 0, 0], 1),
+            ("ball_iequal4", [0, 0, 0, negative_zero], [0, 0, 0, 0], 0),
+            ("ball_iequal3", [1, 2, 3, 4], [1, 2, 3, 5], 1),
+            ("bany_fnequal2", [nan, 0, 0, 0], [nan, 0, 0, 0], 1),
+            ("bany_inequal2", [nan, 0, 7, 0], [nan, 0, 8, 0], 0),
+            ("bany_fnequal3", [f(1.0), f(2.0), f(3.0), 0], [f(1.0), f(2.0), f(4.0), 0], 1),
+            ("bany_inequal4", [1, 2, 3, 4], [1, 2, 3, 5], 1),
+        ];
+        for (op, a, b, expected) in cases {
+            let (types, vars) = one_output();
+            let program = flat(types, vars, vec![constant(1, a), constant(2, b), alu(op, 3, &[1, 2], 1), store(3)]);
+            let (outputs, _) = run(&program, &Given::default()).expect("the program runs");
+            assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)).map(|words| words[0]), Some(expected), "{op}");
+        }
+        let (types, vars) = one_output();
+        let mut whole = intrinsic("store_output", u32::MAX, &[4], [0, 0, 0b1111, 0], 4);
+        whole.component = 0;
+        let program = flat(
+            types,
+            vars,
+            vec![constant(1, [7, 70, 700, 7000]), constant(2, [8, 80, 800, 8000]), instr(constants::FLAT_UNDEF, 0, 3, &[], [5; 4], 4, ""), alu("vec3", 4, &[1, 2, 3], 4), whole],
+        );
+        let (outputs, _) = run(&program, &Given::default()).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[7, 8, 0, 0]));
+    }
+
+    /// Places in buffers: an element of an array of no stride (its element's size: a vec2's 8 bytes, an array of two
+    /// words' 8), a field of a struct in an element of an array of structs (its offset added to the element's), and a
+    /// buffer reached by its descriptor and a cast; a cast of words refused.
+    #[test]
+    fn places_in_buffers() {
+        let (scalar, vector, array, structure) = (constants::TYPE_SCALAR, constants::TYPE_VECTOR, constants::TYPE_ARRAY, constants::TYPE_STRUCT);
+        let types = vec![
+            ty(vector, constants::SCALAR_FLOAT, 4, 0, 0, 0),
+            ty(scalar, constants::SCALAR_UINT, 1, 0, 0, 0),
+            ty(vector, constants::SCALAR_UINT, 2, 0, 0, 0),
+            ty(array, 0, 0, 2, 4, 0),
+            ty(array, 0, 0, 1, 2, 0),
+            ty(array, 0, 0, 4, 3, 0),
+            ty(structure, 0, 0, 1, 2, 0),
+            ty(array, 0, 0, 6, 2, 16),
+            ty(array, 0, 0, 1, 64, 4),
+        ];
+        let vars = vec![
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0),
+            var(constants::VAR_UNIFORM_BUFFER, 3, constants::BUILTIN_NONE, 0, 0, 1),
+            var(constants::VAR_STORAGE_BUFFER, 5, constants::BUILTIN_NONE, 0, 0, 2),
+            var(constants::VAR_UNIFORM_BUFFER, 7, constants::BUILTIN_NONE, 0, 0, 3),
+        ];
+        let deref = |op: u32, def: u32, sources: &[u32], value: u32, type_: u32| {
+            let mut made = instr(constants::FLAT_DEREF, op, def, sources, [value, 0, 0, 0], 1, "");
+            made.type_ = type_;
+            made
+        };
+        let stored = |def: u32, component: u32| {
+            let mut made = intrinsic("store_output", u32::MAX, &[def], [0, 0, 1, 0], 1);
+            made.component = component;
+            made
+        };
+        let mut program = flat(
+            types,
+            vars,
+            vec![
+                constant(1, [1, 0, 0, 0]),
+                constant(2, [2, 0, 0, 0]),
+                // Element 2 of the vec2s (8 bytes each): word 4.
+                deref(constants::DEREF_VAR, 10, &[], 1, 3),
+                deref(constants::DEREF_ARRAY, 11, &[10, 2], 0, 2),
+                intrinsic("load_deref", 12, &[11], [0; 4], 1),
+                stored(12, 0),
+                // Element 1 of the pairs of words (8 bytes each), its element 1: word 3.
+                deref(constants::DEREF_VAR, 20, &[], 2, 5),
+                deref(constants::DEREF_ARRAY, 21, &[20, 1], 0, 4),
+                deref(constants::DEREF_ARRAY, 22, &[21, 1], 0, 1),
+                intrinsic("load_deref", 23, &[22], [0; 4], 1),
+                stored(23, 1),
+                // Element 1 of the structs (16 bytes each), its field 1 (at 8): word 6.
+                deref(constants::DEREF_VAR, 30, &[], 3, 7),
+                deref(constants::DEREF_ARRAY, 31, &[30, 1], 0, 6),
+                deref(constants::DEREF_STRUCT, 32, &[31], 1, 2),
+                intrinsic("load_deref", 33, &[32], [0; 4], 1),
+                stored(33, 2),
+                // The buffer at (0, 2) by its descriptor, cast to an array of words: element 2, word 2.
+                intrinsic("vulkan_resource_index", 40, &[], [0, 2, 0, 0], 1),
+                intrinsic("load_vulkan_descriptor", 41, &[40], [0; 4], 1),
+                deref(constants::DEREF_CAST, 42, &[41], 0, 8),
+                deref(constants::DEREF_ARRAY, 43, &[42, 2], 0, 1),
+                intrinsic("load_deref", 44, &[43], [0; 4], 1),
+                stored(44, 3),
+            ],
+        );
+        program.fields = vec![FlatField { type_: 1, offset: 0 }, FlatField { type_: 1, offset: 0 }, FlatField { type_: 1, offset: 8 }];
+        let mut given = Given::default();
+        given.buffers.insert((0, 1), (100..120).collect());
+        given.buffers.insert((0, 2), (200..220).collect());
+        given.buffers.insert((0, 3), (300..320).collect());
+        let (outputs, _) = run(&program, &given).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[104, 203, 306, 202]));
+        let (types, vars) = one_output();
+        let cast = flat(types, vars, vec![constant(1, [0; 4]), deref(constants::DEREF_CAST, 2, &[1], 0, 0)]);
+        assert_eq!(run(&cast, &Given::default()).err().unwrap_or_default(), "a cast of words");
+    }
+
+    /// Stage values stored and loaded part by part: a store from a component (1) writes the components its mask names
+    /// up to the last, and marks them written; a load from a component takes as many as it has, zero past them; a
+    /// built-in input not given is refused (only a generic one is taken by its count).
+    #[test]
+    fn stage_values_by_component() {
+        let types = vec![ty(constants::TYPE_VECTOR, constants::SCALAR_FLOAT, 4, 0, 0, 0)];
+        let vars = vec![
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0),
+            var(constants::VAR_INPUT, 0, constants::BUILTIN_NONE, 0, 0, 0),
+            var(constants::VAR_INPUT, 0, constants::BUILTIN_POSITION, 0, 0, 0),
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 4, 0, 0),
+        ];
+        let mut from_one = intrinsic("store_output", u32::MAX, &[1], [0, 0, 0b1111, 0], 4);
+        from_one.component = 1;
+        let mut loaded_from_one = intrinsic("load_input", 2, &[], [1, 0, 0, 0], 4);
+        loaded_from_one.component = 1;
+        let program = flat(
+            types.clone(),
+            vars.clone(),
+            vec![constant(1, [10, 20, 30, 40]), from_one, loaded_from_one, intrinsic("load_input", 3, &[], [1, 0, 0, 0], 2), intrinsic("store_output", u32::MAX, &[2], [3, 0, 0b1111, 0], 4), intrinsic("store_output", u32::MAX, &[3], [3, 0, 0b1111, 0], 4)],
+        );
+        let mut given = Given::default();
+        given.inputs.insert((constants::BUILTIN_NONE, 0), vec![[1, 2, 3, 4]]);
+        let (outputs, _) = run(&program, &given).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[0, 10, 20, 30]));
+        assert_eq!(outputs.written.get(&(constants::BUILTIN_NONE, 3)), Some(&0b1110));
+        // (The second load, of two components from 0, stored after the first, of three from 1.)
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 4)), Some(&[1, 2, 0, 0]));
+        let position = flat(types, vars, vec![intrinsic("load_input", 1, &[], [2, 0, 0, 0], 4)]);
+        let mut generic = Given::default();
+        generic.generic.insert(4, vec![[1, 2, 3, 4]]);
+        assert_eq!(run(&position, &generic).err().unwrap_or_default(), format!("input ({}, 0) is not given", constants::BUILTIN_POSITION));
+    }
+
+    /// Registers and the program's own variables keep the components a store's mask names (0b0101: the first and third),
+    /// the rest as they were (zero).
+    #[test]
+    fn masked_stores_keep_the_rest() {
+        let types = vec![ty(constants::TYPE_VECTOR, constants::SCALAR_UINT, 4, 0, 0, 0)];
+        let vars = vec![var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0), var(constants::VAR_FUNCTION, 0, constants::BUILTIN_NONE, 0, 0, 0), var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 4, 0, 0)];
+        let own = instr(constants::FLAT_DEREF, constants::DEREF_VAR, 20, &[], [1, 0, 0, 0], 1, "");
+        let program = flat(
+            types,
+            vars,
+            vec![
+                constant(1, [5, 6, 7, 8]),
+                intrinsic("decl_reg", 10, &[], [0; 4], 4),
+                intrinsic("store_reg", u32::MAX, &[1, 10], [0, 0, 0b0101, 0], 4),
+                intrinsic("load_reg", 2, &[10], [0; 4], 4),
+                intrinsic("store_output", u32::MAX, &[2], [0, 0, 0b1111, 0], 4),
+                own,
+                intrinsic("store_deref", u32::MAX, &[20, 1], [0, 0, 0b0101, 0], 4),
+                intrinsic("load_deref", 3, &[20], [0; 4], 4),
+                intrinsic("store_output", u32::MAX, &[3], [2, 0, 0b1111, 0], 4),
+            ],
+        );
+        let (outputs, _) = run(&program, &Given::default()).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[5, 0, 7, 0]));
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 4)), Some(&[5, 0, 7, 0]));
+    }
+
+    /// A texel load outside its level, on either axis, is refused (NIR leaves it undefined); inside, the texel.
+    #[test]
+    fn texel_loads_inside_their_level() {
+        let types = vec![ty(constants::TYPE_VECTOR, constants::SCALAR_UINT, 4, 0, 0, 0), ty(constants::TYPE_TEXTURE, 0, 0, 0, 0, 0)];
+        let vars = vec![var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0), var(constants::VAR_HANDLE, 1, constants::BUILTIN_NONE, 0, 0, 2)];
+        let loaded = |coord: [u32; 4]| {
+            let mut load = instr(constants::FLAT_TEX, constants::TEX_LOAD, 31, &[], [0; 4], 4, "");
+            load.tex[usize::try_from(constants::TEX_SRC_TEXTURE).unwrap_or(0)] = 30;
+            load.tex[usize::try_from(constants::TEX_SRC_COORD).unwrap_or(0)] = 1;
+            let program = flat(types.clone(), vars.clone(), vec![constant(1, coord), instr(constants::FLAT_DEREF, constants::DEREF_VAR, 30, &[], [1, 0, 0, 0], 1, ""), load]);
+            let mut given = Given::default();
+            given.textures.insert((0, 2), Texture { sizes: vec![[4, 2, 1]], integer: true, colour: [0; 4] });
+            run(&program, &given).map(|_| ())
+        };
+        assert_eq!(loaded([3, 1, 0, 0]), Ok(()));
+        assert_eq!(loaded([4, 1, 0, 0]), Err("a texel load outside level 0: [4, 1, 0, 0] of [4, 2, 1]".to_string()));
+        assert_eq!(loaded([3, 2, 0, 0]), Err("a texel load outside level 0: [3, 2, 0, 0] of [4, 2, 1]".to_string()));
     }
 
     /// A return ends the run: what is stored before it is kept, nothing after it runs.

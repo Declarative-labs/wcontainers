@@ -203,7 +203,17 @@ fn transformed(transform: &PositionTransform) -> [f32; 4] {
 
 /// Every one of the 16 transforms.
 fn transforms() -> Vec<PositionTransform> {
-    (0..16_u32).map(|bits| PositionTransform { flip_y: bits & 1 != 0, half_z: bits & 2 != 0, reverse_z: bits & 4 != 0, fixed_point_size: bits & 8 != 0 }).collect()
+    let mut every = Vec::new();
+    for flip_y in [false, true] {
+        for half_z in [false, true] {
+            for reverse_z in [false, true] {
+                for fixed_point_size in [false, true] {
+                    every.push(PositionTransform { flip_y, half_z, reverse_z, fixed_point_size });
+                }
+            }
+        }
+    }
+    every
 }
 
 /// A stage's outputs after one transform: the position as `transformed` says, the point size written as the
@@ -463,10 +473,11 @@ fn corners(position: [f32; 4], size: f32, largest: f32, block: [f32; 4]) -> Vec<
     let size = size.clamp(1.0, largest);
     let step_x = size * block[1] * position[3];
     let step_y = size * block[2] * position[3];
-    [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
-        .into_iter()
-        .map(|(sx, sy): (f32, f32)| ([position[0] + step_x * sx, position[1] + step_y * sy, position[2], position[3]], [0.5 + 0.5 * sx, block[3] * (0.5 * sy) + 0.5]))
-        .collect()
+    // Each corner's x, y and point coordinate for its sign -1 (first) and 1 (second) on each axis.
+    let x = [position[0] - step_x, position[0] + step_x];
+    let y = [position[1] - step_y, position[1] + step_y];
+    let (s, t) = ([0.0, 1.0], [0.5 - 0.5 * block[3], 0.5 + 0.5 * block[3]]);
+    [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().map(|(sx, sy)| ([x[sx], y[sy], position[2], position[3]], [s[sx], t[sy]])).collect()
 }
 
 /// The squares' block the suite gives: a size, the steps in x and y, and t's direction.
@@ -655,7 +666,7 @@ void main() {
 }
 ";
 
-/// A control program reading control point `READ_POINT` of its input patch at a constant index.
+/// A control program reading control point 2 of its input patch at a constant index.
 const POINT_READING_CONTROL_SOURCE: &str = "#version 450
 layout(vertices = 3) out;
 layout(location = 0) out vec4 handed[];
@@ -670,8 +681,6 @@ void main() {
     gl_TessLevelInner[1] = 2.0;
 }
 ";
-/// The control point `POINT_READING_CONTROL_SOURCE` reads.
-const READ_POINT: u32 = 2;
 
 /// The flat form's facts of a compute and a fragment program, and the read of a missing control point: a compute
 /// program's workgroup sizes, each from its own dimension (bridge/flat.c's `workgroup_size`); a fragment program's
@@ -703,11 +712,11 @@ pub fn program_facts_right<M: MesaCompiler>(compiler: M) {
         let inputs = |instr: &&wcontainers_mesa_compiler::FlatInstr| {
             usize::try_from(instr.value[0]).ok().and_then(|at| flat.vars.get(at)).is_some_and(|var| var.mode == constants::VAR_INPUT)
         };
-        flat.instrs.iter().filter(|instr| instr.kind == constants::FLAT_INTRINSIC && instr.arrayed == 1).filter(inputs).count()
+        flat.instrs.iter().filter(|instr| instr.arrayed == 1).filter(inputs).count()
     };
-    // The program's one read of a control point: kept over 3 and 4 points, a zero over 2.
-    let reads = [READ_POINT + 1, READ_POINT + 2, READ_POINT].map(stage_reads);
-    assert_eq!(reads, [1, 1, 0], "the control program's reads of control point {READ_POINT} over 3, 4 and 2 points");
+    // The program's one read of control point 2: kept over 3 and 4 points, a zero over 2.
+    let reads = [3, 4, 2].map(stage_reads);
+    assert_eq!(reads, [1, 1, 0], "the control program's reads of control point 2 over 3, 4 and 2 points");
 }
 
 /// A compute program declaring a workgroup array of each scalar kind (signed, unsigned, float, flag; 16 four-byte values
@@ -1262,6 +1271,46 @@ mod helpers_tests {
         assert_eq!(block.kind, constants::TYPE_STRUCT);
         assert_eq!(field_scalars(&program, &block), [constants::SCALAR_UINT, constants::SCALAR_FLOAT]);
         assert_eq!(field_scalars(&program, &program.types[0]), Vec::<u32>::new());
+    }
+
+    /// A program's stage values and stage loads, for a failing test's message: each input and output (not another
+    /// mode) with its mode, built-in, location and type's kind and components; each load of an input with its variable
+    /// and components.
+    #[test]
+    fn stage_values_told() {
+        let types = vec![ty(constants::TYPE_VECTOR, constants::SCALAR_FLOAT, 4, 0, 0, 0)];
+        let vars = vec![var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0), var(constants::VAR_UNIFORM_BUFFER, 0, constants::BUILTIN_NONE, 0, 0, 0), var(constants::VAR_INPUT, 0, constants::BUILTIN_POSITION, 0, 0, 0)];
+        let mut load = crate::reference::build::intrinsic("load_per_vertex_input", 1, &[], [2, 0, 0, 0], 2);
+        load.component = 1;
+        let instrs = vec![load, crate::reference::build::intrinsic("load_input_vertex", 2, &[], [2, 0, 0, 0], 4), crate::reference::build::intrinsic("store_output", u32::MAX, &[1], [0, 0, 1, 0], 1)];
+        let told = super::stage_values(&flat(types, vars, instrs));
+        assert_eq!(told, r#"vars ["0: mode 1 builtin 0 location 3 type Some((1, 4))", "2: mode 0 builtin 1 location 0 type Some((1, 4))"]; loads ["load_per_vertex_input var 2 component 1 components 2"]"#);
+    }
+
+    /// Every variable of a program, for a failing test's message: its mode, binding, format and type's kind, length,
+    /// scalar, fields' scalars, dimension, sampled scalar, multisampling, layers and comparison.
+    #[test]
+    fn variables_declared() {
+        let types = vec![ty(constants::TYPE_SCALAR, constants::SCALAR_UINT, 1, 0, 0, 0), ty(constants::TYPE_STRUCT, 0, 0, 0, 1, 0)];
+        let mut program = flat(types, vec![var(constants::VAR_STORAGE_BUFFER, 1, constants::BUILTIN_NONE, 0, 0, 5)], Vec::new());
+        program.fields = vec![FlatField { type_: 0, offset: 0 }];
+        let expected = format!("[\n    \"mode {} binding 5 format 0 kind {} length 1 scalar 0 fields [{}] dim 0 sampled 0 multisampled 0 arrayed 0 shadow 0\",\n]", constants::VAR_STORAGE_BUFFER, constants::TYPE_STRUCT, constants::SCALAR_UINT);
+        assert_eq!(super::declared(&program), expected);
+    }
+
+    /// The squares' block turns them: its y step and t's direction negative, so that a sign dropped is told.
+    #[test]
+    fn the_squares_block_turns_them() {
+        const { assert!(super::BLOCK[2] < 0.0 && super::BLOCK[3] < 0.0 && super::BLOCK[1] > 0.0) };
+    }
+
+    /// The nearest samplers' place outside the texture is outside on both axes, past one and below zero, so that each
+    /// wrap is told on each axis.
+    #[test]
+    fn the_outside_place_is_outside_on_both_axes() {
+        let outside: Vec<[f32; 2]> = super::sampler_cases().iter().filter(|(sampler, _, _)| sampler.wrap[0] != sampler.wrap[1] || sampler.wrap[0] == u8::try_from(constants::WRAP_MIRRORED_REPEAT).unwrap_or(0)).map(|(_, at, _)| *at).collect();
+        assert!(outside.contains(&[1.3, -0.4]), "{outside:?}");
+        assert!(outside.iter().any(|at| at[0] > 1.0) && outside.iter().any(|at| at[1] < 0.0), "{outside:?}");
     }
 
     /// The images' program: each image declared at its binding with its format and prefix, read and written; one of no
