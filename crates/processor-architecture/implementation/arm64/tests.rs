@@ -1638,7 +1638,8 @@ fn an_exclusive_load_marks_its_granule_and_a_store_exclusive_there_stores() {
 
 #[test]
 fn a_random_number_read_leaves_its_register_and_nzcv_undecided() {
-    let rndr = system_register::SystemRegisterEncoding::new(3, 3, 2, 4, 0).to_field();
+    // RNDR, (3, 3, 2, 4, 0): o0<14> 1 (op0 3), op1<13:11> 3, CRn<10:7> 2, CRm<6:3> 4, op2<2:0> 0.
+    let rndr = (1 << 14) | (3 << 11) | (2 << 7) | (4 << 3);
     let word = encode(
         Instruction::Mrs,
         &[(RT, 5), (system_register::SYSTEM_REGISTER, rndr)],

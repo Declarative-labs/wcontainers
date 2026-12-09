@@ -18,56 +18,6 @@ pub const SYSTEM_REGISTER: Field = Field { lowest_bit: 5, width: 15 };
 
 } // verus!
 
-const OP0_BASE: u32 = 2;
-const OP1_SHIFT: u32 = 11;
-const CRN_SHIFT: u32 = 7;
-const CRM_SHIFT: u32 = 3;
-const OP0_SHIFT: u32 = 14;
-const OP1_BITS: u32 = 3;
-const CR_BITS: u32 = 4;
-const OP2_BITS: u32 = 3;
-
-/// The fields of a system register's encoding, as the manual names it `S<op0>_<op1>_C<n>_C<m>_<op2>`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct SystemRegisterEncoding {
-    pub op0: u32,
-    pub op1: u32,
-    pub crn: u32,
-    pub crm: u32,
-    pub op2: u32,
-}
-
-impl SystemRegisterEncoding {
-    pub const fn new(op0: u32, op1: u32, crn: u32, crm: u32, op2: u32) -> Self {
-        Self {
-            op0,
-            op1,
-            crn,
-            crm,
-            op2,
-        }
-    }
-
-    /// The value of the encoding's 15-bit field.
-    pub const fn to_field(self) -> u32 {
-        ((self.op0 - OP0_BASE) << OP0_SHIFT)
-            | (self.op1 << OP1_SHIFT)
-            | (self.crn << CRN_SHIFT)
-            | (self.crm << CRM_SHIFT)
-            | self.op2
-    }
-
-    pub const fn from_field(field: u32) -> Self {
-        Self {
-            op0: OP0_BASE + (field >> OP0_SHIFT),
-            op1: (field >> OP1_SHIFT) & ((1 << OP1_BITS) - 1),
-            crn: (field >> CRN_SHIFT) & ((1 << CR_BITS) - 1),
-            crm: (field >> CRM_SHIFT) & ((1 << CR_BITS) - 1),
-            op2: field & ((1 << OP2_BITS) - 1),
-        }
-    }
-}
-
 verus! {
 
 /// The part of the state a system register is, where the processor state holds it.
@@ -875,7 +825,11 @@ pub(crate) fn write_process_state_control<LevelSpecific>(
     if crate::planted::is(4703) && register == HeldRegister::DataIndependentTiming {
         return;
     }
-    processor.process_state_controls = (processor.process_state_controls & !bit) | (value & bit);
+    processor.process_state_controls = if value & bit != 0 {
+        processor.process_state_controls | bit
+    } else {
+        processor.process_state_controls & !bit
+    };
 }
 
 /// The register a completed MRS or MSR leaves undecided, and whether it leaves NZCV undecided: a read of a random number

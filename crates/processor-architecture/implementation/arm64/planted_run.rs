@@ -784,6 +784,7 @@ fn each_planted_system_register_bug_does_what_it_says() {
             result,
             processor.software_thread_id,
             processor.floating_point_status,
+            processor.process_state_controls,
         )
     };
     let trapped = |op1, crm| {
@@ -847,28 +848,50 @@ fn each_planted_system_register_bug_does_what_it_says() {
         assert_eq!(unplanted, right, "{number} unplanted");
         assert_eq!(value, planted_value, "{number}");
     }
-    // A write: (result, TPIDR_EL0, FPSR) with no bug and with the bug.
+    // A write: (result, TPIDR_EL0, FPSR, PSTATE controls) with no bug and with the bug; the controls start as SSBS<12>
+    // and DIT<24>, and X5's bit 12 is set and bit 24 clear.
+    let controls = (1 << 12) | (1 << 24);
     let writes = [
         // RNDR: undefined; the bug's changing nothing.
         (
             510,
             msr(3, 3, 2, 4, 0),
-            (Err(Exception::UndefinedInstruction), 0, 0),
-            (Ok(()), 0, 0),
+            (Err(Exception::UndefinedInstruction), 0, 0, controls),
+            (Ok(()), 0, 0, controls),
         ),
         // TPIDR_EL0: the whole value; the bug's low word.
         (
             431,
             msr(3, 3, 13, 0, 2),
-            (Ok(()), 0xFEDC_BA98_7654_3210, 0),
-            (Ok(()), 0x7654_3210, 0),
+            (Ok(()), 0xFEDC_BA98_7654_3210, 0, controls),
+            (Ok(()), 0x7654_3210, 0, controls),
         ),
         // FPSR: the bits the Neoverse V2 holds, 0xF800_009F; the bug's every bit.
         (
             430,
             msr(3, 3, 4, 4, 1),
-            (Ok(()), 0, 0x7000_0010),
-            (Ok(()), 0, 0xFEDC_BA98_7654_3210),
+            (Ok(()), 0, 0x7000_0010, controls),
+            (Ok(()), 0, 0xFEDC_BA98_7654_3210, controls),
+        ),
+        // DIT from X5: cleared; the bug's changing nothing.
+        (
+            4703,
+            msr(3, 3, 4, 2, 5),
+            (Ok(()), 0, 0, 1 << 12),
+            (Ok(()), 0, 0, controls),
+        ),
+        // SSBS from X5, which keeps it set, and from XZR, which clears it: the bug changes neither.
+        (
+            4703,
+            msr(3, 3, 4, 2, 6),
+            (Ok(()), 0, 0, controls),
+            (Ok(()), 0, 0, controls),
+        ),
+        (
+            4703,
+            msr(3, 3, 4, 2, 6) | 31,
+            (Ok(()), 0, 0, 1 << 24),
+            (Ok(()), 0, 0, 1 << 24),
         ),
     ];
     for (number, word, right, planted_value) in writes {
