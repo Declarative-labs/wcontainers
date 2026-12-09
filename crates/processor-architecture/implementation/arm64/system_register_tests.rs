@@ -662,3 +662,33 @@ fn msr_immediate_sets_each_control_to_crm_bit_zero() {
         }
     }
 }
+
+/// MSR (register) of NZCV from X5 holding each one bit of the 64 alone, from all four flags set: N takes bit 31, Z bit
+/// 30, C bit 29 and V bit 28, and no other bit sets a flag:
+/// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/NZCV--Condition-Flags
+#[test]
+fn msr_of_nzcv_takes_bits_31_to_28_and_no_other() {
+    let mut start = ZERO_PROCESSOR;
+    start.condition_flags = Nzcv {
+        negative: true,
+        zero: true,
+        carry: true,
+        overflow: true,
+    };
+    // MSR NZCV, X5: op0 3, op1 3, CRn 4, CRm 2, op2 0.
+    let word = mrs((3, 3, 4, 2, 0), 5) & !(1 << 21);
+    for bit in 0..u64::BITS {
+        let mut processor = start.clone();
+        processor.general_purpose_registers[5] = 1 << bit;
+        let (stepped, after) = step_msr(&chip(0), &processor, word);
+        let mut expected = processor.clone();
+        expected.condition_flags = Nzcv {
+            negative: bit == 31,
+            zero: bit == 30,
+            carry: bit == 29,
+            overflow: bit == 28,
+        };
+        expected.program_counter = 4;
+        assert_eq!((stepped, after), (true, expected), "bit {bit}");
+    }
+}
