@@ -1542,8 +1542,8 @@ macro_rules! tests {
             $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(binding_strides_right_refuses_bindings_at_the_draws_set)), "read_out.rs", || $crate::binding_strides_right($crate::lies::Lying::telling($value, $crate::lies::Lie::BindingsAtDrawSet)));
         }
         #[test]
-        fn flat_layout_right_refuses_values_one_short() {
-            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_values_one_short)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::ValuesOneShort)));
+        fn flat_layout_right_refuses_a_value_past_values() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_a_value_past_values)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::DefPastValues)));
         }
         #[test]
         fn flat_layout_right_refuses_a_source_past_values() {

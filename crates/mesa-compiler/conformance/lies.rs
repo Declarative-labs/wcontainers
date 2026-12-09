@@ -52,8 +52,9 @@ pub enum Lie {
     SwizzlesDropped,
     /// `binding_strides_right`: every binding of a draw's variant at the draw's set, not the program's.
     BindingsAtDrawSet,
-    /// `flat_layout_right`: a flat form's count of values its largest value, not past it.
-    ValuesOneShort,
+    /// `flat_layout_right`: a flat form's first instruction making a value making the count of values (one past every
+    /// value), every value it read and every reading of it as they were.
+    DefPastValues,
     /// `flat_layout_right`: a flat form's first instruction reading a value reading the count of values (one past every
     /// value).
     SourcePastValues,
@@ -132,8 +133,10 @@ impl<M: MesaCompiler> Lying<M> {
         if self.is(Lie::WorkgroupTurned) {
             flat.workgroup_size.swap(0, 1);
         }
-        if self.is(Lie::ValuesOneShort) {
-            flat.values = flat.instrs.iter().map(|instr| instr.def).filter(|def| *def != u32::MAX).max().unwrap_or(flat.values);
+        if self.is(Lie::DefPastValues)
+            && let Some(instr) = flat.instrs.iter_mut().find(|instr| instr.def != u32::MAX)
+        {
+            instr.def = flat.values;
         }
         if self.is(Lie::SourcePastValues)
             && let Some(instr) = flat.instrs.iter_mut().find(|instr| instr.sources > 0)
