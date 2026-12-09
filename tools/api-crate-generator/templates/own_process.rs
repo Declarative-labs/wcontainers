@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 /// How often a running process is looked at.
 const POLL: Duration = Duration::from_millis(10);
 
-/// The variable every process `held_alone` starts is given: such a process starts no other, so that no process starts
-/// processes without end.
+/// The variable every process `held_alone` starts is given, naming its test: such a process starts no other, so that
+/// no process starts processes without end.
 const STARTED: &str = "WCONTAINERS_OWN_PROCESS";
 
 /// Runs the test `test` of this test binary alone in a process of its own, with each variable of `variables` set to
@@ -67,84 +67,140 @@ pub fn held_alone(test: &str, variables: &[(&str, &str)], mark: &str, limit: Dur
     }
 }
 
-/// The variable naming what `a_child` does in the process the tests below make.
-const WAY: &str = "WCONTAINERS_OWN_PROCESS_WAY";
+/// `held_alone`, whose failure fails the test that asks: what the process printed.
+///
+/// # Panics
+///
+/// With what went wrong, where the process did not hold.
+pub fn held(test: &str, variables: &[(&str, &str)], mark: &str, limit: Duration) -> String {
+    held_alone(test, variables, mark, limit).unwrap_or_else(|problem| panic!("{problem}"))
+}
 
-/// What `a_child` prints once its run held.
-const MARK: &str = "OWN PROCESS HELD";
+/// Whether this process is the one `held_alone` started for the test `test`.
+pub fn started_for(test: &str) -> bool {
+    std::env::var_os(STARTED).is_some_and(|started| started == test)
+}
 
-/// The name the test harness gives `a_child`.
-const CHILD: &str = "own_process::a_child";
+#[cfg(test)]
+mod tests {
+    use super::{Command, Duration, Instant, held, held_alone, started_for};
 
-/// A limit none of the runs below comes near but the hang.
-const LONG: Duration = Duration::from_secs(60);
+    /// The variable naming what `a_child` does in the process the tests below make.
+    const WAY: &str = "WCONTAINERS_OWN_PROCESS_WAY";
 
-/// The hang's limit.
-const SHORT: Duration = Duration::from_secs(2);
+    /// What `a_child` prints once its run held.
+    const MARK: &str = "OWN PROCESS HELD";
 
-/// How long the process the hang's process starts sleeps (the hang's process waits for it): longer than any end of the
-/// hang's test where both are ended at its limit.
-const ASLEEP: Duration = Duration::from_secs(40);
-
-/// What WAY names, in the process the tests below make; where it names nothing, nothing.
-#[test]
-fn a_child() {
-    let Ok(way) = std::env::var(WAY) else { return };
-    match way.as_str() {
-        "holds" => println!("{MARK}"),
-        "fails after its mark" => {
-            println!("{MARK}");
-            panic!("failed after printing its mark");
-        }
-        "starts another" => match held_alone(CHILD, &[(WAY, "holds")], MARK, LONG) {
-            Err(problem) if problem.contains("starts no other") => println!("{MARK}"),
-            other => panic!("a test's own process started another: {other:?}"),
-        },
-        "hangs" => {
-            let mut started = Command::new("sleep").arg(ASLEEP.as_secs().to_string()).spawn().expect("a process of the group starts");
-            println!("STARTED {}", started.id());
-            let _ = started.wait();
-        }
-        other => panic!("no way {other}"),
+    /// The name the test harness gives the test `name` of this module: the module's path without the crate's name.
+    fn named(name: &str) -> String {
+        let path = module_path!();
+        format!("{}::{name}", path.split_once("::").map_or(path, |(_, inner)| inner))
     }
-}
 
-/// A run that ends successfully and prints its mark holds.
-#[test]
-fn a_run_that_prints_its_mark_holds() {
-    let held = held_alone(CHILD, &[(WAY, "holds")], MARK, LONG);
-    assert!(held.is_ok(), "{held:?}");
-}
+    /// A limit none of the runs below comes near but the hang.
+    const LONG: Duration = Duration::from_secs(60);
 
-/// A name no test has (as a typo would give): its process runs no test and ends successfully, printing no mark; that
-/// does not hold.
-#[test]
-fn a_name_no_test_has_does_not_hold() {
-    let held = held_alone("own_process::no_test_has_this_name", &[(WAY, "holds")], MARK, LONG);
-    assert!(held.as_ref().is_err_and(|problem| problem.contains("did not print")), "{held:?}");
-}
+    /// The hang's limit.
+    const SHORT: Duration = Duration::from_secs(2);
 
-/// A test's own process starts no other: there, `held_alone` starts nothing and says so.
-#[test]
-fn a_process_of_its_own_starts_no_other() {
-    let held = held_alone(CHILD, &[(WAY, "starts another")], MARK, LONG);
-    assert!(held.is_ok(), "{held:?}");
-}
+    /// How long after its limit a hang's test may end: the group ended, the process waited for and its output read.
+    const ENDING: Duration = Duration::from_secs(1);
 
-/// A run that prints its mark and then fails does not hold.
-#[test]
-fn a_failure_after_the_mark_does_not_hold() {
-    let held = held_alone(CHILD, &[(WAY, "fails after its mark")], MARK, LONG);
-    assert!(held.as_ref().is_err_and(|problem| problem.contains("its process failed")), "{held:?}");
-}
+    /// How long the process the hang's process starts sleeps (the hang's process waits for it): longer than any end of the
+    /// hang's test where both are ended at its limit.
+    const ASLEEP: Duration = Duration::from_secs(40);
 
-/// A run still going at its limit is ended with the process it started: the test ends well before either would have
-/// ended by itself (the process it started holds the output open while it lives).
-#[test]
-fn a_hang_is_ended_with_every_process_it_started() {
-    let start = Instant::now();
-    let held = held_alone(CHILD, &[(WAY, "hangs")], MARK, SHORT);
-    let took = start.elapsed();
-    assert!(held.as_ref().is_err_and(|problem| problem.contains("no end within")), "{held:?}");
-    assert!(took < ASLEEP / 2, "the hang ended after {took:?}, not near its limit {SHORT:?}");
+    /// What WAY names, in the process the tests below make; where it names nothing, nothing.
+    #[test]
+    fn a_child() {
+        let Ok(way) = std::env::var(WAY) else { return };
+        match way.as_str() {
+            "holds" => println!("{MARK}"),
+            "fails after its mark" => {
+                println!("{MARK}");
+                panic!("failed after printing its mark");
+            }
+            // (Ended at once, so that what it printed holds no summary of a test run.)
+            "fails" => std::process::exit(3),
+            // Asked for its own test and for another (a name no test has, so that a runner that started it would end at
+            // once): neither is started.
+            "starts another" => {
+                for asked in [named("a_child"), named("no_test_has_this_name")] {
+                    match held_alone(&asked, &[(WAY, "holds")], MARK, LONG) {
+                        Err(problem) if problem.contains("starts no other") => {}
+                        other => panic!("a test's own process started {asked}: {other:?}"),
+                    }
+                }
+                println!("{MARK}");
+            }
+            "is started for" => {
+                assert!(started_for(&named("a_child")) && !started_for(&named("a_run_that_prints_its_mark_holds")), "started for a_child alone");
+                println!("{MARK}");
+            }
+            "hangs" => {
+                let mut started = Command::new("sleep").arg(ASLEEP.as_secs().to_string()).spawn().expect("a process of the group starts");
+                println!("STARTED {}", started.id());
+                let _ = started.wait();
+            }
+            other => panic!("no way {other}"),
+        }
+    }
+
+    /// A run that ends successfully and prints its mark holds, with what it printed.
+    #[test]
+    fn a_run_that_prints_its_mark_holds() {
+        let held = held_alone(&named("a_child"), &[(WAY, "holds")], MARK, LONG);
+        assert!(held.as_ref().is_ok_and(|text| text.contains(MARK)), "{held:?}");
+    }
+
+    /// A name no test has (as a typo would give): its process runs no test and ends successfully, printing no mark; that
+    /// does not hold.
+    #[test]
+    fn a_name_no_test_has_does_not_hold() {
+        let held = held_alone(&named("no_test_has_this_name"), &[(WAY, "holds")], MARK, LONG);
+        assert!(held.as_ref().is_err_and(|problem| problem.contains("did not print")), "{held:?}");
+    }
+
+    /// A test's own process starts no other: there, `held_alone` starts nothing, for its own test or another, and says so.
+    #[test]
+    fn a_process_of_its_own_starts_no_other() {
+        let held = held_alone(&named("a_child"), &[(WAY, "starts another")], MARK, LONG);
+        assert!(held.is_ok(), "{held:?}");
+    }
+
+    /// The process `held_alone` starts is started for its test, and for no other; this one, for none.
+    #[test]
+    fn a_process_is_started_for_its_test_alone() {
+        assert!(!started_for(&named("a_child")), "the test binary's own process is started for no test");
+        let held = held_alone(&named("a_child"), &[(WAY, "is started for")], MARK, LONG);
+        assert!(held.is_ok(), "{held:?}");
+    }
+
+    /// A run that prints its mark and then fails does not hold.
+    #[test]
+    fn a_failure_after_the_mark_does_not_hold() {
+        let held = held_alone(&named("a_child"), &[(WAY, "fails after its mark")], MARK, LONG);
+        assert!(held.as_ref().is_err_and(|problem| problem.contains("its process failed")), "{held:?}");
+    }
+
+    /// A run still going at its limit is ended with the process it started: the test ends at its limit, within ENDING of
+    /// it, well before either process would have ended by itself (the process it started holds the output open while it
+    /// lives).
+    #[test]
+    fn a_hang_is_ended_at_its_limit_with_every_process_it_started() {
+        let start = Instant::now();
+        let held = held_alone(&named("a_child"), &[(WAY, "hangs")], MARK, SHORT);
+        let took = start.elapsed();
+        assert!(held.as_ref().is_err_and(|problem| problem.contains("no end within")), "{held:?}");
+        assert!(took >= SHORT && took < SHORT + ENDING, "the hang ended after {took:?}, not at its limit {SHORT:?}");
+    }
+
+    /// `held` gives what a process that held printed, and fails the test that asks where the process failed.
+    #[test]
+    fn held_fails_where_the_process_failed() {
+        assert!(held(&named("a_child"), &[(WAY, "holds")], MARK, LONG).contains(MARK), "what the process printed");
+        let failed = std::panic::catch_unwind(|| held(&named("a_child"), &[(WAY, "fails")], MARK, LONG));
+        let message = failed.err().and_then(|payload| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+        assert!(message.contains("its process failed (exit status: 3)"), "{message:?}");
+    }
 }

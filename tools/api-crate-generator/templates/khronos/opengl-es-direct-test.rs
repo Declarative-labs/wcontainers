@@ -54,8 +54,8 @@ mod owned {
         assert_eq!(library.refusals(), before + 2, "both refused by the glue itself: their handles had ended");
     }
 
-    /// The variable set for the process `refused_make_current_reaches_no_context` runs itself in.
-    const ALONE_VARIABLE: &str = "WCONTAINERS_ES_TEST_ALONE";
+    /// The name the test harness gives `refused_make_current_reaches_no_context`.
+    const ALONE_TEST: &str = "owned::refused_make_current_reaches_no_context";
     /// How long that process is given.
     const ALONE_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
     /// What that process prints once the test held there.
@@ -73,10 +73,8 @@ mod owned {
     fn refused_make_current_reaches_no_context() {
         // Alone in a process of its own (this test run again), so that no other test's thread shares the EGL library's
         // state with its two threads, and ended by name when it does not finish in ALONE_LIMIT.
-        if std::env::var_os(ALONE_VARIABLE).is_none() {
-            if let Err(problem) = crate::own_process::held_alone("owned::refused_make_current_reaches_no_context", &[(ALONE_VARIABLE, "1")], ALONE_MARK, ALONE_LIMIT) {
-                panic!("{problem}");
-            }
+        if !crate::own_process::started_for(ALONE_TEST) {
+            crate::own_process::held(ALONE_TEST, &[], ALONE_MARK, ALONE_LIMIT);
             return;
         }
         let library = Library::load(super::folder().as_deref()).expect("EGL loads from the folder named");

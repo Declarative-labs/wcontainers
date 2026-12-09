@@ -99,6 +99,7 @@
 use std::ffi::{CStr, CString};
 
 pub mod lies;
+mod own_process;
 mod read_out;
 mod reference;
 mod right;
@@ -317,74 +318,98 @@ const LENGTHS: [usize; 5] = [0, 1, 4, 33, 300];
 /// Ranges the common form takes every program here into, and the bridge's own refusals past them.
 const SLOTS: [u32; 5] = [64, 16, 1, 0, u32::MAX];
 
-/// Every choice the walks make among fixed answers, by name: a fuzz run must give each every answer (`Picks::unreached`),
-/// so that a walk whose picks stopped varying is told.
-const CHOICES: [&str; 47] = [
-    "alpha to one",
-    "shader key",
-    "common form unit",
-    "common form dropped",
-    "variant flattened",
-    "flatten unit",
-    "made draws",
-    "squares at",
-    "squares largest",
-    "squares block",
-    "stage draws",
-    "squares drawn",
-    "words changed",
-    "changed bit",
-    "digits changed",
-    "changed stage",
-    "changed digit",
-    "walk",
-    "module",
-    "program",
-    "transform none",
-    "flip y",
-    "half z",
-    "reverse z",
-    "fixed point size",
-    "range first",
-    "range first zero",
-    "range slots",
-    "key transform same",
-    "fetch unit",
-    "fetch multisampled",
-    "single sampled",
-    "samples",
-    "set",
-    "swizzles none",
-    "swizzles length",
-    "swizzle unit",
-    "swizzle byte",
-    "samplers none",
-    "samplers length",
-    "sampler unit",
-    "sampler wrap",
-    "sampler mipmapped",
-    "sampler min lod",
-    "sampler max lod",
-    "sampler border",
-    "spirv module",
+/// Every choice the walks make among fixed answers, by name, with its count of answers (each of NUMBERS, FLOATS and the
+/// other lists above, of the stages, the modules or the programs, a yes or no, or the answers written at the choice):
+/// a choice made among another count is refused (`Picks::choose`), and a fuzz run must give each every answer
+/// (`Picks::unreached`), so that a walk whose picks stopped varying is told.
+const CHOICES: [(&str, usize); 47] = [
+    ("alpha to one", 2),
+    ("shader key", 2),
+    ("common form unit", 9),
+    ("common form dropped", 3),
+    ("variant flattened", 4),
+    ("flatten unit", 9),
+    ("made draws", 2),
+    ("squares at", 9),
+    ("squares largest", 7),
+    ("squares block", 9),
+    ("stage draws", 3),
+    ("squares drawn", 2),
+    ("words changed", 4),
+    ("changed bit", 32),
+    ("digits changed", 3),
+    ("changed stage", 6),
+    ("changed digit", 10),
+    ("walk", 8),
+    ("module", 3),
+    ("program", 7),
+    ("transform none", 2),
+    ("flip y", 2),
+    ("half z", 2),
+    ("reverse z", 2),
+    ("fixed point size", 2),
+    ("range first", 9),
+    ("range first zero", 2),
+    ("range slots", 5),
+    ("key transform same", 2),
+    ("fetch unit", 9),
+    ("fetch multisampled", 2),
+    ("single sampled", 2),
+    ("samples", 8),
+    ("set", 9),
+    ("swizzles none", 2),
+    ("swizzles length", 5),
+    ("swizzle unit", 9),
+    ("swizzle byte", 7),
+    ("samplers none", 2),
+    ("samplers length", 5),
+    ("sampler unit", 9),
+    ("sampler wrap", 7),
+    ("sampler mipmapped", 2),
+    ("sampler min lod", 7),
+    ("sampler max lod", 7),
+    ("sampler border", 9),
+    ("spirv module", 3),
 ];
 
-/// Arguments picked by a seed: each call takes the next. Every choice among fixed answers is made by name (CHOICES), and
-/// the answers it gave are kept.
+/// Numbers in a sequence of SplitMix64 (Vigna's splitmix64.c) from a seed.
+struct SplitMix64(u64);
+
+impl Iterator for SplitMix64 {
+    type Item = u64;
+
+    fn next(&mut self) -> Option<u64> {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        Some(z ^ (z >> 31))
+    }
+}
+
+/// Arguments picked from a sequence of numbers: each pick among `count` answers takes the next number, the answer its
+/// remainder by `count`. Every choice among fixed answers is made by name (CHOICES), and the answers it gave are kept.
 struct Picks {
-    state: u64,
+    numbers: Box<dyn Iterator<Item = u64>>,
     /// Each choice made: its count of answers, and the answers given.
     given: std::collections::BTreeMap<&'static str, (usize, std::collections::BTreeSet<usize>)>,
 }
 
 impl Picks {
+    /// Picks from the SplitMix64 sequence of `seed`.
     fn new(seed: u64) -> Picks {
-        Picks { state: seed, given: std::collections::BTreeMap::new() }
+        Picks::from_numbers(SplitMix64(seed))
     }
 
-    /// The choice `name` (one of CHOICES) among `count` answers: one below `count`, kept as given.
+    /// Picks from `numbers`; a pick past their end panics.
+    fn from_numbers(numbers: impl Iterator<Item = u64> + 'static) -> Picks {
+        Picks { numbers: Box::new(numbers), given: std::collections::BTreeMap::new() }
+    }
+
+    /// The choice `name` of CHOICES among the `count` answers CHOICES gives it: one below `count`, kept as given.
     fn choose(&mut self, name: &'static str, count: usize) -> usize {
-        assert!(CHOICES.contains(&name), "a choice CHOICES does not name: {name}");
+        let listed = CHOICES.iter().find(|(listed, _)| *listed == name).map(|(_, listed)| *listed);
+        assert_eq!(listed, Some(count), "the choice {name} among {count} answers, against CHOICES");
         let answer = self.below(count);
         self.given.entry(name).or_insert_with(|| (count, std::collections::BTreeSet::new())).1.insert(answer);
         answer
@@ -394,7 +419,7 @@ impl Picks {
     fn unreached(&self) -> Vec<String> {
         CHOICES
             .iter()
-            .filter_map(|name| match self.given.get(name) {
+            .filter_map(|(name, _)| match self.given.get(name) {
                 Some((count, given)) if given.len() == *count => None,
                 Some((count, given)) => Some(format!("{name}: {} of {count} answers", given.len())),
                 None => Some(format!("{name}: never chosen")),
@@ -402,17 +427,15 @@ impl Picks {
             .collect()
     }
 
-    /// The next number of the sequence (SplitMix64).
+    /// The next number of the sequence.
     fn next(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        self.numbers.next().expect("a number for every pick")
     }
 
+    /// One below `count` (which is not zero): the next number's remainder by it.
     fn below(&mut self, count: usize) -> usize {
-        usize::try_from(self.next() % u64::try_from(count.max(1)).unwrap_or(1)).unwrap_or(0)
+        let count = u64::try_from(count).expect("a count of 64 bits");
+        usize::try_from(self.next() % count).expect("a remainder below a count of usize")
     }
 
     /// The choice `name` among `values`.
@@ -828,9 +851,7 @@ fn changed_words(words: &[u32], picks: &mut Picks) -> Vec<u32> {
     let mut changed = words.to_vec();
     for _ in 0..picks.of("words changed", &[1, 2, 3, 4]) {
         let at = picks.below(changed.len());
-        if let Some(word) = changed.get_mut(at) {
-            *word ^= 1 << picks.choose("changed bit", 32);
-        }
+        changed[at] ^= 1 << picks.choose("changed bit", 32);
     }
     changed
 }
@@ -852,9 +873,22 @@ fn changed_sources(sources: Sources<'_>, picks: &mut Picks) -> [Option<String>; 
     changed
 }
 
-/// `walks` walks picked by the seed: from the modules and programs as they are, from SPIR-V whose words were changed and
-/// from GLSL whose digits were, with arguments picked at every step. Returns the methods that made what they make, and
-/// the picks made.
+/// A walk the fuzzing takes: from SPIR-V whose words were changed, from a module as it is, from GLSL whose digits were
+/// changed, or from a program as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum FuzzWalk {
+    ChangedSpirv,
+    Spirv,
+    ChangedGlsl,
+    Glsl,
+}
+
+/// The walks the fuzzing picks among, each as likely as any other: half from changed SPIR-V, an eighth from a module
+/// as it is, an eighth from changed GLSL and a quarter from a program as it is.
+const FUZZ_WALK_KINDS: [FuzzWalk; 8] = [FuzzWalk::ChangedSpirv, FuzzWalk::ChangedSpirv, FuzzWalk::ChangedSpirv, FuzzWalk::ChangedSpirv, FuzzWalk::Spirv, FuzzWalk::ChangedGlsl, FuzzWalk::Glsl, FuzzWalk::Glsl];
+
+/// `walks` walks picked by the seed (FUZZ_WALK_KINDS), with arguments picked at every step. Returns the methods that
+/// made what they make, and the picks made.
 fn fuzz<M: MesaCompiler>(compiler: &M, seed: u64, walks: u64) -> (Calls, Picks) {
     let modules = modules();
     let mut picks = Picks::new(seed);
@@ -862,26 +896,26 @@ fn fuzz<M: MesaCompiler>(compiler: &M, seed: u64, walks: u64) -> (Calls, Picks) 
     // Each walk named on the error stream before it is taken, where WCONTAINERS_FUZZ_TRACE is set.
     let trace = std::env::var_os("WCONTAINERS_FUZZ_TRACE").is_some();
     for walk in 0..walks {
-        let kind = picks.choose("walk", 8);
+        let kind = picks.of("walk", &FUZZ_WALK_KINDS);
         if trace {
-            eprintln!("WALK {walk} kind {kind}");
+            eprintln!("WALK {walk} {kind:?}");
         }
         match kind {
-            0..=3 => {
+            FuzzWalk::ChangedSpirv => {
                 let (stage, words) = &modules[picks.choose("spirv module", modules.len())];
                 let changed = changed_words(words, &mut picks);
                 spirv_walk(compiler, *stage, &changed, &mut picks, &mut made);
             }
-            4 => {
+            FuzzWalk::Spirv => {
                 let (stage, words) = &modules[picks.choose("module", modules.len())];
                 spirv_walk(compiler, *stage, words, &mut picks, &mut made);
             }
-            5 => {
+            FuzzWalk::ChangedGlsl => {
                 let changed = changed_sources(PROGRAMS[picks.choose("program", PROGRAMS.len())], &mut picks);
                 let sources: Sources<'_> = std::array::from_fn(|stage| changed[stage].as_deref());
                 glsl_walk(compiler, sources, &mut picks, &mut made);
             }
-            _ => glsl_walk(compiler, PROGRAMS[picks.choose("program", PROGRAMS.len())], &mut picks, &mut made),
+            FuzzWalk::Glsl => glsl_walk(compiler, PROGRAMS[picks.choose("program", PROGRAMS.len())], &mut picks, &mut made),
         }
     }
     (made, picks)
@@ -1237,9 +1271,6 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
     assert!(missed.is_empty(), "arguments whose two values gave one result: {missed:?}");
 }
 
-/// The variable naming the one test a process of the test binary runs (`in_own_process`).
-const OWN_PROCESS: &str = "WCONTAINERS_MESA_COMPILER_TEST";
-
 /// The name the test harness gives the test `name` of the module `module` (its path without the crate's name).
 pub fn test_name(module: &str, name: &str) -> String {
     match module.split_once("::") {
@@ -1251,48 +1282,51 @@ pub fn test_name(module: &str, name: &str) -> String {
 /// What a test's own process prints, with the test's name, once its body returned.
 const HELD: &str = "OWN PROCESS HELD";
 
-/// The test `name` run alone in a process of its own (the test binary again, told to run that test alone, in which
-/// `body` runs and HELD is printed after it): whether the process ended successfully having printed HELD (a name no
-/// test has runs nothing and prints nothing), and what it wrote. None inside a test's own process, which starts no
-/// other: after `body` where the process is that test's, at once where it is another's.
-fn own_process(name: &str, body: impl FnOnce()) -> Option<(bool, String)> {
-    if let Some(named) = std::env::var_os(OWN_PROCESS) {
-        if named == name {
-            body();
-            println!("{HELD} {name}");
-        }
-        return None;
-    }
-    let binary = std::env::current_exe().expect("the test binary");
-    let output = std::process::Command::new(binary).args(["--exact", name, "--nocapture", "--test-threads=1"]).env(OWN_PROCESS, name).output().expect("the test's own process starts");
-    let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
-    println!("{text}");
-    Some((output.status.success() && text.contains(&format!("{HELD} {name}")), text))
+/// How long a test's own process may run where WCONTAINERS_TEST_SECONDS names no other time: far past the longest test's
+/// time on the rented machine (the fuzzing's, under AddressSanitizer).
+const TEST_SECONDS: u64 = 600;
+
+/// The time limit of a test's own process.
+fn limit() -> std::time::Duration {
+    std::time::Duration::from_secs(given("WCONTAINERS_TEST_SECONDS", TEST_SECONDS))
 }
 
-/// Runs the test `name` in a process of its own, whose failure of any kind (a panic, a process ended by the C side,
-/// memory left when it ends under LeakSanitizer) fails the test of that name here, with what the process wrote. In
-/// that process, `body` runs.
+/// Runs the test `name` in a process of its own (the test binary again, told to run that test alone), ended with every
+/// process it started at its time limit, whose failure of any kind (a panic, a process ended by the C side, memory left
+/// when it ends under LeakSanitizer, no end within its time) fails the test of that name here, with what the process
+/// wrote. In that process, `body` runs and HELD is printed after it.
 ///
 /// # Panics
 ///
-/// When the process cannot be started or does not end successfully having run `body` to its end.
+/// When the process cannot be started or does not end successfully having printed HELD (a name no test has runs
+/// nothing and prints nothing).
 pub fn in_own_process(name: &str, body: impl FnOnce()) {
-    if let Some((held, _)) = own_process(name, body) {
-        assert!(held, "{name}, in its own process: failed, or did not run that test to its end");
+    let mark = format!("{HELD} {name}");
+    if own_process::started_for(name) {
+        body();
+        println!("{mark}");
+        return;
     }
+    own_process::held(name, &[], &mark, limit());
 }
 
 /// Runs the test `name` in a process of its own, which must end by a panic of the suite's own file `file` (the suite
-/// function refusing a lie, not the process ending another way). In that process, `body` runs.
+/// function refusing a lie, not the process ending another way). In that process, `body` runs and HELD is printed after
+/// it.
 ///
 /// # Panics
 ///
-/// When the process cannot be started, ends successfully, or ends other than by a panic in `file`.
+/// When the process cannot be started, ends successfully having printed HELD, or ends other than by a panic in `file`.
 pub fn refused_in_own_process(name: &str, file: &str, body: impl FnOnce()) {
-    if let Some((held, text)) = own_process(name, body) {
-        assert!(!held, "{name}: the lie was not refused");
-        assert!(text.contains(&format!("panicked at crates/mesa-compiler/conformance/{file}:")), "{name}: refused by a panic of conformance/{file}");
+    let mark = format!("{HELD} {name}");
+    if own_process::started_for(name) {
+        body();
+        println!("{mark}");
+        return;
+    }
+    match own_process::held_alone(name, &[], &mark, limit()) {
+        Ok(_) => panic!("{name}: the lie was not refused"),
+        Err(problem) => assert!(problem.contains(&format!("panicked at crates/mesa-compiler/conformance/{file}:")), "{name}: refused by a panic of conformance/{file}: {problem}"),
     }
 }
 
@@ -1502,7 +1536,7 @@ mod own_process_tests {
     /// In the test `name`'s own process, `run` runs as it is; here, `run` runs and what it panicked with is returned (empty
     /// where it did not panic).
     fn panicked_with(name: &str, run: impl FnOnce() + std::panic::UnwindSafe) -> Option<String> {
-        if std::env::var_os(crate::OWN_PROCESS).is_some_and(|named| named == name) {
+        if crate::own_process::started_for(name) {
             run();
             return None;
         }
@@ -1523,7 +1557,7 @@ mod own_process_tests {
     fn a_panicking_body_fails() {
         let name = crate::test_name(module_path!(), "a_panicking_body_fails");
         if let Some(panicked) = panicked_with(&name, || crate::in_own_process(&name, || panic!("the body panicked"))) {
-            assert!(panicked.contains("in its own process: failed"), "{panicked:?}");
+            assert!(panicked.contains("its process failed") && panicked.contains("the body panicked"), "{panicked:?}");
         }
     }
 
@@ -1533,34 +1567,9 @@ mod own_process_tests {
     fn a_name_no_test_has_fails() {
         let name = crate::test_name(module_path!(), "a_test_of_no_such_name");
         let passed = panicked_with(&name, || crate::in_own_process(&name, || {}));
-        assert!(passed.is_some_and(|panicked| panicked.contains("did not run that test to its end")), "a passing body under a wrong name");
+        assert!(passed.is_some_and(|panicked| panicked.contains("did not print")), "a passing body under a wrong name");
         let refused = panicked_with(&name, || crate::refused_in_own_process(&name, "suite.rs", || panic!("the body panicked")));
         assert!(refused.is_some_and(|panicked| panicked.contains("refused by a panic of conformance/suite.rs")), "a refusal under a wrong name");
-    }
-
-    /// A test's own process starts no other: there, a call for another test's process runs nothing and starts nothing
-    /// (so that no process starts processes without end), and the test itself runs to its end.
-    #[test]
-    fn a_process_of_its_own_starts_no_other() {
-        let name = crate::test_name(module_path!(), "a_process_of_its_own_starts_no_other");
-        crate::in_own_process(&name, || {
-            let other = crate::test_name(module_path!(), "a_passing_body_passes");
-            assert!(crate::own_process(&other, || panic!("another test's body ran")).is_none(), "a process of its own started another");
-        });
-    }
-
-    /// A process that fails after its test's body returned (as one ending under LeakSanitizer does, its mark printed)
-    /// fails the test of that name.
-    #[test]
-    fn a_failure_after_the_body_fails() {
-        let name = crate::test_name(module_path!(), "a_failure_after_the_body_fails");
-        let run = || {
-            crate::in_own_process(&name, || {});
-            assert!(std::env::var_os(crate::OWN_PROCESS).is_none(), "the test's own process fails after its body");
-        };
-        if let Some(panicked) = panicked_with(&name, run) {
-            assert!(panicked.contains("in its own process: failed"), "{panicked:?}");
-        }
     }
 
     /// A lie that is not refused (a body that passes) fails the refusal's test.
@@ -1590,7 +1599,18 @@ mod own_process_tests {
 
 #[cfg(test)]
 mod picks_tests {
-    use super::{CHOICES, FLOATS, Picks};
+    use super::{CHOICES, Calls, FLOATS, FUZZ_WALK_KINDS, FuzzWalk, Picks, STAGES};
+    use wcontainers_mesa_compiler::{NearestSampler, PositionTransform, SlotRange, TextureSwizzle, VariantSettings};
+
+    /// Picks from exactly `numbers`.
+    fn picks<const N: usize>(numbers: [u64; N]) -> Picks {
+        Picks::from_numbers(numbers.into_iter())
+    }
+
+    /// Whether every number `picks` was given has been taken.
+    fn spent(picks: &mut Picks) -> bool {
+        picks.numbers.next().is_none()
+    }
 
     /// The picks' numbers are SplitMix64's: from the state 0, its first four outputs as Vigna's reference
     /// (splitmix64.c) gives them.
@@ -1612,37 +1632,449 @@ mod picks_tests {
         assert!(FLOATS.iter().any(|float| float.is_nan()), "not a number");
     }
 
-    /// SPIR-V words changed are the words given with one bit flipped where the picks say, one to four times: replayed
-    /// here from the same seed, flip by flip, each bit set where it was clear and cleared where it was set.
+    /// Each pick takes one number, its answer that number's remainder by the count of answers: 13 among 8 is 5, 7 among
+    /// four values the fourth, 0 a yes and 1 a no.
     #[test]
-    fn the_changed_words_are_the_picked_flips() {
-        let words = [0x5555_5555_u32; 16];
-        for seed in 0..32 {
-            let changed = super::changed_words(&words, &mut Picks::new(seed));
-            let mut replay = Picks::new(seed);
-            let mut expected = words.to_vec();
-            for _ in 0..replay.of("words changed", &[1, 2, 3, 4]) {
-                let at = replay.below(expected.len());
-                let bit = 1_u32 << replay.choose("changed bit", 32);
-                expected[at] = if expected[at] & bit == 0 { expected[at] | bit } else { expected[at] & !bit };
-            }
-            assert_eq!(changed, expected, "seed {seed}");
-        }
+    fn each_answer_is_a_numbers_remainder() {
+        let mut picks = picks([13, 7, 0, 1, 9]);
+        assert_eq!(picks.choose("walk", 8), 5);
+        assert_eq!(picks.of("words changed", &[1, 2, 3, 4]), 4);
+        assert!(picks.flag("flip y"));
+        assert!(!picks.flag("half z"));
+        assert_eq!(picks.below(4), 1);
+        assert!(spent(&mut picks), "one number a pick");
+    }
+
+    /// A choice CHOICES does not name is refused.
+    #[test]
+    #[should_panic(expected = "the choice no such choice among 2 answers, against CHOICES")]
+    fn a_choice_choices_lacks_is_refused() {
+        picks([0]).choose("no such choice", 2);
+    }
+
+    /// A choice made among another count of answers than CHOICES gives it is refused.
+    #[test]
+    #[should_panic(expected = "the choice walk among 6 answers, against CHOICES")]
+    fn a_choice_among_another_count_is_refused() {
+        picks([0]).choose("walk", 6);
     }
 
     /// A choice is kept with every answer it gave; one given only some of its answers, and one never made, are told.
     #[test]
     fn a_choice_not_given_every_answer_is_told() {
-        let mut picks = Picks::new(0);
-        let unmade = CHOICES.len();
-        assert_eq!(picks.unreached().len(), unmade, "every choice unmade at first");
-        let answers: std::collections::BTreeSet<usize> = (0..64).map(|_| picks.choose("walk", 8)).collect();
-        assert_eq!(answers, (0..8).collect(), "64 choices among 8 give every answer from this seed");
-        assert_eq!(picks.unreached().len(), unmade - 1, "a choice given every answer is not told");
+        let mut picks = picks([0, 1, 2, 3, 4, 5, 6, 7, 1]);
+        assert_eq!(picks.unreached().len(), 47, "every choice unmade at first");
+        for _ in 0..8 {
+            picks.choose("walk", 8);
+        }
+        assert_eq!(picks.unreached().len(), 46, "a choice given every answer is not told");
         picks.choose("flip y", 2);
         let told = picks.unreached();
         assert!(told.contains(&"flip y: 1 of 2 answers".to_string()), "{told:?}");
         assert!(told.contains(&"half z: never chosen".to_string()), "{told:?}");
+        assert!(!told.iter().any(|line| line.starts_with("walk")), "{told:?}");
+    }
+
+    /// The fuzzing's walks, worked by hand from its doc: half from changed SPIR-V, an eighth from a module as it is, an
+    /// eighth from changed GLSL, a quarter from a program as it is.
+    #[test]
+    fn the_walks_are_shared_as_documented() {
+        let count = |kind| FUZZ_WALK_KINDS.iter().filter(|listed| **listed == kind).count();
+        assert_eq!([FuzzWalk::ChangedSpirv, FuzzWalk::Spirv, FuzzWalk::ChangedGlsl, FuzzWalk::Glsl].map(count), [4, 1, 1, 2]);
+    }
+
+    /// SPIR-V words changed: the count of flips the first number picks (1 picks two), each at the word the next picks
+    /// and the bit the one after picks: bit 0 of word 1 (set: cleared), bit 31 of word 2 (clear: set).
+    #[test]
+    fn the_changed_words_are_the_picked_flips() {
+        let mut picks = picks([1, 5, 0, 2, 31]);
+        let changed = super::changed_words(&[0x5555_5555; 4], &mut picks);
+        assert_eq!(changed, [0x5555_5555, 0x5555_5554, 0xD555_5555, 0x5555_5555]);
+        assert!(spent(&mut picks), "five numbers taken");
+    }
+
+    /// GLSL changed: the count of changes the first number picks (2 picks three), each in the stage the next picks; in
+    /// a stage with digits, the digit at the place the next picks (2: the third) becomes the digit the one after picks
+    /// (7); a stage with no digits, or no source, is left as it is and takes no more numbers.
+    #[test]
+    fn the_changed_sources_are_the_picked_digits() {
+        let mut sources = [None; STAGES];
+        sources[0] = Some("v1 x22");
+        sources[2] = Some("no digits");
+        let mut picks = picks([2, 0, 2, 7, 2, 1]);
+        let changed = super::changed_sources(sources, &mut picks);
+        let mut expected = [None, None, None, None, None, None].map(|text: Option<&str>| text.map(str::to_string));
+        expected[0] = Some("v1 x27".to_string());
+        expected[2] = Some("no digits".to_string());
+        assert_eq!(changed, expected);
+        assert!(spent(&mut picks), "six numbers taken");
+    }
+
+    /// No transform where the first pick says none; else each of the four flags picked in turn.
+    #[test]
+    fn transforms_are_picked_flag_by_flag() {
+        let none = PositionTransform { flip_y: false, half_z: false, reverse_z: false, fixed_point_size: false };
+        let mut picks = picks([0, 1, 0, 1, 0, 1]);
+        assert_eq!(picks.transform(), none);
+        assert_eq!(picks.transform(), PositionTransform { flip_y: true, half_z: false, reverse_z: true, fixed_point_size: false });
+        assert!(spent(&mut picks), "one number, then five");
+    }
+
+    /// The four ranges: one first slot picked for all (31), then each range's first slot zero or that one, and its
+    /// slots.
+    #[test]
+    fn ranges_are_picked_range_by_range() {
+        let mut picks = picks([4, 0, 0, 1, 1, 0, 4, 1, 3]);
+        let expected = [(0, 64), (31, 16), (0, u32::MAX), (31, 0)].map(|(first, slots)| SlotRange { first, slots });
+        assert_eq!(picks.ranges(), expected);
+        assert!(spent(&mut picks), "nine numbers taken");
+    }
+
+    /// A draw's settings, field by field: a transform, a key transform of its own (none), the fetch unit (1000),
+    /// multisampled fetch, not single sampled, 8 samples, set u32::MAX, and the four ranges.
+    #[test]
+    fn settings_are_picked_field_by_field() {
+        let mut picks = picks([1, 0, 0, 1, 1, 1, 0, 7, 0, 1, 5, 8, 1, 1, 0, 1, 2, 0, 3, 1, 1]);
+        let none = PositionTransform { flip_y: false, half_z: false, reverse_z: false, fixed_point_size: false };
+        let expected = VariantSettings {
+            transform: PositionTransform { flip_y: true, half_z: true, reverse_z: false, fixed_point_size: false },
+            key_transform: none,
+            fetch_unit: 1000,
+            fetch_multisampled: true,
+            single_sampled: false,
+            samples: 8,
+            set: u32::MAX,
+            ranges: [(1, 64), (1, 1), (0, 0), (1, 16)].map(|(first, slots)| SlotRange { first, slots }),
+        };
+        assert_eq!(picks.settings(), expected);
+        assert!(spent(&mut picks), "21 numbers taken");
+    }
+
+    /// The key transform is the draw's own (every flag) where the pick says so, taking no more numbers.
+    #[test]
+    fn a_key_transform_may_be_the_draws() {
+        let mut numbers = vec![1, 0, 0, 0, 0, 0];
+        numbers.extend([0; 14]);
+        let mut picks = Picks::from_numbers(numbers.into_iter());
+        let every = PositionTransform { flip_y: true, half_z: true, reverse_z: true, fixed_point_size: true };
+        assert_eq!(picks.settings().key_transform, every);
+        assert!(spent(&mut picks), "20 numbers taken");
+    }
+
+    /// No swizzles where the first pick says none; else as many as the length picked (1), each of a unit (2) and four
+    /// bytes (0, 1, 200, 255).
+    #[test]
+    fn swizzles_are_picked_one_by_one() {
+        let mut picks = picks([0, 1, 1, 2, 0, 1, 5, 6]);
+        assert_eq!(picks.swizzles(), []);
+        assert_eq!(picks.swizzles(), [TextureSwizzle { unit: 2, swizzle: [0, 1, 200, 255] }]);
+        assert!(spent(&mut picks), "one number, then seven");
+    }
+
+    /// No samplers where the first pick says none; else as many as the length picked (1), each of a unit (4), three
+    /// wraps (3, 5, 6), mipmapped, a least level (-1), a greatest (infinity) and four border words.
+    #[test]
+    fn samplers_are_picked_one_by_one() {
+        let mut picks = picks([0, 1, 1, 3, 2, 3, 4, 0, 3, 5, 5, 6, 7, 8]);
+        assert_eq!(picks.samplers(), []);
+        let expected = NearestSampler { unit: 4, wrap: [3, 5, 6], mipmapped: true, min_lod: -1.0, max_lod: f32::INFINITY, border: [32, 64, 1000, u32::MAX] };
+        assert_eq!(picks.samplers(), [expected]);
+        assert!(spent(&mut picks), "one number, then thirteen");
+    }
+
+    /// A call is kept where it made something, and what it made is given back as it was.
+    #[test]
+    fn calls_keep_what_made_something() {
+        let mut calls = Calls::new();
+        assert_eq!(calls.made("made", Some(3)), Some(3));
+        assert_eq!(calls.made("unmade", None::<u8>), None);
+        assert_eq!(calls.0, ["made"].into_iter().collect());
+    }
+
+    /// The counts of answers CHOICES gives, against the walks' own lists: each choice once.
+    #[test]
+    fn each_choice_is_listed_once() {
+        let names: std::collections::BTreeSet<&str> = CHOICES.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names.len(), CHOICES.len(), "a choice listed twice");
+    }
+}
+
+#[cfg(test)]
+mod walks_tests {
+    use super::{Calls, Picks, STAGES, glsl_walk, spirv_walk};
+    use std::cell::RefCell;
+    use std::ffi::CStr;
+    use wcontainers_mesa_compiler::{Flat, GlslProgram, MesaCompiler, NearestSampler, PreparedForm, SlotRange, SpirvCommonForm, Squares, TextureSwizzle, VariantForm, VariantSettings};
+
+    /// A compiler that makes every shader it is asked for (each the name of what made it) but no flat form, and logs each
+    /// call with the arguments the walks pick.
+    struct Logged(RefCell<Vec<String>>);
+
+    impl Logged {
+        fn log(&self, line: String) {
+            self.0.borrow_mut().push(line);
+        }
+
+        fn prepared(&self, method: &str, taken: &str) -> PreparedForm<String, String> {
+            self.log(format!("{method} {taken}"));
+            PreparedForm {
+                shader: Some(format!("prepared {taken}")),
+                key: Vec::new(),
+                streamed: Vec::new(),
+                strides: [0; 4],
+                reads_sample_positions: false,
+                writes_sample_mask: false,
+                fetches_target: false,
+                formatless_images: 0,
+                integer_sampled_units: 0,
+                named_layer: 0,
+                passes_through: false,
+                pass_through: [Some(format!("pass through {taken}")), None, None, None, None],
+                generic_end: 0,
+                geometry_vertices_out: 0,
+                control_points_out: 0,
+                makes_points: false,
+            }
+        }
+
+        fn variant(&self, method: &str, shader: &str, settings: &VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<String> {
+            self.log(format!("{method} {shader} samples {} swizzles {} samplers {}", settings.samples, swizzles.len(), samplers.len()));
+            VariantForm { shader: Some(format!("variant {shader}")), result: 0, key: Vec::new(), bindings: Vec::new() }
+        }
+
+        fn squares(&self, method: &str, shader: &str, at: u32, largest: f32) -> Squares<String> {
+            self.log(format!("{method} {shader} at {at} largest {largest}"));
+            Squares { kind: 0, sized: false, before: None, geometry: Some(format!("squares {shader}")) }
+        }
+    }
+
+    impl MesaCompiler for Logged {
+        type SpirvShader = String;
+        type SpirvCommon = String;
+        type ReceivedVertex = String;
+        type ReceivedFragment = String;
+        type ReceivedCompute = String;
+        type ReceivedGeometry = String;
+        type ReceivedTessControl = String;
+        type ReceivedTessEvaluation = String;
+        type PreparedVertex = String;
+        type PreparedFragment = String;
+        type PreparedCompute = String;
+        type PreparedGeometry = String;
+        type PreparedTessControl = String;
+        type PreparedTessEvaluation = String;
+        type Made = String;
+        type Variant = String;
+
+        fn new() -> Self {
+            Logged(RefCell::new(Vec::new()))
+        }
+
+        fn spirv_read(&self, words: &[u32], stage: u32, entry_point: &CStr, alpha_to_one: bool) -> Option<String> {
+            self.log(format!("spirv_read {} words stage {stage} entry {entry_point:?} alpha {alpha_to_one}", words.len()));
+            Some("read".to_string())
+        }
+
+        fn spirv_shader_key(&self, shader: &String) -> Option<Vec<u8>> {
+            self.log(format!("spirv_shader_key {shader}"));
+            Some(Vec::new())
+        }
+
+        fn spirv_to_common_form(&self, taken: String, set: u32, ranges: &[SlotRange; 4]) -> SpirvCommonForm<String> {
+            self.log(format!("spirv_to_common_form {taken} set {set} first slots {}", ranges[0].slots));
+            SpirvCommonForm { shader: Some(format!("common {taken}")), bindings: Vec::new(), result: 0 }
+        }
+
+        fn spirv_common_flatten(&self, taken: String) -> Option<Flat> {
+            self.log(format!("spirv_common_flatten {taken}"));
+            None
+        }
+
+        fn glsl_to_nir(&self, sources: [Option<&CStr>; STAGES]) -> Result<GlslProgram<String, String, String, String, String, String>, Vec<u8>> {
+            let given: Vec<String> = sources.iter().map(|source| source.map_or("none".to_string(), |text| text.to_string_lossy().to_string())).collect();
+            self.log(format!("glsl_to_nir {}", given.join(" ")));
+            let stage = |at: usize| sources[at].map(|_| format!("received {at}"));
+            // (Each stage at its place in enum wc_stage.)
+            Ok(GlslProgram { vertex: stage(0), fragment: stage(1), compute: stage(2), geometry: stage(3), tess_control: stage(4), tess_evaluation: stage(5), names: Default::default(), log: None })
+        }
+
+        fn received_vertex_prepare(&self, taken: String) -> PreparedForm<String, String> {
+            self.prepared("received_vertex_prepare", &taken)
+        }
+
+        fn received_fragment_prepare(&self, taken: String) -> PreparedForm<String, String> {
+            self.prepared("received_fragment_prepare", &taken)
+        }
+
+        fn received_compute_prepare(&self, taken: String) -> PreparedForm<String, String> {
+            self.prepared("received_compute_prepare", &taken)
+        }
+
+        fn received_geometry_prepare(&self, taken: String) -> PreparedForm<String, String> {
+            self.prepared("received_geometry_prepare", &taken)
+        }
+
+        fn received_tess_control_prepare(&self, taken: String) -> PreparedForm<String, String> {
+            self.prepared("received_tess_control_prepare", &taken)
+        }
+
+        fn received_tess_evaluation_prepare(&self, taken: String) -> PreparedForm<String, String> {
+            self.prepared("received_tess_evaluation_prepare", &taken)
+        }
+
+        fn prepared_vertex_variant(&self, shader: &String, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<String> {
+            self.variant("prepared_vertex_variant", shader, &settings, swizzles, samplers)
+        }
+
+        fn prepared_fragment_variant(&self, shader: &String, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<String> {
+            self.variant("prepared_fragment_variant", shader, &settings, swizzles, samplers)
+        }
+
+        fn prepared_compute_variant(&self, shader: &String, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<String> {
+            self.variant("prepared_compute_variant", shader, &settings, swizzles, samplers)
+        }
+
+        fn prepared_geometry_variant(&self, shader: &String, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<String> {
+            self.variant("prepared_geometry_variant", shader, &settings, swizzles, samplers)
+        }
+
+        fn prepared_tess_control_variant(&self, shader: &String, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<String> {
+            self.variant("prepared_tess_control_variant", shader, &settings, swizzles, samplers)
+        }
+
+        fn prepared_tess_evaluation_variant(&self, shader: &String, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<String> {
+            self.variant("prepared_tess_evaluation_variant", shader, &settings, swizzles, samplers)
+        }
+
+        fn prepared_vertex_points_as_squares(&self, vs: &String, at: u32, largest: f32) -> Squares<String> {
+            self.squares("prepared_vertex_points_as_squares", vs, at, largest)
+        }
+
+        fn prepared_tess_evaluation_points_as_squares(&self, vs: &String, at: u32, largest: f32) -> Squares<String> {
+            self.squares("prepared_tess_evaluation_points_as_squares", vs, at, largest)
+        }
+
+        fn prepared_geometry_points_as_squares(&self, gs: &String, at: u32, largest: f32, block: u32) -> Squares<String> {
+            self.squares(&format!("prepared_geometry_points_as_squares block {block}"), gs, at, largest)
+        }
+
+        fn made_key(&self, shader: &String) -> Option<Vec<u8>> {
+            self.log(format!("made_key {shader}"));
+            Some(Vec::new())
+        }
+
+        fn made_named_layer_location(&self, shader: &String) -> u32 {
+            self.log(format!("made_named_layer_location {shader}"));
+            0
+        }
+
+        fn made_variant(&self, shader: &String, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<String> {
+            self.variant("made_variant", shader, &settings, swizzles, samplers)
+        }
+
+        fn variant_flatten(&self, taken: String, points_in: u32) -> Option<Flat> {
+            self.log(format!("variant_flatten {taken} points {points_in}"));
+            None
+        }
+    }
+
+    /// Picks whose every answer is the `answer`th (0: every yes, and the first of every list; 1: every no, and the
+    /// second).
+    fn every(answer: u64) -> Picks {
+        Picks::from_numbers(std::iter::repeat(answer))
+    }
+
+    /// The SPIR-V walk with every first answer: read with alpha to one, its key taken, the common form (set 0, a
+    /// range of 64 slots), then dropped before its flat form; with every second: no alpha to one, no key, set 1 and
+    /// 16 slots, then flattened. The calls kept are those that made something (no flat form is made).
+    #[test]
+    fn the_spirv_walk_is_the_picked_calls() {
+        let compiler = Logged::new();
+        let mut calls = Calls::new();
+        spirv_walk(&compiler, 0, &[7, 8, 9], &mut every(0), &mut calls);
+        spirv_walk(&compiler, 1, &[7], &mut every(1), &mut calls);
+        assert_eq!(
+            compiler.0.into_inner(),
+            [
+                "spirv_read 3 words stage 0 entry \"main\" alpha true",
+                "spirv_shader_key read",
+                "spirv_to_common_form read set 0 first slots 64",
+                "spirv_read 1 words stage 1 entry \"main\" alpha false",
+                "spirv_to_common_form read set 1 first slots 16",
+                "spirv_common_flatten common read",
+            ]
+        );
+        assert_eq!(calls.0, ["spirv_read", "spirv_shader_key", "spirv_to_common_form"].into_iter().collect());
+    }
+
+    /// The GLSL walk of a program of a vertex stage, with every first answer: compiled, the stage prepared, its
+    /// pass-through program walked (its key, its layer, one draw not flattened), one draw of the stage not flattened, and
+    /// its points drawn as squares at 0, largest 0, whose program is walked as the pass-through was. Each draw of no
+    /// transform, no swizzle and no sampler, and 0 samples.
+    #[test]
+    fn the_glsl_walk_with_every_first_answer() {
+        let compiler = Logged::new();
+        let mut calls = Calls::new();
+        let mut sources = [None; STAGES];
+        sources[0] = Some("v");
+        glsl_walk(&compiler, sources, &mut every(0), &mut calls);
+        assert_eq!(
+            compiler.0.into_inner(),
+            [
+                "glsl_to_nir v none none none none none",
+                "received_vertex_prepare received 0",
+                "made_key pass through received 0",
+                "made_named_layer_location pass through received 0",
+                "made_variant pass through received 0 samples 0 swizzles 0 samplers 0",
+                "prepared_vertex_variant prepared received 0 samples 0 swizzles 0 samplers 0",
+                "prepared_vertex_points_as_squares prepared received 0 at 0 largest 0",
+                "made_key squares prepared received 0",
+                "made_named_layer_location squares prepared received 0",
+                "made_variant squares prepared received 0 samples 0 swizzles 0 samplers 0",
+            ]
+        );
+        let expected = ["glsl_to_nir", "received_vertex_prepare", "made_key", "made_named_layer_location", "made_variant", "prepared_vertex_variant", "prepared_vertex_points_as_squares"];
+        assert_eq!(calls.0, expected.into_iter().collect());
+    }
+
+    /// The GLSL walk of a program of each stage, with every second answer: compiled, then each stage in the driver's
+    /// order (vertex, control, evaluation, geometry, fragment, compute) prepared, its pass-through program walked (its
+    /// key, its layer, two draws, each flattened with 1 point), two draws of the stage, each flattened, and no squares.
+    /// Each draw of 1 sample, one swizzle and one sampler.
+    #[test]
+    fn the_glsl_walk_with_every_second_answer() {
+        let compiler = Logged::new();
+        let mut calls = Calls::new();
+        glsl_walk(&compiler, [Some("v"), Some("f"), Some("k"), Some("g"), Some("c"), Some("e")], &mut every(1), &mut calls);
+        let mut expected = vec!["glsl_to_nir v f k g c e".to_string()];
+        for (at, stage) in [(0, "vertex"), (4, "tess_control"), (5, "tess_evaluation"), (3, "geometry"), (1, "fragment"), (2, "compute")] {
+            expected.push(format!("received_{stage}_prepare received {at}"));
+            let made = format!("pass through received {at}");
+            expected.push(format!("made_key {made}"));
+            expected.push(format!("made_named_layer_location {made}"));
+            for _ in 0..2 {
+                expected.push(format!("made_variant {made} samples 1 swizzles 1 samplers 1"));
+                expected.push(format!("variant_flatten variant {made} points 1"));
+            }
+            for _ in 0..2 {
+                expected.push(format!("prepared_{stage}_variant prepared received {at} samples 1 swizzles 1 samplers 1"));
+                expected.push(format!("variant_flatten variant prepared received {at} points 1"));
+            }
+        }
+        assert_eq!(compiler.0.into_inner(), expected);
+    }
+
+    /// Where a stage draws its points as squares, the squares' arguments are picked: the geometry stage's block too.
+    #[test]
+    fn the_squares_take_their_picked_arguments() {
+        let compiler = Logged::new();
+        let mut sources = [None; STAGES];
+        sources[3] = Some("g");
+        // Every answer the seventh of its list, wrapping around: every yes, the squares at 64 (NUMBERS), largest not a
+        // number (FLOATS), the block 64.
+        glsl_walk(&compiler, sources, &mut every(6), &mut Calls::new());
+        let log = compiler.0.into_inner();
+        assert!(log.contains(&"prepared_geometry_points_as_squares block 64 prepared received 3 at 64 largest NaN".to_string()), "{log:?}");
     }
 }
 

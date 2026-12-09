@@ -1338,6 +1338,10 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     );
     write(direct.join("implementation.rs"), &direct_text)?;
     write(direct.join("Cargo.toml"), include_str!("../templates/mesa-compiler/direct.toml"))?;
+    // The runner of a test alone in a process of its own, which the conformance suite (written by hand) runs each test by.
+    let conformance = crate_folder.join("conformance");
+    std::fs::create_dir_all(&conformance).map_err(|error| error.to_string())?;
+    write(conformance.join("own_process.rs"), &format!("{HEADER}{}", include_str!("../templates/own_process.rs")))?;
     // The copies' plant list goes beside the crates written, never into a crate: only source is kept in the repository.
     let plants = out.join("plants");
     std::fs::create_dir_all(&plants).map_err(|error| error.to_string())?;

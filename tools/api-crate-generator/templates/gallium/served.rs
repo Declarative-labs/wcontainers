@@ -369,9 +369,6 @@ fn holds(which: i32) -> Result<(), String> {
 /// A hang, as a lock never let go of, is told by the test's name.
 const PROCESS_LIMIT: Duration = Duration::from_secs(60);
 
-/// The environment variable naming the test a child process runs alone (`alone`).
-const ALONE_VARIABLE: &str = "WCONTAINERS_GALLIUM_ALONE";
-
 /// Runs `body` as the test `name` in a process of its own, so that a crash in C fails the test by its own name.
 ///
 /// This test binary is run again for that test alone, and in that process runs `body`.
@@ -381,14 +378,21 @@ fn alone(name: &str, body: impl FnOnce()) {
 
 /// As `alone`, with a time limit of its own.
 fn alone_within(name: &str, limit: Duration, body: impl FnOnce()) {
-    if std::env::var(ALONE_VARIABLE).as_deref() == Ok(name) {
+    if own_process::started_for(name) {
         body();
         println!("ALONE {name} HELD");
         return;
     }
-    if let Err(problem) = own_process::held_alone(name, &[(ALONE_VARIABLE, name)], &format!("ALONE {name} HELD"), limit) {
-        panic!("{problem}");
-    }
+    own_process::held(name, &[], &format!("ALONE {name} HELD"), limit);
+}
+
+/// A body that fails in its own process (ending it at once, so that what it printed holds no summary of a test run)
+/// fails the test of that name.
+#[test]
+fn alone_fails_where_its_body_fails() {
+    let failed = std::panic::catch_unwind(|| alone("alone_fails_where_its_body_fails", || std::process::exit(3)));
+    let message = failed.err().and_then(|payload| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+    assert!(message.contains("its process failed (exit status: 3)"), "{message:?}");
 }
 
 /// The capabilities serve.c writes into the screen are Mesa's own: a screen of the recording implementation (which
@@ -3207,11 +3211,30 @@ fn every_case_alone() {
     // SAFETY: a plain call of our own C function.
     let cases = unsafe { wc_caller_cases() };
     assert_eq!(usize::try_from(cases).ok(), Some(EXPECTED.len()), "a log expected for every case of caller.c");
-    for which in 0..cases {
-        let held = own_process::held_alone("one_case", &[(CASE_VARIABLE, which.to_string().as_str())], &format!("CASE {which} HELD"), PROCESS_LIMIT);
-        println!("SERVED CASE {which}: {}", held.as_ref().map_or_else(|problem| format!("FAILED {problem}"), |_| "held".to_string()));
-        assert!(held.is_ok(), "case {which}: {held:?}");
+    let cases: Vec<String> = (0..cases).map(|which| which.to_string()).collect();
+    cases_alone(&cases).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// The cases named (`one_case`'s numbers), each alone in a process of its own: every one is run, and each that did not
+/// hold is told.
+fn cases_alone(cases: &[String]) -> Result<(), String> {
+    let mut failed = Vec::new();
+    for which in cases {
+        if let Err(problem) = own_process::held_alone("one_case", &[(CASE_VARIABLE, which)], &format!("CASE {which} HELD"), PROCESS_LIMIT) {
+            failed.push(format!("case {which}: {problem}"));
+        }
     }
+    if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
+}
+
+/// A case that does not hold fails the cases, after one that holds (which is not told); each that does not hold is
+/// told.
+#[test]
+fn a_case_that_fails_fails_the_cases() {
+    let held = cases_alone(&["0".to_string(), "no case".to_string()]);
+    assert!(held.as_ref().is_err_and(|problem| problem.starts_with("case no case: ") && !problem.contains("case 0:")), "{held:?}");
+    let held = cases_alone(&["no case".to_string(), "nor this".to_string()]);
+    assert!(held.as_ref().is_err_and(|problem| problem.starts_with("case no case: ") && problem.contains("\ncase nor this: ")), "{held:?}");
 }
 
 /// The case WCONTAINERS_GALLIUM_CASE names, in the process `every_case_alone` runs for it; where it names none, nothing:
@@ -3440,6 +3463,13 @@ fn panicking_runs(runs: &[String]) -> Result<(), String> {
         }
     }
     if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
+}
+
+/// A run that does not hold fails the runs, after one that holds; the runs after it are not run.
+#[test]
+fn a_run_that_fails_fails_the_runs() {
+    let held = panicking_runs(&["payload".to_string(), "no such run".to_string(), "another run".to_string()]);
+    assert!(held.as_ref().is_err_and(|problem| problem.starts_with("no such run: ") && !problem.contains("another run:")), "{held:?}");
 }
 
 /// A panic whose payload's own drop panics stays in Rust.

@@ -1,4 +1,5 @@
-//! The harness scripts' own guards, each tripped: run-harness.sh and check-output.sh are run over stand-in tools (a
+//! The harness scripts' own guards, each tripped: run-harness.sh, check-output.sh and check-khronos.sh are run over
+//! stand-in tools (a
 //! `cargo`, the programs it would build, and what else the scripts call that is not the system's), which pass unless the
 //! variable FAKE_BREAK names the one step to break. Every run with nothing broken ends with status 0; every run with one
 //! step broken ends with status 1 and names that step, whatever the other steps did.
@@ -61,7 +62,7 @@ case $all in
     *" --message-format=json "*) [ "$FAKE_BREAK" = no-fuzz-binary ] || echo "{\"executable\":\"$FAKE_TOOLS/fuzz-0\"}"; exit 0 ;;
     *" --no-run "*" --target "*|*" --target "*" --no-run "*) [ "$FAKE_BREAK" = asan-build ] && { echo "error: the build"; exit 101; }; echo "Finished"; exit 0 ;;
     *" --no-run "*) echo "Finished"; exit 0 ;;
-    *" --test measure "*) [ "$FAKE_BREAK" = measure ] && exit 101; echo "test result: ok"; exit 0 ;;
+    *" --test measure "*) [ "$FAKE_BREAK" = measure ] && { echo "test measure ... FAILED"; echo "test result: FAILED. 0 passed; 1 failed"; exit 101; }; echo "test result: ok"; exit 0 ;;
     *" --exact "*) [ "$FAKE_BREAK" = test ] && { echo "test the_test ... FAILED"; exit 101; }; echo "test the_test ... ok"; exit 0 ;;
 esac
 echo "the stand-in cargo was not given these arguments: $*"; exit 2
@@ -207,6 +208,95 @@ fn check_output_fails_on_each_step_broken() {
         let (status, text) = output(broken);
         assert!(text.contains(named), "{broken}: {text}");
         assert!(text.contains("check-output status 1"), "{broken}: {text}");
+        assert_eq!(status, 1, "{broken}: {text}");
+    }
+}
+
+/// The stand-in `cargo` of check-khronos.sh. The generator's build writes the stand-in generator first (as in
+/// OUTPUT_CARGO). Each step broken prints what cargo prints for it, which the script's filter of that step shows.
+const KHRONOS_CARGO: &str = r#"#!/usr/bin/env bash
+all=" $* "
+case $all in
+    *" build "*)
+        mkdir -p "$CARGO_TARGET_DIR/release"; cp "$FAKE_TOOLS/generator" "$CARGO_TARGET_DIR/release/api-crate-generator"
+        [ "$FAKE_BREAK" = generator-build ] && { echo "error: the build"; exit 101; }; exit 0 ;;
+    *" test "*" --bins "*) [ "$FAKE_BREAK" = generator-tests ] && { echo "test registry ... FAILED"; exit 101; }; echo "test result: ok"; exit 0 ;;
+    *" check "*" wasm32-unknown-unknown "*) [ "$FAKE_BREAK" = wasm32-check ] && { echo "error: the check"; exit 101; }; exit 0 ;;
+    *" check "*) [ "$FAKE_BREAK" = check ] && { echo "error: the check"; exit 101; }; exit 0 ;;
+    *" clippy "*" wasm32-unknown-unknown "*) [ "$FAKE_BREAK" = wasm32-clippy ] && { echo "error: clippy"; exit 101; }; exit 0 ;;
+    *" clippy "*) [ "$FAKE_BREAK" = clippy ] && { echo "error: clippy"; exit 101; }; exit 0 ;;
+    *" test "*" --target "*) [ "$FAKE_BREAK" = asan ] && { echo "test the_test ... FAILED"; exit 101; }; echo "test result: ok"; exit 0 ;;
+    *" test "*) [ "$FAKE_BREAK" = test ] && { echo "test the_test ... FAILED"; exit 101; }; echo "test result: ok"; exit 0 ;;
+esac
+echo "the stand-in cargo was not given these arguments: $*"; exit 2
+"#;
+
+/// The stand-in generator of check-khronos.sh: `khronos <registries...> <folder>` writes the two crates into the folder,
+/// then fails where FAKE_BREAK names that run (first or second), or writes a file naming its folder where FAKE_BREAK is
+/// `differ`.
+const KHRONOS_GENERATOR: &str = r#"#!/usr/bin/env bash
+out=${!#}
+mkdir -p "$out/crates/egl" "$out/crates/opengl-es"
+echo '// the trait' > "$out/crates/egl/interface.rs"
+echo '// the trait' > "$out/crates/opengl-es/interface.rs"
+[ "$FAKE_BREAK" = differ ] && echo "// $out" > "$out/crates/opengl-es/written.rs"
+case $out in
+    */first) [ "$FAKE_BREAK" = first-generate ] && exit 1 ;;
+    */second) [ "$FAKE_BREAK" = second-generate ] && exit 1 ;;
+esac
+exit 0
+"#;
+
+/// The stand-in `nix`: the two store paths `nix build` prints, or none where FAKE_BREAK is `nix`.
+const NIX: &str = "#!/usr/bin/env bash\n[ \"$FAKE_BREAK\" = nix ] && exit 1\necho /stand-in/mesa\necho /stand-in/libglvnd\n";
+
+/// The stand-in fetch-registries.sh: the three registries' paths, which only the stand-in generator is given.
+const FETCH_REGISTRIES: &str = "#!/usr/bin/env bash\n[ \"$FAKE_BREAK\" = registries ] && exit 1\nfor name in gl.xml egl.xml gl_angle_ext.xml; do echo \"$1/$name\"; done\n";
+
+/// check-khronos.sh over the stand-ins, run from a stand-in repository, with `broken` broken: its status and what it
+/// printed.
+fn khronos(broken: &str) -> (i32, String) {
+    let folder = work(&format!("khronos-{broken}"));
+    let tools = folder.join("tools");
+    write(&tools.join("cargo"), KHRONOS_CARGO, true);
+    write(&tools.join("generator"), KHRONOS_GENERATOR, true);
+    write(&tools.join("nix"), NIX, true);
+    let repository = folder.join("repository");
+    write(&repository.join("tools").join("api-crate-generator").join("fetch-registries.sh"), FETCH_REGISTRIES, true);
+    let out = folder.join("work");
+    run("check-khronos.sh", &[out.to_str().expect("a path of UTF-8")], &repository, &tools, broken, &[])
+}
+
+/// With nothing broken, the script ends with status 0.
+#[test]
+fn check_khronos_holds_with_nothing_broken() {
+    let (status, text) = khronos("nothing");
+    assert!(text.contains("IDENTICAL: the two runs wrote the same files"), "{text}");
+    assert!(text.contains("check-khronos status 0"), "{text}");
+    assert_eq!(status, 0, "{text}");
+}
+
+/// Each step broken alone fails the script, naming that step: at its end, or at once where nothing after it can run.
+#[test]
+fn check_khronos_fails_on_each_step_broken() {
+    for (broken, named, at_end) in [
+        ("registries", "registries: failed", false),
+        ("generator-build", "generator build status 101", true),
+        ("generator-tests", "generator test status 101", true),
+        ("first-generate", "first status 1", true),
+        ("second-generate", "second status 1", true),
+        ("differ", "DIFFERENT: the two runs differ", true),
+        ("check", "\ncheck status 101", true),
+        ("wasm32-check", "wasm32 check status 101", true),
+        ("clippy", "\nclippy status 101", true),
+        ("wasm32-clippy", "wasm32 clippy status 101", true),
+        ("nix", "EGL: nix built no Mesa and libglvnd", true),
+        ("test", "\ntest status 101", true),
+        ("asan", "asan status 101", true),
+    ] {
+        let (status, text) = khronos(broken);
+        assert!(text.contains(named), "{broken}: {text}");
+        assert_eq!(text.contains("check-khronos status 1"), at_end, "{broken}: {text}");
         assert_eq!(status, 1, "{broken}: {text}");
     }
 }

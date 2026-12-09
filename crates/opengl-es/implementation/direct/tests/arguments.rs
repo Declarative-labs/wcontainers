@@ -354,19 +354,18 @@ impl Calls {
 
 #[test]
 fn every_argument_reaches_the_library() {
-    let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
+    if !own_process::started_for("every_argument_reaches_the_library") {
         let folder = built();
         let log = folder.join("calls.log");
         for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, OTHER_CLIENT_EXTENSIONS, AMONG_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
             let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
         }
         let (log, folder) = (log.to_str().expect("a log path of UTF-8"), folder.to_str().expect("a folder path of UTF-8"));
-        match own_process::held_alone("every_argument_reaches_the_library", &[(LOG_VARIABLE, log), (FOLDER_VARIABLE, folder)], ARGUMENTS_MARK, ARGUMENTS_LIMIT) {
-            Ok(text) => println!("{}", text.find("ARGUMENTS ").and_then(|at| text[at..].lines().next()).unwrap_or_default()),
-            Err(problem) => panic!("{problem}"),
-        }
+        let text = own_process::held("every_argument_reaches_the_library", &[(LOG_VARIABLE, log), (FOLDER_VARIABLE, folder)], ARGUMENTS_MARK, ARGUMENTS_LIMIT);
+        println!("{}", text.find("ARGUMENTS ").and_then(|at| text[at..].lines().next()).unwrap_or_default());
         return;
-    };
+    }
+    let log = PathBuf::from(std::env::var_os(LOG_VARIABLE).expect("the stand-in's log named"));
     let folder = PathBuf::from(std::env::var_os(FOLDER_VARIABLE).expect("the stand-in's folder named"));
     let library = Library::load(Some(&folder)).expect("the stand-in loads");
     let mut calls = Calls { log, read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new() };
