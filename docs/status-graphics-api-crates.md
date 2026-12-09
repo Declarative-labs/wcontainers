@@ -2857,3 +2857,35 @@ Measured on ARM64 from fresh clones (logs in wcontainers-scratch/graphics-api-cr
 - cargo-mutants now runs each mutant in its own build folder (`env -u CARGO_TARGET_DIR`): with the rented machine's
   shared build folder and `--jobs 4`, mutants were tested against another mutant's binary, so earlier counts (run 47's
   and check 47's) are not to be trusted.
+
+## Run 49 (2026-12-09): check 48's blocking item and its siblings; whole-file mutants (logs in wcontainers-scratch/graphics-api-crates/r49/)
+
+- His main is still 12a735520 (fetched at the start and the end); nothing to merge.
+- Every test runner of this track now needs a mark its test's process prints after its body, so a name no test has (a
+  process that runs nothing and ends well) fails: the Mesa suite's `own_process`, and one shared runner the generator
+  writes into both direct crates' tests (`templates/own_process.rs`: Gallium's served tests, the OpenGL ES conformance
+  and arguments tests). Each guard has a test that trips it: a name no test has, a failure after the mark, a hang (its
+  process group ended at the limit, the process it started with it), and a test's own process asked to start another.
+- A test's own process starts no other process. A mutant of the Mesa runner's name check (run 49's first whole-file
+  run) made each test's process start itself again; the processes multiplied for about 20 minutes on the rented
+  machine before cargo-mutants' limit ended them. Now the runner starts a process only where no test's own process is
+  around it, whatever the name check says.
+- run-harness.sh and check-output.sh: tests/scripts.rs runs each over stand-in tools, one step broken at a time, and
+  requires status 1 naming that step (and status 0, with the run count, when nothing is broken).
+- The Direct3D 11 harness's reach guards ("no call blocked", "no bytes lied", "no call ... was checked") each fail on a
+  plant that makes their drive reach nothing (reach49-harness). The Gallium FLAT_FILLED guard is gone: its neighbor,
+  the cases against caller.c's own, implies it.
+- The Mesa suite, under cargo-mutants over the whole file (not the diff): the fuzz's picks are choices made by name,
+  each required to give every answer (CHOICES); counts and draw numbers are chosen among listed values, not computed; the
+  calls' counters are gone (a set of the methods that made something, equal to METHODS); the walks are counted, not the
+  calls; every suite function refuses a lie (five new lies), and a hold reads the suite files to require one for each.
+  The debugging probe is gone (its statements were the hostile walk's). SplitMix64 is held to Vigna's published outputs.
+- The OpenGL ES fuzz picks every method of both traits alike, each OpenGL ES call on either context; every method must be
+  reached on each context, and each call counted once.
+- Measured at the pushed commits, fresh clones, ARM64: the Mesa suite 118 passed twice, clippy clean; Gallium hostile
+  119 passed (debug and release), plain 52; OpenGL ES and EGL 36 passed, written twice identical and equal to the tree,
+  check, clippy, wasm32 and AddressSanitizer clean; the generator 107 passed. cargo-mutants over whole files: the Mesa
+  suite.rs and lies.rs 219 mutants, 116 caught, 0 missed, 0 timeouts, 103 unviable; gallium_glue.rs 319, 298 caught, 0
+  missed; khronos mod.rs and write.rs (with gallium_glue.rs before its last change) 749, 1 missed (the condition now
+  dropped). Every plant list of the run caught in full.
+- Not started: the Gallium conformance suite's piece 2 and the generated per-pointer hostile C caller.
