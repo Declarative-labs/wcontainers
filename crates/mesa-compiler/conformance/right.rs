@@ -297,7 +297,8 @@ fn nearest(sampler: Option<&NearestSampler>, at: [f32; 2], lod: f32) -> Words {
     };
     let level = if sampler.mipmapped {
         let clamped = lod.max(sampler.min_lod).min(sampler.max_lod);
-        let nearest = if clamped > 0.5 { (clamped + 0.5).ceil() as i32 - 1 } else { 0 };
+        // ceil(lod + 0.5) - 1 is 0 or less for every lod up to one half, so it needs no case of its own there.
+        let nearest = (clamped + 0.5).ceil() as i32 - 1;
         nearest.min(i32::try_from(levels().len()).unwrap_or(1) - 1)
     } else {
         0
@@ -337,6 +338,9 @@ fn sampler_cases() -> Vec<(NearestSampler, [f32; 2], f32)> {
         (base.clone(), inside, 5.0),
         (NearestSampler { min_lod: 0.0, max_lod: 4.0, ..base.clone() }, inside, 2.6),
         (NearestSampler { min_lod: 0.0, max_lod: 4.0, ..base.clone() }, inside, 0.4),
+        // Each edge between two levels: exactly one half is level 0, exactly one and a half level 1.
+        (NearestSampler { min_lod: 0.0, max_lod: 4.0, ..base.clone() }, inside, 0.5),
+        (NearestSampler { min_lod: 0.0, max_lod: 4.0, ..base.clone() }, inside, 1.5),
         (NearestSampler { mipmapped: false, ..base.clone() }, inside, 5.0),
         // A level of detail below zero (level 0, none above one half) and past the last level (the last).
         (NearestSampler { min_lod: -1.0, max_lod: 4.0, ..base.clone() }, inside, -1.0),
@@ -957,31 +961,24 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     locals.sort_unstable();
     let own = |scalar: u32| (constants::VAR_FUNCTION, constants::TYPE_ARRAY, 4, scalar);
     assert_eq!(locals, [own(constants::SCALAR_FLOAT), own(constants::SCALAR_BOOL)], "the program's own arrays: {}", declared(&flat));
-    let mut formats = Vec::new();
-    let mut sampled = Vec::new();
-    for chunk in IMAGE_FORMATS.chunks(IMAGES_A_PROGRAM) {
-        let flat = compute_flat(compiler, &images_source(chunk));
-        let images: Vec<&FlatVar> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_IMAGE).collect();
-        assert!(images.iter().all(|var| var.mode == constants::VAR_HANDLE), "every image a handle: {}", declared(&flat));
-        formats.extend(images.iter().map(|var| var.format));
-        sampled.extend(images.iter().map(|var| type_of(&flat, var).sampled));
-    }
-    // The limit itself: a program declaring one image more than IMAGES_A_PROGRAM is refused.
-    let over = CString::new(images_source(&IMAGE_FORMATS[..=IMAGES_A_PROGRAM])).expect("no zero byte");
-    assert!(compiler.glsl_to_nir([None, None, Some(over.as_c_str()), None, None, None]).is_err(), "a program of one image more than {IMAGES_A_PROGRAM} compiled");
-    let mut expected: Vec<u32> = IMAGE_FORMATS.iter().map(|(_, _, format)| *format).collect();
-    expected.sort_unstable();
-    formats.sort_unstable();
-    assert_eq!(formats, expected, "the images' formats");
     let scalar_of_prefix = |prefix: &str| match prefix {
         "i" => constants::SCALAR_SINT,
         "u" => constants::SCALAR_UINT,
         _ => constants::SCALAR_FLOAT,
     };
-    let mut expected_sampled: Vec<u32> = IMAGE_FORMATS.iter().map(|(_, prefix, _)| scalar_of_prefix(prefix)).collect();
-    expected_sampled.sort_unstable();
-    sampled.sort_unstable();
-    assert_eq!(sampled, expected_sampled, "the images' sampled scalars");
+    // Each image, by its binding, of its own GLSL qualifier's format and sampled scalar.
+    for chunk in IMAGE_FORMATS.chunks(IMAGES_A_PROGRAM) {
+        let flat = compute_flat(compiler, &images_source(chunk));
+        let images: Vec<&FlatVar> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_IMAGE).collect();
+        assert!(images.iter().all(|var| var.mode == constants::VAR_HANDLE), "every image a handle: {}", declared(&flat));
+        let mut found: Vec<(u32, u32, u32)> = images.iter().map(|var| (var.binding, var.format, type_of(&flat, var).sampled)).collect();
+        found.sort_unstable();
+        let expected: Vec<(u32, u32, u32)> = (0_u32..).zip(chunk).map(|(binding, (_, prefix, format))| (binding, *format, scalar_of_prefix(prefix))).collect();
+        assert_eq!(found, expected, "each image's (binding, format, sampled scalar) of {:?}", chunk.iter().map(|(qualifier, _, _)| *qualifier).collect::<Vec<_>>());
+    }
+    // The limit itself: a program declaring one image more than IMAGES_A_PROGRAM is refused.
+    let over = CString::new(images_source(&IMAGE_FORMATS[..=IMAGES_A_PROGRAM])).expect("no zero byte");
+    assert!(compiler.glsl_to_nir([None, None, Some(over.as_c_str()), None, None, None]).is_err(), "a program of one image more than {IMAGES_A_PROGRAM} compiled");
     let flat = compute_flat(compiler, DIMENSIONS_COMPUTE_SOURCE);
     let mut textures: Vec<(u32, u32, u32)> = flat
         .vars

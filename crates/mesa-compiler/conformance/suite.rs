@@ -98,6 +98,7 @@
 
 use std::ffi::{CStr, CString};
 
+pub mod lies;
 mod read_out;
 mod reference;
 mod right;
@@ -1225,23 +1226,53 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
 /// The variable naming the one test a process of the test binary runs (`in_own_process`).
 const OWN_PROCESS: &str = "WCONTAINERS_MESA_COMPILER_TEST";
 
-/// Runs the test `name` in a process of its own: the test binary again, told to run that test alone, whose failure of
-/// any kind (a panic, a process ended by the C side, memory left when it ends under LeakSanitizer) fails the test of
-/// that name here, with what the process wrote. In that process, `body` runs.
-///
-/// # Panics
-///
-/// When the process cannot be started or does not end successfully.
-pub fn in_own_process(name: &str, body: impl FnOnce()) {
+/// The name the test harness gives the test `name` of the module `module` (its path without the crate's name).
+pub fn test_name(module: &str, name: &str) -> String {
+    match module.split_once("::") {
+        Some((_, inner)) => format!("{inner}::{name}"),
+        None => name.to_string(),
+    }
+}
+
+/// The test `name` run alone in a process of its own (the test binary again, told to run that test alone, in which
+/// `body` runs): whether the process ended successfully and what it wrote; None inside that process, after `body`.
+fn own_process(name: &str, body: impl FnOnce()) -> Option<(bool, String)> {
     if std::env::var_os(OWN_PROCESS).is_some_and(|named| named == name) {
         body();
-        return;
+        return None;
     }
     let binary = std::env::current_exe().expect("the test binary");
     let output = std::process::Command::new(binary).args(["--exact", name, "--nocapture", "--test-threads=1"]).env(OWN_PROCESS, name).output().expect("the test's own process starts");
     let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
     println!("{text}");
-    assert!(output.status.success(), "{name}, in its own process: {}", output.status);
+    assert!(text.contains("running 1 test"), "{name}: its own process ran that one test");
+    Some((output.status.success(), text))
+}
+
+/// Runs the test `name` in a process of its own, whose failure of any kind (a panic, a process ended by the C side,
+/// memory left when it ends under LeakSanitizer) fails the test of that name here, with what the process wrote. In
+/// that process, `body` runs.
+///
+/// # Panics
+///
+/// When the process cannot be started or does not end successfully.
+pub fn in_own_process(name: &str, body: impl FnOnce()) {
+    if let Some((success, _)) = own_process(name, body) {
+        assert!(success, "{name}, in its own process: failed");
+    }
+}
+
+/// Runs the test `name` in a process of its own, which must end by a panic of the suite's own file `file` (the suite
+/// function refusing a lie, not the process ending another way). In that process, `body` runs.
+///
+/// # Panics
+///
+/// When the process cannot be started, ends successfully, or ends other than by a panic in `file`.
+pub fn refused_in_own_process(name: &str, file: &str, body: impl FnOnce()) {
+    if let Some((success, text)) = own_process(name, body) {
+        assert!(!success, "{name}: the lie was not refused");
+        assert!(text.contains(&format!("panicked at crates/mesa-compiler/conformance/{file}:")), "{name}: refused by a panic of conformance/{file}");
+    }
 }
 
 #[macro_export]
@@ -1249,107 +1280,182 @@ macro_rules! tests {
     ($value:expr) => {
         #[test]
         fn compiles_and_reads_back() {
-            $crate::in_own_process(stringify!(compiles_and_reads_back), || $crate::compiles_and_reads_back($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(compiles_and_reads_back)), || $crate::compiles_and_reads_back($value));
         }
 
         #[test]
         fn refuses_what_is_not_a_program() {
-            $crate::in_own_process(stringify!(refuses_what_is_not_a_program), || $crate::refuses_what_is_not_a_program($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(refuses_what_is_not_a_program)), || $crate::refuses_what_is_not_a_program($value));
         }
 
         #[test]
         fn every_method_is_called() {
-            $crate::in_own_process(stringify!(every_method_is_called), || $crate::every_method_is_called($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(every_method_is_called)), || $crate::every_method_is_called($value));
         }
 
         #[test]
         fn every_argument_tells() {
-            $crate::in_own_process(stringify!(every_argument_tells), || $crate::every_argument_tells($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(every_argument_tells)), || $crate::every_argument_tells($value));
         }
 
         #[test]
         fn transforms_right() {
-            $crate::in_own_process(stringify!(transforms_right), || $crate::transforms_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(transforms_right)), || $crate::transforms_right($value));
         }
 
         #[test]
         fn samplers_right() {
-            $crate::in_own_process(stringify!(samplers_right), || $crate::samplers_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(samplers_right)), || $crate::samplers_right($value));
         }
 
         #[test]
         fn bindings_right() {
-            $crate::in_own_process(stringify!(bindings_right), || $crate::bindings_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(bindings_right)), || $crate::bindings_right($value));
         }
 
         #[test]
         fn squares_right() {
-            $crate::in_own_process(stringify!(squares_right), || $crate::squares_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(squares_right)), || $crate::squares_right($value));
         }
 
         #[test]
         fn declarations_right() {
-            $crate::in_own_process(stringify!(declarations_right), || $crate::declarations_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(declarations_right)), || $crate::declarations_right($value));
         }
 
         #[test]
         fn program_facts_right() {
-            $crate::in_own_process(stringify!(program_facts_right), || $crate::program_facts_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(program_facts_right)), || $crate::program_facts_right($value));
         }
 
         #[test]
         fn declared_kinds_right() {
-            $crate::in_own_process(stringify!(declared_kinds_right), || $crate::declared_kinds_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(declared_kinds_right)), || $crate::declared_kinds_right($value));
         }
 
         #[test]
         fn stage_values_right() {
-            $crate::in_own_process(stringify!(stage_values_right), || $crate::stage_values_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(stage_values_right)), || $crate::stage_values_right($value));
         }
 
         #[test]
         fn prepared_facts_right() {
-            $crate::in_own_process(stringify!(prepared_facts_right), || $crate::prepared_facts_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(prepared_facts_right)), || $crate::prepared_facts_right($value));
         }
 
         #[test]
         fn flat_layout_right() {
-            $crate::in_own_process(stringify!(flat_layout_right), || $crate::flat_layout_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right)), || $crate::flat_layout_right($value));
         }
 
         #[test]
         fn names_right() {
-            $crate::in_own_process(stringify!(names_right), || $crate::names_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(names_right)), || $crate::names_right($value));
         }
 
         #[test]
         fn invariance_right() {
-            $crate::in_own_process(stringify!(invariance_right), || $crate::invariance_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(invariance_right)), || $crate::invariance_right($value));
         }
 
         #[test]
         fn stream_and_blend_limits_right() {
-            $crate::in_own_process(stringify!(stream_and_blend_limits_right), || $crate::stream_and_blend_limits_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(stream_and_blend_limits_right)), || $crate::stream_and_blend_limits_right($value));
         }
 
         #[test]
         fn binding_strides_right() {
-            $crate::in_own_process(stringify!(binding_strides_right), || $crate::binding_strides_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(binding_strides_right)), || $crate::binding_strides_right($value));
         }
 
         #[test]
         fn squares_sized_right() {
-            $crate::in_own_process(stringify!(squares_sized_right), || $crate::squares_sized_right($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(squares_sized_right)), || $crate::squares_sized_right($value));
         }
 
         #[test]
         fn probe_from_the_environment() {
-            $crate::in_own_process(stringify!(probe_from_the_environment), || $crate::probe_from_the_environment($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(probe_from_the_environment)), || $crate::probe_from_the_environment($value));
         }
 
         #[test]
         fn fuzz_from_the_environment() {
-            $crate::in_own_process(stringify!(fuzz_from_the_environment), || $crate::fuzz_from_the_environment($value));
+            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(fuzz_from_the_environment)), || $crate::fuzz_from_the_environment($value));
+        }
+
+        #[test]
+        fn transforms_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(transforms_right_refuses_a_lie)), "right.rs", || $crate::transforms_right($crate::lies::Lying::telling($value, $crate::lies::Lie::FlipIgnored)));
+        }
+
+        #[test]
+        fn samplers_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(samplers_right_refuses_a_lie)), "right.rs", || $crate::samplers_right($crate::lies::Lying::telling($value, $crate::lies::Lie::SamplersDropped)));
+        }
+
+        #[test]
+        fn bindings_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(bindings_right_refuses_a_lie)), "right.rs", || $crate::bindings_right($crate::lies::Lying::telling($value, $crate::lies::Lie::BindingsMoved)));
+        }
+
+        #[test]
+        fn squares_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(squares_right_refuses_a_lie)), "right.rs", || $crate::squares_right($crate::lies::Lying::telling($value, $crate::lies::Lie::SquaresSlotMoved)));
+        }
+
+        #[test]
+        fn declarations_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(declarations_right_refuses_a_lie)), "right.rs", || $crate::declarations_right($crate::lies::Lying::telling($value, $crate::lies::Lie::InvocationsOneMore)));
+        }
+
+        #[test]
+        fn program_facts_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(program_facts_right_refuses_a_lie)), "right.rs", || $crate::program_facts_right($crate::lies::Lying::telling($value, $crate::lies::Lie::WorkgroupTurned)));
+        }
+
+        #[test]
+        fn declared_kinds_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(declared_kinds_right_refuses_a_lie)), "right.rs", || $crate::declared_kinds_right($crate::lies::Lying::telling($value, $crate::lies::Lie::FloatFormatsSwapped)));
+        }
+
+        #[test]
+        fn stage_values_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(stage_values_right_refuses_a_lie)), "read_out.rs", || $crate::stage_values_right($crate::lies::Lying::telling($value, $crate::lies::Lie::StageValuesUnreadable)));
+        }
+
+        #[test]
+        fn invariance_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(invariance_right_refuses_a_lie)), "read_out.rs", || $crate::invariance_right($crate::lies::Lying::telling($value, $crate::lies::Lie::EveryOutputInvariant)));
+        }
+
+        #[test]
+        fn stream_and_blend_limits_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(stream_and_blend_limits_right_refuses_a_lie)), "read_out.rs", || $crate::stream_and_blend_limits_right($crate::lies::Lying::telling($value, $crate::lies::Lie::StrideGrown)));
+        }
+
+        #[test]
+        fn prepared_facts_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(prepared_facts_right_refuses_a_lie)), "read_out.rs", || $crate::prepared_facts_right($crate::lies::Lying::telling($value, $crate::lies::Lie::PointsTurned)));
+        }
+
+        #[test]
+        fn names_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(names_right_refuses_a_lie)), "read_out.rs", || $crate::names_right($crate::lies::Lying::telling($value, $crate::lies::Lie::NamesMoved)));
+        }
+
+        #[test]
+        fn binding_strides_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(binding_strides_right_refuses_a_lie)), "read_out.rs", || $crate::binding_strides_right($crate::lies::Lying::telling($value, $crate::lies::Lie::StridesGrown)));
+        }
+
+        #[test]
+        fn squares_sized_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(squares_sized_right_refuses_a_lie)), "read_out.rs", || $crate::squares_sized_right($crate::lies::Lying::telling($value, $crate::lies::Lie::SizedTurned)));
+        }
+
+        #[test]
+        fn flat_layout_right_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_a_lie)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::ImageAccessSwapped)));
         }
     };
 }
@@ -1379,27 +1485,91 @@ mod held {
         names
     }
 
-    /// The values of the flat form's `enum wc_storage_format` but WC_FORMAT_OTHER (the default rule's value for a format
-    /// the flat form has none for, which no GLSL name gives), read from the constants file's own text (each constant
-    /// whose doc line names that enumeration): the reference IMAGE_FORMATS is held to.
-    fn storage_formats() -> std::collections::BTreeSet<u32> {
+    /// Each constant of the flat form's `enum wc_storage_format`, its name (`WC_FORMAT_` dropped) to its value, read
+    /// from the constants file's own text.
+    fn storage_format_names() -> std::collections::BTreeMap<String, u32> {
         let lines: Vec<&str> = include_str!("../constants.rs").lines().collect();
         lines
             .windows(2)
-            .filter(|pair| pair[0].ends_with(" of `enum wc_storage_format`.") && !pair[0].contains("`WC_FORMAT_OTHER`"))
-            .filter_map(|pair| pair[1].split(" = ").nth(1)?.strip_suffix(';')?.parse().ok())
+            .filter(|pair| pair[0].ends_with(" of `enum wc_storage_format`."))
+            .filter_map(|pair| {
+                let name = pair[0].split('`').nth(1)?.strip_prefix("WC_FORMAT_")?;
+                Some((name.to_string(), pair[1].split(" = ").nth(1)?.strip_suffix(';')?.parse().ok()?))
+            })
             .collect()
     }
 
-    /// IMAGE_FORMATS, which `declared_kinds_right` declares an image of each of, is every storage format of the flat form,
-    /// each once, under GLSL names each once.
+    /// The flat form's name of a GLSL image format qualifier, by the GLSL 4.50 table of format qualifiers (§4.4.6.2):
+    /// the qualifier's channels and bits, then its kind by its suffix (`f` float, `i` signed, `ui` unsigned, `_snorm`
+    /// signed normalized, none unsigned normalized); `r11f_g11f_b10f` is the one packed float format, of unsigned
+    /// floats; an image naming none is of none.
+    fn flat_name_of(qualifier: &str) -> String {
+        if qualifier.is_empty() {
+            return "NONE".to_string();
+        }
+        if qualifier == "r11f_g11f_b10f" {
+            return "RG11B10_UFLOAT".to_string();
+        }
+        let (channels, kind) = if let Some(channels) = qualifier.strip_suffix("_snorm") {
+            (channels, "SNORM")
+        } else if let Some(channels) = qualifier.strip_suffix("ui") {
+            (channels, "UINT")
+        } else if let Some(channels) = qualifier.strip_suffix('i') {
+            (channels, "SINT")
+        } else if let Some(channels) = qualifier.strip_suffix('f') {
+            (channels, "FLOAT")
+        } else {
+            (qualifier, "UNORM")
+        };
+        format!("{}_{kind}", channels.replace('_', "").to_uppercase())
+    }
+
+    /// The image type prefix of a GLSL format qualifier's kind (GLSL 4.50 §4.4.6.2: an integer format names an `iimage`,
+    /// an unsigned one a `uimage`, every other an `image`).
+    fn prefix_of(qualifier: &str) -> &'static str {
+        if qualifier.ends_with("ui") {
+            "u"
+        } else if qualifier.ends_with('i') {
+            "i"
+        } else {
+            ""
+        }
+    }
+
+    /// The rule above on qualifiers worked by hand: one of each kind and each packed format.
+    #[test]
+    fn the_qualifier_rule_names_each_kind() {
+        let worked = [
+            ("rgba32f", "RGBA32_FLOAT", ""),
+            ("rg16", "RG16_UNORM", ""),
+            ("r8_snorm", "R8_SNORM", ""),
+            ("rgba16i", "RGBA16_SINT", "i"),
+            ("rg8ui", "RG8_UINT", "u"),
+            ("rgb10_a2", "RGB10A2_UNORM", ""),
+            ("rgb10_a2ui", "RGB10A2_UINT", "u"),
+            ("r11f_g11f_b10f", "RG11B10_UFLOAT", ""),
+            ("", "NONE", ""),
+        ];
+        for (qualifier, name, prefix) in worked {
+            assert_eq!((flat_name_of(qualifier), prefix_of(qualifier)), (name.to_string(), prefix), "{qualifier}");
+        }
+    }
+
+    /// IMAGE_FORMATS, which `declared_kinds_right` declares an image of each of, pairs each GLSL qualifier with the
+    /// flat form's format of that qualifier and its image type's prefix, and lists every storage format of the flat form
+    /// (but WC_FORMAT_OTHER, the value for a format the flat form has none for, which no GLSL name gives) once.
     #[test]
     fn the_image_formats_are_the_flat_forms() {
+        let names = storage_format_names();
+        for (qualifier, prefix, format) in crate::right::IMAGE_FORMATS {
+            let name = flat_name_of(qualifier);
+            assert_eq!(names.get(&name), Some(&format), "IMAGE_FORMATS' format of {qualifier:?}: the flat form's {name}");
+            assert_eq!(prefix, prefix_of(qualifier), "IMAGE_FORMATS' prefix of {qualifier:?}");
+        }
         let formats: std::collections::BTreeSet<u32> = crate::right::IMAGE_FORMATS.iter().map(|(_, _, format)| *format).collect();
-        let names: std::collections::BTreeSet<&str> = crate::right::IMAGE_FORMATS.iter().map(|(name, _, _)| *name).collect();
-        assert_eq!(formats, storage_formats(), "IMAGE_FORMATS against the flat form's storage formats");
+        let expected: std::collections::BTreeSet<u32> = names.iter().filter(|(name, _)| *name != "OTHER").map(|(_, value)| *value).collect();
+        assert_eq!(formats, expected, "IMAGE_FORMATS against the flat form's storage formats");
         assert_eq!(formats.len(), crate::right::IMAGE_FORMATS.len(), "a format listed twice");
-        assert_eq!(names.len(), crate::right::IMAGE_FORMATS.len(), "a GLSL name listed twice");
     }
 
     /// The textures' levels, worked by hand from 8x8: each half the one before, down to 1x1.
