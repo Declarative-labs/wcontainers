@@ -1,0 +1,554 @@
+//! Checks every text by which the generated crates name a method, an export or a kind against the metadata's own names.
+//!
+//! The reference shares no code with the generator: the metadata's names, read here from Windows.Win32.winmd with
+//! Microsoft's reader, and the Rust names the code itself calls. The `names` modules each hold the metadata's texts; each method a recorder or hostile implementation implements logs only its own interface's method;
+//! each call of the conformance suites is labeled with the method it calls and the kind of the object it calls it on, and
+//! each count it limits is a parameter of that method; each case of the hostile C caller names the table entry its C
+//! calls, by the entry's place in the COM table. A Rust method `create_texture_1d` is the metadata's `CreateTexture1D`:
+//! the same letters, case and underscores aside. It needs `GAC_WINMD` (the pinned metadata) and `GAC_TREE` (the
+//! repository's root), and fails when asked for without them.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use windows_metadata::Type;
+use windows_metadata::reader::{TypeCategory, TypeIndex};
+
+/// Each API's folder, the alias its code names its crate by, and the prefix of its interfaces' names before its traits'.
+const APIS: [(&str, &str, &str); 5] = [
+    ("component-object-model", "component_object_model", "I"),
+    ("direct3d-common", "direct3d_common", "ID3D"),
+    ("directx-graphics-infrastructure", "directx_graphics_infrastructure", "IDXGI"),
+    ("direct3d-11", "direct3d_11", "ID3D11"),
+    ("direct3d-12", "direct3d_12", "ID3D12"),
+];
+
+/// The namespaces of the metadata the APIs' interfaces and exports are read from, each by the start of its name.
+const NAMESPACES: [&str; 3] = ["Windows.Win32.Graphics.Direct3D", "Windows.Win32.Graphics.Dxgi", "Windows.Win32.System.Com"];
+
+/// A method as the metadata gives it: its name and its parameters' names.
+type MetadataMethod = (String, Vec<String>);
+
+/// The metadata's interfaces, each by name with its base and its own methods in table order, and its exports.
+struct Metadata {
+    interfaces: BTreeMap<String, (Option<String>, Vec<MetadataMethod>)>,
+    exports: BTreeSet<String>,
+    /// The interface each API's interface.rs documents a trait for, by the API's alias and the trait's name.
+    documented: BTreeMap<(String, String), String>,
+}
+
+impl Metadata {
+    fn read(winmd: &str) -> Metadata {
+        let index = TypeIndex::read(winmd).expect("the pinned metadata reads");
+        let mut interfaces = BTreeMap::new();
+        let mut exports = BTreeSet::new();
+        for def in index.types() {
+            let namespace = def.namespace();
+            if !NAMESPACES.iter().any(|wanted| namespace.starts_with(wanted)) {
+                continue;
+            }
+            if def.name() == "Apis" {
+                exports.extend(def.methods().map(|method| method.name().to_string()));
+                continue;
+            }
+            if def.category() != TypeCategory::Interface {
+                continue;
+            }
+            let base = def.interface_impls().next().and_then(|base| match base.interface(&[]) {
+                Type::Name(name) => Some(name.name.to_string()),
+                _ => None,
+            });
+            let methods = def
+                .methods()
+                .map(|method| (method.name().to_string(), method.params().filter(|param| param.sequence() > 0).map(|param| param.name().to_string()).collect()))
+                .collect();
+            interfaces.entry(def.name().to_string()).or_insert((base, methods));
+        }
+        Metadata { interfaces, exports, documented: BTreeMap::new() }
+    }
+
+    /// Reads the interface each API's interface.rs documents each trait for (`/// The header's `Interface`` on it).
+    fn read_documented(&mut self, tree: &Path) {
+        for (folder, alias, _) in APIS {
+            let text = std::fs::read_to_string(tree.join("crates").join(folder).join("interface.rs")).unwrap_or_default();
+            let mut header = None;
+            for line in text.lines() {
+                if let Some(rest) = line.strip_prefix("/// The header's `") {
+                    header = rest.split('`').next().map(str::to_string);
+                } else if let Some(rest) = line.strip_prefix("pub trait ") {
+                    let trait_name: String = rest.chars().take_while(char::is_ascii_alphanumeric).collect();
+                    if let Some(interface) = header.take() {
+                        self.documented.insert((alias.to_string(), trait_name), interface);
+                    }
+                } else if !line.starts_with("///") && !line.starts_with("#[") && !line.starts_with("    ") && !line.starts_with(')') {
+                    header = None;
+                }
+            }
+        }
+    }
+
+    /// Returns the interface the trait `trait_name` of the API of alias `alias` stands for.
+    ///
+    /// It is the interface interface.rs documents the trait for, when its name ends with the trait's; else the API's prefix
+    /// and the trait's name; else the one interface whose name ends with the trait's and shares the prefix's first three
+    /// letters (DXGI's `GraphicsAnalysis` is the header's `IDXGraphicsAnalysis`).
+    fn interface_of(&self, alias: &str, trait_name: &str) -> String {
+        if let Some(documented) = self.documented.get(&(alias.to_string(), trait_name.to_string()))
+            && documented.ends_with(trait_name)
+        {
+            return documented.clone();
+        }
+        let prefix = prefix_of(alias).unwrap_or_default();
+        let whole = format!("{prefix}{trait_name}");
+        if self.interfaces.contains_key(&whole) {
+            return whole;
+        }
+        let start = prefix.get(..3).unwrap_or(prefix);
+        let found: Vec<&String> = self.interfaces.keys().filter(|name| name.starts_with(start) && name.ends_with(trait_name) && name.len() > trait_name.len()).collect();
+        match found.as_slice() {
+            [one] => (*one).clone(),
+            _ => whole,
+        }
+    }
+
+    /// Returns the method `method` of the interface `interface` itself, not of a base.
+    fn method(&self, interface: &str, method: &str) -> Option<&MetadataMethod> {
+        self.interfaces.get(interface)?.1.iter().find(|(name, _)| name == method)
+    }
+
+    /// Returns how many entries of a COM table the bases of `interface` take before its own methods.
+    fn inherited(&self, interface: &str) -> usize {
+        let mut count = 0;
+        let mut base = self.interfaces.get(interface).and_then(|(base, _)| base.clone());
+        while let Some(name) = base {
+            let Some((next, methods)) = self.interfaces.get(&name) else { break };
+            count += methods.len();
+            base = next.clone();
+        }
+        count
+    }
+
+    /// Returns the entry of a COM table the method `method` of `interface` is at.
+    fn entry(&self, interface: &str, method: &str) -> Option<usize> {
+        let at = self.interfaces.get(interface)?.1.iter().position(|(name, _)| name == method)?;
+        Some(self.inherited(interface) + at)
+    }
+}
+
+/// Returns whether a Rust name is a metadata name: the same letters and digits, case and underscores aside.
+fn same_name(rust: &str, metadata: &str) -> bool {
+    rust.replace('_', "").eq_ignore_ascii_case(metadata) && rust.chars().all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_')
+}
+
+/// The prefixes an export's name starts with that its API's top-level trait leaves out (`D3D11CreateDevice` is
+/// `create_device`).
+const EXPORT_PREFIXES: [&str; 4] = ["D3D11", "D3D12", "D3D10", "DXGI"];
+
+/// Returns whether a Rust name is an export's name, as it is or less the API's prefix (`EXPORT_PREFIXES`).
+fn same_export(rust: &str, export: &str) -> bool {
+    same_name(rust, export) || EXPORT_PREFIXES.iter().any(|prefix| export.strip_prefix(prefix).is_some_and(|rest| same_name(rust, rest)))
+}
+
+/// Returns each API's `names` module, by alias: each constant's text by the constant's name.
+fn names_of(tree: &Path) -> BTreeMap<String, BTreeMap<String, String>> {
+    let mut all = BTreeMap::new();
+    for (folder, alias, _) in APIS {
+        let text = std::fs::read_to_string(tree.join("crates").join(folder).join("names.rs")).unwrap_or_default();
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut table = BTreeMap::new();
+        for part in text.split("pub const ").skip(1) {
+            let Some((name, rest)) = part.split_once(": &str = \"") else { continue };
+            let Some((value, _)) = rest.split_once("\";") else { continue };
+            table.insert(name.to_string(), value.to_string());
+        }
+        all.insert(alias.to_string(), table);
+    }
+    all
+}
+
+/// Returns each constant of a `names` module that `text` names (`...alias::names::NAME`), in order.
+///
+/// Each is the alias (without the `wcontainers_` of a crate's own name) and the constant's name.
+fn named_in(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("::names::") {
+        let at = from + at;
+        let before = &text[..at];
+        let alias_start = before.rfind(|character: char| !(character.is_ascii_alphanumeric() || character == '_')).map_or(0, |at| at + 1);
+        let alias = before[alias_start..].trim_start_matches("wcontainers_").to_string();
+        let after = &text[at + "::names::".len()..];
+        let name: String = after.chars().take_while(|character| character.is_ascii_uppercase() || character.is_ascii_digit() || *character == '_').collect();
+        found.push((alias, name));
+        from = at + "::names::".len();
+    }
+    found
+}
+
+/// Returns the interface prefix of the API whose code names it `alias`.
+fn prefix_of(alias: &str) -> Option<&'static str> {
+    APIS.iter().find(|(_, known, _)| *known == alias).map(|(_, _, prefix)| *prefix)
+}
+
+/// Returns every call of an API trait's method `text` makes (`alias::Trait::method(`): the alias, the trait, the method.
+fn trait_calls(text: &str) -> Vec<(String, String, String)> {
+    let mut found = Vec::new();
+    for (_, alias, _) in APIS {
+        let mut rest = text;
+        let opening = format!("{alias}::");
+        while let Some(at) = rest.find(&opening) {
+            let after = &rest[at + opening.len()..];
+            rest = after;
+            let preceding = text.len() - rest.len() - opening.len();
+            if preceding > 0 && text[..preceding].ends_with(|character: char| character.is_ascii_alphanumeric() || character == '_') {
+                continue;
+            }
+            let trait_name: String = after.chars().take_while(char::is_ascii_alphanumeric).collect();
+            if !trait_name.starts_with(|character: char| character.is_ascii_uppercase()) {
+                continue;
+            }
+            let Some(method_part) = after[trait_name.len()..].strip_prefix("::") else { continue };
+            let method: String = method_part.chars().take_while(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || *character == '_').collect();
+            if !method.is_empty() && method_part[method.len()..].trim_start().starts_with('(') {
+                found.push((alias.to_string(), trait_name, method));
+            }
+        }
+    }
+    found
+}
+
+/// What the test found: how many sites it held to the metadata, and each that differs.
+#[derive(Default)]
+struct Found {
+    held: BTreeMap<&'static str, usize>,
+    wrong: Vec<String>,
+}
+
+impl Found {
+    fn hold(&mut self, what: &'static str, right: bool, wrong: impl FnOnce() -> String) {
+        *self.held.entry(what).or_default() += 1;
+        if !right {
+            self.wrong.push(wrong());
+        }
+    }
+}
+
+/// Holds each `names` module's every text to the metadata's.
+///
+/// A text is a method of the interface it names, an export, or a kind of a trait of its API's interface.
+fn hold_names(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, String>>, tree: &Path, found: &mut Found) {
+    for (folder, alias, _) in APIS {
+        let interface = std::fs::read_to_string(tree.join("crates").join(folder).join("interface.rs")).unwrap_or_default();
+        for (name, text) in &names[alias] {
+            match text.split_once("::") {
+                Some((kind_alias, kind)) if kind_alias.starts_with(|character: char| character.is_ascii_lowercase()) => {
+                    let right = prefix_of(kind_alias).is_some() && (kind_alias != alias || interface.contains(&format!("pub trait {kind}:")) || interface.contains(&format!("pub trait {kind} ")));
+                    found.hold("names: a kind", right, || format!("{alias}::names::{name} = {text}: no trait of that name"));
+                }
+                Some((interface_name, method)) => {
+                    found.hold("names: a method", metadata.method(interface_name, method).is_some(), || format!("{alias}::names::{name} = {text}: no such method in the metadata"));
+                }
+                None => found.hold("names: an export", metadata.exports.contains(text), || format!("{alias}::names::{name} = {text}: no such export in the metadata")),
+            }
+        }
+    }
+}
+
+/// Holds each method a recorder or hostile implementation implements to naming only its own place in its body.
+///
+/// Its place is its own interface's method of its own name, or, for an export of an API's top-level trait, that export.
+fn hold_implementation(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, String>>, file: &Path, found: &mut Found) {
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    let shown = file.display().to_string();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut at = 0;
+    while at < lines.len() {
+        if !lines[at].starts_with("impl") {
+            at += 1;
+            continue;
+        }
+        // The header, to its opening brace (formatted over several lines when long).
+        let mut header = String::new();
+        while at < lines.len() {
+            header.push_str(lines[at].trim());
+            header.push(' ');
+            at += 1;
+            if header.trim_end().ends_with('{') || header.trim_end().ends_with("{}") {
+                break;
+            }
+        }
+        // An implementation of a trait of no methods (`{}`) holds none.
+        if header.trim_end().ends_with("{}") {
+            continue;
+        }
+        let Some((before_for, _)) = header.split_once(" for ") else { continue };
+        let trait_path = before_for.split_whitespace().last().unwrap_or_default();
+        let Some((alias, trait_name)) = trait_path.split_once("::") else { continue };
+        if prefix_of(alias).is_none() {
+            continue;
+        }
+        let interface = metadata.interface_of(alias, trait_name);
+        let is_interface = metadata.interfaces.contains_key(&interface);
+        // Each method of the block, to the block's end.
+        let mut method: Option<(String, String)> = None;
+        let close = |method: Option<(String, String)>, found: &mut Found| {
+            let Some((rust, body)) = method else { return };
+            for (used_alias, constant) in named_in(&body) {
+                let Some(named) = names.get(&used_alias).and_then(|table| table.get(&constant)) else {
+                    found.hold("implementations: a name", false, || format!("{shown}: {trait_path}::{rust} names {used_alias}::names::{constant}, in no names module"));
+                    continue;
+                };
+                match named.split_once("::") {
+                    Some((kind_alias, _)) if kind_alias.starts_with(|character: char| character.is_ascii_lowercase()) => {}
+                    Some((named_interface, named_method)) => found.hold("implementations: a method's place", is_interface && named_interface == interface && same_name(&rust, named_method), || {
+                        format!("{shown}: {trait_path}::{rust} (the metadata's {interface}) logs {named}")
+                    }),
+                    None => found.hold("implementations: an export's place", !is_interface && same_export(&rust, named), || format!("{shown}: {trait_path}::{rust} logs {named}")),
+                }
+            }
+        };
+        while at < lines.len() && lines[at] != "}" {
+            let line = lines[at];
+            if let Some(rest) = line.strip_prefix("    fn ") {
+                close(method.take(), found);
+                let rust: String = rest.chars().take_while(|character| character.is_ascii_alphanumeric() || *character == '_').collect();
+                method = Some((rust, String::new()));
+            } else if let Some((_, body)) = method.as_mut() {
+                body.push_str(line);
+                body.push('\n');
+            }
+            at += 1;
+        }
+        close(method.take(), found);
+    }
+}
+
+/// Holds each call of a hostile implementation's drive (`drive_where`) to the interface or export it is wanted by.
+///
+/// A block notes the method it calls (`// Interface::Method on Kind`, or the export) and asks `wanted` by the interface's
+/// constant of the file's own (`const NAME: &str = "Interface";`) or by the export's in its `names` module; the call it
+/// makes is that method's, by the trait it calls it through.
+fn hold_hostile_drive(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, String>>, file: &Path, found: &mut Found) {
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    let shown = file.display().to_string();
+    let mut own = BTreeMap::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("const ") else { continue };
+        let Some((name, value)) = rest.split_once(": &str = \"") else { continue };
+        own.insert(name.to_string(), value.trim_end_matches("\";").to_string());
+    }
+    let Some(start) = text.find("pub fn drive_where(") else { return };
+    let body = &text[start..start + text[start..].find("\n}\n").unwrap_or(0)];
+    for block in body.split("\n    // ").skip(1) {
+        let note = block.lines().next().unwrap_or_default();
+        let place = note.split(" on ").next().unwrap_or_default();
+        let Some(asked) = block.split("if wanted(").nth(1).and_then(|rest| rest.split(')').next()) else { continue };
+        let wanted = match named_in(asked).first() {
+            Some((alias, constant)) => names.get(alias).and_then(|table| table.get(constant)).cloned(),
+            None => own.get(asked.trim()).cloned(),
+        }
+        .unwrap_or_default();
+        let calls = trait_calls(block);
+        match place.split_once("::") {
+            Some((interface, method)) => {
+                found.hold("hostile drive: a wanted interface", wanted == interface, || format!("{shown}: the call of {place} is wanted by {wanted}"));
+                let right = calls.iter().any(|(alias, trait_name, rust)| metadata.interface_of(alias, trait_name) == interface && same_name(rust, method));
+                found.hold("hostile drive: a call's method", right, || format!("{shown}: the call noted {place} calls {calls:?}"));
+            }
+            None => {
+                let right = wanted == place && calls.iter().any(|(_, _, rust)| same_export(rust, place));
+                found.hold("hostile drive: a wanted export", right, || format!("{shown}: the call of {place} is wanted by {wanted} and calls {calls:?}"));
+            }
+        }
+    }
+}
+
+/// Holds each call of a conformance suite's drives to its label, and each count it limits to the method's parameters.
+///
+/// A label names the method a call calls (`Interface::Method`, by the trait it calls it through) and the kind of the object
+/// it calls it on; each count the limit drive limits, and each in its tables of limits, is a parameter of that method.
+fn hold_suite(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, String>>, file: &Path, found: &mut Found) {
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    let shown = file.display().to_string();
+    let resolve = |(alias, constant): &(String, String)| names.get(alias).and_then(|table| table.get(constant)).cloned();
+    // The kind of each object the suite holds (`kN: Option<<A as alias::Top>::Kind>`), the declaration read with its
+    // spaces and line breaks taken out of the type.
+    let mut kinds = BTreeMap::new();
+    let declared = text.split("struct Objects<").nth(1).and_then(|rest| rest.split("\n}\n").next()).unwrap_or_default();
+    let declared = declared.split_whitespace().collect::<Vec<_>>().join(" ").replace("< ", "<").replace(", >", ">").replace(" >", ">");
+    for field in declared.split(" k").skip(1) {
+        let Some((number, ty)) = field.split_once(": Option<<A as ") else { continue };
+        let ty = ty.split(">,").next().unwrap_or_default();
+        let Some((top, kind)) = ty.split_once(">::") else { continue };
+        let Some((alias, _)) = top.split_once("::") else { continue };
+        if number.chars().all(|character| character.is_ascii_digit()) {
+            kinds.insert(format!("o.k{number}"), format!("{alias}::{kind}"));
+        }
+    }
+    // A count limited: a parameter of the method (`count Name`, the text to a colon or the end).
+    // A count or a range by the parameter's name in the metadata (`count NumBuffers`, `range NumRTVs`), a field by its path
+    // from the parameter's Rust name (`field desc.vs.shader_bytecode`: `desc` is `pDesc`, its Hungarian prefix aside).
+    let hold_count = |found: &mut Found, place: &str, what: &str| {
+        let parameters = place.split_once("::").and_then(|(interface, method)| metadata.method(interface, method)).map(|(_, parameters)| parameters.clone()).unwrap_or_default();
+        let right = match what.split_once(' ') {
+            Some(("count" | "range", rest)) => {
+                let parameter = rest.split([':', ' ']).next().unwrap_or_default();
+                parameters.iter().any(|name| name == parameter)
+            }
+            Some(("field", rest)) => {
+                let first = rest.split(['.', ':', ' ']).next().unwrap_or_default();
+                parameters.iter().any(|name| same_name(first, name.trim_start_matches(|character: char| character.is_ascii_lowercase())))
+            }
+            _ => false,
+        };
+        found.hold("suites: a count limited", right, || format!("{shown}: {place} limits {what}, no parameter of the method"));
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let mut in_drive = false;
+    let mut block: Vec<&str> = Vec::new();
+    let mut blocks: Vec<String> = Vec::new();
+    for line in &lines {
+        if line.starts_with("fn drive<") || line.starts_with("fn drive_limits<") {
+            in_drive = true;
+            continue;
+        }
+        if !in_drive {
+            continue;
+        }
+        if *line == "}" {
+            in_drive = false;
+            blocks.push(block.join("\n"));
+            block.clear();
+            continue;
+        }
+        if line.starts_with("    // ") && !block.is_empty() {
+            blocks.push(block.join("\n"));
+            block.clear();
+        }
+        block.push(line);
+    }
+    for block in blocks.iter().filter(|block| block.starts_with("    // ")) {
+        let named = named_in(block);
+        let calls = trait_calls(block);
+        let calls_method = |interface: &str, method: &str| calls.iter().any(|(alias, trait_name, rust)| prefix_of(alias).is_some() && metadata.interface_of(alias, trait_name) == interface && same_name(rust, method));
+        let calls_export = |export: &str| calls.iter().any(|(_, _, rust)| same_export(rust, export));
+        if let Some(limited) = block.find("limit_label(") {
+            // A call of the limit drive: `limit_label(alias::names::PLACE, "what")`.
+            let Some(place) = named_in(&block[limited..]).first().and_then(resolve) else {
+                found.hold("suites: a limit's label", false, || format!("{shown}: a limit call names no place: {}", block.lines().next().unwrap_or_default()));
+                continue;
+            };
+            let what = block[limited..].split('"').nth(1).unwrap_or_default();
+            let right = place.split_once("::").is_some_and(|(interface, method)| calls_method(interface, method));
+            found.hold("suites: a limit call's method", right, || format!("{shown}: the limit call labeled {place} calls {calls:?}"));
+            hold_count(found, &place, what);
+            continue;
+        }
+        if block.contains("\"{} on {}") {
+            let (Some(place), Some(kind)) = (named.first().and_then(resolve), named.get(1).and_then(resolve)) else {
+                found.hold("suites: a call's label", false, || format!("{shown}: a call's label names no place and kind: {}", block.lines().next().unwrap_or_default()));
+                continue;
+            };
+            let right = place.split_once("::").is_some_and(|(interface, method)| calls_method(interface, method));
+            found.hold("suites: a call's method", right, || format!("{shown}: the call labeled {place} calls {calls:?}"));
+            let this = block.split("let Some(this) = ").nth(1).map(|rest| rest.split(".as_ref()").next().unwrap_or_default().trim());
+            if let Some(this) = this {
+                let held = kinds.get(this).cloned().unwrap_or_default();
+                found.hold("suites: a call's kind", held == kind, || format!("{shown}: the call labeled {place} on {kind} is made on {this}, of {held}"));
+            }
+        } else if let Some(export) = named.first().and_then(resolve) {
+            found.hold("suites: an export call", calls_export(&export), || format!("{shown}: the call labeled {export} calls {calls:?}"));
+        }
+    }
+    // The tables of limits: `(alias::names::PLACE, "what", ...)`, each row's count a parameter of its method.
+    for table in ["const LIMITS: ", "pub const LIMITS_NOT_DRIVEN: "] {
+        let Some(start) = text.find(table) else { continue };
+        let rows = &text[start..start + text[start..].find("\n];").unwrap_or(0)];
+        for row in rows.split("    (").skip(1) {
+            let Some(place) = named_in(row).first().and_then(resolve) else { continue };
+            let what = row.split('"').nth(1).unwrap_or_default();
+            hold_count(found, &place, what);
+        }
+    }
+}
+
+/// Holds each case of the hostile C caller to the table entry caller.c's case of that number calls.
+///
+/// A case (`CASES`, by its place in caller.rs) names the method at that entry of the COM table of the interface it names,
+/// and caller.c's own note of it. Each case `UNREACHABLE` names is a case.
+fn hold_caller(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, String>>, folder: &Path, found: &mut Found) {
+    let (Ok(rust), Ok(c)) = (std::fs::read_to_string(folder.join("caller.rs")), std::fs::read_to_string(folder.join("caller.c"))) else { return };
+    let shown = folder.display().to_string();
+    let Some(start) = rust.find("pub const CASES: ") else { return };
+    let table = &rust[start..start + rust[start..].find("\n];").unwrap_or(0)];
+    let cases: Vec<Option<String>> = table
+        .lines()
+        .skip(1)
+        .map(|line| {
+            let named = named_in(line);
+            match named.first() {
+                Some((alias, constant)) => names.get(alias).and_then(|table| table.get(constant)).cloned(),
+                None => line.trim().trim_end_matches(',').strip_prefix('"').and_then(|text| text.strip_suffix('"')).map(str::to_string),
+            }
+        })
+        .collect();
+    // caller.c's table cases, by number: its note and the entry it calls (`(*(void ***)right)[ENTRY]`).
+    let mut entries = BTreeMap::new();
+    let lines: Vec<&str> = c.lines().collect();
+    for (at, line) in lines.iter().enumerate() {
+        let Some(rest) = line.trim().strip_prefix("case ") else { continue };
+        let Some((number, note)) = rest.split_once(": { /* ") else { continue };
+        let Ok(number) = number.parse::<usize>() else { continue };
+        let note = note.trim_end_matches(" */").to_string();
+        let called = lines[at + 1..].iter().take_while(|next| !next.trim().starts_with("case ")).find_map(|next| next.split("(*(void ***)right)[").nth(1).and_then(|rest| rest.split(']').next()).and_then(|entry| entry.parse::<usize>().ok()));
+        if let Some(entry) = called {
+            entries.insert(number, (note, entry));
+        }
+    }
+    for (number, (note, entry)) in &entries {
+        let named = cases.get(*number).cloned().flatten().unwrap_or_default();
+        found.hold("caller: a case's name", &named == note, || format!("{shown}: case {number} is named {named}, caller.c notes {note}"));
+        let right = note.split_once("::").and_then(|(interface, method)| metadata.entry(interface, method)) == Some(*entry);
+        found.hold("caller: a case's table entry", right, || format!("{shown}: case {number} ({note}) calls entry {entry}"));
+    }
+    found.hold("caller: every table case read", entries.len() == cases.iter().flatten().filter(|text| text.contains("::")).count(), || format!("{shown}: {} table cases in caller.c, {} named in CASES", entries.len(), cases.len()));
+    if let Some(start) = rust.find("pub const UNREACHABLE: ") {
+        let rows = &rust[start..start + rust[start..].find("\n];").unwrap_or(0)];
+        for (alias, constant) in named_in(rows) {
+            let text = names.get(&alias).and_then(|table| table.get(&constant)).cloned().unwrap_or_default();
+            found.hold("caller: an unreachable case", cases.iter().any(|case| case.as_deref() == Some(text.as_str())), || format!("{shown}: UNREACHABLE names {text}, no case"));
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs GAC_WINMD and GAC_TREE"]
+fn every_place_is_named_as_the_metadata_names_it() {
+    let (Some(winmd), Some(tree)) = (std::env::var_os("GAC_WINMD"), std::env::var_os("GAC_TREE")) else {
+        panic!("GAC_WINMD (the pinned metadata) and GAC_TREE (the repository's root) must be set");
+    };
+    let mut metadata = Metadata::read(&winmd.to_string_lossy());
+    let tree = Path::new(&tree);
+    metadata.read_documented(tree);
+    let names = names_of(tree);
+    let mut found = Found::default();
+    hold_names(&metadata, &names, tree, &mut found);
+    for (folder, _, _) in APIS {
+        let root = tree.join("crates").join(folder);
+        hold_implementation(&metadata, &names, &root.join("implementation/recorder/recorder.rs"), &mut found);
+        hold_implementation(&metadata, &names, &root.join("implementation/hostile/hostile.rs"), &mut found);
+        hold_hostile_drive(&metadata, &names, &root.join("implementation/hostile/hostile.rs"), &mut found);
+        hold_suite(&metadata, &names, &root.join("conformance/suite.rs"), &mut found);
+        hold_caller(&metadata, &names, &root.join("implementation/direct/tests/c_caller"), &mut found);
+    }
+    for (what, count) in &found.held {
+        println!("HELD {what}: {count}");
+    }
+    for wrong in &found.wrong {
+        println!("WRONG {wrong}");
+    }
+    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry"] {
+        assert!(found.held.get(what).is_some_and(|count| *count > 0), "nothing held for {what}");
+    }
+    assert_eq!(found.wrong, Vec::<String>::new(), "a place is named otherwise than the metadata names it");
+}
