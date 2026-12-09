@@ -159,7 +159,12 @@ fn seen(made: &mut Made) -> (u64, u8, Option<Trap>) {
 /// Returns whether the instance of the module is refused one host page short of the bytes needed, then made once lifted.
 ///
 /// A store and an instance are made first and dropped, so what the allocator keeps of them is not taken from the room.
-fn instance_refused(engine: &Engine, module: &Module, resource: Resource, needed: u64) -> (bool, bool) {
+fn instance_refused(
+    engine: &Engine,
+    module: &Module,
+    resource: Resource,
+    needed: u64,
+) -> (bool, bool) {
     let mut first = Store::new(engine, ());
     Instance::new(&mut first, module, &[]).expect("an instance before the limit");
     drop(first);
@@ -179,7 +184,7 @@ fn instance_refused(engine: &Engine, module: &Module, resource: Resource, needed
 ///
 /// The data limit counts private writable bytes, which a memory's growth opens; the address space limit counts every
 /// mapping, which a move reserves. A move reserves twice the length, or the size asked when that is more, and the
-/// guard. <https://man7.org/linux/man-pages/man2/setrlimit.2.html>
+/// guard, then opens the size asked there while the old reservation stays open. <https://man7.org/linux/man-pages/man2/setrlimit.2.html>
 /// <https://webassembly.github.io/spec/core/exec/instructions.html#xref-syntax-instructions-syntax-instr-memory-mathsf-memory-grow>
 /// <https://webassembly.github.io/spec/core/exec/instructions.html#memory-instructions>
 #[test]
@@ -206,40 +211,22 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
             needed: bytes_of(4),
         },
         Refused {
-            name: "a move from a full reservation: opening the bytes copied",
-            resource: Resource::Data,
-            may_move: true,
-            start_pages: 2,
-            reserved_pages: 2,
-            grown_pages: 1,
-            needed: bytes_of(2),
-        },
-        Refused {
-            name: "a move from a full reservation: opening the pages grown, after the copy",
+            name: "a move from a full reservation: opening the size asked in the new reservation",
             resource: Resource::Data,
             may_move: true,
             start_pages: 1,
             reserved_pages: 1,
             grown_pages: 3,
-            needed: bytes_of(3),
-        },
-        Refused {
-            name: "a move from below the reservation: opening the bytes copied",
-            resource: Resource::Data,
-            may_move: true,
-            start_pages: 2,
-            reserved_pages: 4,
-            grown_pages: 4,
-            needed: bytes_of(2),
-        },
-        Refused {
-            name: "a move from below the reservation: opening the pages grown, after the copy",
-            resource: Resource::Data,
-            may_move: true,
-            start_pages: 2,
-            reserved_pages: 4,
-            grown_pages: 4,
             needed: bytes_of(4),
+        },
+        Refused {
+            name: "a move from below the reservation: opening the size asked in the new reservation",
+            resource: Resource::Data,
+            may_move: true,
+            start_pages: 2,
+            reserved_pages: 4,
+            grown_pages: 4,
+            needed: bytes_of(6),
         },
         Refused {
             name: "a move from a full reservation: reserving twice the length and the guard",
@@ -305,11 +292,7 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
                 row.name,
                 GROW_FAILED,
                 true,
-                (
-                    row.start_pages,
-                    MARK,
-                    Some(Trap::MemoryOutOfBounds),
-                ),
+                (row.start_pages, MARK, Some(Trap::MemoryOutOfBounds)),
                 row.start_pages,
                 (
                     row.start_pages + row.grown_pages,

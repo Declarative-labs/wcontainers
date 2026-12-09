@@ -347,16 +347,17 @@ impl Reservation {
         Ok(())
     }
 
-    /// Returns a new reservation of `capacity` bytes and this one's guard, holding this one's first `copied` bytes, opened.
-    fn moved(&self, copied: usize, capacity: usize) -> Result<Reservation, Errno> {
+    /// Returns a new reservation of `capacity` bytes and this one's guard, its first `opened` bytes opened, holding this
+    /// one's first `copied` bytes, which are no more than `opened`.
+    fn moved(&self, copied: usize, opened: usize, capacity: usize) -> Result<Reservation, Errno> {
         let moved = Reservation::new(capacity, self.guard)?;
-        moved.open(copied)?;
+        moved.open(opened)?;
         #[expect(
             unsafe_code,
             reason = "copies the opened bytes of one reservation into another, which Rust takes as raw pointers"
         )]
-        // SAFETY: two reservations apart, of one memory, the first `copied` bytes of each opened (this one's by the caller);
-        // nothing else touches a growing memory.
+        // SAFETY: two reservations apart, of one memory, the first `copied` bytes of each opened (this one's by the caller,
+        // the new one's as `opened` holds them); nothing else touches a growing memory.
         unsafe {
             std::ptr::copy_nonoverlapping(self.base(), moved.base(), copied);
         }
@@ -464,15 +465,17 @@ unsafe impl LinearMemory for OwnMemory {
             new_size <= self.maximum.unwrap_or(usize::MAX),
             GROWN_PAST_MAXIMUM
         );
+        // A refused growth changes nothing: a move replaces the reservation only once the new one is open and copied.
         if new_size > self.reservation.length {
             self.reservation = self
                 .reservation
-                .moved(self.size, self.moved_capacity(new_size))
+                .moved(self.size, new_size, self.moved_capacity(new_size))
                 .map_err(|error| wasmtime::Error::msg(format!("moving a memory: {error}")))?;
+        } else {
+            self.reservation
+                .open(new_size)
+                .map_err(|error| wasmtime::Error::msg(format!("opening a memory: {error}")))?;
         }
-        self.reservation
-            .open(new_size)
-            .map_err(|error| wasmtime::Error::msg(format!("opening a memory: {error}")))?;
         self.size = new_size;
         Ok(())
     }
