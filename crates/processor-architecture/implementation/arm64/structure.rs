@@ -278,12 +278,12 @@ impl StructureInstruction {
         let element_bytes = decoded.element_bytes as usize;
         let mut data = [0_u8; MAXIMUM_BYTES];
         if LOAD.read(word) == 0 {
-            for (place, (register, lane)) in accesses.iter().take(total / element_bytes).enumerate()
+            for (place, (register, start, end)) in
+                accesses.iter().take(total / element_bytes).enumerate()
             {
                 let value = processor.vector_registers[*register as usize].to_le_bytes();
-                let lane = *lane as usize * element_bytes;
                 data[place * element_bytes..(place + 1) * element_bytes]
-                    .copy_from_slice(&value[lane..lane + element_bytes]);
+                    .copy_from_slice(&value[*start as usize..*end as usize]);
             }
             store(
                 memory,
@@ -324,19 +324,22 @@ impl StructureInstruction {
     }
 }
 
-/// The register and element of each access, in the order of the pseudocode's loops, which is the order of the bytes.
-fn list_accesses(decoded: Decoded, first: u32) -> [(u32, u32); MAXIMUM_BYTES] {
-    let mut accesses = [(0, 0); MAXIMUM_BYTES];
+/// The register of each access and the bytes of it the access takes, in the order of the pseudocode's loops, which is
+/// the order of the bytes: one element's bytes for a whole-register or lane form, and every byte the register's
+/// arrangement holds for a replicating form, which fills them all with the one element it reads.
+fn list_accesses(decoded: Decoded, first: u32) -> [(u32, u32, u32); MAXIMUM_BYTES] {
+    let mut accesses = [(0, 0, 0); MAXIMUM_BYTES];
     let registers = VECTOR_REGISTERS as u32;
+    let bytes = decoded.element_bytes;
     let mut place = 0;
     match decoded.form {
         Form::Multiple { repeats } => {
             for repeat in 0..repeats {
                 let repeat = repeat * u32::from(!crate::planted::is(716));
-                for element in 0..decoded.register_bytes / decoded.element_bytes {
+                for element in 0..decoded.register_bytes / bytes {
                     for structure_element in 0..decoded.structure_elements {
                         let register = (first + repeat + structure_element) % registers;
-                        accesses[place] = (register, element);
+                        accesses[place] = (register, element * bytes, (element + 1) * bytes);
                         place += 1;
                     }
                 }
@@ -344,14 +347,22 @@ fn list_accesses(decoded: Decoded, first: u32) -> [(u32, u32); MAXIMUM_BYTES] {
         }
         Form::Lane { index } => {
             for structure_element in 0..decoded.structure_elements {
-                accesses[place] = ((first + structure_element) % registers, index);
+                accesses[place] = (
+                    (first + structure_element) % registers,
+                    index * bytes,
+                    (index + 1) * bytes,
+                );
                 place += 1;
             }
         }
-        // A replicating load fills each register whole: its lane is read by nothing.
         Form::Replicate => {
+            let filled = if crate::planted::is(717) {
+                size_of::<u128>() as u32
+            } else {
+                decoded.register_bytes
+            };
             for structure_element in 0..decoded.structure_elements {
-                accesses[place].0 = (first + structure_element) % registers;
+                accesses[place] = ((first + structure_element) % registers, 0, filled);
                 place += 1;
             }
         }
@@ -359,40 +370,26 @@ fn list_accesses(decoded: Decoded, first: u32) -> [(u32, u32); MAXIMUM_BYTES] {
     accesses
 }
 
-/// Writes what a load read: each element into its lane; a whole-register form zeroes the bytes above the register's
-/// bytes, a lane keeps the other lanes, and a replicating form fills every element of the register's bytes.
+/// Writes what a load read: each element into the bytes of its access, as often as they hold it; a whole-register or
+/// replicating form zeroes the rest of the register first, and a lane keeps the other lanes.
 fn write_loaded<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     decoded: Decoded,
-    accesses: &[(u32, u32)],
+    accesses: &[(u32, u32, u32)],
     data: &[u8],
 ) {
     let element_bytes = decoded.element_bytes as usize;
     let mut values = processor.vector_registers;
-    if matches!(decoded.form, Form::Multiple { .. }) {
+    if !matches!(decoded.form, Form::Lane { .. }) {
         for (place, _) in data.chunks(element_bytes).enumerate() {
             values[accesses[place].0 as usize] = 0;
         }
     }
     for (place, element) in data.chunks(element_bytes).enumerate() {
-        let (register, lane) = accesses[place];
+        let (register, start, end) = accesses[place];
         let mut bytes = values[register as usize].to_le_bytes();
-        match decoded.form {
-            Form::Multiple { .. } | Form::Lane { .. } => {
-                let start = lane as usize * element_bytes;
-                bytes[start..start + element_bytes].copy_from_slice(element);
-            }
-            Form::Replicate => {
-                bytes = [0; size_of::<u128>()];
-                let filled = if crate::planted::is(717) {
-                    size_of::<u128>()
-                } else {
-                    decoded.register_bytes as usize
-                };
-                for chunk in bytes[..filled].chunks_mut(element_bytes) {
-                    chunk.copy_from_slice(element);
-                }
-            }
+        for chunk in bytes[start as usize..end as usize].chunks_mut(element_bytes) {
+            chunk.copy_from_slice(element);
         }
         values[register as usize] = u128::from_le_bytes(bytes);
     }
