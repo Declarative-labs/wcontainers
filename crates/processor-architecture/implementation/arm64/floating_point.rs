@@ -665,7 +665,7 @@ pub enum FloatingPointOperation {
     ConvertPrecision { to: Precision },
     /// FCVT to a general-purpose register, with a scale for a fixed-point result.
     ConvertToInteger {
-        rounding: Option<Rounding>,
+        rounding: Rounding,
         unsigned: bool,
         fixed_point: bool,
     },
@@ -904,7 +904,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtasIntegerDoubleTo64
             | Instruction::FcvtasIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TiesAway),
+                    rounding: Rounding::TiesAway,
                     unsigned: false,
                     fixed_point: false,
                 })
@@ -916,7 +916,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtauIntegerDoubleTo64
             | Instruction::FcvtauIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TiesAway),
+                    rounding: Rounding::TiesAway,
                     unsigned: true,
                     fixed_point: false,
                 })
@@ -928,7 +928,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtmsIntegerDoubleTo64
             | Instruction::FcvtmsIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TowardMinusInfinity),
+                    rounding: Rounding::TowardMinusInfinity,
                     unsigned: false,
                     fixed_point: false,
                 })
@@ -940,7 +940,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtmuIntegerDoubleTo64
             | Instruction::FcvtmuIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TowardMinusInfinity),
+                    rounding: Rounding::TowardMinusInfinity,
                     unsigned: true,
                     fixed_point: false,
                 })
@@ -952,7 +952,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtnsIntegerDoubleTo64
             | Instruction::FcvtnsIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TiesToEven),
+                    rounding: Rounding::TiesToEven,
                     unsigned: false,
                     fixed_point: false,
                 })
@@ -964,7 +964,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtnuIntegerDoubleTo64
             | Instruction::FcvtnuIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TiesToEven),
+                    rounding: Rounding::TiesToEven,
                     unsigned: true,
                     fixed_point: false,
                 })
@@ -976,7 +976,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtpsIntegerDoubleTo64
             | Instruction::FcvtpsIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TowardPlusInfinity),
+                    rounding: Rounding::TowardPlusInfinity,
                     unsigned: false,
                     fixed_point: false,
                 })
@@ -988,7 +988,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtpuIntegerDoubleTo64
             | Instruction::FcvtpuIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TowardPlusInfinity),
+                    rounding: Rounding::TowardPlusInfinity,
                     unsigned: true,
                     fixed_point: false,
                 })
@@ -1000,7 +1000,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtzsIntegerDoubleTo64
             | Instruction::FcvtzsIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TowardZero),
+                    rounding: Rounding::TowardZero,
                     unsigned: false,
                     fixed_point: false,
                 })
@@ -1012,7 +1012,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtzuIntegerDoubleTo64
             | Instruction::FcvtzuIntegerHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TowardZero),
+                    rounding: Rounding::TowardZero,
                     unsigned: true,
                     fixed_point: false,
                 })
@@ -1024,7 +1024,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtzsFixedPointImmediateDoubleTo64
             | Instruction::FcvtzsFixedPointImmediateHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TowardZero),
+                    rounding: Rounding::TowardZero,
                     unsigned: false,
                     fixed_point: true,
                 })
@@ -1036,7 +1036,7 @@ macro_rules! floating_point_table {
             | Instruction::FcvtzuFixedPointImmediateDoubleTo64
             | Instruction::FcvtzuFixedPointImmediateHalfTo64 => {
                 Some(FloatingPointOperation::ConvertToInteger {
-                    rounding: Some(Rounding::TowardZero),
+                    rounding: Rounding::TowardZero,
                     unsigned: true,
                     fixed_point: true,
                 })
@@ -1141,7 +1141,7 @@ pub open spec fn integer_conversion(sf: nat, ftype: nat, rmode: nat, opcode: nat
     // FCVTNS, FCVTNU, FCVTPS, FCVTPU, FCVTMS, FCVTMU, FCVTZS, FCVTZU: opcode 000 signed, 001 unsigned.
     } else if opcode == 0b000 || opcode == 0b001 {
         Some(FloatingPointOperation::ConvertToInteger {
-            rounding: Some(integer_rounding(rmode)),
+            rounding: integer_rounding(rmode),
             unsigned: opcode == 0b001,
             fixed_point: false,
         })
@@ -1151,7 +1151,7 @@ pub open spec fn integer_conversion(sf: nat, ftype: nat, rmode: nat, opcode: nat
     // FCVTAS (100) and FCVTAU (101), rmode 00.
     } else if rmode == 0 && (opcode == 0b100 || opcode == 0b101) {
         Some(FloatingPointOperation::ConvertToInteger {
-            rounding: Some(Rounding::TiesAway),
+            rounding: Rounding::TiesAway,
             unsigned: opcode == 0b101,
             fixed_point: false,
         })
@@ -1182,7 +1182,7 @@ pub open spec fn decoded_fixed_point_conversion(fixed: FixedBits) -> Option<Floa
     } else if fixed.holds(20, 17, 0b1100) {
         match fixed.field(16, 16) {
             Some(unsigned) => Some(FloatingPointOperation::ConvertToInteger {
-                rounding: Some(Rounding::TowardZero),
+                rounding: Rounding::TowardZero,
                 unsigned: unsigned == 1,
                 fixed_point: true,
             }),
@@ -1841,21 +1841,14 @@ fn apply(
             };
             let operand = unpack(bits_of(0), precision, context);
             let fbits = if fixed_point { fbits } else { 0 };
-            let chosen = if crate::planted::is(322) && chosen == Some(Rounding::TiesToEven) {
-                Some(Rounding::TiesAway)
-            } else if crate::planted::is(324) && chosen == Some(Rounding::TowardMinusInfinity) {
-                Some(Rounding::TowardZero)
+            let chosen = if crate::planted::is(322) && chosen == Rounding::TiesToEven {
+                Rounding::TiesAway
+            } else if crate::planted::is(324) && chosen == Rounding::TowardMinusInfinity {
+                Rounding::TowardZero
             } else {
                 chosen
             };
-            to_fixed(
-                operand,
-                fbits,
-                unsigned,
-                width,
-                chosen.unwrap_or(rounding),
-                context,
-            )
+            to_fixed(operand, fbits, unsigned, width, chosen, context)
         }
         O::ConvertFromInteger {
             unsigned,

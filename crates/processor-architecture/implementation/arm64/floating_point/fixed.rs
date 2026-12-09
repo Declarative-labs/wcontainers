@@ -16,7 +16,7 @@ use crate::encoding::{RD, RN};
 use crate::floating_point::arithmetic::{is_refused_scale, lemma_scaled_down_scales};
 use crate::floating_point::arithmetic::{SCALE, SIXTY_FOUR, to_mantissa, to_minimum};
 #[cfg(verus_keep_ghost)]
-use crate::floating_point::rounded::{minimum_exponent, rounding_mode, scaled_down};
+use crate::floating_point::rounded::{minimum_exponent, scaled_down};
 use crate::floating_point::unrounded::{FTYPE, FloatingPointType, to_register_bits, to_unpacked_type, to_widths};
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::unrounded::{
@@ -24,26 +24,11 @@ use crate::floating_point::unrounded::{
     raises_input_denormal, register_bits, scaled_magnitude, sign_bit, unpacked_type,
 };
 use crate::floating_point::{
-    ALTERNATE_HANDLING, FloatingPointOperation, INEXACT, INPUT_DENORMAL, INVALID_OPERATION, Precision,
-    ROUNDING_MODE_SHIFT, Rounding, TRAP_ENABLES,
+    ALTERNATE_HANDLING, FloatingPointOperation, INEXACT, INPUT_DENORMAL, INVALID_OPERATION, Precision, Rounding,
+    TRAP_ENABLES,
 };
 
 verus! {
-
-/// FPRoundingMode: FPCR.RMode's rounding, 00 to nearest with ties to even, 01 toward plus infinity, 10 toward minus
-/// infinity, 11 toward zero.
-pub open spec fn control_rounding(fpcr: u64) -> Rounding {
-    let rmode = rounding_mode(fpcr);
-    if rmode == 0 {
-        Rounding::TiesToEven
-    } else if rmode == 1 {
-        Rounding::TowardPlusInfinity
-    } else if rmode == 2 {
-        Rounding::TowardMinusInfinity
-    } else {
-        Rounding::TowardZero
-    }
-}
 
 /// Whether FPToFixed's rounding makes the magnitude one more than `RoundDown` of it, for a value of the sign whose
 /// dropped part compares with one half as `half` says: to nearest with ties to even where above one half or one half
@@ -125,13 +110,13 @@ pub open spec fn fixed(op: u64, precision: Precision, fbits: nat, unsigned: bool
     (result, raised | denormal)
 }
 
-/// The step of a conversion in the rounding (none for FPCR's), signed or not, to an integer or a fixed-point value: Rd
+/// The step of a conversion in the rounding, signed or not, to an integer or a fixed-point value: Rd
 /// written with FPToFixed of `V[n]`, of the precision ftype names, into a W register (sf clear) or an X register, with
 /// `64 - UInt(scale)` fraction bits for a fixed-point form; and FPSR after.
 pub open spec fn fixed_result<L>(
     processor: Processor<L>,
     word: u32,
-    rounding: Option<Rounding>,
+    rounding: Rounding,
     unsigned: bool,
     fixed_point: bool,
     precision: Precision,
@@ -146,10 +131,7 @@ pub open spec fn fixed_result<L>(
             0
         },
         unsigned,
-        match rounding {
-            Some(rounding) => rounding,
-            None => control_rounding(fpcr),
-        },
+        rounding,
         if SIXTY_FOUR.value(word) == 1 {
             64
         } else {
@@ -492,7 +474,7 @@ pub fn to_fixed(op: u64, precision: Precision, fbits: u32, unsigned: bool, round
 fn to_fixed_result<LevelSpecific>(
     processor: &Processor<LevelSpecific>,
     word: u32,
-    rounding: Option<Rounding>,
+    rounding: Rounding,
     unsigned: bool,
     fixed_point: bool,
     precision: Precision,
@@ -512,21 +494,6 @@ fn to_fixed_result<LevelSpecific>(
         lemma2_to64();
     }
     let fpcr = processor.floating_point_control;
-    let rounding = match rounding {
-        Some(rounding) => rounding,
-        None => {
-            let rmode = (fpcr >> ROUNDING_MODE_SHIFT) & 3;
-            if rmode == 0 {
-                Rounding::TiesToEven
-            } else if rmode == 1 {
-                Rounding::TowardPlusInfinity
-            } else if rmode == 2 {
-                Rounding::TowardMinusInfinity
-            } else {
-                Rounding::TowardZero
-            }
-        },
-    };
     let fbits = if fixed_point {
         64 - SCALE.read(word)
     } else {
