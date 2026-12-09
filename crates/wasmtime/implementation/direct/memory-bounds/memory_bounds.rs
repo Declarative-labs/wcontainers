@@ -64,8 +64,10 @@ pub fn own_memory_capacity(minimum: usize, reserved: Option<usize>) -> (capacity
     asked.max(minimum)
 }
 
-/// Returns whether a memory of at most `maximum` bytes, reserving `reserved` with a guard of `guard`, fits a host memory
-/// of `length` bytes with a guard of `host_guard`; one with no maximum never does.
+/// Returns whether a memory wasmtime asked for fits a host memory of `length` bytes with a guard of `host_guard`.
+///
+/// It fits when its `maximum`, its `reserved` bytes and its `guard` are each inside the host memory's; one with no maximum
+/// never does.
 pub fn fits_host_memory(
     maximum: Option<usize>,
     reserved: Option<usize>,
@@ -88,8 +90,9 @@ pub fn fits_host_memory(
     maximum_fits && reserved_fits && guard <= host_guard
 }
 
-/// Returns the start and the length of the offsets from `start` to `end` of `length` bytes; none for offsets past the
-/// length or that end before they start.
+/// Returns the start and the length of the offsets from `start` to `end` of `length` bytes.
+///
+/// None for offsets past the length or that end before they start.
 pub fn offsets_inside(start: u64, end: u64, length: usize) -> (range: Option<(usize, usize)>)
     ensures
         range is Some <==> start <= end <= length,
@@ -114,18 +117,21 @@ pub fn bytes_inside(length: u64, offset: u64, wanted: usize) -> (inside: (u64, u
     (at, (length - at).min(wanted as u64) as usize)
 }
 
+/// No bytes: a length, or a remainder, of none.
+pub const NO_BYTES: u64 = 0;
+
 /// Returns whether `bytes` is a whole number of pages of `page` bytes; with pages of no bytes, only no bytes is.
 pub fn whole_pages(bytes: u64, page: u64) -> (whole: bool)
     ensures
-        whole <==> if page == 0 {
-            bytes == 0
+        whole <==> if page == NO_BYTES {
+            bytes == NO_BYTES
         } else {
-            bytes % page == 0
+            bytes % page == NO_BYTES
         },
 {
     match bytes.checked_rem(page) {
-        Some(left) => left == 0,
-        None => bytes == 0,
+        Some(left) => left == NO_BYTES,
+        None => bytes == NO_BYTES,
     }
 }
 
