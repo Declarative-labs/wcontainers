@@ -2370,38 +2370,30 @@ const LIMIT_ASSERTIONS: &str = r#"    println!("LIMITS @FOLDER@: {} counts a glu
     for label in &report.unreached {
         println!("LIMIT UNREACHED {label}");
     }
-    assert_eq!(report.lengths.0, report.lengths.1, "through both glues, a different number of lines");
-    assert_eq!(report.differing, Vec::<String>::new(), "at the limit, an answer or an argument differs through both glues");
-    assert_eq!(report.unreached, Vec::<String>::new(), "at the limit, a call never reached the implementation");
-    assert_eq!(report.wrong_past, Vec::<String>::new(), "one past the limit, a call reached the implementation or answered otherwise");
+    assert_limits_hold(&report);
     // (An API whose suite drives no limit has no comparison to check.)
     if !LIMITS.is_empty() {
         a_changed_argument_at_the_limit_is_reported(&api, &reference, logged, since, lists);
+        a_changed_line_of_the_limit_drive_is_reported(&wanted, &got, &past);
     }
 }
 "#;
 
-/// The limit drive's comparison as a report, and the check that the comparison sees an argument changed at the limit.
+/// The limit drive's comparison, its assertion, and the checks that the comparison sees each change of the drive's lines.
 ///
 /// `@TOP@` is the API's top-level trait.
-const LIMIT_REPORT: &str = r#"/// What the limit drive's comparison found (`limit_report`): every list is empty when the glues hold every limit.
-#[derive(Debug, Default)]
-struct LimitReport {
-    /// How many lines the drive noted through both glues, then directly.
-    lengths: (usize, usize),
-    /// Each line through both glues that differs from the same line directly, by its place in the drive, with both.
-    differing: Vec<String>,
-    /// The label of each line in `differing` (`limit_label`), in the same order.
-    differing_labels: Vec<String>,
-    /// The label of each call made at the limit that never reached the implementation through both glues.
-    unreached: Vec<String>,
-    /// Each call one past the limit that reached the implementation or answered otherwise than a glue's refusal.
-    wrong_past: Vec<String>,
+const LIMIT_REPORT: &str = r#"/// Asserts that the limit drive's comparison found nothing (`compare_limits`).
+fn assert_limits_hold(report: &checks::LimitReport) {
+    assert_eq!(report.lengths.0, report.lengths.1, "through both glues, a different number of lines");
+    assert_eq!(report.differing, Vec::<String>::new(), "at the limit, an answer or an argument differs through both glues");
+    assert_eq!(report.unreached, Vec::<String>::new(), "at the limit, a call never reached the implementation");
+    assert_eq!(report.wrong_past, Vec::<String>::new(), "one past the limit, a call reached the implementation or answered otherwise");
 }
 
-/// Returns the label a line of what the implementation received notes a call under: the text before what it received.
-fn limit_line_label(line: &str) -> &str {
-    line.split(": the implementation received ").next().unwrap_or(line)
+/// Checks that `assert_limits_hold` fails on `report`, which a change made: `what` names the change.
+fn assert_limits_fail(report: &checks::LimitReport, what: &str) {
+    let held = std::panic::catch_unwind(|| assert_limits_hold(report)).is_ok();
+    assert!(!held, "with {what}, the limit drive's assertion passes");
 }
 
 /// Returns the label of every call of the limit drive, in its order (`LIMITS`).
@@ -2409,63 +2401,14 @@ fn limit_labels() -> Vec<String> {
     LIMITS.iter().map(|(place, what, _, _)| limit_label(place, what)).collect()
 }
 
-/// Runs the limit drive on `reference` directly, then through both glues (`api`), and reports how the lines differ.
-///
-/// The drive through both glues runs at each limit and one past it; `every_limit_holds_through_both_glues` asserts that the
-/// report finds nothing.
-fn limit_report<A: @TOP@, R: @TOP@>(api: impl Fn() -> A, reference: R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) -> LimitReport {
+/// Runs the limit drive on `reference` directly, then through both glues (`api`) at each limit and one past it: the
+/// lines of each, in that order, for `compare_limits`.
+fn limit_lines<A: @TOP@, R: @TOP@>(api: impl Fn() -> A, reference: R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) -> (Vec<String>, Vec<String>, Vec<String>) {
     let wanted = limits_received_of(reference, false, logged, since, lists);
     let got = limits_received_of(api(), false, logged, since, lists);
     let past = limits_received_of(api(), true, logged, since, lists);
-    let mut report = LimitReport { lengths: (got.len(), wanted.len()), ..LimitReport::default() };
-    for (at, (got_line, wanted_line)) in got.iter().zip(&wanted).enumerate() {
-        if got_line != wanted_line {
-            report.differing.push(format!("{at}: through both glues {}, directly {}", got_line.chars().take(300).collect::<String>(), wanted_line.chars().take(300).collect::<String>()));
-            report.differing_labels.push(limit_line_label(got_line).to_string());
-        }
-    }
-    // A call not made, for want of an object, never reaches the implementation: it is reported unreached.
-    report.unreached = LIMITS.iter().filter(|(place, what, _, _)| { let label = limit_label(place, what); !got.iter().any(|line| line.starts_with(&format!("{label}: the implementation received [\"{place}("))) }).map(|(place, what, _, _)| limit_label(place, what)).collect();
-    // Each call's own lines: what the implementation received under its label, and its answer the line before it.
-    for (place, what, answer, asked_first) in &LIMITS {
-        let label = limit_label(place, what);
-        let Some(at) = past.iter().position(|line| line.starts_with(&format!("{label}: the implementation received "))) else {
-            report.wrong_past.push(format!("{label}: not driven"));
-            continue;
-        };
-        if !asked_first && past[at] != format!("{label}: the implementation received []") {
-            report.wrong_past.push(format!("{label}: the implementation received something"));
-        }
-        // (The caller's bytes the call wrote are noted between its answer and what the implementation received.)
-        let mut answered_at = at;
-        while answered_at > 0 && past[answered_at - 1].starts_with(&format!("{place} wrote ")) {
-            answered_at -= 1;
-        }
-        if let Some(answer) = answer && (answered_at == 0 || past[answered_at - 1] != format!("{place} -> {answer}")) {
-            report.wrong_past.push(format!("{label}: answered {}, not {answer}", past[answered_at.saturating_sub(1)].chars().take(200).collect::<String>()));
-        }
-    }
-    report
+    (wanted, got, past)
 }
-
-/// What `changed_since` does to what the implementation received.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Change {
-    /// Nothing.
-    Unchanged,
-    /// The last digit of each line's arguments the next character, so that the line keeps its length (a line of no such
-    /// digit gains `NO_PLACE`).
-    DigitChanged,
-    /// `NO_PLACE` added at the end of each line, so that the line is longer.
-    CharacterAdded,
-    /// Each line's place replaced by `NO_PLACE`.
-    PlaceRenamed,
-    /// A line of `NO_PLACE` added, even to none.
-    LineAdded,
-}
-
-/// The place `Change` writes: no method's.
-const NO_PLACE: &str = "NoInterface::NoMethod";
 
 /// How `changed_since` changes the lines it reads now.
 static CHANGE: std::sync::Mutex<Change> = std::sync::Mutex::new(Change::Unchanged);
@@ -2475,66 +2418,23 @@ fn change_to(change: Change) {
     *CHANGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = change;
 }
 
-/// The implementation's own log of arguments, which `changed_since` and `renamed_since` read.
+/// The implementation's own log of arguments, which `changed_since` reads.
 static UNCHANGED_SINCE: std::sync::Mutex<Option<fn(usize) -> Vec<String>>> = std::sync::Mutex::new(None);
 
-/// Returns where the last digit of `line`'s arguments is that is no object's identity (`#Kind@identity`), and the digit.
-///
-/// The arguments follow the place's opening bracket. The drive numbers identities by the order it meets them, so a changed
-/// identity would read the same.
-fn last_value_digit(line: &str) -> Option<(usize, char)> {
-    let mut found = None;
-    let mut in_identity = false;
-    let arguments = line.find('(')?;
-    for (at, character) in line.char_indices().skip_while(|(at, _)| *at <= arguments) {
-        if !character.is_ascii_digit() {
-            in_identity = character == '@';
-        } else if !in_identity {
-            found = Some((at, character));
-        }
-    }
-    found
-}
-
-/// Returns `line` with its place replaced by `NO_PLACE`.
-fn renamed(line: String) -> String {
-    match line.split_once('(') {
-        Some((_, arguments)) => format!("{NO_PLACE}({arguments}"),
-        None => line,
-    }
-}
-
-/// Returns the implementation's log of arguments after the first `from`, changed as `CHANGE` says.
+/// Returns the implementation's log of arguments after the first `from`, changed as `CHANGE` says (`changed`).
 ///
 /// It is what the implementation would have received from a glue that passed an argument otherwise.
 fn changed_since(from: usize) -> Vec<String> {
     let since = *UNCHANGED_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut lines = since.map(|since| since(from)).unwrap_or_default();
     let change = *CHANGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    match change {
-        Change::Unchanged => {}
-        Change::LineAdded => lines.push(format!("{NO_PLACE}()")),
-        Change::PlaceRenamed => lines = lines.into_iter().map(renamed).collect(),
-        Change::CharacterAdded => lines.iter_mut().for_each(|line| line.push_str(NO_PLACE)),
-        Change::DigitChanged => {
-            for line in &mut lines {
-                // The digit's next character (nine's is a colon): the line keeps its length. A line of no digit among its
-                // arguments is changed as it can be: longer.
-                match last_value_digit(line).and_then(|(at, digit)| char::from_u32(u32::from(digit) + 1).map(|next| (at, digit, next))) {
-                    Some((at, digit, next)) => line.replace_range(at..at + digit.len_utf8(), &next.to_string()),
-                    None => line.push_str(NO_PLACE),
-                }
-            }
-        }
-    }
-    lines
+    changed(change, since.map(|since| since(from)).unwrap_or_default())
 }
 
 /// Checks that the limit comparison reports each change of what the implementation received through both glues.
 ///
 /// Every line changed at the limit (a digit, then a character added) makes every call differ and nothing else; every
-/// line under no method's place also leaves every call unreached; a line added one past the limit makes every call not
-/// asked how many first reach the implementation.
+/// line under no method's place, or under a longer method's name, also leaves every call unreached; a line added one
+/// past the limit makes every call not asked how many first reach the implementation. Each change fails the assertion.
 fn a_changed_argument_at_the_limit_is_reported<A: @TOP@, R: @TOP@>(api: impl Fn() -> A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) {
     *UNCHANGED_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(since);
     let every = limit_labels();
@@ -2545,12 +2445,13 @@ fn a_changed_argument_at_the_limit_is_reported<A: @TOP@, R: @TOP@>(api: impl Fn(
         (Change::DigitChanged, Change::Unchanged, &every, &none, &none),
         (Change::CharacterAdded, Change::Unchanged, &every, &none, &none),
         (Change::PlaceRenamed, Change::Unchanged, &every, &every, &none),
+        (Change::PlaceLengthened, Change::Unchanged, &every, &every, &none),
         (Change::Unchanged, Change::LineAdded, &none, &none, &unasked),
     ];
     for (at_limit, one_past, differing, unreached, wrong_past) in cases {
         change_to(Change::Unchanged);
         let runs = std::sync::atomic::AtomicBool::new(false);
-        let report = limit_report(
+        let (wanted, got, past) = limit_lines(
             || {
                 let past = runs.swap(true, std::sync::atomic::Ordering::SeqCst);
                 change_to(if past { one_past } else { at_limit });
@@ -2562,13 +2463,42 @@ fn a_changed_argument_at_the_limit_is_reported<A: @TOP@, R: @TOP@>(api: impl Fn(
             lists,
         );
         change_to(Change::Unchanged);
+        let report = compare_limits(&wanted, &got, &past, &LIMITS);
         println!("LIMIT CHANGE {at_limit:?} then {one_past:?}: {} calls, {} differing, {} unreached, {} wrong past the limit", every.len(), report.differing_labels.len(), report.unreached.len(), report.wrong_past.len());
         assert!(!every.is_empty(), "the limit drive makes no call");
         assert_eq!(&report.differing_labels, differing, "changed {at_limit:?} at the limit, the calls reported differing");
         assert_eq!(&report.unreached, unreached, "changed {at_limit:?} at the limit, the calls reported unreached");
         assert_eq!(&report.wrong_past, wrong_past, "changed {one_past:?} past the limit, the calls reported wrong");
+        assert_limits_fail(&report, &format!("{at_limit:?} at the limit and {one_past:?} past it"));
     }
     *UNCHANGED_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// Checks that the limit comparison reports each change of the drive's own lines, made to the lines `wanted`, `got`
+/// and `past` that the glues held: a line through both glues dropped at the end, or one added, changes only the counts
+/// of lines; the first line each call's implementation received named under no method's place in both drives makes only
+/// every call unreached; each refused answer one past the limit changed makes each call of one reported wrong. Each
+/// fails the assertion.
+fn a_changed_line_of_the_limit_drive_is_reported(wanted: &[String], got: &[String], past: &[String]) {
+    let dropped = compare_limits(wanted, &got[..got.len().saturating_sub(1)], past, &LIMITS);
+    assert_eq!(dropped.lengths, (got.len().saturating_sub(1), wanted.len()), "a line dropped, the counts of lines");
+    assert_limits_fail(&dropped, "a line dropped at the limit");
+    let mut longer = got.to_vec();
+    longer.push(NO_PLACE.to_string());
+    let added = compare_limits(wanted, &longer, past, &LIMITS);
+    assert_eq!(added, checks::LimitReport { lengths: (got.len() + 1, wanted.len()), ..checks::LimitReport::default() }, "a line added, the report");
+    assert_limits_fail(&added, "a line added at the limit");
+    // The first line each call's implementation received named under no method's place, alike in both drives.
+    let elsewhere = |lines: &[String]| -> Vec<String> { lines.iter().map(|line| line.replacen(&format!("{}[\"", checks::RECEIVED), &format!("{}[\"{NO_PLACE}", checks::RECEIVED), 1)).collect() };
+    let unreached = compare_limits(&elsewhere(wanted), &elsewhere(got), past, &LIMITS);
+    assert_eq!(unreached, checks::LimitReport { lengths: (got.len(), wanted.len()), unreached: limit_labels(), ..checks::LimitReport::default() }, "every call reaching another method alike in both drives, the report");
+    assert_limits_fail(&unreached, "every call reaching another method at the limit");
+    let answered: Vec<String> = LIMITS.iter().filter_map(|(place, what, answer, _)| answer.map(|answer| format!("{}: answered {place} -> {answer}{NO_PLACE}, not {answer}", limit_label(place, what)))).collect();
+    let changed_answers = compare_limits(wanted, got, &answers_changed(past, &LIMITS), &LIMITS);
+    println!("LIMIT LINES CHANGED: {} lines dropped to {}, added to {}; {} answers changed past the limit, {} reported", got.len(), dropped.lengths.0, added.lengths.0, answered.len(), changed_answers.wrong_past.len());
+    assert!(!answered.is_empty(), "no call of the limit drive has a refused answer");
+    assert_eq!(changed_answers.wrong_past, answered, "the answers changed past the limit, the calls reported wrong");
+    assert_limits_fail(&changed_answers, "every refused answer changed past the limit");
 }
 "#;
 
@@ -2576,49 +2506,29 @@ fn a_changed_argument_at_the_limit_is_reported<A: @TOP@, R: @TOP@>(api: impl Fn(
 ///
 /// `@SUITE@` is the suite's crate, `@VALUE@` the recorder's value.
 const RECORDER_KNOWN_ANSWERS: &str = r#"
-/// Returns whether the answer of a line `answers_of` notes holds a number that is zero.
-///
-/// The answer is the text after ` -> `; a number is a word of digits, a sign and a point alone.
-fn holds_a_zero(line: &str) -> bool {
-    let answer = line.split_once(" -> ").map_or("", |(_, answer)| answer);
-    answer
-        .split(|character: char| !(character.is_ascii_alphanumeric() || character == '.' || character == '-'))
-        .any(|word| word.contains('0') && word.chars().all(|character| matches!(character, '0' | '.' | '-')))
-}
-
-/// Checks that `holds_a_zero` sees a zero in each form an answer writes a number in, and no other number.
-#[test]
-fn a_zero_is_seen_in_every_form_of_an_answer() {
-    assert!(holds_a_zero("Interface::Method -> 0"));
-    assert!(holds_a_zero("Interface::Method -> Ok(Desc { width: 0, depth: 1 })"));
-    assert!(holds_a_zero("Interface::Method -> [1, 0.0]"));
-    assert!(holds_a_zero("Interface::Method -> Kind(-0)"));
-    assert!(!holds_a_zero("Interface::Method -> Ok(Desc { width: 10, depth: 1.5, kind: D3D11 })"));
-    assert!(!holds_a_zero("Interface::Method on direct3d_11::Device: not called, for want of an object 0"));
-}
-
-/// Checks that no number in any answer of the recorder's that both glues carry is zero.
+/// Checks that every answer of the recorder's that both glues carry holds known values: no number in it is zero
+/// (`holds_a_zero`), and an answer of one number is the method's first known value after the salt of the caller's bytes it
+/// writes (`not_first_known_values`).
 ///
 /// Every such answer holds known values, never a type's default (recorder.rs `KnownValues`), so that a glue zeroing one
-/// is seen; a method no glue carries answers a made value, never compared.
+/// is seen, and a method draws them from a new source, so that one that drew another value first is seen; a method no
+/// glue carries answers a made value, never compared.
 #[test]
-fn no_answer_holds_a_zero() {
-    let zeros: Vec<String> = @SUITE@::answers_of(@VALUE@).into_iter().filter(|line| holds_a_zero(line)).collect();
-    assert_eq!(zeros, Vec::<String>::new(), "an answer of the recorder's holds a zero");
+fn every_answer_holds_known_values() {
+    let answers = @SUITE@::answers_of(@VALUE@);
+    let zeros: Vec<&String> = answers.iter().filter(|line| @SUITE@::holds_a_zero(line)).collect();
+    let (numbers, other) = @SUITE@::not_first_known_values(&answers);
+    println!("ANSWERS OF KNOWN VALUES: {} answers, {} of one number, {} holding a zero, {} of one number not the first known value", answers.len(), numbers, zeros.len(), other.len());
+    assert!(!answers.is_empty(), "the recorder answered nothing");
+    assert_eq!(zeros, Vec::<&String>::new(), "an answer of the recorder's holds a zero");
+    assert_eq!(other, Vec::<String>::new(), "an answer of one number is not the first known value");
 }
-
 "#;
 
 /// The check that a call the implementation logs as another method's is reported misplaced.
 ///
 /// `@TOP@` is the API's top-level trait.
 const MISPLACED_CHECK: &str = r#"
-/// Returns the implementation's log of arguments after the first `from`, each line's place replaced by `NO_PLACE`.
-fn renamed_since(from: usize) -> Vec<String> {
-    let since = *UNCHANGED_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    since.map(|since| since(from)).unwrap_or_default().into_iter().map(renamed).collect()
-}
-
 /// Asserts that no call is misplaced: each was logged under its own method (`Answers::misplaced_since`).
 fn assert_placed(misplaced: &[(String, String)]) {
     assert_eq!(misplaced, &[] as &[(String, String)], "directly, a call was logged under another method than its own");
@@ -2631,14 +2541,20 @@ fn the_same_calls(place: &str) -> Vec<String> {
 
 /// Checks that the drive reports misplaced every call the implementation logs as another method's.
 ///
-/// With every line of the log of arguments under no method's place, and then with no call ever new in the log of calls,
-/// every call the check holds is reported, and the check holds at least one.
+/// With every line of the log of arguments under no method's place, then under a longer method's name that starts with
+/// the call's own, and then with no call ever new in the log of calls, every call the check holds is reported, the
+/// check holds at least one, and the assertion fails.
 fn a_misplaced_call_is_reported<R: @TOP@>(reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>) {
     *UNCHANGED_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(since);
-    let renamed_log: Received = (logged, renamed_since, Some(calls));
-    let uncalled: Received = (logged, since, Some(the_same_calls));
-    for (what, received) in [("arguments logged as another's", renamed_log), ("no new call logged", uncalled)] {
-        let (_, misplaced, held) = drive_received(reference(), received);
+    let cases: [(&str, Change, fn(&str) -> Vec<String>); 3] = [
+        ("arguments logged as another's", Change::PlaceRenamed, calls),
+        ("arguments logged under a longer method's name", Change::PlaceLengthened, calls),
+        ("no new call logged", Change::Unchanged, the_same_calls),
+    ];
+    for (what, change, calls) in cases {
+        change_to(change);
+        let (_, misplaced, held) = drive_received(reference(), (logged, changed_since, Some(calls)));
+        change_to(Change::Unchanged);
         let reported: Vec<String> = misplaced.iter().map(|(label, _)| label.clone()).collect();
         println!("MISPLACED CHECK, {what}: {} calls held, {} reported", held.len(), reported.len());
         assert!(!held.is_empty(), "the check held no call");
@@ -2650,31 +2566,11 @@ fn a_misplaced_call_is_reported<R: @TOP@>(reference: impl Fn() -> R, logged: fn(
 "#;
 
 const SUITE_BASE: &str = r#"
-/// What one drive did: methods called, skipped for want of an object or an argument, and calls that panicked.
-#[derive(Clone, Copy, Debug, Default)]
-struct Driven {
-    called: usize,
-    skipped: usize,
-    panicked: usize,
-}
+#[path = "checks.rs"]
+mod checks;
 
-impl Driven {
-    fn attempt(&mut self, call: impl FnOnce() -> bool) {
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
-            Ok(true) => self.called += 1,
-            Ok(false) => self.skipped += 1,
-            Err(_) => {
-                self.called += 1;
-                self.panicked += 1;
-            }
-        }
-    }
-}
-
-/// Runs a maker: its object, if any (a panic is counted by the drive, not here).
-fn made<T>(make: impl FnOnce() -> Option<T>) -> Option<T> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).ok().flatten()
-}
+use checks::{Change, Driven, NO_PLACE, Placement, answers_changed, changed, compare_limits, compare_received, differing_answers, equals_its_clone, every_not_called_line, failure_is_negative, limit_label, made, not_called_line, place_of, placement, received_line};
+pub use checks::{holds_a_zero, not_first_known_values};
 
 /// The caller's bytes: a buffer of ours, read and written in full.
 #[derive(Debug, Default)]
@@ -2726,20 +2622,6 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
     }
 }
 
-/// A method's failure is negative, as every HRESULT failure is.
-fn failure_is_negative<T>(answer: Result<T, component_object_model::structures::HResult>) -> bool {
-    if let Err(failure) = answer {
-        assert!(failure.0 < 0, "a failure answered as {:#x}, which reads as success", failure.0);
-    }
-    true
-}
-
-/// An object handed out equals its clone, as COM's identity is the object's.
-fn equals_its_clone<T: Clone + Eq>(object: T) -> bool {
-    assert!(object.clone() == object, "an object differs from its clone");
-    true
-}
-
 /// An answer the interface promises nothing more of than its type.
 fn answered<T>(answer: T) -> bool {
     drop(answer);
@@ -2782,11 +2664,6 @@ fn mapped(row_pitch: impl core::fmt::Display, depth_pitch: impl core::fmt::Displ
     format!("MappedSubresource {{ row_pitch: {row_pitch}, depth_pitch: {depth_pitch} }}")
 }
 
-/// The method of a call's label (`Interface::Method on Kind`), or the export a label names alone.
-fn place_of(label: &str) -> &str {
-    label.split(" on ").next().unwrap_or(label)
-}
-
 /// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
 /// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
 /// method that writes them. The same drive made on an implementation directly and through both glues must give the same.
@@ -2827,15 +2704,14 @@ impl Answers {
             return;
         };
         let received = since(self.2.load(std::sync::atomic::Ordering::SeqCst));
-        if received.is_empty() {
-            return;
-        }
-        self.7.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(label.to_string());
         let place = place_of(label);
-        let own = received.iter().any(|line| line.starts_with(place) && line[place.len()..].starts_with('('));
-        let logged = calls(place).len() > self.6.load(std::sync::atomic::Ordering::SeqCst);
-        if !own || !logged {
-            self.5.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((label.to_string(), format!("received {received:?}, of its own place {own}, a new call of it logged {logged}")));
+        let before = self.6.load(std::sync::atomic::Ordering::SeqCst);
+        let found = placement(place, &received, before, calls(place).len());
+        if found != Placement::NotHeld {
+            self.7.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(label.to_string());
+        }
+        if let Placement::Misplaced(logged) = found {
+            self.5.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((label.to_string(), logged));
         }
     }
 
@@ -2861,10 +2737,8 @@ impl Answers {
     /// Notes among every call's answers a call that panicked, or that noted none since `noted` (skipped for want of an
     /// object: the implementation makes none of an argument's kind).
     fn every_not_called_since(&self, noted: usize, place: &str, panicked: bool) {
-        if panicked {
-            self.every(format!("{place}: panicked"));
-        } else if self.every_len() == noted {
-            self.every(format!("{place}: not called, for want of an object"));
+        if let Some(line) = every_not_called_line(place, panicked, noted, self.every_len()) {
+            self.every(line);
         }
         self.misplaced_since(place);
     }
@@ -2896,44 +2770,15 @@ impl Answers {
 
     /// Notes a call that noted nothing since `noted` answers (skipped for want of an object, or panicked).
     fn not_called_since(&self, noted: usize, place: &str) {
-        if self.len() == noted {
-            self.push(format!("{place}: not called, or panicked"));
+        if let Some(line) = not_called_line(place, noted, self.len()) {
+            self.push(line);
         }
-        // What the implementation received during the call, every argument.
+        // What the implementation received during the call, every argument (`received_line`).
         if let Some((_, since, _)) = self.1 {
-            // The same call asked again (a list's length, then the list) is one call received.
-            let mut received: Vec<String> = since(self.2.load(std::sync::atomic::Ordering::SeqCst)).iter().map(|line| self.numbered(line)).collect();
-            received.dedup();
-            self.push(format!("{place}: the implementation received {received:?}"));
+            let logged = since(self.2.load(std::sync::atomic::Ordering::SeqCst));
+            let line = received_line(place, &mut self.3.lock().unwrap_or_else(std::sync::PoisonError::into_inner), &logged);
+            self.push(line);
         }
-    }
-
-    /// The line with each object the implementation logged (`#`, its kind, `@`, its identity) as its kind and the order in
-    /// which this drive first met it among the objects of that kind: the same drive passes the same objects in the same
-    /// order, directly and through both glues (an object one glue hands out by an interface id is the object it is of,
-    /// so that only the order within a kind is compared).
-    fn numbered(&self, line: &str) -> String {
-        let mut met = self.3.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut out = String::new();
-        let mut rest = line;
-        while let Some(at) = rest.find('#') {
-            out.push_str(&rest[..=at]);
-            rest = &rest[at + 1..];
-            let Some((kind, after)) = rest.split_once('@') else { continue };
-            let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-            let Ok(identity) = after[..digits].parse::<u64>() else { continue };
-            let of_kind: Vec<u64> = met.iter().filter(|(seen, _)| seen == kind).map(|(_, id)| *id).collect();
-            let order = of_kind.iter().position(|seen| *seen == identity).unwrap_or_else(|| {
-                met.push((kind.to_string(), identity));
-                of_kind.len()
-            });
-            out.push_str(kind);
-            out.push('@');
-            out.push_str(&order.to_string());
-            rest = &after[digits..];
-        }
-        out.push_str(rest);
-        out
     }
 
     fn lines(self) -> Vec<String> {
@@ -3277,7 +3122,7 @@ impl Writer<'_, '_> {
             let what = label.strip_prefix(&format!("{place} ")).unwrap_or(label);
             format!("    ({}, \"{what}\", {}, {asked_first}),", self.text_constant(place), refused.map_or("None".to_string(), |text| format!("Some(\"{text}\")")))
         }).collect();
-        let _ = writeln!(text, "/// The limit drive's calls, in its order: the method and what is limited (its label is the two, `limit_label`), and\n/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation\n/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).\nconst LIMITS: [(&str, &str, Option<&str>, bool); {}] = [\n{}\n];\n\n/// The label a call of the limit drive notes what the implementation received under: its method, then what is limited.\nfn limit_label(place: &str, what: &str) -> String {{\n    format!(\"{{place}} {{what}}\")\n}}\n", rows.len(), rows.join("\n"));
+        let _ = writeln!(text, "/// The limit drive's calls, in its order: the method and what is limited (its label is the two, `limit_label`), and\n/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation\n/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).\nconst LIMITS: [checks::Limit<'static>; {}] = [\n{}\n];\n", rows.len(), rows.join("\n"));
         // Each by its method's constant, then what is limited and why (a line `{place} {what}: {why}`).
         let skipped: Vec<String> = limits_skipped.iter().map(|line| {
             let (place, rest) = line.split_once(' ').unwrap_or((line, ""));
@@ -3285,7 +3130,7 @@ impl Writer<'_, '_> {
         }).collect();
         let _ = writeln!(text, "/// The counts a glue limits that the limit drive does not reach: each by its method, then what is limited and why (the C\n/// caller's limit sweep reaches the serving glue's).\npub const LIMITS_NOT_DRIVEN: [(&str, &str); {}] = [\n{}\n];\n", skipped.len(), skipped.join("\n"));
         let _ = writeln!(text, "/// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call\n/// answered and what the implementation received, in the order called.\npub fn limits_received_of<A: {top}>(api: A, past: bool, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received((logged, since, None));\n    let driven = drive_limits(&o, &answers, past, lists);\n    assert_eq!(driven.panicked, 0, \"a call of the limit drive panicked\");\n    answers.lines()\n}}\n");
-        let _ = writeln!(text, "/// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):\n/// at the limit each call reaches the implementation, and every answer and every element the implementation received is\n/// what the same call made directly gives (no method src/api.rs `SUITE_DIFFERENT` names has a count a glue limits); one\n/// past the limit the implementation receives nothing and the call answers as a glue's refusal does.\npub fn every_limit_holds_through_both_glues<A: {top}, R: {top}>(api: impl Fn() -> A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) {{\n    let report = limit_report(&api, reference(), logged, since, lists);");
+        let _ = writeln!(text, "/// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):\n/// at the limit each call reaches the implementation, and every answer and every element the implementation received is\n/// what the same call made directly gives (no method src/api.rs `SUITE_DIFFERENT` names has a count a glue limits); one\n/// past the limit the implementation receives nothing and the call answers as a glue's refusal does.\npub fn every_limit_holds_through_both_glues<A: {top}, R: {top}>(api: impl Fn() -> A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) {{\n    let (wanted, got, past) = limit_lines(&api, reference(), logged, since, lists);\n    let report = compare_limits(&wanted, &got, &past, &LIMITS);");
         let _ = writeln!(text, "{}", LIMIT_ASSERTIONS.replace("@FOLDER@", spec.folder));
         text.push_str(&LIMIT_REPORT.replace("@TOP@", &top));
         text.push_str(&MISPLACED_CHECK.replace("@TOP@", &top));
@@ -3296,8 +3141,8 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// Makes an object of every kind the implementation makes and calls every method of every kind and every export on\n/// them: no method panics, a failure is negative, an object handed out equals its clone.\npub fn every_method_answers<A: {top}>(api: A) {{\n    let mut o = Objects::new(api);\n    let kinds = make_all(&mut o);\n    let driven = drive(&o, &Answers::default());\n    println!(\"SUITE {}: kinds made {{kinds}}, calls {{CALLS}}: called {{}}, skipped {{}}, panicked {{}}\", driven.called, driven.skipped, driven.panicked);\n    assert_eq!(driven.panicked, 0, \"a method panicked\");\n    assert_eq!(driven.called + driven.skipped, CALLS, \"a call was neither made nor skipped\");\n}}\n", spec.folder);
         let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns what each\n/// method both glues carry to the implementation answered, in the order called.\npub fn answers_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.lines()\n}}\n");
         let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns every call's\n/// answer, compared or not, each under its method and the kind of object it was called on (`Interface::Method on Kind`, or\n/// the export's name), in the order called; a call that panicked, or was skipped for want of an object, is noted as such.\npub fn every_answer_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.every_lines()\n}}\n");
-        let _ = writeln!(text, "/// Drives `api` and `reference` alike and compares every answer noted, field by field, in the order called: `api` is\n/// `reference` served and called through both glues, so each answer must be what the implementation gave.\npub fn every_answer_equals_the_reference<A: {top}, R: {top}>(api: A, reference: R) {{\n    let got = answers_of(api);\n    let wanted = answers_of(reference);\n    println!(\"ANSWERS {}: the reference answered {{}} of {{COMPARED}}, through both glues {{}}\", wanted.len(), got.len());\n    let differing: Vec<String> = got.iter().zip(&wanted).enumerate().filter(|(_, (got, wanted))| got != wanted).map(|(at, (got, wanted))| format!(\"answer {{at}}: through both glues {{got}}, the implementation {{wanted}}\")).collect();\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    assert_eq!(differing, Vec::<String>::new(), \"answers differ through both glues\");\n    assert_eq!(got.len(), wanted.len(), \"through both glues, a different number of answers\");\n    assert_eq!(wanted.len(), COMPARED, \"the reference answered a different number of answers than the suite notes\");\n}}\n", spec.folder);
-        let _ = writeln!(text, "/// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and\n/// `since`: the implementation's own log of the arguments it received).\npub fn answers_received_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {{\n    drive_received(api, (logged, since, None)).0\n}}\n\n/// Returns the drive's lines made with `received`, every call logged as another method's, and every call held.\n///\n/// The lines are what each compared call answered and what the implementation received; a call is held and found\n/// misplaced as `Answers::misplaced_since` says.\nfn drive_received<A: {top}>(api: A, received: Received) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received(received);\n    drive(&o, &answers);\n    let misplaced = answers.misplaced();\n    let held = answers.held();\n    (answers.lines(), misplaced, held)\n}}\n\n/// As `every_answer_equals_the_reference`, and every argument the implementation received through both glues equals\n/// what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the\n/// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite\n/// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs\n/// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and\n/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.\n//\n// Made directly, every call is logged under its own method in both of the implementation's logs (`calls`: of calls).\npub fn every_answer_and_argument_equals_the_reference<A: {top}, R: {top}>(api: A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>, refused: &[&str], extra: &[(&str, &str)]) {{\n    let (wanted, misplaced, _) = drive_received(reference(), (logged, since, Some(calls)));\n    let got = answers_received_of(api, logged, since);\n    let mut differing = Vec::new();\n    let mut accepted = Vec::new();\n    for (at, (got_line, wanted_line)) in got.iter().zip(&wanted).enumerate() {{\n        if got_line == wanted_line {{\n            continue;\n        }}\n        // The method's place: the text before \" -> \", \" wrote \" or \" on \" (a line of a call not made, or of what the\n        // implementation received, names the kind too).\n        let place = got_line.split(\" -> \").next().unwrap_or_default().split(\" wrote \").next().unwrap_or_default().split(\" on \").next().unwrap_or_default().split(\": \").next().unwrap_or_default().to_string();\n        let mut without_extra = got_line.clone();\n        for (_, line) in extra.iter().filter(|(at, _)| *at == place) {{\n            for form in [format!(\", \\\"{{line}}\\\"\"), format!(\"\\\"{{line}}\\\", \"), format!(\"\\\"{{line}}\\\"\")] {{\n                without_extra = without_extra.replace(&form, \"\");\n            }}\n        }}\n        if without_extra == *wanted_line {{\n            continue;\n        }}\n        // Only what the implementation received may differ by design: every answer must be the implementation's.\n        let received = got_line.contains(\": the implementation received \");\n        if received && (refused.contains(&place.as_str()) || refused.iter().any(|entry| got_line.starts_with(entry) && got_line[entry.len()..].starts_with([' ', ':']))) {{\n            accepted.push(place);\n        }} else {{\n            differing.push(format!(\"{{at}}: through both glues {{got_line}}, directly {{wanted_line}}\"));\n        }}\n    }}\n    accepted.dedup();\n    println!(\"ANSWERS AND ARGUMENTS {}: {{}} lines directly, {{}} through both glues; {{}} methods differing as src/api.rs SUITE_DIFFERENT states: {{accepted:?}}\", wanted.len(), got.len(), accepted.len());\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    for (label, logged) in &misplaced {{\n        println!(\"MISPLACED {{label}}: {{logged}}\");\n    }}\n    assert_eq!(differing, Vec::<String>::new(), \"answers or arguments differ through both glues\");\n    assert_eq!(got.len(), wanted.len(), \"through both glues, a different number of answers\");\n    assert_placed(&misplaced);\n    a_misplaced_call_is_reported(reference, logged, since, calls);\n}}\n", spec.folder);
+        let _ = writeln!(text, "/// Drives `api` and `reference` alike and compares every answer noted, field by field, in the order called: `api` is\n/// `reference` served and called through both glues, so each answer must be what the implementation gave.\npub fn every_answer_equals_the_reference<A: {top}, R: {top}>(api: A, reference: R) {{\n    let got = answers_of(api);\n    let wanted = answers_of(reference);\n    println!(\"ANSWERS {}: the reference answered {{}} of {{COMPARED}}, through both glues {{}}\", wanted.len(), got.len());\n    let differing = differing_answers(&got, &wanted);\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    assert_eq!(differing, Vec::<String>::new(), \"answers differ through both glues\");\n    assert_eq!(got.len(), wanted.len(), \"through both glues, a different number of answers\");\n    assert_eq!(wanted.len(), COMPARED, \"the reference answered a different number of answers than the suite notes\");\n}}\n", spec.folder);
+        let _ = writeln!(text, "/// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and\n/// `since`: the implementation's own log of the arguments it received).\npub fn answers_received_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {{\n    drive_received(api, (logged, since, None)).0\n}}\n\n/// Returns the drive's lines made with `received`, every call logged as another method's, and every call held.\n///\n/// The lines are what each compared call answered and what the implementation received; a call is held and found\n/// misplaced as `Answers::misplaced_since` says.\nfn drive_received<A: {top}>(api: A, received: Received) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received(received);\n    drive(&o, &answers);\n    let misplaced = answers.misplaced();\n    let held = answers.held();\n    (answers.lines(), misplaced, held)\n}}\n\n/// As `every_answer_equals_the_reference`, and every argument the implementation received through both glues equals\n/// what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the\n/// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite\n/// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs\n/// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and\n/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.\n//\n// Made directly, every call is logged under its own method in both of the implementation's logs (`calls`: of calls).\npub fn every_answer_and_argument_equals_the_reference<A: {top}, R: {top}>(api: A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>, refused: &[&str], extra: &[(&str, &str)]) {{\n    let (wanted, misplaced, _) = drive_received(reference(), (logged, since, Some(calls)));\n    let got = answers_received_of(api, logged, since);\n    let (differing, accepted) = compare_received(&got, &wanted, refused, extra);\n    println!(\"ANSWERS AND ARGUMENTS {}: {{}} lines directly, {{}} through both glues; {{}} methods differing as src/api.rs SUITE_DIFFERENT states: {{accepted:?}}\", wanted.len(), got.len(), accepted.len());\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    for (label, logged) in &misplaced {{\n        println!(\"MISPLACED {{label}}: {{logged}}\");\n    }}\n    assert_eq!(differing, Vec::<String>::new(), \"answers or arguments differ through both glues\");\n    assert_eq!(got.len(), wanted.len(), \"through both glues, a different number of answers\");\n    assert_placed(&misplaced);\n    a_misplaced_call_is_reported(reference, logged, since, calls);\n}}\n", spec.folder);
         let _ = writeln!(text, "/// Runs each suite function above as its own test on the value an implementation gives; given a reference, also\n/// compares every answer of the value with the reference's.\n#[macro_export]\nmacro_rules! tests {{\n    ($value:expr) => {{\n        #[test]\n        fn every_method_answers() {{\n            $crate::every_method_answers($value);\n        }}\n    }};\n    ($value:expr, $reference:expr) => {{\n        $crate::tests!($value);\n\n        #[test]\n        fn every_answer_equals_the_reference() {{\n            $crate::every_answer_equals_the_reference($value, $reference);\n        }}\n    }};\n    ($value:expr, $reference:expr, $logged:expr, $since:expr, $calls:expr, $refused:expr, $extra:expr, $lists:expr) => {{\n        // One test, so that no other drive adds to the implementation's log of arguments while it is read.\n        #[test]\n        fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {{\n            $crate::every_method_answers($value);\n            $crate::every_answer_and_argument_equals_the_reference($value, || $reference, $logged, $since, $calls, $refused, $extra);\n            $crate::every_limit_holds_through_both_glues(|| $value, || $reference, $logged, $since, $lists);\n        }}\n    }};\n}}");
         let mut imports: Vec<String> = Vec::new();
         for other in g.apis.iter() {
@@ -3336,6 +3181,10 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let tests = write_bytes_tests(&folder, "SuiteBytes", "SuiteBytes(std::sync::Mutex::new(bytes.to_vec()))")?;
     std::fs::write(folder.join("suite.rs"), format!("{text}{tests}")).map_err(|error| error.to_string())?;
+    // The suite's checks on its own results (`mod checks` in `SUITE_BASE`), and their tests.
+    for (file, template) in [("checks.rs", include_str!("../templates/suite_checks.rs")), ("checks_tests.rs", include_str!("../templates/suite_checks_tests.rs"))] {
+        std::fs::write(folder.join(file), format!("//! {}\n//!\n{template}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
+    }
     let mut manifest = format!("[package]\nname = \"{}-conformance\"\ndescription = \"The conformance suite of {}'s traits.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"suite.rs\"\n\n[dependencies]\n", package(spec), spec.folder);
     for other in g.apis.iter() {
         if text.contains(&format!("use {} as", package(other).replace('-', "_"))) {

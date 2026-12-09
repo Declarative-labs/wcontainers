@@ -4,54 +4,38 @@
 
 wcontainers_direct3d_11_conformance::tests!(wcontainers_direct3d_11_recorder::Recorder);
 
-/// Returns whether the answer of a line `answers_of` notes holds a number that is zero.
-///
-/// The answer is the text after ` -> `; a number is a word of digits, a sign and a point alone.
-fn holds_a_zero(line: &str) -> bool {
-    let answer = line.split_once(" -> ").map_or("", |(_, answer)| answer);
-    answer
-        .split(|character: char| {
-            !(character.is_ascii_alphanumeric() || character == '.' || character == '-')
-        })
-        .any(|word| {
-            word.contains('0')
-                && word
-                    .chars()
-                    .all(|character| matches!(character, '0' | '.' | '-'))
-        })
-}
-
-/// Checks that `holds_a_zero` sees a zero in each form an answer writes a number in, and no other number.
-#[test]
-fn a_zero_is_seen_in_every_form_of_an_answer() {
-    assert!(holds_a_zero("Interface::Method -> 0"));
-    assert!(holds_a_zero(
-        "Interface::Method -> Ok(Desc { width: 0, depth: 1 })"
-    ));
-    assert!(holds_a_zero("Interface::Method -> [1, 0.0]"));
-    assert!(holds_a_zero("Interface::Method -> Kind(-0)"));
-    assert!(!holds_a_zero(
-        "Interface::Method -> Ok(Desc { width: 10, depth: 1.5, kind: D3D11 })"
-    ));
-    assert!(!holds_a_zero(
-        "Interface::Method on direct3d_11::Device: not called, for want of an object 0"
-    ));
-}
-
-/// Checks that no number in any answer of the recorder's that both glues carry is zero.
+/// Checks that every answer of the recorder's that both glues carry holds known values: no number in it is zero
+/// (`holds_a_zero`), and an answer of one number is the method's first known value after the salt of the caller's bytes it
+/// writes (`not_first_known_values`).
 ///
 /// Every such answer holds known values, never a type's default (recorder.rs `KnownValues`), so that a glue zeroing one
-/// is seen; a method no glue carries answers a made value, never compared.
+/// is seen, and a method draws them from a new source, so that one that drew another value first is seen; a method no
+/// glue carries answers a made value, never compared.
 #[test]
-fn no_answer_holds_a_zero() {
-    let zeros: Vec<String> =
-        wcontainers_direct3d_11_conformance::answers_of(wcontainers_direct3d_11_recorder::Recorder)
-            .into_iter()
-            .filter(|line| holds_a_zero(line))
-            .collect();
+fn every_answer_holds_known_values() {
+    let answers =
+        wcontainers_direct3d_11_conformance::answers_of(wcontainers_direct3d_11_recorder::Recorder);
+    let zeros: Vec<&String> = answers
+        .iter()
+        .filter(|line| wcontainers_direct3d_11_conformance::holds_a_zero(line))
+        .collect();
+    let (numbers, other) = wcontainers_direct3d_11_conformance::not_first_known_values(&answers);
+    println!(
+        "ANSWERS OF KNOWN VALUES: {} answers, {} of one number, {} holding a zero, {} of one number not the first known value",
+        answers.len(),
+        numbers,
+        zeros.len(),
+        other.len()
+    );
+    assert!(!answers.is_empty(), "the recorder answered nothing");
     assert_eq!(
         zeros,
-        Vec::<String>::new(),
+        Vec::<&String>::new(),
         "an answer of the recorder's holds a zero"
+    );
+    assert_eq!(
+        other,
+        Vec::<String>::new(),
+        "an answer of one number is not the first known value"
     );
 }
