@@ -93,8 +93,9 @@ wcontainers_behavior_source_conformance::tests!(
 /// branch and pointer authentication instructions, the hints, barriers and SVC, the instructions undefined at EL0, the
 /// words of any instruction the list marks unallocated, the one state of each of the 22 cryptography instructions
 /// (247 in all, as on a chip that lacks no encoding), of each instruction of the vector table (`VECTOR_CASES`), of
-/// each floating-point move (`MOVE_CASES`), of each Advanced SIMD copy and modified immediate (`COPY_CASES`) and of
-/// each Advanced SIMD instruction that takes its bytes one by one (`BYTE_CASES`); MRS's two states, with the Neoverse
+/// each floating-point move (`MOVE_CASES`), of each Advanced SIMD copy and modified immediate (`COPY_CASES`), of
+/// each Advanced SIMD instruction that takes its bytes one by one (`BYTE_CASES`) and of each Advanced SIMD
+/// floating-point instruction whose lanes take a scalar one's formula (`LANEWISE_CASES`); MRS's two states, with the Neoverse
 /// V2's system register choices (`MRS_CASES`); and the one state of each instruction the Neoverse V2 lacks
 /// (`LACKED_CASES`), but the 10 hints among them, stated already.
 const STEPPED: [(InstructionClass, usize); 11] = [
@@ -111,7 +112,7 @@ const STEPPED: [(InstructionClass, usize); 11] = [
     ),
     (
         InstructionClass::AdvancedSimd,
-        38 + VECTOR_CASES + COPY_CASES + BYTE_CASES + SHIFT_CASES,
+        38 + VECTOR_CASES + COPY_CASES + BYTE_CASES + SHIFT_CASES + LANEWISE_CASES,
     ),
     (InstructionClass::Sve, 313),
     (InstructionClass::Sme, 842),
@@ -131,7 +132,8 @@ const OTHER_DECODINGS: usize = 3 + 1;
 /// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
 /// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); the states of the vector
 /// table's instructions, of the floating-point moves, of those that round nothing and of those that round, of the
-/// Advanced SIMD copies and modified immediates, of the bytewise ones and of the shifts by an immediate, MRS's two,
+/// Advanced SIMD copies and modified immediates, of the bytewise ones, of the shifts by an immediate and of the
+/// lanewise floating-point ones, MRS's two,
 /// and that of MRS of CTR_EL0, whose word Arm's decode gives as MRS, stated with the chip's choices; and the states of
 /// the instructions the Neoverse V2 lacks but the 10 hints among them.
 const STEPPED_BY_DECODE: usize = 250
@@ -144,6 +146,7 @@ const STEPPED_BY_DECODE: usize = 250
     + COPY_CASES
     + BYTE_CASES
     + SHIFT_CASES
+    + LANEWISE_CASES
     + LACKED_CASES
     - 10;
 
@@ -190,6 +193,11 @@ const BYTE_CASES: usize = 1 + 4 + 4 + 3 + 3;
 /// SRSHR, URSHR, SSRA, USRA, SRSRA, URSRA, SHL, SRI and SLI of vectors (11) and of a doubleword scalar (11), SHRN and
 /// RSHRN (2), SSHLL and USHLL (2).
 const SHIFT_CASES: usize = 11 + 11 + 2 + 2;
+
+/// The deciding state of each Advanced SIMD floating-point instruction whose lanes take a scalar one's formula, of
+/// half precision and of single or double: FADD, FSUB, FMUL, FDIV, FMAX, FMIN, FMAXNM, FMINNM, FMLA and FMLS of vectors
+/// (20), FSQRT of a vector (2), and FMLA, FMLS and FMUL by element, of vectors and scalar (12).
+const LANEWISE_CASES: usize = 10 * 2 + 2 + 3 * 2 * 2;
 
 /// The deciding state of each of the 1835 listed instructions the Neoverse V2 lacks: 1825 undefined, and 10 hints that
 /// change nothing.

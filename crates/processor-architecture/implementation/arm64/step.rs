@@ -59,6 +59,9 @@ use crate::registers::write_register;
 use crate::simd::copy::copy_effect;
 use crate::simd::copy::simulate_stated_copy;
 #[cfg(verus_keep_ghost)]
+use crate::simd::floating_point::lanewise_effect;
+use crate::simd::floating_point::simulate_stated_lanewise;
+#[cfg(verus_keep_ghost)]
 use crate::simd::rearrange::rearranged_effect;
 use crate::simd::rearrange::simulate_stated_rearranged;
 #[cfg(verus_keep_ghost)]
@@ -242,8 +245,9 @@ pub proof fn lemma_load_store_step_changes_only_accessed_bytes<L>(
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
 /// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, the cryptography instructions
 /// ([`cryptography_value`]), the Advanced SIMD instructions of `simd` ([`vector_effect`]), the scalar floating-point
-/// moves, those that round nothing and the multiplies ([`floating_point_effect`]), and the Advanced
-/// SIMD copies, modified immediates and bytewise instructions ([`advanced_simd_effect`]); none for the others.
+/// moves, those that round nothing and the multiplies ([`floating_point_effect`]), the Advanced SIMD floating-point
+/// instructions whose lanes take a scalar one's formula ([`lanewise_effect`]), which set FPSR, and the Advanced SIMD
+/// copies, modified immediates and bytewise instructions ([`advanced_simd_effect`]); none for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
 {
@@ -347,12 +351,19 @@ pub open spec fn operation_effect<L>(
             },
         ),
         Some(DocumentedOperation::FloatingPoint(operation)) => floating_point_effect(processor, word, operands, operation),
-        Some(DocumentedOperation::AdvancedSimd(operation)) => match advanced_simd_effect(processor, word, operation) {
-            None => None,
-            Some(Some((write, vector))) => Some(
-                Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None }),
-            ),
+        Some(DocumentedOperation::AdvancedSimd(operation)) => match lanewise_effect(processor, word, operation) {
             Some(None) => Some(Err(Exception::UndefinedInstruction)),
+            Some(Some(None)) => None,
+            Some(Some(Some((vector, status)))) => Some(
+                Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector: Some(vector), status: Some(status) }),
+            ),
+            None => match advanced_simd_effect(processor, word, operation) {
+                None => None,
+                Some(Some((write, vector))) => Some(
+                    Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None }),
+                ),
+                Some(None) => Some(Err(Exception::UndefinedInstruction)),
+            },
         },
         Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
         Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
@@ -562,7 +573,11 @@ fn simulate_operation<LevelSpecific>(
         Some(DocumentedOperation::Cryptography(operation)) => Some(simulate_cryptography_outcome(processor, word, operation)),
         Some(DocumentedOperation::Vector(operation)) => Some(simulate_vector_outcome(processor, word, operands, operation)),
         Some(DocumentedOperation::FloatingPoint(operation)) => simulate_floating_point_outcome(processor, word, operands, operation),
-        Some(DocumentedOperation::AdvancedSimd(operation)) => simulate_advanced_simd_outcome(processor, word, operation),
+        Some(DocumentedOperation::AdvancedSimd(operation)) => match simulate_stated_lanewise(processor, word, operation) {
+            Some(true) => Some(Ok(None)),
+            Some(false) => Some(Err(Exception::UndefinedInstruction)),
+            None => simulate_advanced_simd_outcome(processor, word, operation),
+        },
         _ => None,
     }
 }

@@ -31,6 +31,7 @@ use crate::pseudocode::{ones, sint, uint};
 use crate::{Instruction, Processor};
 
 pub mod copy;
+pub mod floating_point;
 pub mod rearrange;
 pub mod shift;
 

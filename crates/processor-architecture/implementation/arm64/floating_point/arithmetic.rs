@@ -364,34 +364,23 @@ pub open spec fn integer_operand<L>(processor: Processor<L>, word: u32, unsigned
     }
 }
 
-/// The step on the operands of the precision: the register it writes whole, as (number, value), and FPSR after. FMUL
-/// writes FPMul of `V[n]` and `V[m]`; FNMUL the same negated after rounding (FPNeg, which flips a NaN's sign too);
-/// SCVTF and UCVTF FixedToFP of the integer, with no fraction bits or `64 - UInt(scale)` for a fixed-point one; FADD
-/// and FSUB FPAdd and FPSub of `V[n]` and `V[m]`; FMADD FPMulAdd of `V[a]`, `V[n]` and `V[m]`, FMSUB with `V[n]`
-/// negated, FNMADD with both `V[a]` and `V[n]` negated and FNMSUB with `V[a]` negated, by FPNeg, before NaNs are
-/// processed; FDIV FPDiv of `V[n]` by `V[m]`; FSQRT FPSqrt of `V[n]`; FCVT FPConvert of `V[n]` to the precision opc
-/// names (the operation's), which it writes; FMAX and FMIN FPMax and FPMin of `V[n]` and `V[m]`, FMAXNM and FMINNM
-/// FPMaxNum and FPMinNum.
-pub open spec fn arithmetic_result<L>(
-    processor: Processor<L>,
-    word: u32,
+/// What an operation of this file other than SCVTF and UCVTF makes of its operands of the precision, the first `op1`,
+/// the second `op2` and an addend `op3`: its bits and the FPSR flags it raises. FMUL gives FPMul of the two; FNMUL the
+/// same negated after rounding (FPNeg, which flips a NaN's sign too); FADD and FSUB FPAdd and FPSub; FMADD FPMulAdd of
+/// the addend and the two, FMSUB with the first negated, FNMADD with both the addend and the first negated and FNMSUB
+/// with the addend negated, by FPNeg, before NaNs are processed; FDIV FPDiv of the first by the second; FSQRT FPSqrt of
+/// the first; FCVT FPConvert of the first to the precision opc names (the operation's); FMAX and FMIN FPMax and FPMin
+/// of the two, FMAXNM and FMINNM FPMaxNum and FPMinNum. A scalar instruction takes them from its registers, a vector one
+/// from the lanes of its own.
+pub open spec fn operated(
     operation: FloatingPointOperation,
+    op1: u64,
+    op2: u64,
+    op3: u64,
     precision: Precision,
-) -> ((u32, u128), u64) {
-    let (d, n, m) = (RD.value(word), RN.value(word), RM.value(word));
-    let (op1, op2) = (register_bits(processor, n, precision), register_bits(processor, m, precision));
-    let fpcr = processor.floating_point_control;
-    let (result, raised) = match operation {
-        FloatingPointOperation::ConvertFromInteger { unsigned, fixed_point } => from_fixed(
-            integer_operand(processor, word, unsigned),
-            if fixed_point {
-                (64 - SCALE.value(word)) as nat
-            } else {
-                0
-            },
-            precision,
-            fpcr,
-        ),
+    fpcr: u64,
+) -> (u64, u64) {
+    match operation {
         FloatingPointOperation::Add => added(op1, op2, false, precision, fpcr),
         FloatingPointOperation::Divide => divided(op1, op2, precision, fpcr),
         FloatingPointOperation::SquareRoot => square_root(op1, precision, fpcr),
@@ -408,7 +397,7 @@ pub open spec fn arithmetic_result<L>(
         },
         FloatingPointOperation::Subtract => added(op1, op2, true, precision, fpcr),
         FloatingPointOperation::MultiplyAdd { negate_product, negate_addend } => multiplied_added(
-            register_bits(processor, ADDEND.value(word), precision) ^ if negate_addend {
+            op3 ^ if negate_addend {
                 sign_bit(precision)
             } else {
                 0
@@ -433,6 +422,39 @@ pub open spec fn arithmetic_result<L>(
                 raised,
             )
         },
+    }
+}
+
+/// The step on the operands of the precision: the register it writes whole, as (number, value), and FPSR after. SCVTF
+/// and UCVTF write FixedToFP of the integer, with no fraction bits or `64 - UInt(scale)` for a fixed-point one; every
+/// other operation what `operated` gives of `V[n]`, `V[m]` and the addend `V[a]`, FCVT in the precision opc names.
+pub open spec fn arithmetic_result<L>(
+    processor: Processor<L>,
+    word: u32,
+    operation: FloatingPointOperation,
+    precision: Precision,
+) -> ((u32, u128), u64) {
+    let (d, n, m) = (RD.value(word), RN.value(word), RM.value(word));
+    let fpcr = processor.floating_point_control;
+    let (result, raised) = match operation {
+        FloatingPointOperation::ConvertFromInteger { unsigned, fixed_point } => from_fixed(
+            integer_operand(processor, word, unsigned),
+            if fixed_point {
+                (64 - SCALE.value(word)) as nat
+            } else {
+                0
+            },
+            precision,
+            fpcr,
+        ),
+        _ => operated(
+            operation,
+            register_bits(processor, n, precision),
+            register_bits(processor, m, precision),
+            register_bits(processor, ADDEND.value(word), precision),
+            precision,
+            fpcr,
+        ),
     };
     ((d as u32, result as u128), processor.floating_point_status | raised)
 }
@@ -1213,34 +1235,57 @@ fn to_arithmetic_result<LevelSpecific>(
         let (result, raised) = to_from_integer(processor, word, unsigned, fixed_point, precision);
         return ((d, result as u128), processor.floating_point_status | raised);
     }
+    proof {
+        ADDEND.lemma_value_below(word, 5);
+    }
     let op1 = crate::floating_point::unrounded::to_register_bits(processor, n, precision);
     let op2 = crate::floating_point::unrounded::to_register_bits(processor, m, precision);
-    let (bits, _, _) = crate::floating_point::unrounded::to_widths(precision);
-    let top = bits - 1;
-    let fpcr = processor.floating_point_control;
+    let op3 = crate::floating_point::unrounded::to_register_bits(processor, ADDEND.read(word), precision);
     // The planted bug replaces FPSR's cumulative flags with the ones raised.
     let kept = if crate::planted::is(80) {
         0
     } else {
         processor.floating_point_status
     };
+    let (result, raised) = to_operated(operation, op1, op2, op3, precision, processor.floating_point_control);
+    ((d, result as u128), kept | raised)
+}
+
+/// The bits and flags the operation makes of its operands, as `operated` states.
+pub(crate) fn to_operated(
+    operation: FloatingPointOperation,
+    op1: u64,
+    op2: u64,
+    op3: u64,
+    precision: Precision,
+    fpcr: u64,
+) -> (result: (u64, u64))
+    requires
+        !(precision is BFloat16),
+        is_arithmetic(operation),
+        !(operation is ConvertFromInteger),
+    ensures
+        result == operated(operation, op1, op2, op3, precision, fpcr),
+{
+    proof {
+        lemma2_to64();
+        crate::floating_point::unrounded::lemma_widths(precision);
+    }
+    let (bits, _, _) = crate::floating_point::unrounded::to_widths(precision);
+    let top = bits - 1;
     match operation {
         FloatingPointOperation::Add | FloatingPointOperation::Subtract => {
             let subtract = matches!(operation, FloatingPointOperation::Subtract);
-            let (result, raised) = to_added(op1, op2, subtract, precision, fpcr);
-            return ((d, result as u128), kept | raised);
+            return to_added(op1, op2, subtract, precision, fpcr);
         },
         FloatingPointOperation::Divide => {
-            let (result, raised) = to_divided(op1, op2, precision, fpcr);
-            return ((d, result as u128), kept | raised);
+            return to_divided(op1, op2, precision, fpcr);
         },
         FloatingPointOperation::SquareRoot => {
-            let (result, raised) = to_square_root(op1, precision, fpcr);
-            return ((d, result as u128), kept | raised);
+            return to_square_root(op1, precision, fpcr);
         },
         FloatingPointOperation::ConvertPrecision { to } => {
-            let (result, raised) = to_converted(op1, precision, to, fpcr);
-            return ((d, result as u128), kept | raised);
+            return to_converted(op1, precision, to, fpcr);
         },
         FloatingPointOperation::Maximum | FloatingPointOperation::Minimum | FloatingPointOperation::MaximumNumber
         | FloatingPointOperation::MinimumNumber => {
@@ -1249,37 +1294,31 @@ fn to_arithmetic_result<LevelSpecific>(
                 operation,
                 FloatingPointOperation::MaximumNumber | FloatingPointOperation::MinimumNumber
             );
-            let (result, raised) = to_extremum(op1, op2, maximum, number, precision, fpcr);
-            return ((d, result as u128), kept | raised);
+            return to_extremum(op1, op2, maximum, number, precision, fpcr);
         },
         FloatingPointOperation::MultiplyAdd { negate_product, negate_addend } => {
-            proof {
-                ADDEND.lemma_value_below(word, 5);
-            }
-            let a = crate::floating_point::unrounded::to_register_bits(processor, ADDEND.read(word), precision);
             let sign = 1u64 << top;
             proof {
-                assert(a ^ 0u64 == a && op1 ^ 0u64 == op1) by (bit_vector);
+                assert(op3 ^ 0u64 == op3 && op1 ^ 0u64 == op1) by (bit_vector);
             }
             let addend = if negate_addend {
-                a ^ sign
+                op3 ^ sign
             } else {
-                a
+                op3
             };
             let first = if negate_product {
                 op1 ^ sign
             } else {
                 op1
             };
-            let (result, raised) = to_multiplied_added(addend, first, op2, precision, fpcr);
-            return ((d, result as u128), kept | raised);
+            return to_multiplied_added(addend, first, op2, precision, fpcr);
         },
         _ => {},
     }
     let negated = matches!(operation, FloatingPointOperation::MultiplyNegated);
     // The planted bug negates the first operand of FNMUL before rounding where neither is a NaN.
-    let (type1, _) = crate::floating_point::unrounded::to_unpacked_type(op1, precision, processor.floating_point_control);
-    let (type2, _) = crate::floating_point::unrounded::to_unpacked_type(op2, precision, processor.floating_point_control);
+    let (type1, _) = crate::floating_point::unrounded::to_unpacked_type(op1, precision, fpcr);
+    let (type2, _) = crate::floating_point::unrounded::to_unpacked_type(op2, precision, fpcr);
     let early = crate::planted::is(89) && negated && !matches!(
         type1,
         FloatingPointType::QuietNaN | FloatingPointType::SignalingNaN,
@@ -1289,7 +1328,7 @@ fn to_arithmetic_result<LevelSpecific>(
     } else {
         op1
     };
-    let (product, raised) = to_multiplied(first, op2, precision, processor.floating_point_control);
+    let (product, raised) = to_multiplied(first, op2, precision, fpcr);
     // The planted bug leaves a zero product of FNMUL unnegated.
     let kept = crate::planted::is(317) && product & !(1u64 << top) == 0;
     let result = if negated && !early && !kept {
@@ -1297,7 +1336,7 @@ fn to_arithmetic_result<LevelSpecific>(
     } else {
         product
     };
-    ((d, result as u128), processor.floating_point_status | raised)
+    (result, raised)
 }
 
 /// Applies the instruction to the registers the word names, as `arithmetic_effect` states, and gives whether its decode

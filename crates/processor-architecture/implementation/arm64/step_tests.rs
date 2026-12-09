@@ -175,11 +175,12 @@ fn every_stated_family_against_every_unstated_control() {
         refused += usize::from(stated_refused && !stated_floating_point && !stated_other);
         not_stated += usize::from(!stated_floating_point && !stated_other && !stated_refused);
     }
-    // 171 scalar floating-point operations, 386 other instructions with a stated step, 11 the relation only refuses on
-    // these words, and the rest of the 4,429 stated elsewhere (loads and stores) or not at all.
+    // 205 floating-point operations (171 scalar and 34 Advanced SIMD lanewise ones), 386 other instructions with a
+    // stated step, 11 the relation only refuses on these words, and the rest of the 4,429 stated elsewhere (loads and
+    // stores) or not at all.
     assert_eq!(
         (floating_point, other, refused, not_stated),
-        (171, 386, 11, 3861)
+        (205, 386, 11, 3827)
     );
 }
 
@@ -233,11 +234,12 @@ fn formats(name: &str) -> Option<(Format, Format)> {
     Some((one, one))
 }
 
-/// Where an instruction's result goes: the vector register Rd<4:0> in a format, the general-purpose register Rd<4:0>,
-/// NZCV, or both of the last two.
+/// Where an instruction's result goes: the vector register Rd<4:0> in a format, the vector register Rd<4:0> as lanes of
+/// a format (an Advanced SIMD instruction's), the general-purpose register Rd<4:0>, NZCV, or both of the last two.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Written {
     Vector(Format),
+    Lanes(Format),
     General,
     Flags,
     GeneralAndFlags,
@@ -266,11 +268,55 @@ fn flush(format: Format) -> u64 {
     }
 }
 
-/// What each scalar floating-point instruction's pseudocode reads of FPCR, transcribed from Arm's text by mnemonic
-/// (https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions and the shared pseudocode it calls),
-/// written here and sharing nothing with the model's guard or its arithmetic. None for an instruction not described here.
-fn reads(mnemonic: &str, name: &str) -> Option<Reads> {
+/// The format of an Advanced SIMD floating-point instruction's lanes in the word: half precision for an FP16 encoding
+/// (whose name ends in 16), else single where sz<22> is clear and double where it is set; none for an instruction of
+/// another class.
+fn lane_format(row: &Row<'_>, word: u32) -> Option<Format> {
+    if row.class != "AdvancedSimd" {
+        None
+    } else if row.name.ends_with("16") {
+        Some(Format::Half)
+    } else if (word >> 22) & 1 == 0 {
+        Some(Format::Single)
+    } else {
+        Some(Format::Double)
+    }
+}
+
+/// The bits of a lane of the format.
+fn lane_bits(format: Format) -> u32 {
+    match format {
+        Format::Half | Format::BFloat => 16,
+        Format::Single => 32,
+        _ => 64,
+    }
+}
+
+/// What each floating-point instruction's pseudocode reads of FPCR in the word, transcribed from Arm's text by
+/// mnemonic (https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions and the shared pseudocode it
+/// calls), written here and sharing nothing with the model's guard or its arithmetic: an Advanced SIMD one reads what
+/// its scalar form's formula reads, in each lane. None for an instruction not described here.
+fn reads(row: &Row<'_>, word: u32) -> Option<Reads> {
     const RMODE: u64 = 0b11 << RMODE_SHIFT;
+    let (mnemonic, name) = (row.mnemonic, row.name);
+    if let Some(format) = lane_format(row, word) {
+        let lanes = |result: u64| Reads {
+            result,
+            default_nan: true,
+            negated: false,
+            written: Written::Lanes(format),
+        };
+        return match mnemonic {
+            // FPAdd, FPSub, FPMul, FPDiv, FPMulAdd and FPSqrt of each lane: FPUnpack, FPProcessNaNs and FPRound in
+            // FPCR's mode.
+            "fadd" | "fsub" | "fmul" | "fdiv" | "fmla" | "fmls" | "fsqrt" => {
+                Some(lanes(flush(format) | RMODE))
+            }
+            // FPMax, FPMin, FPMaxNum and FPMinNum of each lane return an operand unrounded.
+            "fmax" | "fmin" | "fmaxnm" | "fminnm" => Some(lanes(flush(format))),
+            _ => None,
+        };
+    }
     let vector = |result: u64, default_nan: bool, format: Format| Reads {
         result,
         default_nan,
@@ -439,23 +485,40 @@ fn operand_pairs(format: Format) -> [(u128, u128); 6] {
 
 /// The patterned processor with the word's sources set to each operand pair of the instruction's source precision: Rm<20:16>
 /// and Ra<14:10> to the second, then Rn<9:5> to the first; for an integer source, Rn as a general-purpose and as a
-/// vector register to 1, 3 and a number with more bits than any precision holds.
+/// vector register to 1, 3 and a number with more bits than any precision holds. An Advanced SIMD instruction takes the
+/// pair in every lane, with Rd<4:0> (its addend), and Rm<19:16> (a half-precision by-element register), set to the
+/// second too.
 fn telling_operands(row: &Row<'_>, word: u32) -> Vec<Processor<()>> {
-    let (n, m, a) = (
+    let (n, m, a, d) = (
         ((word >> 5) & 0x1F) as usize,
         ((word >> 16) & 0x1F) as usize,
         ((word >> 10) & 0x1F) as usize,
+        (word & 0x1F) as usize,
     );
-    let pairs: Vec<(u128, u128)> = match formats(row.name) {
-        Some((Format::Integer, _)) | None => [1, 3, 0x0123_4567_89AB_CDEF]
+    let lanes = lane_format(row, word);
+    let pairs: Vec<(u128, u128)> = match (lanes, formats(row.name)) {
+        (Some(format), _) => {
+            let bits = lane_bits(format);
+            let every_lane = |value: u128| {
+                (0..u128::BITS / bits).fold(0, |all, lane| all | (value << (lane * bits)))
+            };
+            operand_pairs(format)
+                .map(|(first, second)| (every_lane(first), every_lane(second)))
+                .to_vec()
+        }
+        (None, Some((Format::Integer, _)) | None) => [1, 3, 0x0123_4567_89AB_CDEF]
             .map(|value| (value, value))
             .to_vec(),
-        Some((format, _)) => operand_pairs(format).to_vec(),
+        (None, Some((format, _))) => operand_pairs(format).to_vec(),
     };
     pairs
         .into_iter()
         .map(|(first, second)| {
             let mut processor = patterned();
+            if lanes.is_some() {
+                processor.vector_registers[d] = second;
+                processor.vector_registers[m & 0xF] = second;
+            }
             processor.vector_registers[m] = second;
             processor.vector_registers[a] = second;
             processor.vector_registers[n] = first;
@@ -498,8 +561,8 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
                     continue;
                 }
                 stated = true;
-                let reads = reads(row.mnemonic, row.name)
-                    .unwrap_or_else(|| panic!("{}: not in the table", row.name));
+                let reads =
+                    reads(row, word).unwrap_or_else(|| panic!("{}: not in the table", row.name));
                 let destination = (word & 0x1F) as usize;
                 for bit in (0..u64::BITS).map(|shift| 1_u64 << shift) {
                     let (bit_outcome, mut bit_after) = stepped(instruction, start, word, bit);
@@ -519,7 +582,7 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
                         changed_by_read += usize::from(bit_after != after);
                         bit_after.floating_point_status = after.floating_point_status;
                         match reads.written {
-                            Written::Vector(_) => {
+                            Written::Vector(_) | Written::Lanes(_) => {
                                 bit_after.vector_registers[destination] =
                                     after.vector_registers[destination];
                             }
@@ -535,16 +598,34 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
                         }
                     } else if bit == DN && reads.default_nan {
                         default_nan += 1;
-                        let Written::Vector(format) = reads.written else {
-                            panic!("{}: DN with no vector result", row.name)
+                        // One value of the format, or each lane of it, the register's lowest bits first.
+                        let (format, lanes) = match reads.written {
+                            Written::Vector(format) => (format, 1),
+                            Written::Lanes(format) => (format, u128::BITS / lane_bits(format)),
+                            _ => panic!("{}: DN with no vector result", row.name),
                         };
                         let (with, without) = (
                             bit_after.vector_registers[destination],
                             after.vector_registers[destination],
                         );
-                        let (nan, sign, was_nan) = default_nan_and_is_nan(format, without);
-                        let nan = if reads.negated { nan | sign } else { nan };
-                        assert!(with == without || (was_nan && with == nan), "{}", at());
+                        let bits = lane_bits(format);
+                        let lane = |value: u128, index: u32| {
+                            if lanes == 1 {
+                                value
+                            } else {
+                                (value >> (index * bits)) & ((1 << bits) - 1)
+                            }
+                        };
+                        for index in 0..lanes {
+                            let (with, without) = (lane(with, index), lane(without, index));
+                            let (nan, sign, was_nan) = default_nan_and_is_nan(format, without);
+                            let nan = if reads.negated { nan | sign } else { nan };
+                            assert!(
+                                with == without || (was_nan && with == nan),
+                                "{} lane {index}",
+                                at()
+                            );
+                        }
                         changed_by_default_nan += usize::from(with != without);
                         bit_after.vector_registers[destination] = without;
                     } else {
@@ -556,8 +637,9 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
         }
         tried_rows += usize::from(stated);
     }
-    // 171 rows, 4,164 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 6,538 tries
-    // of a bit the table says the family reads change the step 1,511 times, and 1,248 of DN change a NaN 179 times.
+    // 205 rows, 5,048 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 8,774 tries
+    // of a bit the table says the family reads change the step 2,040 times, and 2,132 of DN change a NaN (or a lane's)
+    // 319 times.
     assert_eq!(
         (
             tried_rows,
@@ -569,13 +651,13 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
             changed_by_default_nan
         ),
         (
-            171,
-            4164 * 9,
-            4164 * 55 - 6538 - 1248,
-            6538,
-            1248,
-            1511,
-            179
+            205,
+            5048 * 9,
+            5048 * 55 - 8774 - 2132,
+            8774,
+            2132,
+            2040,
+            319
         )
     );
 }
