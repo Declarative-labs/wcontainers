@@ -8,7 +8,52 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-09, run 75: the memory growth rule proven in its own crate (newest)
+## X2, 2026-12-09, run 76: the fit, range, page and file checks proven (newest)
+
+His main is still `12a735520`, already merged (MEASURED, fetched at the start, before each commit and at the end);
+117 owner files, 0 differ. No executor milestone started: X3 and X4 wait on scheduling.
+
+The proven crate is renamed for what it holds: `wasmtime/implementation/direct/memory-bounds`
+(`wcontainers-wasmtime-direct-memory-bounds`, was `memory-growth`). Beside `memory_growth` it now proves, in strict mode
+with nothing trusted:
+- `own_memory_capacity(minimum, reserved)`: holds the minimum and the reservation asked, and is one of them.
+- `fits_host_memory(maximum, reserved, guard, length, host_guard)`: exactly when there is a maximum inside the length,
+  the reservation asked (if any) is inside the length, and the guard inside the host guard.
+- `offsets_inside(start, end, length)`: some exactly when `start <= end <= length`, then `(start, end - start)`.
+- `bytes_inside(length, offset, wanted)`: the start is the offset, or the length past it; the count is at most the
+  wanted, ends inside the length, and is the wanted or reaches the length.
+- `whole_pages(bytes, page)`: `bytes % page == 0`, or no bytes when the page is none (as `is_multiple_of`).
+- `file_holds(size, offset, length)`: exactly when `offset + length <= size`, with no overflow.
+`new_memory`, `Reservation::range`, `read_at`, `write_at`, `copy_from`, `new_host_memory`, `map_file` and `check_file`
+call them; the local `inside` is gone. Direct product code 456 -> 450 lines; the proven file 41 -> 117.
+
+One behavior differs, at a point nothing reaches: a host memory of length `usize::MAX` used to take a type of no
+maximum; now no maximum never fits, as the creator's safety comment says. A length is a whole number of host pages, so
+`usize::MAX` is never one.
+
+Check 75's items: P08 (a refused move ignored) is now caught by an assert made before any load (`resource_limit_run.rs`,
+the refused growth and the size after it); the refusal left the final tuple, where it was implied. New test
+`copies_only_what_the_shorter_view_holds`: plant B30 (a copy's source count taken from the destination's length)
+survived without it.
+
+Results at `11c815ae4` (MEASURED, fresh clone; jobs `xw76-bar3`, `-a1c`, `-a2c`, `-nc`, `-bc`, `-rule3`, `-mud3`,
+`-mub2`; evidence in `evidence/run76/`):
+- Proof plants: 45 of 45 refused in strict mode (run 75's 15 kept, X12 moved here with the file check, 29 new on the
+  six new functions); the control `assume(false)` is accepted normally and refused strictly. Unplanted: 8 verified, 0
+  errors, before and after.
+- Plain plants: 117 (run 75's 85 less X12, 32 new on the calls, and C08, the check's P08): 112 caught, 5 survive (G11,
+  G13, G33, F02, F03, as before), 0 not applied or not compiled. Unplanted first and last: 190 passed, 0 failed.
+  `resource_limit` alone 20 of 20.
+- Caught only by a SIGSEGV: G25, PD01, PR07, X07. Each faults inside the product's own call (a copy into or out of
+  closed pages, or a reader during a mapping), so no assert can run before it.
+- cargo-mutants 27.1.0: `implementation.rs` 61 mutants, 52 caught, 0 missed, 9 unviable; `memory_bounds.rs` 0 found
+  (inside `verus!`); `resource_limit_run.rs` and `copy_from_run.rs` 0 found (test targets, at `5c78ce8a1`, unchanged
+  since).
+- Bar: META, VERUSFMT, VERIFY (normal, strict), FMT (5), CHECK (6), CLIPPY, DIRECT, SUITE all 0. Direct 18, 17, 12, 10
+  (1 ignored), 1, 2, 14; pointer 19; executor 1, 23, 11, 9, 1, 26, 5, 4, 14, 22; all 0 failed. Linter pairs 57, the
+  same as run 75 with the crate renamed (`stray_source`, `conformance_missing` on it, with the orchestrator).
+
+## X2, 2026-12-09, run 75: the memory growth rule proven in its own crate
 
 His main is still `12a735520`, already merged (MEASURED, fetched at the start and before each commit); 117 owner files,
 0 differ. No executor milestone started: X3 and X4 wait on scheduling.
