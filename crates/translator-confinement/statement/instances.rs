@@ -98,6 +98,15 @@ pub proof fn lemma_process_entries_are_the_floors(pc: u64)
     }
 }
 
+/// THE PROCESS WAY'S EXITS, at every address: one of its 256 floor entries, or a byte of its slot table.
+pub proof fn lemma_process_exits_are_entries_and_slots(pc: u64)
+    ensures
+        super::process::is_exit_process(pc) == ((exists|code: int| 1 <= code <= 256 && pc == #[trigger] super::process_compose::process_entry(code))
+            || (0x4000_0000_0000 <= pc && pc < 0x8000_0000_0000)),
+{
+    lemma_process_entries_are_the_floors(pc);
+}
+
 /// A byte from the first slot table's first byte to the last one's end.
 pub open spec fn a_slot_table_byte(address: int) -> bool {
     PROCESS_SLOTS as int <= address && address < 2 * PROCESS_SLOTS + SLOT_TABLE_BYTES
