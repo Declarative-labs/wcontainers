@@ -16753,6 +16753,72 @@ pub fn each_draw_reads_its_own_set_above_the_first<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Uniform blocks at the same binding number of two sets are two blocks: a program reading red from
+/// the block at set 0, binding 0 and green from the block at set 1, binding 0, whose buffers hold
+/// (1, 0) and (0, 1), writes yellow.
+pub fn blocks_at_one_binding_of_two_sets_are_read_apart<B: Gpu>(mut b: B) {
+    const TWO_SETS: &str = "
+    struct Value { v: vec4<f32> }
+    @group(0) @binding(0) var<uniform> first: Value;
+    @group(1) @binding(0) var<uniform> second: Value;
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs() -> @location(0) vec4<f32> {
+        return vec4<f32>(first.v.x, second.v.y, 0.0, 1.0);
+    }
+    ";
+    let (t, v) = rgba8_target(&mut b, 1);
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let set = |b: &mut B, value: [f32; 4]| {
+        let uniforms = buffer(b, 16, BufferUsage::UNIFORM | BufferUsage::COPY_DST);
+        b.write_buffer(&uniforms, 0, &floats(&value), WriteMode::Discard);
+        let set = b
+            .create_binding_set(&[BindingEntry {
+                binding: 0,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: &uniforms,
+                    offset: 0,
+                    size: 16,
+                }),
+            }])
+            .expect("create_binding_set");
+        (uniforms, set)
+    };
+    let (_first, first) = set(&mut b, [1.0, 0.0, 0.0, 0.0]);
+    let (_second, second) = set(&mut b, [0.0, 1.0, 0.0, 0.0]);
+    let p = program(&mut b, TWO_SETS, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(1, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
+    b.draw(&DrawCall {
+        bindings: [Some(&first), Some(&second), None, None],
+        ..call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        )
+    });
+    b.end_pass();
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(1, 1, 1), 4);
+    assert_eq!(got, [255, 255, 0, 255]);
+    ok(&mut b);
+}
+
 /// Copies over a target after draws with blending, a write mask, culling or edges, and states the picture each time.
 pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     // A copy takes none of the state of the draw before it: a 4 by 4 `rgba8unorm` target cleared to 0.6 is
@@ -17778,6 +17844,11 @@ macro_rules! tests {
         #[test]
         fn each_draw_reads_its_own_set_above_the_first() {
             $crate::each_draw_reads_its_own_set_above_the_first($value);
+        }
+
+        #[test]
+        fn blocks_at_one_binding_of_two_sets_are_read_apart() {
+            $crate::blocks_at_one_binding_of_two_sets_are_read_apart($value);
         }
 
         #[test]
