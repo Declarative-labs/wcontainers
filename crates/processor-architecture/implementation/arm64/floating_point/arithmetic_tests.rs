@@ -10,7 +10,7 @@ use core::convert::Infallible;
 
 use crate::encoding::{Field, RD, RM, RN};
 use crate::floating_point::documented_bits::{
-    DN, FZ, IDC, IOC, IXC, OFC, READ_CONTROLS, RMODE_SHIFT, UFC, UNSTATED_CONTROLS,
+    DN, FZ, FZ16, IDC, IOC, IXC, OFC, READ_CONTROLS, RMODE_SHIFT, UFC, UNSTATED_CONTROLS,
 };
 use crate::step::simulate_stated;
 use crate::{Instruction, ZERO_PROCESSOR};
@@ -369,6 +369,67 @@ fn flush_to_zero_flushes_denormal_operands_and_tiny_products() {
         ),
         (u128::from(f32::MIN_POSITIVE.to_bits()), KEPT)
     );
+}
+
+/// In each precision, a product below the smallest normal value under the precision's flush control (FZ16 for half,
+/// FZ for single and double) is the zero of its own sign, with Underflow alone; under the other precision's control it
+/// keeps its exact denormal with no flag: FPRoundBase's `result = FPZero(sign, N)` with FPSR.UFC set:
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPRoundBase.5
+#[test]
+fn a_tiny_product_flushes_to_the_zero_of_its_sign_in_every_precision() {
+    // (instruction, the smallest normal value, one half, the sign bit, the exact denormal of their product, the
+    // precision's flush control, the other one), from IEEE 754's binary16, binary32 and binary64.
+    let precisions = [
+        (
+            Instruction::FmulHalf,
+            0x0400,
+            0x3800,
+            1 << 15,
+            0x0200,
+            FZ16,
+            FZ,
+        ),
+        (
+            Instruction::FmulSingle,
+            0x0080_0000,
+            0x3F00_0000,
+            1 << 31,
+            1 << 22,
+            FZ,
+            FZ16,
+        ),
+        (
+            Instruction::FmulDouble,
+            1 << 52,
+            0x3FE0_0000_0000_0000,
+            1 << 63,
+            1 << 51,
+            FZ,
+            FZ16,
+        ),
+    ];
+    let mut tries = 0;
+    for (instruction, smallest_normal, half, sign_bit, denormal, flush, other) in precisions {
+        for sign in [0, sign_bit] {
+            assert_eq!(
+                run(instruction, smallest_normal | sign, half, flush),
+                (u128::from(sign), KEPT | UFC),
+                "{instruction:?} {sign:#x}"
+            );
+            assert_eq!(
+                run(instruction, half, smallest_normal | sign, flush),
+                (u128::from(sign), KEPT | UFC),
+                "{instruction:?} {sign:#x}"
+            );
+            assert_eq!(
+                run(instruction, smallest_normal | sign, half, other),
+                (u128::from(denormal | sign), KEPT),
+                "{instruction:?} {sign:#x}"
+            );
+            tries += 3;
+        }
+    }
+    assert_eq!(tries, 3 * 2 * 3);
 }
 
 /// Half precision against values worked out by hand from IEEE 754 binary16: 1.5 * 1.5 is 2.25 exactly; (1 + 2^-10)^2 is

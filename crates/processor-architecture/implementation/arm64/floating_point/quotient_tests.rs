@@ -271,6 +271,70 @@ fn overflow_underflow_and_flush_to_zero() {
     assert_eq!(run(I::FdivDouble, 1, 1, 64, 0), (u128::from(one), KEPT));
 }
 
+/// In each precision, a quotient below the smallest normal value under the precision's flush control (FZ16 for half,
+/// FZ for single and double) is the zero of its own sign, with Underflow alone; under the other precision's control it
+/// keeps its exact denormal with no flag: FPRoundBase's `result = FPZero(sign, N)` with FPSR.UFC set:
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPRoundBase.5
+#[test]
+fn a_tiny_quotient_flushes_to_the_zero_of_its_sign_in_every_precision() {
+    // (instruction, its width, the smallest normal value, two, the sign bit, the exact denormal of their quotient, the
+    // precision's flush control, the other one), from IEEE 754's binary16, binary32 and binary64.
+    let precisions = [
+        (
+            Instruction::FdivHalf,
+            16,
+            0x0400,
+            0x4000,
+            1 << 15,
+            0x0200,
+            FZ16,
+            FZ,
+        ),
+        (
+            Instruction::FdivSingle,
+            32,
+            0x0080_0000,
+            0x4000_0000,
+            1 << 31,
+            1 << 22,
+            FZ,
+            FZ16,
+        ),
+        (
+            Instruction::FdivDouble,
+            64,
+            1 << 52,
+            0x4000_0000_0000_0000,
+            1 << 63,
+            1 << 51,
+            FZ,
+            FZ16,
+        ),
+    ];
+    let mut tries = 0;
+    for (instruction, width, smallest_normal, two, sign_bit, denormal, flush, other) in precisions {
+        for sign in [0, sign_bit] {
+            assert_eq!(
+                run(instruction, smallest_normal | sign, two, width, flush),
+                (u128::from(sign), KEPT | UFC),
+                "{instruction:?} {sign:#x}"
+            );
+            assert_eq!(
+                run(instruction, smallest_normal, two | sign, width, flush),
+                (u128::from(sign), KEPT | UFC),
+                "{instruction:?} {sign:#x}"
+            );
+            assert_eq!(
+                run(instruction, smallest_normal | sign, two, width, other),
+                (u128::from(denormal | sign), KEPT),
+                "{instruction:?} {sign:#x}"
+            );
+            tries += 3;
+        }
+    }
+    assert_eq!(tries, 3 * 2 * 3);
+}
+
 /// Half precision against values worked out by hand from IEEE 754 binary16: 1/3 lies between 0x3555 (1365/4096) and
 /// 0x3556, nearer the first, so to nearest and toward zero 0x3555 and toward plus infinity 0x3556, inexact; 1/2 is
 /// 0x3800 exactly; 65504/0.5 overflows; 1/0 is infinity with Divide by Zero; FZ16 flushes a denormal dividend with no
