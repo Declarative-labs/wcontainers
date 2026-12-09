@@ -87,15 +87,18 @@ pub fn interface_id_name(prefix: &str, rest: &str) -> String {
     format!("IID_{}_{}", prefix.to_ascii_uppercase(), snake_case(rest).to_ascii_uppercase())
 }
 
-/// The constant of an API crate's `names` module that holds a method's text, `Interface::Method`, or an export's: each
-/// part in capitals, words apart, a leading run of capitals and digits kept whole as the header writes it
+/// Returns the name of the constant of a `names` module that holds a method's text (`Interface::Method`) or an export's.
+///
+/// Each part is in capitals, words apart, a leading run of capitals and digits kept whole as the header writes it
 /// (`ID3D11DeviceChild::GetDevice` to `ID3D11_DEVICE_CHILD_GET_DEVICE`, `D3D11CreateDevice` to `D3D11_CREATE_DEVICE`).
 pub fn text_name(text: &str) -> String {
     text.split("::").map(upper_part).collect::<Vec<_>>().join("_")
 }
 
-/// One part of a text in capitals, words apart: a leading run of capitals and digits before a word, less the capital
-/// that starts the word, is one word (`ID3D11` of `ID3D11Device`, `DXGI` of `DXGIGetDebugInterface1`, `I` of `IUnknown`).
+/// Returns one part of a text in capitals, words apart.
+///
+/// A leading run of capitals and digits before a word, less the capital that starts the word, is one word (`ID3D11` of
+/// `ID3D11Device`, `DXGI` of `DXGIGetDebugInterface1`, `I` of `IUnknown`).
 fn upper_part(part: &str) -> String {
     let run = part.chars().take_while(|character| character.is_ascii_uppercase() || character.is_ascii_digit()).count();
     let before_word = part.chars().nth(run).is_some_and(|character| character.is_ascii_lowercase());

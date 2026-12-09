@@ -10,6 +10,7 @@ wcontainers_directx_graphics_infrastructure_conformance::tests!(
     wcontainers_directx_graphics_infrastructure_recorder::Recorder,
     wcontainers_directx_graphics_infrastructure_recorder::arguments_logged,
     wcontainers_directx_graphics_infrastructure_recorder::arguments_since,
+    wcontainers_directx_graphics_infrastructure_recorder::calls,
     &[
         wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
         wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,

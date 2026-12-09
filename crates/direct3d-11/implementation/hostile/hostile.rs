@@ -665,9 +665,11 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
     fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
 }
 
-/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
-/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
-/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+/// A source of the known values of this file's calls, drawn one after another from one seed.
+///
+/// Each value is the one after the last, from 1 to `i8::MAX` and then from 1 again, so never zero and within every
+/// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
+/// through both glues, and the values of one call differ.
 #[allow(dead_code, reason = "a file of no known value draws none")]
 struct KnownValues(u8);
 
@@ -52534,7 +52536,7 @@ pub fn drive_where(
         });
     }
     // D3D11CreateDevice
-    if wanted(D_3D11_CREATE_DEVICE) {
+    if wanted(direct3d_11::names::D3D11_CREATE_DEVICE) {
         driven.attempt(|| {
             let _ = direct3d_11::Direct3D11::create_device(
                 &o.api,
@@ -52549,7 +52551,7 @@ pub fn drive_where(
         });
     }
     // D3D11CreateDeviceAndSwapChain
-    if wanted(D_3D11_CREATE_DEVICE_AND_SWAP_CHAIN) {
+    if wanted(direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let _ = direct3d_11::Direct3D11::create_device_and_swap_chain(&o.api, o.k61.as_ref(), direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE, component_object_model::structures::Hmodule(0), direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF, &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC], drawn.draw::<u32>(), Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 32_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 60_u32, denominator: 1_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 2_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 2_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 }));
@@ -52559,241 +52561,237 @@ pub fn drive_where(
     driven
 }
 
-/// The interface (or export) `D3D11CreateDevice`, by its name in the header.
-const D_3D11_CREATE_DEVICE: &str = "D3D11CreateDevice";
-/// The interface (or export) `D3D11CreateDeviceAndSwapChain`, by its name in the header.
-const D_3D11_CREATE_DEVICE_AND_SWAP_CHAIN: &str = "D3D11CreateDeviceAndSwapChain";
-/// The interface (or export) `ID3D11Asynchronous`, by its name in the header.
+/// The interface `ID3D11Asynchronous`, by its name in the header.
 const ID_3D11_ASYNCHRONOUS: &str = "ID3D11Asynchronous";
-/// The interface (or export) `ID3D11AuthenticatedChannel`, by its name in the header.
+/// The interface `ID3D11AuthenticatedChannel`, by its name in the header.
 const ID_3D11_AUTHENTICATED_CHANNEL: &str = "ID3D11AuthenticatedChannel";
-/// The interface (or export) `ID3D11BlendState`, by its name in the header.
+/// The interface `ID3D11BlendState`, by its name in the header.
 const ID_3D11_BLEND_STATE: &str = "ID3D11BlendState";
-/// The interface (or export) `ID3D11BlendState1`, by its name in the header.
+/// The interface `ID3D11BlendState1`, by its name in the header.
 const ID_3D11_BLEND_STATE1: &str = "ID3D11BlendState1";
-/// The interface (or export) `ID3D11Buffer`, by its name in the header.
+/// The interface `ID3D11Buffer`, by its name in the header.
 const ID_3D11_BUFFER: &str = "ID3D11Buffer";
-/// The interface (or export) `ID3D11ClassInstance`, by its name in the header.
+/// The interface `ID3D11ClassInstance`, by its name in the header.
 const ID_3D11_CLASS_INSTANCE: &str = "ID3D11ClassInstance";
-/// The interface (or export) `ID3D11ClassLinkage`, by its name in the header.
+/// The interface `ID3D11ClassLinkage`, by its name in the header.
 const ID_3D11_CLASS_LINKAGE: &str = "ID3D11ClassLinkage";
-/// The interface (or export) `ID3D11CommandList`, by its name in the header.
+/// The interface `ID3D11CommandList`, by its name in the header.
 const ID_3D11_COMMAND_LIST: &str = "ID3D11CommandList";
-/// The interface (or export) `ID3D11Counter`, by its name in the header.
+/// The interface `ID3D11Counter`, by its name in the header.
 const ID_3D11_COUNTER: &str = "ID3D11Counter";
-/// The interface (or export) `ID3D11CryptoSession`, by its name in the header.
+/// The interface `ID3D11CryptoSession`, by its name in the header.
 const ID_3D11_CRYPTO_SESSION: &str = "ID3D11CryptoSession";
-/// The interface (or export) `ID3D11Debug`, by its name in the header.
+/// The interface `ID3D11Debug`, by its name in the header.
 const ID_3D11_DEBUG: &str = "ID3D11Debug";
-/// The interface (or export) `ID3D11DepthStencilState`, by its name in the header.
+/// The interface `ID3D11DepthStencilState`, by its name in the header.
 const ID_3D11_DEPTH_STENCIL_STATE: &str = "ID3D11DepthStencilState";
-/// The interface (or export) `ID3D11DepthStencilView`, by its name in the header.
+/// The interface `ID3D11DepthStencilView`, by its name in the header.
 const ID_3D11_DEPTH_STENCIL_VIEW: &str = "ID3D11DepthStencilView";
-/// The interface (or export) `ID3D11Device`, by its name in the header.
+/// The interface `ID3D11Device`, by its name in the header.
 const ID_3D11_DEVICE: &str = "ID3D11Device";
-/// The interface (or export) `ID3D11Device1`, by its name in the header.
+/// The interface `ID3D11Device1`, by its name in the header.
 const ID_3D11_DEVICE1: &str = "ID3D11Device1";
-/// The interface (or export) `ID3D11Device2`, by its name in the header.
+/// The interface `ID3D11Device2`, by its name in the header.
 const ID_3D11_DEVICE2: &str = "ID3D11Device2";
-/// The interface (or export) `ID3D11Device3`, by its name in the header.
+/// The interface `ID3D11Device3`, by its name in the header.
 const ID_3D11_DEVICE3: &str = "ID3D11Device3";
-/// The interface (or export) `ID3D11Device4`, by its name in the header.
+/// The interface `ID3D11Device4`, by its name in the header.
 const ID_3D11_DEVICE4: &str = "ID3D11Device4";
-/// The interface (or export) `ID3D11Device5`, by its name in the header.
+/// The interface `ID3D11Device5`, by its name in the header.
 const ID_3D11_DEVICE5: &str = "ID3D11Device5";
-/// The interface (or export) `ID3D11DeviceChild`, by its name in the header.
+/// The interface `ID3D11DeviceChild`, by its name in the header.
 const ID_3D11_DEVICE_CHILD: &str = "ID3D11DeviceChild";
-/// The interface (or export) `ID3D11DeviceContext`, by its name in the header.
+/// The interface `ID3D11DeviceContext`, by its name in the header.
 const ID_3D11_DEVICE_CONTEXT: &str = "ID3D11DeviceContext";
-/// The interface (or export) `ID3D11DeviceContext1`, by its name in the header.
+/// The interface `ID3D11DeviceContext1`, by its name in the header.
 const ID_3D11_DEVICE_CONTEXT1: &str = "ID3D11DeviceContext1";
-/// The interface (or export) `ID3D11DeviceContext2`, by its name in the header.
+/// The interface `ID3D11DeviceContext2`, by its name in the header.
 const ID_3D11_DEVICE_CONTEXT2: &str = "ID3D11DeviceContext2";
-/// The interface (or export) `ID3D11DeviceContext3`, by its name in the header.
+/// The interface `ID3D11DeviceContext3`, by its name in the header.
 const ID_3D11_DEVICE_CONTEXT3: &str = "ID3D11DeviceContext3";
-/// The interface (or export) `ID3D11DeviceContext4`, by its name in the header.
+/// The interface `ID3D11DeviceContext4`, by its name in the header.
 const ID_3D11_DEVICE_CONTEXT4: &str = "ID3D11DeviceContext4";
-/// The interface (or export) `ID3D11Fence`, by its name in the header.
+/// The interface `ID3D11Fence`, by its name in the header.
 const ID_3D11_FENCE: &str = "ID3D11Fence";
-/// The interface (or export) `ID3D11InfoQueue`, by its name in the header.
+/// The interface `ID3D11InfoQueue`, by its name in the header.
 const ID_3D11_INFO_QUEUE: &str = "ID3D11InfoQueue";
-/// The interface (or export) `ID3D11Multithread`, by its name in the header.
+/// The interface `ID3D11Multithread`, by its name in the header.
 const ID_3D11_MULTITHREAD: &str = "ID3D11Multithread";
-/// The interface (or export) `ID3D11Query`, by its name in the header.
+/// The interface `ID3D11Query`, by its name in the header.
 const ID_3D11_QUERY: &str = "ID3D11Query";
-/// The interface (or export) `ID3D11Query1`, by its name in the header.
+/// The interface `ID3D11Query1`, by its name in the header.
 const ID_3D11_QUERY1: &str = "ID3D11Query1";
-/// The interface (or export) `ID3D11RasterizerState`, by its name in the header.
+/// The interface `ID3D11RasterizerState`, by its name in the header.
 const ID_3D11_RASTERIZER_STATE: &str = "ID3D11RasterizerState";
-/// The interface (or export) `ID3D11RasterizerState1`, by its name in the header.
+/// The interface `ID3D11RasterizerState1`, by its name in the header.
 const ID_3D11_RASTERIZER_STATE1: &str = "ID3D11RasterizerState1";
-/// The interface (or export) `ID3D11RasterizerState2`, by its name in the header.
+/// The interface `ID3D11RasterizerState2`, by its name in the header.
 const ID_3D11_RASTERIZER_STATE2: &str = "ID3D11RasterizerState2";
-/// The interface (or export) `ID3D11RefDefaultTrackingOptions`, by its name in the header.
+/// The interface `ID3D11RefDefaultTrackingOptions`, by its name in the header.
 const ID_3D11_REF_DEFAULT_TRACKING_OPTIONS: &str = "ID3D11RefDefaultTrackingOptions";
-/// The interface (or export) `ID3D11RefTrackingOptions`, by its name in the header.
+/// The interface `ID3D11RefTrackingOptions`, by its name in the header.
 const ID_3D11_REF_TRACKING_OPTIONS: &str = "ID3D11RefTrackingOptions";
-/// The interface (or export) `ID3D11RenderTargetView`, by its name in the header.
+/// The interface `ID3D11RenderTargetView`, by its name in the header.
 const ID_3D11_RENDER_TARGET_VIEW: &str = "ID3D11RenderTargetView";
-/// The interface (or export) `ID3D11RenderTargetView1`, by its name in the header.
+/// The interface `ID3D11RenderTargetView1`, by its name in the header.
 const ID_3D11_RENDER_TARGET_VIEW1: &str = "ID3D11RenderTargetView1";
-/// The interface (or export) `ID3D11Resource`, by its name in the header.
+/// The interface `ID3D11Resource`, by its name in the header.
 const ID_3D11_RESOURCE: &str = "ID3D11Resource";
-/// The interface (or export) `ID3D11SamplerState`, by its name in the header.
+/// The interface `ID3D11SamplerState`, by its name in the header.
 const ID_3D11_SAMPLER_STATE: &str = "ID3D11SamplerState";
-/// The interface (or export) `ID3D11ShaderResourceView`, by its name in the header.
+/// The interface `ID3D11ShaderResourceView`, by its name in the header.
 const ID_3D11_SHADER_RESOURCE_VIEW: &str = "ID3D11ShaderResourceView";
-/// The interface (or export) `ID3D11ShaderResourceView1`, by its name in the header.
+/// The interface `ID3D11ShaderResourceView1`, by its name in the header.
 const ID_3D11_SHADER_RESOURCE_VIEW1: &str = "ID3D11ShaderResourceView1";
-/// The interface (or export) `ID3D11ShaderTrace`, by its name in the header.
+/// The interface `ID3D11ShaderTrace`, by its name in the header.
 const ID_3D11_SHADER_TRACE: &str = "ID3D11ShaderTrace";
-/// The interface (or export) `ID3D11ShaderTraceFactory`, by its name in the header.
+/// The interface `ID3D11ShaderTraceFactory`, by its name in the header.
 const ID_3D11_SHADER_TRACE_FACTORY: &str = "ID3D11ShaderTraceFactory";
-/// The interface (or export) `ID3D11SwitchToRef`, by its name in the header.
+/// The interface `ID3D11SwitchToRef`, by its name in the header.
 const ID_3D11_SWITCH_TO_REF: &str = "ID3D11SwitchToRef";
-/// The interface (or export) `ID3D11Texture1D`, by its name in the header.
+/// The interface `ID3D11Texture1D`, by its name in the header.
 const ID_3D11_TEXTURE_1D: &str = "ID3D11Texture1D";
-/// The interface (or export) `ID3D11Texture2D`, by its name in the header.
+/// The interface `ID3D11Texture2D`, by its name in the header.
 const ID_3D11_TEXTURE_2D: &str = "ID3D11Texture2D";
-/// The interface (or export) `ID3D11Texture2D1`, by its name in the header.
+/// The interface `ID3D11Texture2D1`, by its name in the header.
 const ID_3D11_TEXTURE_2D1: &str = "ID3D11Texture2D1";
-/// The interface (or export) `ID3D11Texture3D`, by its name in the header.
+/// The interface `ID3D11Texture3D`, by its name in the header.
 const ID_3D11_TEXTURE_3D: &str = "ID3D11Texture3D";
-/// The interface (or export) `ID3D11Texture3D1`, by its name in the header.
+/// The interface `ID3D11Texture3D1`, by its name in the header.
 const ID_3D11_TEXTURE_3D1: &str = "ID3D11Texture3D1";
-/// The interface (or export) `ID3D11TracingDevice`, by its name in the header.
+/// The interface `ID3D11TracingDevice`, by its name in the header.
 const ID_3D11_TRACING_DEVICE: &str = "ID3D11TracingDevice";
-/// The interface (or export) `ID3D11UnorderedAccessView`, by its name in the header.
+/// The interface `ID3D11UnorderedAccessView`, by its name in the header.
 const ID_3D11_UNORDERED_ACCESS_VIEW: &str = "ID3D11UnorderedAccessView";
-/// The interface (or export) `ID3D11UnorderedAccessView1`, by its name in the header.
+/// The interface `ID3D11UnorderedAccessView1`, by its name in the header.
 const ID_3D11_UNORDERED_ACCESS_VIEW1: &str = "ID3D11UnorderedAccessView1";
-/// The interface (or export) `ID3D11VideoContext`, by its name in the header.
+/// The interface `ID3D11VideoContext`, by its name in the header.
 const ID_3D11_VIDEO_CONTEXT: &str = "ID3D11VideoContext";
-/// The interface (or export) `ID3D11VideoContext1`, by its name in the header.
+/// The interface `ID3D11VideoContext1`, by its name in the header.
 const ID_3D11_VIDEO_CONTEXT1: &str = "ID3D11VideoContext1";
-/// The interface (or export) `ID3D11VideoContext2`, by its name in the header.
+/// The interface `ID3D11VideoContext2`, by its name in the header.
 const ID_3D11_VIDEO_CONTEXT2: &str = "ID3D11VideoContext2";
-/// The interface (or export) `ID3D11VideoContext3`, by its name in the header.
+/// The interface `ID3D11VideoContext3`, by its name in the header.
 const ID_3D11_VIDEO_CONTEXT3: &str = "ID3D11VideoContext3";
-/// The interface (or export) `ID3D11VideoDecoder`, by its name in the header.
+/// The interface `ID3D11VideoDecoder`, by its name in the header.
 const ID_3D11_VIDEO_DECODER: &str = "ID3D11VideoDecoder";
-/// The interface (or export) `ID3D11VideoDecoderOutputView`, by its name in the header.
+/// The interface `ID3D11VideoDecoderOutputView`, by its name in the header.
 const ID_3D11_VIDEO_DECODER_OUTPUT_VIEW: &str = "ID3D11VideoDecoderOutputView";
-/// The interface (or export) `ID3D11VideoDevice`, by its name in the header.
+/// The interface `ID3D11VideoDevice`, by its name in the header.
 const ID_3D11_VIDEO_DEVICE: &str = "ID3D11VideoDevice";
-/// The interface (or export) `ID3D11VideoDevice1`, by its name in the header.
+/// The interface `ID3D11VideoDevice1`, by its name in the header.
 const ID_3D11_VIDEO_DEVICE1: &str = "ID3D11VideoDevice1";
-/// The interface (or export) `ID3D11VideoDevice2`, by its name in the header.
+/// The interface `ID3D11VideoDevice2`, by its name in the header.
 const ID_3D11_VIDEO_DEVICE2: &str = "ID3D11VideoDevice2";
-/// The interface (or export) `ID3D11VideoProcessor`, by its name in the header.
+/// The interface `ID3D11VideoProcessor`, by its name in the header.
 const ID_3D11_VIDEO_PROCESSOR: &str = "ID3D11VideoProcessor";
-/// The interface (or export) `ID3D11VideoProcessorEnumerator`, by its name in the header.
+/// The interface `ID3D11VideoProcessorEnumerator`, by its name in the header.
 const ID_3D11_VIDEO_PROCESSOR_ENUMERATOR: &str = "ID3D11VideoProcessorEnumerator";
-/// The interface (or export) `ID3D11VideoProcessorEnumerator1`, by its name in the header.
+/// The interface `ID3D11VideoProcessorEnumerator1`, by its name in the header.
 const ID_3D11_VIDEO_PROCESSOR_ENUMERATOR1: &str = "ID3D11VideoProcessorEnumerator1";
-/// The interface (or export) `ID3D11VideoProcessorInputView`, by its name in the header.
+/// The interface `ID3D11VideoProcessorInputView`, by its name in the header.
 const ID_3D11_VIDEO_PROCESSOR_INPUT_VIEW: &str = "ID3D11VideoProcessorInputView";
-/// The interface (or export) `ID3D11VideoProcessorOutputView`, by its name in the header.
+/// The interface `ID3D11VideoProcessorOutputView`, by its name in the header.
 const ID_3D11_VIDEO_PROCESSOR_OUTPUT_VIEW: &str = "ID3D11VideoProcessorOutputView";
-/// The interface (or export) `ID3DBlob`, by its name in the header.
+/// The interface `ID3DBlob`, by its name in the header.
 const ID_3D_BLOB: &str = "ID3DBlob";
-/// The interface (or export) `ID3DDestructionNotifier`, by its name in the header.
+/// The interface `ID3DDestructionNotifier`, by its name in the header.
 const ID_3D_DESTRUCTION_NOTIFIER: &str = "ID3DDestructionNotifier";
-/// The interface (or export) `ID3DUserDefinedAnnotation`, by its name in the header.
+/// The interface `ID3DUserDefinedAnnotation`, by its name in the header.
 const ID_3D_USER_DEFINED_ANNOTATION: &str = "ID3DUserDefinedAnnotation";
-/// The interface (or export) `IDXGIAdapter`, by its name in the header.
+/// The interface `IDXGIAdapter`, by its name in the header.
 const IDXGI_ADAPTER: &str = "IDXGIAdapter";
-/// The interface (or export) `IDXGIAdapter1`, by its name in the header.
+/// The interface `IDXGIAdapter1`, by its name in the header.
 const IDXGI_ADAPTER1: &str = "IDXGIAdapter1";
-/// The interface (or export) `IDXGIAdapter2`, by its name in the header.
+/// The interface `IDXGIAdapter2`, by its name in the header.
 const IDXGI_ADAPTER2: &str = "IDXGIAdapter2";
-/// The interface (or export) `IDXGIAdapter3`, by its name in the header.
+/// The interface `IDXGIAdapter3`, by its name in the header.
 const IDXGI_ADAPTER3: &str = "IDXGIAdapter3";
-/// The interface (or export) `IDXGIAdapter4`, by its name in the header.
+/// The interface `IDXGIAdapter4`, by its name in the header.
 const IDXGI_ADAPTER4: &str = "IDXGIAdapter4";
-/// The interface (or export) `IDXGIDebug`, by its name in the header.
+/// The interface `IDXGIDebug`, by its name in the header.
 const IDXGI_DEBUG: &str = "IDXGIDebug";
-/// The interface (or export) `IDXGIDebug1`, by its name in the header.
+/// The interface `IDXGIDebug1`, by its name in the header.
 const IDXGI_DEBUG1: &str = "IDXGIDebug1";
-/// The interface (or export) `IDXGIDecodeSwapChain`, by its name in the header.
+/// The interface `IDXGIDecodeSwapChain`, by its name in the header.
 const IDXGI_DECODE_SWAP_CHAIN: &str = "IDXGIDecodeSwapChain";
-/// The interface (or export) `IDXGIDevice`, by its name in the header.
+/// The interface `IDXGIDevice`, by its name in the header.
 const IDXGI_DEVICE: &str = "IDXGIDevice";
-/// The interface (or export) `IDXGIDevice1`, by its name in the header.
+/// The interface `IDXGIDevice1`, by its name in the header.
 const IDXGI_DEVICE1: &str = "IDXGIDevice1";
-/// The interface (or export) `IDXGIDevice2`, by its name in the header.
+/// The interface `IDXGIDevice2`, by its name in the header.
 const IDXGI_DEVICE2: &str = "IDXGIDevice2";
-/// The interface (or export) `IDXGIDevice3`, by its name in the header.
+/// The interface `IDXGIDevice3`, by its name in the header.
 const IDXGI_DEVICE3: &str = "IDXGIDevice3";
-/// The interface (or export) `IDXGIDevice4`, by its name in the header.
+/// The interface `IDXGIDevice4`, by its name in the header.
 const IDXGI_DEVICE4: &str = "IDXGIDevice4";
-/// The interface (or export) `IDXGIDeviceSubObject`, by its name in the header.
+/// The interface `IDXGIDeviceSubObject`, by its name in the header.
 const IDXGI_DEVICE_SUB_OBJECT: &str = "IDXGIDeviceSubObject";
-/// The interface (or export) `IDXGIDisplayControl`, by its name in the header.
+/// The interface `IDXGIDisplayControl`, by its name in the header.
 const IDXGI_DISPLAY_CONTROL: &str = "IDXGIDisplayControl";
-/// The interface (or export) `IDXGIFactory`, by its name in the header.
+/// The interface `IDXGIFactory`, by its name in the header.
 const IDXGI_FACTORY: &str = "IDXGIFactory";
-/// The interface (or export) `IDXGIFactory1`, by its name in the header.
+/// The interface `IDXGIFactory1`, by its name in the header.
 const IDXGI_FACTORY1: &str = "IDXGIFactory1";
-/// The interface (or export) `IDXGIFactory2`, by its name in the header.
+/// The interface `IDXGIFactory2`, by its name in the header.
 const IDXGI_FACTORY2: &str = "IDXGIFactory2";
-/// The interface (or export) `IDXGIFactory3`, by its name in the header.
+/// The interface `IDXGIFactory3`, by its name in the header.
 const IDXGI_FACTORY3: &str = "IDXGIFactory3";
-/// The interface (or export) `IDXGIFactory4`, by its name in the header.
+/// The interface `IDXGIFactory4`, by its name in the header.
 const IDXGI_FACTORY4: &str = "IDXGIFactory4";
-/// The interface (or export) `IDXGIFactory5`, by its name in the header.
+/// The interface `IDXGIFactory5`, by its name in the header.
 const IDXGI_FACTORY5: &str = "IDXGIFactory5";
-/// The interface (or export) `IDXGIFactory6`, by its name in the header.
+/// The interface `IDXGIFactory6`, by its name in the header.
 const IDXGI_FACTORY6: &str = "IDXGIFactory6";
-/// The interface (or export) `IDXGIFactory7`, by its name in the header.
+/// The interface `IDXGIFactory7`, by its name in the header.
 const IDXGI_FACTORY7: &str = "IDXGIFactory7";
-/// The interface (or export) `IDXGIFactoryMedia`, by its name in the header.
+/// The interface `IDXGIFactoryMedia`, by its name in the header.
 const IDXGI_FACTORY_MEDIA: &str = "IDXGIFactoryMedia";
-/// The interface (or export) `IDXGIInfoQueue`, by its name in the header.
+/// The interface `IDXGIInfoQueue`, by its name in the header.
 const IDXGI_INFO_QUEUE: &str = "IDXGIInfoQueue";
-/// The interface (or export) `IDXGIKeyedMutex`, by its name in the header.
+/// The interface `IDXGIKeyedMutex`, by its name in the header.
 const IDXGI_KEYED_MUTEX: &str = "IDXGIKeyedMutex";
-/// The interface (or export) `IDXGIObject`, by its name in the header.
+/// The interface `IDXGIObject`, by its name in the header.
 const IDXGI_OBJECT: &str = "IDXGIObject";
-/// The interface (or export) `IDXGIOutput`, by its name in the header.
+/// The interface `IDXGIOutput`, by its name in the header.
 const IDXGI_OUTPUT: &str = "IDXGIOutput";
-/// The interface (or export) `IDXGIOutput1`, by its name in the header.
+/// The interface `IDXGIOutput1`, by its name in the header.
 const IDXGI_OUTPUT1: &str = "IDXGIOutput1";
-/// The interface (or export) `IDXGIOutput2`, by its name in the header.
+/// The interface `IDXGIOutput2`, by its name in the header.
 const IDXGI_OUTPUT2: &str = "IDXGIOutput2";
-/// The interface (or export) `IDXGIOutput3`, by its name in the header.
+/// The interface `IDXGIOutput3`, by its name in the header.
 const IDXGI_OUTPUT3: &str = "IDXGIOutput3";
-/// The interface (or export) `IDXGIOutput4`, by its name in the header.
+/// The interface `IDXGIOutput4`, by its name in the header.
 const IDXGI_OUTPUT4: &str = "IDXGIOutput4";
-/// The interface (or export) `IDXGIOutput5`, by its name in the header.
+/// The interface `IDXGIOutput5`, by its name in the header.
 const IDXGI_OUTPUT5: &str = "IDXGIOutput5";
-/// The interface (or export) `IDXGIOutput6`, by its name in the header.
+/// The interface `IDXGIOutput6`, by its name in the header.
 const IDXGI_OUTPUT6: &str = "IDXGIOutput6";
-/// The interface (or export) `IDXGIOutputDuplication`, by its name in the header.
+/// The interface `IDXGIOutputDuplication`, by its name in the header.
 const IDXGI_OUTPUT_DUPLICATION: &str = "IDXGIOutputDuplication";
-/// The interface (or export) `IDXGIResource`, by its name in the header.
+/// The interface `IDXGIResource`, by its name in the header.
 const IDXGI_RESOURCE: &str = "IDXGIResource";
-/// The interface (or export) `IDXGIResource1`, by its name in the header.
+/// The interface `IDXGIResource1`, by its name in the header.
 const IDXGI_RESOURCE1: &str = "IDXGIResource1";
-/// The interface (or export) `IDXGISurface`, by its name in the header.
+/// The interface `IDXGISurface`, by its name in the header.
 const IDXGI_SURFACE: &str = "IDXGISurface";
-/// The interface (or export) `IDXGISurface1`, by its name in the header.
+/// The interface `IDXGISurface1`, by its name in the header.
 const IDXGI_SURFACE1: &str = "IDXGISurface1";
-/// The interface (or export) `IDXGISurface2`, by its name in the header.
+/// The interface `IDXGISurface2`, by its name in the header.
 const IDXGI_SURFACE2: &str = "IDXGISurface2";
-/// The interface (or export) `IDXGISwapChain`, by its name in the header.
+/// The interface `IDXGISwapChain`, by its name in the header.
 const IDXGI_SWAP_CHAIN: &str = "IDXGISwapChain";
-/// The interface (or export) `IDXGISwapChain1`, by its name in the header.
+/// The interface `IDXGISwapChain1`, by its name in the header.
 const IDXGI_SWAP_CHAIN1: &str = "IDXGISwapChain1";
-/// The interface (or export) `IDXGISwapChain2`, by its name in the header.
+/// The interface `IDXGISwapChain2`, by its name in the header.
 const IDXGI_SWAP_CHAIN2: &str = "IDXGISwapChain2";
-/// The interface (or export) `IDXGISwapChain3`, by its name in the header.
+/// The interface `IDXGISwapChain3`, by its name in the header.
 const IDXGI_SWAP_CHAIN3: &str = "IDXGISwapChain3";
-/// The interface (or export) `IDXGISwapChain4`, by its name in the header.
+/// The interface `IDXGISwapChain4`, by its name in the header.
 const IDXGI_SWAP_CHAIN4: &str = "IDXGISwapChain4";
-/// The interface (or export) `IDXGISwapChainMedia`, by its name in the header.
+/// The interface `IDXGISwapChainMedia`, by its name in the header.
 const IDXGI_SWAP_CHAIN_MEDIA: &str = "IDXGISwapChainMedia";
-/// The interface (or export) `IDXGraphicsAnalysis`, by its name in the header.
+/// The interface `IDXGraphicsAnalysis`, by its name in the header.
 const IDX_GRAPHICS_ANALYSIS: &str = "IDXGraphicsAnalysis";
 /// Each effects judgment of the APIs in reach (src/api.rs `effects`): the interfaces (or exports) judged together, and
 /// the judgment.

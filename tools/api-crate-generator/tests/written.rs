@@ -74,10 +74,11 @@ fn written_equals_the_tree() {
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
 
-/// Each API's `names` module holds the texts Microsoft's documentation gives its methods (`Interface::Method`) and exports,
-/// and each kind as `alias::Kind`, each by its constant: a sample of them, typed here from the documentation (the
-/// recorders, the suites and the tests that name these constants cannot see a wrong text, since they share it). It needs
-/// `GAC_WINMD`, and fails when asked for without it.
+/// Checks a sample of the `names` modules' texts against Microsoft's documentation, typed here.
+///
+/// Each module holds the texts the documentation gives its methods (`Interface::Method`) and exports, and each kind as
+/// `alias::Kind`, each by its constant. The recorders, the suites and the tests that name these constants cannot see a
+/// wrong text, since they share it. It needs `GAC_WINMD`, and fails when asked for without it.
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn the_names_are_the_documented_texts() {
@@ -123,9 +124,10 @@ fn the_names_are_the_documented_texts() {
     assert!(missing.is_empty(), "not in the names modules: {missing:?}");
 }
 
-/// What the generator writes for OpenGL ES and EGL (`khronos`) is, for every Rust file, what the repository keeps in
-/// crates/egl and crates/opengl-es (but the hand-written browser implementation, `implementation/webgl`). It needs
-/// `GAC_KHRONOS` (the three pinned registries fetch-registries.sh prints, one per line) and `GAC_TREE`, and fails when
+/// Checks that every Rust file the generator writes for OpenGL ES and EGL (`khronos`) is the tree's.
+///
+/// The tree's are crates/egl and crates/opengl-es, but the hand-written browser implementation (`implementation/webgl`).
+/// It needs `GAC_KHRONOS` (the three pinned registries fetch-registries.sh prints, one per line) and `GAC_TREE`, and fails when
 /// asked for without them. (The kept manifests are left out: the tree's differ from what the generator writes, a
 /// difference this test does not judge.)
 #[test]

@@ -428,8 +428,9 @@ impl<'g, 'a> Writer<'g, 'a> {
         self.g.top_path(api, NOWHERE)
     }
 
-    /// The constant holding a method's text (`Interface::Method`) or an export's, in its API's `names` module (src/emit.rs
-    /// `text_path`); a failure of the generator where the set holds no such text.
+    /// Returns the constant in its API's `names` module holding a method's text (`Interface::Method`) or an export's.
+    ///
+    /// A text the set holds no constant of is a failure of the generator (src/emit.rs `text_path`).
     pub(super) fn text_constant(&self, text: &str) -> String {
         self.g.text_path(text).unwrap_or_else(|| {
             self.failures.borrow_mut().push(format!("NO NAMED TEXT {text}"));
@@ -437,8 +438,9 @@ impl<'g, 'a> Writer<'g, 'a> {
         })
     }
 
-    /// The constant holding the text of the kind named `name` of the API whose crate alias is `api` (`alias::Kind`), in
-    /// that API's `names` module.
+    /// Returns the constant in the `names` module of the API of alias `api` holding the text of its kind `name`.
+    ///
+    /// A kind's text is `alias::Kind`.
     pub(super) fn kind_constant(api: &str, name: &str) -> String {
         format!("{api}::names::{}", crate::names::kind_name(name))
     }

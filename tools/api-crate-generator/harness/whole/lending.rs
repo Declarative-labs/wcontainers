@@ -139,8 +139,10 @@ fn only_a_reading_map_gives_nothing_back_at_unmap() {
     }
 }
 
-/// The recorder's count, which the test below reads: a read or a write of its bytes that reaches past their end counts
-/// one; one that ends at their end, or lies inside, counts none; a copy counts none, even past the end of either view.
+/// Checks the recorder's count of reads and writes past the end of its bytes, which the test below reads.
+///
+/// A read or a write that reaches past the end counts one; one that ends at the end, or lies inside, counts none; a copy
+/// counts none, even past the end of either view.
 #[test]
 fn the_recorder_counts_each_read_and_write_past_the_end_of_its_bytes() {
     let mut bytes = RecordedBytes::new();

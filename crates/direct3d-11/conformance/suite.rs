@@ -188,10 +188,20 @@ fn mapped(row_pitch: impl core::fmt::Display, depth_pitch: impl core::fmt::Displ
     format!("MappedSubresource {{ row_pitch: {row_pitch}, depth_pitch: {depth_pitch} }}")
 }
 
+/// What a line of `Answers::misplaced` writes between the call's label and what the implementation logged.
+const MISPLACED_SEPARATOR: &str = ": logged as another's: ";
+
+/// The method of a call's label (`Interface::Method on Kind`), or the export a label names alone.
+fn place_of(label: &str) -> &str {
+    label.split(" on ").next().unwrap_or(label)
+}
+
 /// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
 /// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
 /// method that writes them. The same drive made on an implementation directly and through both glues must give the same.
-/// Apart, every call's answer, compared or not, under its place and kind (`every_answer_of`).
+/// Apart, every call's answer, compared or not, under its place and kind (`every_answer_of`); and every call the
+/// implementation logged under no line of its own method (`misplaced`), with how many calls of the method its log of
+/// calls held before the call; and every call that check held.
 #[derive(Debug, Default)]
 struct Answers(
     std::sync::Mutex<Vec<String>>,
@@ -199,10 +209,20 @@ struct Answers(
     std::sync::atomic::AtomicUsize,
     std::sync::Mutex<Vec<(String, u64)>>,
     std::sync::Mutex<Vec<String>>,
+    std::sync::Mutex<Vec<String>>,
+    std::sync::atomic::AtomicUsize,
+    std::sync::Mutex<Vec<String>>,
 );
 
-/// The implementation's own log of the arguments it received: how many so far, and those after the first n.
-type Received = (fn() -> usize, fn(usize) -> Vec<String>);
+/// The implementation's own logs, read by the drive: of the arguments it received, and of its calls by place.
+///
+/// How many arguments' lines so far, and those after the first n; and, where the implementation keeps one, its log of
+/// calls of a place (`Interface::Method`, or an export).
+type Received = (
+    fn() -> usize,
+    fn(usize) -> Vec<String>,
+    Option<fn(&str) -> Vec<String>>,
+);
 
 impl Answers {
     fn with_received(received: Received) -> Answers {
@@ -212,7 +232,64 @@ impl Answers {
             std::sync::atomic::AtomicUsize::new(0),
             std::sync::Mutex::default(),
             std::sync::Mutex::default(),
+            std::sync::Mutex::default(),
+            std::sync::atomic::AtomicUsize::new(0),
+            std::sync::Mutex::default(),
         )
+    }
+
+    /// Marks where the implementation's logs stand before the drive's call labeled `label`.
+    ///
+    /// A label is `Interface::Method on Kind`, or the export.
+    fn start_call(&self, label: &str) {
+        self.start();
+        if let Some((_, _, Some(calls))) = self.1 {
+            self.6.store(
+                calls(place_of(label)).len(),
+                std::sync::atomic::Ordering::SeqCst,
+            );
+        }
+    }
+
+    /// Notes the call labeled `label` as misplaced when the implementation logged it as another method's.
+    ///
+    /// A call is misplaced when the implementation logged arguments during it, but no line of the method's own place
+    /// among them, or no new call of it in its log of calls.
+    fn misplaced_since(&self, label: &str) {
+        let Some((_, since, Some(calls))) = self.1 else {
+            return;
+        };
+        let received = since(self.2.load(std::sync::atomic::Ordering::SeqCst));
+        if received.is_empty() {
+            return;
+        }
+        self.7
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(label.to_string());
+        let place = place_of(label);
+        let own = received
+            .iter()
+            .any(|line| line.starts_with(place) && line[place.len()..].starts_with('('));
+        let logged = calls(place).len() > self.6.load(std::sync::atomic::Ordering::SeqCst);
+        if !own || !logged {
+            self.5.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("{label}{MISPLACED_SEPARATOR}received {received:?}, of its own place {own}, a new call of it logged {logged}"));
+        }
+    }
+
+    fn misplaced(&self) -> Vec<String> {
+        self.5
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Returns the label of every call `misplaced_since` held.
+    fn held(&self) -> Vec<String> {
+        self.7
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Notes a call's answer among every call's (`every_answer_of`).
@@ -239,6 +316,7 @@ impl Answers {
         } else if self.every_len() == noted {
             self.every(format!("{place}: not called, for want of an object"));
         }
+        self.misplaced_since(place);
     }
 
     fn every_lines(self) -> Vec<String> {
@@ -249,7 +327,7 @@ impl Answers {
 
     /// Marks where the implementation's log of arguments stands before a compared call.
     fn start(&self) {
-        if let Some((logged, _)) = self.1 {
+        if let Some((logged, _, _)) = self.1 {
             self.2.store(logged(), std::sync::atomic::Ordering::SeqCst);
         }
     }
@@ -284,7 +362,7 @@ impl Answers {
             self.push(format!("{place}: not called, or panicked"));
         }
         // What the implementation received during the call, every argument.
-        if let Some((_, since)) = self.1 {
+        if let Some((_, since, _)) = self.1 {
             // The same call asked again (a list's length, then the list) is one call received.
             let mut received: Vec<String> = since(self.2.load(std::sync::atomic::Ordering::SeqCst))
                 .iter()
@@ -344,9 +422,11 @@ impl Answers {
     }
 }
 
-/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
-/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
-/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+/// A source of the known values of this file's calls, drawn one after another from one seed.
+///
+/// Each value is the one after the last, from 1 to `i8::MAX` and then from 1 again, so never zero and within every
+/// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
+/// through both glues, and the values of one call differ.
 #[allow(dead_code, reason = "a file of no known value draws none")]
 struct KnownValues(u8);
 
@@ -18827,6 +18907,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k0.as_ref() else {
                 return false;
@@ -18849,7 +18930,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k0.as_ref() else {
                 return false;
@@ -18880,6 +18961,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k1.as_ref() else {
@@ -18908,7 +18990,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k1.as_ref() else { return false; };
@@ -18927,7 +19009,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k2.as_ref() else {
                 return false;
@@ -18959,7 +19041,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k2.as_ref() else {
                 return false;
@@ -18997,7 +19079,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k2.as_ref() else {
                 return false;
@@ -19029,7 +19111,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k2.as_ref() else {
                 return false;
@@ -19069,6 +19151,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k2.as_ref() else {
@@ -19102,7 +19185,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k2.as_ref() else {
@@ -19144,7 +19227,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k2.as_ref() else {
@@ -19186,7 +19269,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k2.as_ref() else {
@@ -19328,6 +19411,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k2.as_ref() else {
@@ -19356,7 +19440,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k2.as_ref() else { return false; };
@@ -19375,7 +19459,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k3.as_ref() else {
                 return false;
@@ -19407,7 +19491,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k3.as_ref() else {
                 return false;
@@ -19439,7 +19523,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k3.as_ref() else {
                 return false;
@@ -19479,6 +19563,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k3.as_ref() else {
@@ -19512,7 +19597,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k3.as_ref() else {
@@ -19554,7 +19639,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k3.as_ref() else {
@@ -19596,7 +19681,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k3.as_ref() else {
@@ -19738,6 +19823,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k3.as_ref() else {
@@ -19766,7 +19852,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k3.as_ref() else { return false; };
@@ -19784,6 +19870,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k4.as_ref() else {
                 return false;
@@ -19805,6 +19892,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k4.as_ref() else {
                 return false;
@@ -19827,7 +19915,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -19860,7 +19948,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k4.as_ref() else {
                 return false;
@@ -19892,7 +19980,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k4.as_ref() else {
                 return false;
@@ -19932,6 +20020,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -19965,7 +20054,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -20007,7 +20096,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -20049,7 +20138,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -20192,7 +20281,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -20234,7 +20323,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -20315,6 +20404,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -20348,7 +20438,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k4.as_ref() else {
                 return false;
@@ -20392,7 +20482,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k4.as_ref() else {
                 return false;
@@ -20436,7 +20526,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k4.as_ref() else {
                 return false;
@@ -20468,7 +20558,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k4.as_ref() else {
                 return false;
@@ -20500,7 +20590,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k4.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource::set_eviction_priority(this, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY, format!("{:?}", &answer))); answer })
@@ -20518,7 +20608,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k4.as_ref() else {
                 return false;
@@ -20551,7 +20641,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k4.as_ref() else { return false; };
@@ -20569,6 +20659,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -20600,6 +20691,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
@@ -20628,7 +20720,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k4.as_ref() else { return false; };
@@ -20647,7 +20739,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k5.as_ref() else {
                 return false;
@@ -20688,7 +20780,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k5.as_ref() else {
                 return false;
@@ -20719,6 +20811,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k5.as_ref() else {
                 return false;
@@ -20740,6 +20833,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k5.as_ref() else {
                 return false;
@@ -20762,7 +20856,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k5.as_ref() else {
                 return false;
@@ -20802,6 +20896,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k5.as_ref() else {
@@ -20835,7 +20930,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k5.as_ref() else {
@@ -20877,7 +20972,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k5.as_ref() else {
@@ -20919,7 +21014,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k5.as_ref() else {
@@ -21061,6 +21156,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k5.as_ref() else {
@@ -21089,7 +21185,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k5.as_ref() else { return false; };
@@ -21108,7 +21204,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k6.as_ref() else {
@@ -21154,7 +21250,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k6.as_ref() else {
@@ -21203,7 +21299,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k6.as_ref() else {
                 return false;
@@ -21243,6 +21339,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k6.as_ref() else {
@@ -21276,7 +21373,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k6.as_ref() else {
@@ -21318,7 +21415,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k6.as_ref() else {
@@ -21360,7 +21457,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k6.as_ref() else {
@@ -21502,6 +21599,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k6.as_ref() else {
@@ -21530,7 +21628,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k6.as_ref() else { return false; };
@@ -21549,7 +21647,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k7.as_ref() else {
                 return false;
@@ -21581,7 +21679,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k7.as_ref() else {
                 return false;
@@ -21621,6 +21719,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k7.as_ref() else {
@@ -21654,7 +21753,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k7.as_ref() else {
@@ -21696,7 +21795,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k7.as_ref() else {
@@ -21738,7 +21837,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k7.as_ref() else {
@@ -21880,6 +21979,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k7.as_ref() else {
@@ -21908,7 +22008,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k7.as_ref() else { return false; };
@@ -21927,7 +22027,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k8.as_ref() else {
                 return false;
@@ -21967,6 +22067,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k8.as_ref() else {
@@ -22000,7 +22101,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k8.as_ref() else {
@@ -22042,7 +22143,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k8.as_ref() else {
@@ -22084,7 +22185,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k8.as_ref() else {
@@ -22226,6 +22327,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k8.as_ref() else {
@@ -22254,7 +22356,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k8.as_ref() else { return false; };
@@ -22273,7 +22375,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k9.as_ref() else {
                 return false;
@@ -22304,6 +22406,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k9.as_ref() else {
                 return false;
@@ -22326,7 +22429,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k9.as_ref() else {
                 return false;
@@ -22366,6 +22469,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k9.as_ref() else {
@@ -22399,7 +22503,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k9.as_ref() else {
@@ -22441,7 +22545,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k9.as_ref() else {
@@ -22483,7 +22587,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k9.as_ref() else {
@@ -22625,6 +22729,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k9.as_ref() else {
@@ -22653,7 +22758,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k9.as_ref() else { return false; };
@@ -22672,7 +22777,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k10.as_ref() else {
                 return false;
@@ -22704,7 +22809,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k10.as_ref() else {
                 return false;
@@ -22736,7 +22841,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k10.as_ref() else {
                 return false;
@@ -22768,7 +22873,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k10.as_ref() else {
                 return false;
@@ -22805,7 +22910,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k10.as_ref() else {
                 return false;
@@ -22837,7 +22942,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k10.as_ref() else {
                 return false;
@@ -22877,6 +22982,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k10.as_ref() else {
@@ -22910,7 +23016,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k10.as_ref() else {
@@ -22952,7 +23058,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k10.as_ref() else {
@@ -22994,7 +23100,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k10.as_ref() else {
@@ -23136,6 +23242,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k10.as_ref() else {
@@ -23164,7 +23271,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k10.as_ref() else { return false; };
@@ -23183,7 +23290,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k11.as_ref() else {
@@ -23216,7 +23323,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k11.as_ref() else {
                 return false;
@@ -23248,7 +23355,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k11.as_ref() else {
@@ -23284,7 +23391,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k11.as_ref() else {
                 return false;
@@ -23316,7 +23423,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k11.as_ref() else {
                 return false;
@@ -23348,7 +23455,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k11.as_ref() else {
                 return false;
@@ -23395,7 +23502,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k11.as_ref() else {
                 return false;
@@ -23430,7 +23537,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k11.as_ref() else {
                 return false;
@@ -23465,7 +23572,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k11.as_ref() else {
                 return false;
@@ -23499,6 +23606,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k11.as_ref() else {
@@ -23527,7 +23635,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k11.as_ref() else { return false; };
@@ -23546,7 +23654,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k12.as_ref() else {
                 return false;
@@ -23578,7 +23686,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k12.as_ref() else {
                 return false;
@@ -23618,6 +23726,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k12.as_ref() else {
@@ -23651,7 +23760,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k12.as_ref() else {
@@ -23693,7 +23802,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k12.as_ref() else {
@@ -23735,7 +23844,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k12.as_ref() else {
@@ -23877,6 +23986,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k12.as_ref() else {
@@ -23905,7 +24015,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k12.as_ref() else { return false; };
@@ -23924,7 +24034,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k13.as_ref() else {
                 return false;
@@ -23955,6 +24065,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k13.as_ref() else {
                 return false;
@@ -23983,7 +24094,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k13.as_ref() else {
                 return false;
@@ -24023,6 +24134,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k13.as_ref() else {
@@ -24056,7 +24168,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k13.as_ref() else {
@@ -24098,7 +24210,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k13.as_ref() else {
@@ -24140,7 +24252,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k13.as_ref() else {
@@ -24282,6 +24394,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k13.as_ref() else {
@@ -24310,7 +24423,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k13.as_ref() else { return false; };
@@ -24329,7 +24442,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24375,7 +24488,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24422,7 +24535,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24458,7 +24571,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24490,6 +24603,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return false; };
@@ -24506,6 +24620,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return false; };
@@ -24523,7 +24638,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24582,7 +24697,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
@@ -24601,7 +24716,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
@@ -24620,7 +24735,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
@@ -24639,7 +24754,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24688,7 +24803,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -24728,6 +24843,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24757,6 +24873,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24808,6 +24925,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24860,7 +24978,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -24900,6 +25018,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24929,6 +25048,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -24966,7 +25086,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return false; };
@@ -24985,7 +25105,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -25025,6 +25145,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25055,7 +25176,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25117,7 +25238,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25174,7 +25295,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25245,7 +25366,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25291,7 +25412,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25338,7 +25459,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -25394,7 +25515,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_1d(this, &direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=48_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 26_u32 }]); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
@@ -25412,7 +25533,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 40_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }]); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
@@ -25430,7 +25551,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_3d(this, &direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }]); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
@@ -25448,7 +25569,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
@@ -25467,7 +25588,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return false; };
@@ -25486,7 +25607,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -25534,7 +25655,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
@@ -25552,7 +25673,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return false; };
@@ -25571,7 +25692,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25617,7 +25738,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25663,7 +25784,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25719,7 +25840,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25765,7 +25886,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25811,7 +25932,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25857,7 +25978,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -25903,7 +26024,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -25944,7 +26065,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26004,7 +26125,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26070,7 +26191,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26126,7 +26247,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26183,7 +26304,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26231,7 +26352,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26279,7 +26400,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26326,6 +26447,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26356,7 +26478,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26402,7 +26524,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::Device::check_format_support(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CHECK_FORMAT_SUPPORT, format!("{:?}", &answer))); answer })
@@ -26420,7 +26542,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return false; };
@@ -26439,7 +26561,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -26470,6 +26592,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26502,7 +26625,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -26542,6 +26665,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26575,7 +26699,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26617,7 +26741,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26659,7 +26783,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -26802,7 +26926,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -26834,7 +26958,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -26866,7 +26990,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -26898,7 +27022,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -26939,7 +27063,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -26971,7 +27095,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27003,7 +27127,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -27045,7 +27169,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -27126,6 +27250,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -27159,7 +27284,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27203,7 +27328,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27244,7 +27369,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return false; };
@@ -27262,6 +27387,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27325,7 +27451,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -27361,7 +27487,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27394,7 +27520,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -27431,7 +27557,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27463,6 +27589,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27488,6 +27615,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27513,6 +27641,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27537,6 +27666,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27560,7 +27690,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -27596,7 +27726,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27626,6 +27756,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -27653,6 +27784,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -27680,6 +27812,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27704,6 +27837,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27726,6 +27860,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27747,6 +27882,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27768,6 +27904,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27790,7 +27927,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k14.as_ref() else {
                 return false;
@@ -27821,6 +27958,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
@@ -27849,7 +27987,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return false; };
@@ -27868,7 +28006,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -27904,7 +28042,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -27940,7 +28078,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -27976,7 +28114,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -28008,7 +28146,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -28040,7 +28178,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -28107,7 +28245,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -28198,7 +28336,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -28264,6 +28402,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -28319,7 +28458,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -28359,7 +28498,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -28618,7 +28757,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -28650,7 +28789,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -28686,7 +28825,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -28722,7 +28861,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -28753,7 +28892,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -28837,7 +28976,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -28887,6 +29026,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -28921,6 +29061,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -28962,7 +29103,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29000,7 +29141,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29038,7 +29179,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29076,7 +29217,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29114,7 +29255,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29152,7 +29293,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29190,7 +29331,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29228,7 +29369,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29266,7 +29407,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29304,7 +29445,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29342,7 +29483,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29380,7 +29521,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29418,7 +29559,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29483,7 +29624,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29548,7 +29689,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29613,7 +29754,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29678,7 +29819,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29743,7 +29884,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29808,7 +29949,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -29852,7 +29993,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29912,6 +30053,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29963,7 +30105,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -29999,7 +30141,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30035,7 +30177,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30071,7 +30213,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30107,7 +30249,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30142,7 +30284,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30174,7 +30316,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30210,7 +30352,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30246,7 +30388,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30281,7 +30423,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30313,7 +30455,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30350,7 +30492,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30386,7 +30528,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30436,7 +30578,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30474,7 +30616,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30510,7 +30652,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30546,7 +30688,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30578,7 +30720,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30616,7 +30758,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30654,7 +30796,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k15.as_ref() else { return false; };
@@ -30673,7 +30815,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30712,7 +30854,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30750,7 +30892,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30786,7 +30928,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30822,7 +30964,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30857,7 +30999,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30889,7 +31031,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -30923,7 +31065,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30959,7 +31101,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -30995,7 +31137,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31031,7 +31173,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31067,7 +31209,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -31109,7 +31251,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -31151,7 +31293,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31202,7 +31344,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -31234,7 +31376,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31270,7 +31412,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31306,7 +31448,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31342,7 +31484,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31378,7 +31520,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -31413,7 +31555,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -31444,7 +31586,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k15.as_ref() else { return false; };
@@ -31459,7 +31601,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k15.as_ref() else { return false; };
         answered({ let answer = { let answer = direct3d_11::DeviceContext::om_set_render_targets_and_unordered_access_views(this, Some(&[None]), o.k13.as_ref(), 1_u32, Some(&[None]), None); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS)); answer })
@@ -31477,7 +31619,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31514,7 +31656,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31551,7 +31693,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31587,7 +31729,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31623,7 +31765,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31659,7 +31801,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -31690,7 +31832,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31729,7 +31871,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31768,7 +31910,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31805,7 +31947,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31844,7 +31986,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -31875,7 +32017,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31917,7 +32059,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -31957,7 +32099,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32040,7 +32182,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -32105,7 +32247,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32155,7 +32297,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32198,7 +32340,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32237,7 +32379,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32276,7 +32418,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32315,7 +32457,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32356,7 +32498,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -32390,7 +32532,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32439,7 +32581,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -32484,7 +32626,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k15.as_ref() else { return false; };
@@ -32505,7 +32647,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -32539,7 +32681,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32575,7 +32717,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32611,7 +32753,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -32646,7 +32788,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -32678,7 +32820,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32714,7 +32856,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32750,7 +32892,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32786,7 +32928,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32822,7 +32964,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32858,7 +33000,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32894,7 +33036,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -32929,7 +33071,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -32961,7 +33103,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -32997,7 +33139,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33033,7 +33175,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33069,7 +33211,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33105,7 +33247,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33141,7 +33283,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33177,7 +33319,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33214,7 +33356,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33251,7 +33393,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -33286,7 +33428,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -33318,7 +33460,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33354,7 +33496,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33390,7 +33532,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33426,7 +33568,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33462,7 +33604,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33518,7 +33660,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33573,6 +33715,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -33611,7 +33754,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33666,6 +33809,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -33704,7 +33848,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33760,7 +33904,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -33801,7 +33945,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33866,7 +34010,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -33918,7 +34062,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -33973,6 +34117,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34011,7 +34156,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34043,7 +34188,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34099,7 +34244,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34155,7 +34300,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34205,7 +34350,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34261,7 +34406,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34317,7 +34462,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34381,7 +34526,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k15.as_ref() else { return false; };
@@ -34400,7 +34545,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34452,7 +34597,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34502,7 +34647,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34555,7 +34700,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34596,7 +34741,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34628,7 +34773,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34660,7 +34805,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34715,6 +34860,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34753,7 +34899,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34809,7 +34955,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34865,7 +35011,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -34920,6 +35066,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -34958,7 +35105,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35014,7 +35161,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35070,7 +35217,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35126,7 +35273,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35181,6 +35328,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35219,7 +35367,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35275,7 +35423,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35331,7 +35479,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35362,7 +35510,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35393,7 +35541,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35425,7 +35573,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35457,7 +35605,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35498,7 +35646,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35538,6 +35686,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35571,7 +35720,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35613,7 +35762,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35655,7 +35804,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35797,6 +35946,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35818,6 +35968,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35839,6 +35990,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35861,7 +36013,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35893,7 +36045,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35929,7 +36081,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -35961,7 +36113,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -35996,7 +36148,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k15.as_ref() else {
                 return false;
@@ -36027,6 +36179,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
@@ -36055,7 +36208,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k15.as_ref() else { return false; };
@@ -36074,7 +36227,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k16.as_ref() else {
                 return false;
@@ -36114,6 +36267,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k16.as_ref() else {
@@ -36147,7 +36301,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k16.as_ref() else {
@@ -36189,7 +36343,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k16.as_ref() else {
@@ -36231,7 +36385,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k16.as_ref() else {
@@ -36373,6 +36527,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k16.as_ref() else {
@@ -36401,7 +36556,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k16.as_ref() else { return false; };
@@ -36419,6 +36574,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k17.as_ref() else {
@@ -36451,7 +36607,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k17.as_ref() else {
                 return false;
@@ -36483,7 +36639,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k17.as_ref() else {
@@ -36520,7 +36676,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k17.as_ref() else {
                 return false;
@@ -36560,6 +36716,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k17.as_ref() else {
@@ -36593,7 +36750,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k17.as_ref() else {
@@ -36635,7 +36792,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k17.as_ref() else {
@@ -36677,7 +36834,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k17.as_ref() else {
@@ -36819,6 +36976,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k17.as_ref() else {
@@ -36847,7 +37005,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k17.as_ref() else { return false; };
@@ -36866,7 +37024,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k18.as_ref() else {
                 return false;
@@ -36906,6 +37064,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k18.as_ref() else {
@@ -36939,7 +37098,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k18.as_ref() else {
@@ -36981,7 +37140,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k18.as_ref() else {
@@ -37023,7 +37182,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k18.as_ref() else {
@@ -37165,6 +37324,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k18.as_ref() else {
@@ -37193,7 +37353,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k18.as_ref() else { return false; };
@@ -37212,7 +37372,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k19.as_ref() else {
                 return false;
@@ -37252,6 +37412,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k19.as_ref() else {
@@ -37285,7 +37446,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k19.as_ref() else {
@@ -37327,7 +37488,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k19.as_ref() else {
@@ -37369,7 +37530,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k19.as_ref() else {
@@ -37511,6 +37672,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k19.as_ref() else {
@@ -37539,7 +37701,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k19.as_ref() else { return false; };
@@ -37558,7 +37720,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
@@ -37592,7 +37754,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -37622,6 +37784,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
@@ -37650,7 +37813,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k20.as_ref() else { return false; };
         answered({ let answer = { let answer = direct3d_11::InfoQueue::get_num_messages_allowed_by_storage_filter(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, format!("{:?}", &answer))); answer })
@@ -37668,7 +37831,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -37701,7 +37864,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -37729,7 +37892,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k20.as_ref() else { return false; };
         answered({ let answer = { let answer = direct3d_11::InfoQueue::get_num_stored_messages_allowed_by_retrieval_filter(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTER, format!("{:?}", &answer))); answer })
@@ -37747,7 +37910,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k20.as_ref() else { return false; };
         answered({ let answer = { let answer = direct3d_11::InfoQueue::get_num_messages_discarded_by_message_count_limit(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, format!("{:?}", &answer))); answer })
@@ -37765,7 +37928,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -37796,6 +37959,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k20.as_ref() else { return false; };
@@ -37812,6 +37976,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -37835,7 +38000,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -37866,7 +38031,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -37898,7 +38063,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -37929,6 +38094,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k20.as_ref() else { return false; };
@@ -37946,7 +38112,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -37977,7 +38143,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38008,6 +38174,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k20.as_ref() else { return false; };
@@ -38024,6 +38191,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38047,7 +38215,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38078,7 +38246,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38110,7 +38278,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38141,6 +38309,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k20.as_ref() else { return false; };
@@ -38158,7 +38327,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38189,7 +38358,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38221,7 +38390,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k20.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::InfoQueue::add_message(this, direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_MISCELLANEOUS, direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_ERROR, direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETVERTEXBUFFERS_HAZARD, c"known"); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_INFO_QUEUE_ADD_MESSAGE, format!("{:?}", &answer))); answer })
@@ -38239,7 +38408,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38275,7 +38444,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38311,7 +38480,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38347,7 +38516,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k20.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::InfoQueue::set_break_on_id(this, direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETVERTEXBUFFERS_HAZARD, false); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_INFO_QUEUE_SET_BREAK_ON_ID, format!("{:?}", &answer))); answer })
@@ -38365,7 +38534,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38400,7 +38569,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38435,7 +38604,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k20.as_ref() else { return false; };
         answered({ let answer = { let answer = direct3d_11::InfoQueue::get_break_on_id(this, direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETVERTEXBUFFERS_HAZARD); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_INFO_QUEUE_GET_BREAK_ON_ID, format!("{:?}", &answer))); answer })
@@ -38453,7 +38622,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38484,7 +38653,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k20.as_ref() else {
                 return false;
@@ -38515,6 +38684,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
@@ -38543,7 +38713,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k20.as_ref() else { return false; };
@@ -38562,7 +38732,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k21.as_ref() else {
                 return false;
@@ -38602,6 +38772,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k21.as_ref() else {
@@ -38635,7 +38806,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k21.as_ref() else {
@@ -38677,7 +38848,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k21.as_ref() else {
@@ -38719,7 +38890,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k21.as_ref() else {
@@ -38861,6 +39032,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k21.as_ref() else {
@@ -38889,7 +39061,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k21.as_ref() else { return false; };
@@ -38907,6 +39079,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k22.as_ref() else {
                 return false;
@@ -38928,6 +39101,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k22.as_ref() else {
                 return false;
@@ -38949,6 +39123,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k22.as_ref() else {
                 return false;
@@ -38971,7 +39146,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k22.as_ref() else {
                 return false;
@@ -39002,6 +39177,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k22.as_ref() else {
@@ -39030,7 +39206,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k22.as_ref() else { return false; };
@@ -39049,7 +39225,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k23.as_ref() else {
                 return false;
@@ -39089,6 +39265,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k23.as_ref() else {
@@ -39122,7 +39299,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k23.as_ref() else {
@@ -39164,7 +39341,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k23.as_ref() else {
@@ -39206,7 +39383,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k23.as_ref() else {
@@ -39348,6 +39525,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k23.as_ref() else {
@@ -39376,7 +39554,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k23.as_ref() else { return false; };
@@ -39394,6 +39572,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k24.as_ref() else {
                 return false;
@@ -39415,6 +39594,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k24.as_ref() else {
                 return false;
@@ -39437,7 +39617,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k24.as_ref() else {
                 return false;
@@ -39477,6 +39657,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k24.as_ref() else {
@@ -39510,7 +39691,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k24.as_ref() else {
@@ -39552,7 +39733,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k24.as_ref() else {
@@ -39594,7 +39775,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k24.as_ref() else {
@@ -39736,6 +39917,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k24.as_ref() else {
@@ -39764,7 +39946,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k24.as_ref() else { return false; };
@@ -39783,7 +39965,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k25.as_ref() else {
                 return false;
@@ -39814,6 +39996,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k25.as_ref() else {
                 return false;
@@ -39835,6 +40018,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k25.as_ref() else {
                 return false;
@@ -39857,7 +40041,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k25.as_ref() else {
                 return false;
@@ -39897,6 +40081,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k25.as_ref() else {
@@ -39930,7 +40115,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k25.as_ref() else {
@@ -39972,7 +40157,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k25.as_ref() else {
@@ -40014,7 +40199,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k25.as_ref() else {
@@ -40156,6 +40341,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k25.as_ref() else {
@@ -40184,7 +40370,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k25.as_ref() else { return false; };
@@ -40203,7 +40389,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k26.as_ref() else {
                 return false;
@@ -40235,7 +40421,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k26.as_ref() else {
                 return false;
@@ -40267,7 +40453,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k26.as_ref() else {
                 return false;
@@ -40299,7 +40485,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k26.as_ref() else {
                 return false;
@@ -40339,6 +40525,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k26.as_ref() else {
@@ -40372,7 +40559,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k26.as_ref() else {
@@ -40414,7 +40601,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k26.as_ref() else {
@@ -40456,7 +40643,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k26.as_ref() else {
@@ -40598,6 +40785,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k26.as_ref() else {
@@ -40626,7 +40814,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k26.as_ref() else { return false; };
@@ -40645,7 +40833,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k27.as_ref() else {
@@ -40681,6 +40869,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k27.as_ref() else {
@@ -40709,7 +40898,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k27.as_ref() else { return false; };
@@ -40728,7 +40917,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k28.as_ref() else {
@@ -40763,6 +40952,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k28.as_ref() else {
@@ -40791,7 +40981,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k28.as_ref() else { return false; };
@@ -40810,7 +41000,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k29.as_ref() else {
                 return false;
@@ -40842,7 +41032,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k29.as_ref() else {
                 return false;
@@ -40873,6 +41063,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k29.as_ref() else {
                 return false;
@@ -40901,7 +41092,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k29.as_ref() else {
                 return false;
@@ -40941,6 +41132,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k29.as_ref() else {
@@ -40974,7 +41166,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k29.as_ref() else {
@@ -41016,7 +41208,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k29.as_ref() else {
@@ -41058,7 +41250,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k29.as_ref() else {
@@ -41200,6 +41392,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k29.as_ref() else {
@@ -41228,7 +41421,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k29.as_ref() else { return false; };
@@ -41247,7 +41440,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k30.as_ref() else {
                 return false;
@@ -41279,7 +41472,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k30.as_ref() else {
                 return false;
@@ -41319,6 +41512,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k30.as_ref() else {
@@ -41352,7 +41546,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k30.as_ref() else {
@@ -41394,7 +41588,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k30.as_ref() else {
@@ -41436,7 +41630,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k30.as_ref() else {
@@ -41578,6 +41772,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k30.as_ref() else {
@@ -41606,7 +41801,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k30.as_ref() else { return false; };
@@ -41625,7 +41820,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k31.as_ref() else {
                 return false;
@@ -41657,7 +41852,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k31.as_ref() else {
                 return false;
@@ -41688,6 +41883,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k31.as_ref() else {
                 return false;
@@ -41716,7 +41912,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k31.as_ref() else {
                 return false;
@@ -41756,6 +41952,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k31.as_ref() else {
@@ -41789,7 +41986,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k31.as_ref() else {
@@ -41831,7 +42028,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k31.as_ref() else {
@@ -41873,7 +42070,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k31.as_ref() else {
@@ -42015,6 +42212,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k31.as_ref() else {
@@ -42043,7 +42241,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k31.as_ref() else { return false; };
@@ -42062,7 +42260,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k32.as_ref() else {
                 return false;
@@ -42094,7 +42292,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k32.as_ref() else {
                 return false;
@@ -42125,7 +42323,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k32.as_ref() else {
                 return false;
@@ -42157,7 +42355,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k32.as_ref() else {
@@ -42191,7 +42389,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k32.as_ref() else {
@@ -42235,7 +42433,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k32.as_ref() else {
@@ -42268,7 +42466,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k32.as_ref() else {
@@ -42305,7 +42503,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k32.as_ref() else {
@@ -42341,6 +42539,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k32.as_ref() else {
@@ -42369,7 +42568,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k32.as_ref() else { return false; };
@@ -42388,7 +42587,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k33.as_ref() else {
@@ -42578,6 +42777,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k33.as_ref() else {
@@ -42606,7 +42806,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k33.as_ref() else { return false; };
@@ -42624,6 +42824,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k34.as_ref() else {
                 return false;
@@ -42646,7 +42847,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k34.as_ref() else {
                 return false;
@@ -42677,6 +42878,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k34.as_ref() else {
@@ -42705,7 +42907,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k34.as_ref() else { return false; };
@@ -42723,6 +42925,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k35.as_ref() else {
                 return false;
@@ -42744,6 +42947,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k35.as_ref() else {
                 return false;
@@ -42766,7 +42970,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -42799,7 +43003,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k35.as_ref() else {
                 return false;
@@ -42831,7 +43035,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k35.as_ref() else {
                 return false;
@@ -42871,6 +43075,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -42904,7 +43109,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -42946,7 +43151,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -42988,7 +43193,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -43131,7 +43336,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -43173,7 +43378,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -43254,6 +43459,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -43287,7 +43493,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k35.as_ref() else {
                 return false;
@@ -43331,7 +43537,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k35.as_ref() else {
                 return false;
@@ -43375,7 +43581,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k35.as_ref() else {
                 return false;
@@ -43407,7 +43613,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k35.as_ref() else {
                 return false;
@@ -43439,7 +43645,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k35.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource::set_eviction_priority(this, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY, format!("{:?}", &answer))); answer })
@@ -43457,7 +43663,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k35.as_ref() else {
                 return false;
@@ -43490,7 +43696,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k35.as_ref() else { return false; };
@@ -43508,6 +43714,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -43539,6 +43746,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
@@ -43567,7 +43775,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k35.as_ref() else { return false; };
@@ -43586,7 +43794,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -43617,6 +43825,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -43638,6 +43847,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -43660,7 +43870,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -43693,7 +43903,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -43725,7 +43935,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -43765,6 +43975,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -43798,7 +44009,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -43840,7 +44051,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -43882,7 +44093,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -44025,7 +44236,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -44067,7 +44278,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -44148,6 +44359,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -44181,7 +44393,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -44225,7 +44437,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -44269,7 +44481,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -44301,7 +44513,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -44333,7 +44545,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k36.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource::set_eviction_priority(this, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY, format!("{:?}", &answer))); answer })
@@ -44351,7 +44563,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -44384,7 +44596,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k36.as_ref() else { return false; };
@@ -44402,6 +44614,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -44433,6 +44646,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -44454,6 +44668,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -44478,6 +44693,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -44499,6 +44715,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k36.as_ref() else {
                 return false;
@@ -44520,6 +44737,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -44551,7 +44769,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -44606,6 +44824,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
@@ -44634,7 +44853,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k36.as_ref() else { return false; };
@@ -44653,7 +44872,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -44684,6 +44903,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -44705,6 +44925,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -44727,7 +44948,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -44760,7 +44981,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -44792,7 +45013,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -44832,6 +45053,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -44865,7 +45087,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -44907,7 +45129,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -44949,7 +45171,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -45092,7 +45314,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -45134,7 +45356,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -45215,6 +45437,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -45248,7 +45471,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -45292,7 +45515,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -45336,7 +45559,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -45368,7 +45591,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -45400,7 +45623,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k37.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource::set_eviction_priority(this, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY, format!("{:?}", &answer))); answer })
@@ -45418,7 +45641,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k37.as_ref() else {
                 return false;
@@ -45451,7 +45674,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k37.as_ref() else { return false; };
@@ -45469,6 +45692,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -45500,6 +45724,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
@@ -45528,7 +45753,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k37.as_ref() else { return false; };
@@ -45547,7 +45772,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k38.as_ref() else {
@@ -45584,7 +45809,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k38.as_ref() else {
@@ -45723,6 +45948,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k38.as_ref() else {
@@ -45751,7 +45977,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k38.as_ref() else { return false; };
@@ -45770,7 +45996,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k39.as_ref() else {
                 return false;
@@ -45802,7 +46028,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k39.as_ref() else {
                 return false;
@@ -45833,6 +46059,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k39.as_ref() else {
                 return false;
@@ -45861,7 +46088,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k39.as_ref() else {
                 return false;
@@ -45901,6 +46128,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k39.as_ref() else {
@@ -45934,7 +46162,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k39.as_ref() else {
@@ -45976,7 +46204,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k39.as_ref() else {
@@ -46018,7 +46246,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k39.as_ref() else {
@@ -46160,6 +46388,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k39.as_ref() else {
@@ -46188,7 +46417,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k39.as_ref() else { return false; };
@@ -46207,7 +46436,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k40.as_ref() else {
                 return false;
@@ -46247,6 +46476,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k40.as_ref() else {
@@ -46280,7 +46510,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k40.as_ref() else {
@@ -46322,7 +46552,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k40.as_ref() else {
@@ -46364,7 +46594,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k40.as_ref() else {
@@ -46506,6 +46736,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k40.as_ref() else {
@@ -46534,7 +46765,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k40.as_ref() else { return false; };
@@ -46553,7 +46784,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -46599,7 +46830,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -46644,6 +46875,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -46662,7 +46894,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -46682,7 +46914,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -46701,7 +46933,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -46721,7 +46953,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -46741,7 +46973,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -46761,7 +46993,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -46781,6 +47013,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -46799,7 +47032,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -46839,7 +47072,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -46874,7 +47107,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -46894,7 +47127,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -46914,7 +47147,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -46933,7 +47166,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -46952,7 +47185,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -46971,7 +47204,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -46990,7 +47223,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -47010,7 +47243,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47052,7 +47285,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -47072,7 +47305,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47112,7 +47345,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -47131,6 +47364,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -47161,6 +47395,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -47190,7 +47425,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47234,7 +47469,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -47272,7 +47507,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -47306,6 +47541,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -47323,6 +47559,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47361,7 +47598,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47406,7 +47643,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -47425,7 +47662,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47466,7 +47703,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -47485,6 +47722,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47519,7 +47757,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -47554,6 +47792,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47592,7 +47831,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -47628,7 +47867,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -47647,7 +47886,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -47683,7 +47922,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -47702,7 +47941,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k45.as_ref() else { return false; };
@@ -47721,7 +47960,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -47757,7 +47996,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47808,7 +48047,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -47828,7 +48067,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47870,7 +48109,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47915,7 +48154,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -47961,7 +48200,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48007,7 +48246,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48048,7 +48287,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48088,7 +48327,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -48108,7 +48347,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48150,7 +48389,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -48166,7 +48405,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -48186,7 +48425,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48227,6 +48466,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48266,7 +48506,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -48286,7 +48526,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48326,7 +48566,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48366,7 +48606,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48406,7 +48646,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48446,7 +48686,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48486,7 +48726,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48527,7 +48767,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -48547,7 +48787,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48587,7 +48827,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -48603,7 +48843,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -48623,7 +48863,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48664,7 +48904,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48715,6 +48955,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48762,7 +49003,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -48804,7 +49045,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -48851,7 +49092,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48905,7 +49146,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -48959,7 +49200,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -48995,7 +49236,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -49029,7 +49270,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -49070,7 +49311,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return false; };
         let Some(v1) = o.k2.as_ref() else { return false; };
@@ -49090,7 +49331,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -49136,7 +49377,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -49176,7 +49417,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -49217,7 +49458,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -49257,7 +49498,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k41.as_ref() else {
                 return false;
@@ -49297,6 +49538,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -49330,7 +49572,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -49372,7 +49614,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -49414,7 +49656,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -49556,6 +49798,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
@@ -49584,7 +49827,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return false; };
@@ -49603,7 +49846,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k42.as_ref() else {
                 return false;
@@ -49635,7 +49878,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k42.as_ref() else {
                 return false;
@@ -49667,7 +49910,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k42.as_ref() else {
                 return false;
@@ -49707,6 +49950,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k42.as_ref() else {
@@ -49740,7 +49984,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k42.as_ref() else {
@@ -49782,7 +50026,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k42.as_ref() else {
@@ -49824,7 +50068,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k42.as_ref() else {
@@ -49966,6 +50210,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k42.as_ref() else {
@@ -49994,7 +50239,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k42.as_ref() else { return false; };
@@ -50013,7 +50258,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k43.as_ref() else {
                 return false;
@@ -50044,6 +50289,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k43.as_ref() else {
                 return false;
@@ -50072,7 +50318,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k43.as_ref() else {
                 return false;
@@ -50112,6 +50358,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k43.as_ref() else {
@@ -50145,7 +50392,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k43.as_ref() else {
@@ -50187,7 +50434,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k43.as_ref() else {
@@ -50229,7 +50476,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k43.as_ref() else {
@@ -50371,6 +50618,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k43.as_ref() else {
@@ -50399,7 +50647,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k43.as_ref() else { return false; };
@@ -50418,7 +50666,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k44.as_ref() else {
                 return false;
@@ -50459,7 +50707,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k44.as_ref() else { return false; };
         let Some(v1) = o.k10.as_ref() else { return false; };
@@ -50479,7 +50727,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -50532,7 +50780,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -50586,7 +50834,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return false; };
@@ -50605,7 +50853,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return false; };
@@ -50624,7 +50872,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return false; };
@@ -50643,7 +50891,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -50692,7 +50940,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k44.as_ref() else {
                 return false;
@@ -50736,7 +50984,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -50798,7 +51046,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -50872,7 +51120,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -50946,7 +51194,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k44.as_ref() else {
                 return false;
@@ -51022,7 +51270,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return false; };
@@ -51041,7 +51289,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k44.as_ref() else {
                 return false;
@@ -51073,7 +51321,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -51109,7 +51357,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return false; };
@@ -51128,7 +51376,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return false; };
@@ -51147,7 +51395,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return false; };
@@ -51166,7 +51414,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -51213,7 +51461,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -51261,7 +51509,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -51303,7 +51551,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -51345,7 +51593,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -51487,6 +51735,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
@@ -51515,7 +51764,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return false; };
@@ -51534,7 +51783,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k45.as_ref() else {
                 return false;
@@ -51566,7 +51815,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k45.as_ref() else {
                 return false;
@@ -51598,7 +51847,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k45.as_ref() else {
                 return false;
@@ -51638,6 +51887,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k45.as_ref() else {
@@ -51671,7 +51921,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k45.as_ref() else {
@@ -51713,7 +51963,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k45.as_ref() else {
@@ -51755,7 +52005,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k45.as_ref() else {
@@ -51897,6 +52147,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k45.as_ref() else {
@@ -51925,7 +52176,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k45.as_ref() else { return false; };
@@ -51940,7 +52191,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k46.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::VideoProcessorEnumerator1::check_video_processor_format_conversion(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR1_CHECK_VIDEO_PROCESSOR_FORMAT_CONVERSION, format!("{:?}", &answer))); answer })
@@ -51958,7 +52209,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k46.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::VideoProcessorEnumerator::get_video_processor_content_desc(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_CONTENT_DESC, format!("{:?}", &answer))); answer })
@@ -51976,7 +52227,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k46.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::VideoProcessorEnumerator::check_video_processor_format(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_CHECK_VIDEO_PROCESSOR_FORMAT, format!("{:?}", &answer))); answer })
@@ -51994,7 +52245,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k46.as_ref() else {
                 return false;
@@ -52023,7 +52274,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k46.as_ref() else { return false; };
@@ -52042,7 +52293,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k46.as_ref() else { return false; };
@@ -52061,7 +52312,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k46.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = direct3d_11::VideoProcessorEnumerator::get_video_processor_filter_range(this, direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_CONTRAST); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_FILTER_RANGE, format!("{:?}", &answer))); answer })
@@ -52079,7 +52330,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k46.as_ref() else {
                 return false;
@@ -52119,6 +52370,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k46.as_ref() else {
@@ -52152,7 +52404,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k46.as_ref() else {
@@ -52194,7 +52446,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k46.as_ref() else {
@@ -52236,7 +52488,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k46.as_ref() else {
@@ -52378,6 +52630,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k46.as_ref() else {
@@ -52406,7 +52659,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k46.as_ref() else { return false; };
@@ -52425,7 +52678,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k47.as_ref() else {
                 return false;
@@ -52456,6 +52709,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k47.as_ref() else {
                 return false;
@@ -52484,7 +52738,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k47.as_ref() else {
                 return false;
@@ -52524,6 +52778,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k47.as_ref() else {
@@ -52557,7 +52812,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k47.as_ref() else {
@@ -52599,7 +52854,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k47.as_ref() else {
@@ -52641,7 +52896,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k47.as_ref() else {
@@ -52783,6 +53038,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k47.as_ref() else {
@@ -52811,7 +53067,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k47.as_ref() else { return false; };
@@ -52830,7 +53086,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k48.as_ref() else {
                 return false;
@@ -52861,6 +53117,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k48.as_ref() else {
                 return false;
@@ -52889,7 +53146,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k48.as_ref() else {
                 return false;
@@ -52929,6 +53186,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k48.as_ref() else {
@@ -52962,7 +53220,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k48.as_ref() else {
@@ -53004,7 +53262,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k48.as_ref() else {
@@ -53046,7 +53304,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k48.as_ref() else {
@@ -53188,6 +53446,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k48.as_ref() else {
@@ -53216,7 +53475,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k48.as_ref() else { return false; };
@@ -53235,7 +53494,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k49.as_ref() else {
                 return false;
@@ -53275,6 +53534,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k49.as_ref() else {
@@ -53308,7 +53568,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k49.as_ref() else {
@@ -53350,7 +53610,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k49.as_ref() else {
@@ -53392,7 +53652,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k49.as_ref() else {
@@ -53534,6 +53794,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k49.as_ref() else {
@@ -53562,7 +53823,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k49.as_ref() else { return false; };
@@ -53581,7 +53842,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k50.as_ref() else {
@@ -53617,7 +53878,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k50.as_ref() else {
                 return false;
@@ -53649,7 +53910,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k50.as_ref() else {
@@ -53684,7 +53945,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k50.as_ref() else {
                 return false;
@@ -53715,6 +53976,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k50.as_ref() else {
@@ -53743,7 +54005,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k50.as_ref() else { return false; };
@@ -53762,7 +54024,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k61.as_ref() else {
                 return false;
@@ -53790,7 +54052,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
@@ -53805,7 +54067,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
@@ -53824,7 +54086,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
@@ -53843,7 +54105,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
@@ -53858,7 +54120,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
@@ -53873,7 +54135,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k61.as_ref() else { return false; };
@@ -53892,7 +54154,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k61.as_ref() else {
                 return false;
@@ -53924,7 +54186,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k61.as_ref() else {
                 return false;
@@ -53956,7 +54218,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
@@ -54001,7 +54263,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k61.as_ref() else {
                 return false;
@@ -54033,7 +54295,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
@@ -54074,7 +54336,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
@@ -54116,7 +54378,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
@@ -54197,6 +54459,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
@@ -54230,7 +54493,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k61.as_ref() else {
                 return false;
@@ -54274,7 +54537,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k62.as_ref() else { return false; };
         answered({ let answer = { let answer = directx_graphics_infrastructure::Debug1::enable_leak_tracking_for_thread(this); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", directx_graphics_infrastructure::names::IDXGI_DEBUG1_ENABLE_LEAK_TRACKING_FOR_THREAD)); answer })
@@ -54292,7 +54555,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k62.as_ref() else { return false; };
         answered({ let answer = { let answer = directx_graphics_infrastructure::Debug1::disable_leak_tracking_for_thread(this); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", directx_graphics_infrastructure::names::IDXGI_DEBUG1_DISABLE_LEAK_TRACKING_FOR_THREAD)); answer })
@@ -54306,7 +54569,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k62.as_ref() else { return false; };
         answered({ let answer = { let answer = directx_graphics_infrastructure::Debug1::is_leak_tracking_enabled_for_thread(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_DEBUG1_IS_LEAK_TRACKING_ENABLED_FOR_THREAD, format!("{:?}", &answer))); answer })
@@ -54324,7 +54587,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k62.as_ref() else {
@@ -54366,7 +54629,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
@@ -54404,7 +54667,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
@@ -54445,7 +54708,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
@@ -54486,7 +54749,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
@@ -54523,7 +54786,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k63.as_ref() else {
                 return false;
@@ -54556,7 +54819,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k63.as_ref() else {
                 return false;
@@ -54589,7 +54852,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k63.as_ref() else {
                 return false;
@@ -54622,7 +54885,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k63.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::DecodeSwapChain::set_color_space(this, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_NOMINAL_RANGE); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE, format!("{:?}", &answer))); answer })
@@ -54640,7 +54903,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k63.as_ref() else {
                 return false;
@@ -54672,6 +54935,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
@@ -54699,6 +54963,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
@@ -54726,6 +54991,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -54750,6 +55016,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -54773,7 +55040,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -54803,6 +55070,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -54828,6 +55096,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -54853,6 +55122,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -54877,6 +55147,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -54900,7 +55171,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
@@ -54936,7 +55207,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
@@ -54973,7 +55244,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -55006,7 +55277,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -55047,7 +55318,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k64.as_ref() else { return false; };
@@ -55065,6 +55336,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -55128,7 +55400,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
@@ -55164,7 +55436,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -55197,7 +55469,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
@@ -55239,7 +55511,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
@@ -55320,6 +55592,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
@@ -55353,7 +55626,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
                 return false;
@@ -55397,7 +55670,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k65.as_ref() else {
                 return false;
@@ -55430,7 +55703,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k65.as_ref() else { return false; };
         answered({ let answer = { let answer = directx_graphics_infrastructure::DisplayControl::set_stereo_enabled(this, true); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED)); answer })
@@ -55448,7 +55721,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55463,7 +55736,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55482,7 +55755,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55501,7 +55774,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
                 return false;
@@ -55541,6 +55814,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
@@ -55582,7 +55856,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
                 return false;
@@ -55626,7 +55900,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
                 return false;
@@ -55659,7 +55933,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k66.as_ref() else { return false; };
         answered({ let answer = { let answer = directx_graphics_infrastructure::Factory2::is_windowed_stereo_enabled(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_IS_WINDOWED_STEREO_ENABLED, format!("{:?}", &answer))); answer })
@@ -55677,7 +55951,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55693,7 +55967,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55714,7 +55988,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55733,7 +56007,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55752,7 +56026,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55771,7 +56045,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
@@ -55807,7 +56081,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55826,7 +56100,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55845,7 +56119,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55860,7 +56134,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -55880,7 +56154,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
@@ -55925,7 +56199,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
                 return false;
@@ -55957,7 +56231,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
@@ -56002,7 +56276,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
@@ -56039,7 +56313,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
                 return false;
@@ -56072,7 +56346,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return false; };
@@ -56091,6 +56365,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
                 return false;
@@ -56122,7 +56397,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
@@ -56164,7 +56439,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
@@ -56245,6 +56520,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
@@ -56278,7 +56554,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
                 return false;
@@ -56318,7 +56594,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k67.as_ref() else { return false; };
@@ -56334,7 +56610,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k67.as_ref() else { return false; };
@@ -56355,7 +56631,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56374,7 +56650,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -56413,6 +56689,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -56443,7 +56720,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56462,7 +56739,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56477,7 +56754,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56496,7 +56773,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56511,7 +56788,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56526,7 +56803,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56544,6 +56821,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56560,6 +56838,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -56593,7 +56872,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -56633,7 +56912,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56652,7 +56931,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56671,7 +56950,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56689,6 +56968,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56706,7 +56986,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -56746,7 +57026,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56764,6 +57044,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56780,6 +57061,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -56813,7 +57095,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -56853,7 +57135,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56872,7 +57154,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56891,7 +57173,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56909,6 +57191,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56926,7 +57209,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -56962,7 +57245,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -56981,7 +57264,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -57000,7 +57283,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k68.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::InfoQueue::add_application_message(this, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, c"known"); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE, format!("{:?}", &answer))); answer })
@@ -57018,7 +57301,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -57037,7 +57320,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -57056,7 +57339,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -57099,7 +57382,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -57118,7 +57401,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return false; };
@@ -57137,7 +57420,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -57179,7 +57462,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -57220,7 +57503,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
@@ -57261,7 +57544,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
@@ -57298,7 +57581,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
@@ -57334,7 +57617,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k69.as_ref() else {
                 return false;
@@ -57378,7 +57661,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
@@ -57420,7 +57703,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
@@ -57501,6 +57784,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
@@ -57534,7 +57818,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k69.as_ref() else {
                 return false;
@@ -57578,7 +57862,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -57606,7 +57890,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output6::check_hardware_composition_support(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT, format!("{:?}", &answer))); answer })
@@ -57624,7 +57908,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return false; };
@@ -57644,7 +57928,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
@@ -57663,7 +57947,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
@@ -57682,7 +57966,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -57714,7 +57998,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1, format!("{:?}", &answer))); answer })
@@ -57732,7 +58016,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return false; };
@@ -57752,7 +58036,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -57790,7 +58074,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -57873,7 +58157,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -57905,7 +58189,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST, format!("{:?}", &answer))); answer })
@@ -57923,7 +58207,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return false; };
@@ -57943,7 +58227,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -57975,7 +58259,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -58049,7 +58333,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -58080,7 +58364,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k70.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Output::get_gamma_control_capabilities(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES, format!("{:?}", &answer))); answer })
@@ -58098,7 +58382,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
@@ -58152,7 +58436,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -58184,7 +58468,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -58220,7 +58504,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -58256,7 +58540,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -58289,7 +58573,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
@@ -58331,7 +58615,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
@@ -58412,6 +58696,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
@@ -58445,7 +58730,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
                 return false;
@@ -58489,7 +58774,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
                 return false;
@@ -58521,7 +58806,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k71.as_ref() else { return false; };
@@ -58540,7 +58825,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return false; };
         let mut lying = bytes();
@@ -58559,7 +58844,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return false; };
         let mut lying = bytes();
@@ -58574,7 +58859,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return false; };
         let mut lying = bytes();
@@ -58592,6 +58877,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
                 return false;
@@ -58614,6 +58900,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
                 return false;
@@ -58639,7 +58926,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
                 return false;
@@ -58672,7 +58959,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
@@ -58714,7 +59001,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
@@ -58795,6 +59082,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
@@ -58828,7 +59116,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
                 return false;
@@ -58872,7 +59160,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k72.as_ref() else { return false; };
@@ -58890,6 +59178,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
@@ -58922,7 +59211,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k72.as_ref() else {
                 return false;
@@ -58954,7 +59243,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k72.as_ref() else {
                 return false;
@@ -58986,7 +59275,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k72.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Resource::set_eviction_priority(this, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY, format!("{:?}", &answer))); answer })
@@ -59004,7 +59293,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k72.as_ref() else {
                 return false;
@@ -59037,7 +59326,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k72.as_ref() else {
                 return false;
@@ -59081,7 +59370,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
@@ -59123,7 +59412,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
@@ -59204,6 +59493,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
@@ -59237,7 +59527,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k72.as_ref() else {
                 return false;
@@ -59281,7 +59571,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
@@ -59336,6 +59626,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k73.as_ref() else {
                 return false;
@@ -59357,6 +59648,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
@@ -59387,6 +59679,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k73.as_ref() else {
                 return false;
@@ -59408,6 +59701,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k73.as_ref() else {
                 return false;
@@ -59432,6 +59726,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k73.as_ref() else {
                 return false;
@@ -59454,7 +59749,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k73.as_ref() else {
                 return false;
@@ -59498,7 +59793,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
@@ -59540,7 +59835,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
@@ -59621,6 +59916,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
@@ -59654,7 +59950,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k73.as_ref() else {
                 return false;
@@ -59698,7 +59994,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
@@ -59735,7 +60031,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -59771,7 +60067,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
         answered({ let answer = { let answer = directx_graphics_infrastructure::SwapChain3::get_current_back_buffer_index(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_GET_CURRENT_BACK_BUFFER_INDEX, format!("{:?}", &answer))); answer })
@@ -59789,7 +60085,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain3::check_color_space_support(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT, format!("{:?}", &answer))); answer })
@@ -59807,7 +60103,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain3::set_color_space1(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1, format!("{:?}", &answer))); answer })
@@ -59824,6 +60120,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return false; };
@@ -59841,7 +60138,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
@@ -59878,7 +60175,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -59910,7 +60207,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return false; };
@@ -59929,7 +60226,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain2::get_maximum_frame_latency(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY, format!("{:?}", &answer))); answer })
@@ -59943,7 +60240,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
         answered({ let answer = { let answer = directx_graphics_infrastructure::SwapChain2::get_frame_latency_waitable_object(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_FRAME_LATENCY_WAITABLE_OBJECT, format!("{:?}", &answer))); answer })
@@ -59961,7 +60258,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
@@ -60004,7 +60301,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60037,7 +60334,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60069,7 +60366,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60102,7 +60399,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60134,7 +60431,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60177,6 +60474,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
@@ -60223,7 +60521,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
         answered({ let answer = { let answer = directx_graphics_infrastructure::SwapChain1::is_temporary_mono_supported(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_IS_TEMPORARY_MONO_SUPPORTED, format!("{:?}", &answer))); answer })
@@ -60241,7 +60539,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k74.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChain1::get_restrict_to_output(this); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(match v0 { Some(v00) => some(AN_OBJECT.to_string()), None => NONE.to_string() }), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT, match &answer { Ok(v0) => ok(match v0 { Some(v00) => some(AN_OBJECT.to_string()), None => NONE.to_string() }), Err(v0) => err(v0.0) })); answer })
@@ -60259,7 +60557,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
@@ -60300,7 +60598,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60333,7 +60631,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60368,7 +60666,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60400,7 +60698,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
@@ -60437,7 +60735,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60479,7 +60777,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60515,7 +60813,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60562,6 +60860,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60584,7 +60883,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return false; };
@@ -60603,7 +60902,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return false; };
@@ -60622,7 +60921,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60664,7 +60963,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60697,7 +60996,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60730,7 +61029,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60774,7 +61073,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
@@ -60816,7 +61115,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
@@ -60897,6 +61196,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         );
         let every = answers.every_len();
         let panics = driven.panicked;
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
@@ -60930,7 +61230,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
                 return false;
@@ -60970,7 +61270,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k75.as_ref() else { return false; };
         failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::SwapChainMedia::get_frame_statistics_media(this); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA, format!("{:?}", &answer))); answer })
@@ -60988,7 +61288,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k75.as_ref() else { return false; };
@@ -61003,7 +61303,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k75.as_ref() else { return false; };
@@ -61022,7 +61322,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k76.as_ref() else {
                 return false;
@@ -61054,7 +61354,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k76.as_ref() else {
                 return false;
@@ -61082,7 +61382,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
             failure_is_negative({
                 let answer = {
@@ -61138,7 +61438,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let noted = answers.len();
         let every = answers.every_len();
         let panics = driven.panicked;
-        answers.start();
+        answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         failure_is_negative({ let answer = { let answer = direct3d_11::Direct3D11::create_device_and_swap_chain(&o.api, o.k61.as_ref(), direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE, component_object_model::structures::Hmodule(0), direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF, &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC], drawn.draw::<u32>(), Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 32_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 60_u32, denominator: 1_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 2_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 2_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 })); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok({ let (v0t0, v0t1, v0t2, v0t3) = v0; tuple(vec![AN_OBJECT.to_string(), AN_OBJECT.to_string(), format!("{:?}", v0t2), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN, match &answer { Ok(v0) => ok({ let (v0t0, v0t1, v0t2, v0t3) = v0; tuple(vec![AN_OBJECT.to_string(), AN_OBJECT.to_string(), format!("{:?}", v0t2), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer })
@@ -67480,7 +67780,7 @@ pub fn limits_received_of<A: direct3d_11::Direct3D11>(
 ) -> Vec<String> {
     let mut o = Objects::new(api);
     make_all(&mut o);
-    let answers = Answers::with_received((logged, since));
+    let answers = Answers::with_received((logged, since, None));
     let driven = drive_limits(&o, &answers, past, lists);
     assert_eq!(driven.panicked, 0, "a call of the limit drive panicked");
     answers.lines()
@@ -67500,53 +67800,147 @@ pub fn every_limit_holds_through_both_glues<
     since: fn(usize) -> Vec<String>,
     lists: fn(Option<u32>),
 ) {
+    let report = limit_report(api, reference, logged, since, lists);
+    println!(
+        "LIMITS direct3d-11: {} counts a glue limits driven through both glues ({} lines), {} not driven, {} of objects the suite cannot make; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
+        LIMITS.len(),
+        report.lengths.0,
+        LIMITS_NOT_DRIVEN.len(),
+        report.not_made.len(),
+        report.differing.len(),
+        report.unreached.len(),
+        report.wrong_past.len()
+    );
+    for line in report.differing.iter().chain(&report.wrong_past) {
+        println!("LIMIT DIFFERS {line}");
+    }
+    for label in &report.unreached {
+        println!("LIMIT UNREACHED {label}");
+    }
+    for label in &report.not_made {
+        println!("LIMIT NOT MADE {label}");
+    }
+    assert_eq!(
+        report.not_made,
+        Vec::<String>::new(),
+        "a call of the limit drive was not made, for want of an object"
+    );
+    assert_eq!(
+        report.lengths.0, report.lengths.1,
+        "through both glues, a different number of lines"
+    );
+    assert_eq!(
+        report.differing,
+        Vec::<String>::new(),
+        "at the limit, an answer or an argument differs through both glues"
+    );
+    assert_eq!(
+        report.unreached,
+        Vec::<String>::new(),
+        "at the limit, a call never reached the implementation"
+    );
+    assert_eq!(
+        report.wrong_past,
+        Vec::<String>::new(),
+        "one past the limit, a call reached the implementation or answered otherwise"
+    );
+}
+
+/// What the limit drive's comparison found (`limit_report`): every list is empty when the glues hold every limit.
+#[derive(Debug, Default)]
+pub struct LimitReport {
+    /// How many lines the drive noted through both glues, then directly.
+    pub lengths: (usize, usize),
+    /// Each line through both glues that differs from the same line directly, by its place in the drive, with both.
+    pub differing: Vec<String>,
+    /// The label of each line in `differing` (`limit_label`), in the same order.
+    pub differing_labels: Vec<String>,
+    /// The label of each call the drive could not make, for want of an object.
+    pub not_made: Vec<String>,
+    /// The label of each call made at the limit that never reached the implementation through both glues.
+    pub unreached: Vec<String>,
+    /// Each call one past the limit that reached the implementation or answered otherwise than a glue's refusal.
+    pub wrong_past: Vec<String>,
+}
+
+/// Returns the label a line of the limit drive notes a call under.
+///
+/// It is the text before what the implementation received, or before the call's answer.
+fn limit_line_label(line: &str) -> &str {
+    let label = line
+        .split(": the implementation received ")
+        .next()
+        .unwrap_or(line);
+    label.split(" -> ").next().unwrap_or(label)
+}
+
+/// Returns the label of every call of the limit drive, in its order (`LIMITS`).
+fn limit_labels() -> Vec<String> {
+    LIMITS
+        .iter()
+        .map(|(place, what, _, _)| limit_label(place, what))
+        .collect()
+}
+
+/// Runs the limit drive on `reference` directly, then through both glues (`api`), and reports how the lines differ.
+///
+/// The drive through both glues runs at each limit and one past it; `every_limit_holds_through_both_glues` asserts that the
+/// report finds nothing.
+pub fn limit_report<A: direct3d_11::Direct3D11, R: direct3d_11::Direct3D11>(
+    api: impl Fn() -> A,
+    reference: R,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    lists: fn(Option<u32>),
+) -> LimitReport {
     let wanted = limits_received_of(reference, false, logged, since, lists);
     let got = limits_received_of(api(), false, logged, since, lists);
     let past = limits_received_of(api(), true, logged, since, lists);
-    let mut differing = Vec::new();
+    let mut report = LimitReport {
+        lengths: (got.len(), wanted.len()),
+        ..LimitReport::default()
+    };
     for (at, (got_line, wanted_line)) in got.iter().zip(&wanted).enumerate() {
         if got_line != wanted_line {
-            differing.push(format!(
+            report.differing.push(format!(
                 "{at}: through both glues {}, directly {}",
                 got_line.chars().take(300).collect::<String>(),
                 wanted_line.chars().take(300).collect::<String>()
             ));
+            report
+                .differing_labels
+                .push(limit_line_label(got_line).to_string());
         }
     }
-    // A call the suite cannot make for want of an object (as the drive skips it) is not driven; every other reaches the
-    // implementation at the limit.
-    let not_made: Vec<String> = LIMITS
-        .iter()
-        .map(|(place, what, _, _)| limit_label(place, what))
+    // Every call is made, at the limit and one past it (`every_limit_holds_through_both_glues` asserts that none is not).
+    report.not_made = limit_labels()
+        .into_iter()
         .filter(|label| wanted.contains(&format!("{label}: not called, or panicked")))
         .collect();
-    let unreached: Vec<String> = LIMITS
+    report.unreached = LIMITS
         .iter()
         .filter(|(place, what, _, _)| {
             let label = limit_label(place, what);
-            !not_made.contains(&label)
-                && !got.iter().any(|line| {
-                    line.starts_with(&format!("{label}: the implementation received [\"{place}("))
-                })
+            !got.iter().any(|line| {
+                line.starts_with(&format!("{label}: the implementation received [\"{place}("))
+            })
         })
         .map(|(place, what, _, _)| limit_label(place, what))
         .collect();
-    let mut wrong_past = Vec::new();
     // Each call's own lines: what the implementation received under its label, and its answer the line before it.
     for (place, what, answer, asked_first) in &LIMITS {
         let label = limit_label(place, what);
-        if not_made.contains(&label) {
-            continue;
-        }
         let Some(at) = past
             .iter()
             .position(|line| line.starts_with(&format!("{label}: the implementation received ")))
         else {
-            wrong_past.push(format!("{label}: not driven"));
+            report.wrong_past.push(format!("{label}: not driven"));
             continue;
         };
         if !asked_first && past[at] != format!("{label}: the implementation received []") {
-            wrong_past.push(format!("{label}: the implementation received something"));
+            report
+                .wrong_past
+                .push(format!("{label}: the implementation received something"));
         }
         // (The caller's bytes the call wrote are noted between its answer and what the implementation received.)
         let mut answered_at = at;
@@ -67556,7 +67950,7 @@ pub fn every_limit_holds_through_both_glues<
         if let Some(answer) = answer
             && (answered_at == 0 || past[answered_at - 1] != format!("{place} -> {answer}"))
         {
-            wrong_past.push(format!(
+            report.wrong_past.push(format!(
                 "{label}: answered {}, not {answer}",
                 past[answered_at.saturating_sub(1)]
                     .chars()
@@ -67565,47 +67959,250 @@ pub fn every_limit_holds_through_both_glues<
             ));
         }
     }
-    println!(
-        "LIMITS direct3d-11: {} counts a glue limits driven through both glues ({} lines), {} not driven, {} of objects the suite cannot make; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
-        LIMITS.len(),
-        got.len(),
-        LIMITS_NOT_DRIVEN.len(),
-        not_made.len(),
-        differing.len(),
-        unreached.len(),
-        wrong_past.len()
-    );
-    for line in differing.iter().chain(&wrong_past) {
-        println!("LIMIT DIFFERS {line}");
-    }
-    for label in &unreached {
-        println!("LIMIT UNREACHED {label}");
-    }
-    for label in &not_made {
-        println!("LIMIT NOT MADE {label}");
-    }
-    assert_eq!(
-        got.len(),
-        wanted.len(),
-        "through both glues, a different number of lines"
-    );
-    assert_eq!(
-        differing,
-        Vec::<String>::new(),
-        "at the limit, an answer or an argument differs through both glues"
-    );
-    assert_eq!(
-        unreached,
-        Vec::<String>::new(),
-        "at the limit, a call never reached the implementation"
-    );
-    assert_eq!(
-        wrong_past,
-        Vec::<String>::new(),
-        "one past the limit, a call reached the implementation or answered otherwise"
-    );
+    report
 }
 
+/// What `changed_since` does to each line the implementation received: nothing.
+const UNCHANGED: u8 = 0;
+
+/// What `changed_since` does to each line the implementation received: its last digit one up, nine to zero.
+///
+/// The line keeps its length, unless no argument of it holds a digit: then it gains `ADDED`.
+const DIGIT_CHANGED: u8 = 1;
+
+/// What `changed_since` does to each line the implementation received: `ADDED` at its end, so that the line is longer.
+const CHARACTER_ADDED: u8 = 2;
+
+/// What `changed_since` does to each line the implementation received: its place replaced by `NO_PLACE`.
+const PLACE_RENAMED: u8 = 3;
+
+/// What `changed_since` does to what the implementation received: a line of `NO_PLACE` added, even to none.
+const LINE_ADDED: u8 = 4;
+
+/// The character `CHARACTER_ADDED` adds.
+const ADDED: char = '!';
+
+/// The place `PLACE_RENAMED` and `LINE_ADDED` write: no method's.
+const NO_PLACE: &str = "NoInterface::NoMethod";
+
+/// The base of the digits `DIGIT_CHANGED` changes.
+const DECIMAL: u32 = 10;
+
+/// How `changed_since` changes the lines it reads now.
+static CHANGE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(UNCHANGED);
+
+/// The implementation's own log of arguments, which `changed_since` and `renamed_since` read.
+static UNCHANGED_SINCE: std::sync::Mutex<Option<fn(usize) -> Vec<String>>> =
+    std::sync::Mutex::new(None);
+
+/// Returns the last digit of `line`'s arguments that is no object's identity (`#Kind@identity`), with where it is.
+///
+/// The arguments follow the place's opening bracket. The drive numbers identities by the order it meets them, so a changed
+/// identity would read the same.
+fn last_value_digit(line: &str) -> Option<(usize, u32)> {
+    let mut found = None;
+    let mut in_identity = false;
+    let arguments = line.find('(')?;
+    for (at, character) in line.char_indices().skip_while(|(at, _)| *at <= arguments) {
+        match character.to_digit(DECIMAL) {
+            Some(digit) if !in_identity => found = Some((at, digit)),
+            Some(_) => {}
+            None => in_identity = character == '@',
+        }
+    }
+    found
+}
+
+/// Returns `line` with its place replaced by `NO_PLACE`.
+fn renamed(line: String) -> String {
+    match line.split_once('(') {
+        Some((_, arguments)) => format!("{NO_PLACE}({arguments}"),
+        None => line,
+    }
+}
+
+/// Returns the implementation's log of arguments after the first `from`, changed as `CHANGE` says.
+///
+/// It is what the implementation would have received from a glue that passed an argument otherwise.
+fn changed_since(from: usize) -> Vec<String> {
+    let since = *UNCHANGED_SINCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut lines = since.map(|since| since(from)).unwrap_or_default();
+    let change = CHANGE.load(std::sync::atomic::Ordering::SeqCst);
+    if change == LINE_ADDED {
+        lines.push(format!("{NO_PLACE}()"));
+    }
+    if change == PLACE_RENAMED {
+        lines = lines.into_iter().map(renamed).collect();
+    }
+    for line in &mut lines {
+        if change == DIGIT_CHANGED {
+            match last_value_digit(line) {
+                Some((at, digit)) => {
+                    if let Some(next) = char::from_digit((digit + 1) % DECIMAL, DECIMAL) {
+                        line.replace_range(at..at + next.len_utf8(), &next.to_string());
+                    }
+                }
+                // A line of no digit among its arguments is changed as it can be: longer.
+                None => line.push(ADDED),
+            }
+        } else if change == CHARACTER_ADDED {
+            line.push(ADDED);
+        }
+    }
+    lines
+}
+
+/// Checks that the limit comparison reports each change of what the implementation received through both glues.
+///
+/// At the limit, with every line changed (its last digit, then a character added, so that a comparison of lines of one
+/// length alone is seen too), every call differs and nothing else is reported; with every line under no method's place,
+/// every call also never reaches the implementation; one past the limit, with a line added, every call not asked how many
+/// first reached it.
+pub fn a_changed_argument_at_the_limit_is_reported<
+    A: direct3d_11::Direct3D11,
+    R: direct3d_11::Direct3D11,
+>(
+    api: impl Fn() -> A,
+    reference: impl Fn() -> R,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    lists: fn(Option<u32>),
+) {
+    *UNCHANGED_SINCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(since);
+    let every = limit_labels();
+    let unasked: Vec<String> = LIMITS
+        .iter()
+        .filter(|(_, _, _, asked_first)| !asked_first)
+        .map(|(place, what, _, _)| {
+            format!(
+                "{}: the implementation received something",
+                limit_label(place, what)
+            )
+        })
+        .collect();
+    let none = Vec::<String>::new();
+    // Each case: the change at the limit, the change one past it, and the labels differing, unreached and wrong past it.
+    let cases = [
+        (DIGIT_CHANGED, UNCHANGED, &every, &none, &none),
+        (CHARACTER_ADDED, UNCHANGED, &every, &none, &none),
+        (PLACE_RENAMED, UNCHANGED, &every, &every, &none),
+        (UNCHANGED, LINE_ADDED, &none, &none, &unasked),
+    ];
+    for (at_limit, one_past, differing, unreached, wrong_past) in cases {
+        CHANGE.store(UNCHANGED, std::sync::atomic::Ordering::SeqCst);
+        let runs = std::sync::atomic::AtomicUsize::new(0);
+        let report = limit_report(
+            || {
+                let change = if runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    at_limit
+                } else {
+                    one_past
+                };
+                CHANGE.store(change, std::sync::atomic::Ordering::SeqCst);
+                api()
+            },
+            reference(),
+            logged,
+            changed_since,
+            lists,
+        );
+        CHANGE.store(UNCHANGED, std::sync::atomic::Ordering::SeqCst);
+        println!(
+            "LIMIT CHANGE {at_limit} then {one_past}: {} calls, {} differing, {} unreached, {} wrong past the limit",
+            every.len(),
+            report.differing_labels.len(),
+            report.unreached.len(),
+            report.wrong_past.len()
+        );
+        assert!(!every.is_empty(), "the limit drive makes no call");
+        assert_eq!(
+            report.not_made, none,
+            "a call of the limit drive was not made"
+        );
+        assert_eq!(
+            &report.differing_labels, differing,
+            "changed {at_limit} at the limit, the calls reported differing"
+        );
+        assert_eq!(
+            &report.unreached, unreached,
+            "changed {at_limit} at the limit, the calls reported unreached"
+        );
+        assert_eq!(
+            &report.wrong_past, wrong_past,
+            "changed {one_past} past the limit, the calls reported wrong"
+        );
+    }
+    *UNCHANGED_SINCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// Returns the implementation's log of arguments after the first `from`, each line's place replaced by `NO_PLACE`.
+fn renamed_since(from: usize) -> Vec<String> {
+    let since = *UNCHANGED_SINCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    since
+        .map(|since| since(from))
+        .unwrap_or_default()
+        .into_iter()
+        .map(renamed)
+        .collect()
+}
+
+/// Returns one call of a place, whatever was called: a log of calls in which no call is ever new.
+fn the_same_calls(place: &str) -> Vec<String> {
+    vec![format!("{place}()")]
+}
+
+/// Checks that the drive reports misplaced every call the implementation logs as another method's.
+///
+/// With every line of the log of arguments under no method's place, and then with no call ever new in the log of calls,
+/// every call the check holds is reported, and the check holds at least one.
+pub fn a_misplaced_call_is_reported<R: direct3d_11::Direct3D11>(
+    reference: impl Fn() -> R,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    calls: fn(&str) -> Vec<String>,
+) {
+    *UNCHANGED_SINCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(since);
+    let renamed_log: Received = (logged, renamed_since, Some(calls));
+    let uncalled: Received = (logged, since, Some(the_same_calls));
+    for (what, received) in [
+        ("arguments logged as another's", renamed_log),
+        ("no new call logged", uncalled),
+    ] {
+        let (_, misplaced, held) = drive_received(reference(), received);
+        let reported: Vec<String> = misplaced
+            .iter()
+            .map(|line| {
+                line.split(MISPLACED_SEPARATOR)
+                    .next()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+            .collect();
+        println!(
+            "MISPLACED CHECK, {what}: {} calls held, {} reported",
+            held.len(),
+            reported.len()
+        );
+        assert!(!held.is_empty(), "the check held no call");
+        assert_eq!(
+            reported, held,
+            "with {what}, the calls reported misplaced are not every call held"
+        );
+    }
+    *UNCHANGED_SINCE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
 /// The number of counts a glue limits, of methods the suite calls, that its limit drive drives.
 pub const LIMITS_DRIVEN: usize = 142;
 
@@ -67704,11 +68301,24 @@ pub fn answers_received_of<A: direct3d_11::Direct3D11>(
     logged: fn() -> usize,
     since: fn(usize) -> Vec<String>,
 ) -> Vec<String> {
+    drive_received(api, (logged, since, None)).0
+}
+
+/// Returns the drive's lines made with `received`, every call logged as another method's, and every call held.
+///
+/// The lines are what each compared call answered and what the implementation received; a call is held and found
+/// misplaced as `Answers::misplaced_since` says.
+fn drive_received<A: direct3d_11::Direct3D11>(
+    api: A,
+    received: Received,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut o = Objects::new(api);
     make_all(&mut o);
-    let answers = Answers::with_received((logged, since));
+    let answers = Answers::with_received(received);
     drive(&o, &answers);
-    answers.lines()
+    let misplaced = answers.misplaced();
+    let held = answers.held();
+    (answers.lines(), misplaced, held)
 }
 
 /// As `every_answer_equals_the_reference`, and every argument the implementation received through both glues equals
@@ -67716,7 +68326,9 @@ pub fn answers_received_of<A: direct3d_11::Direct3D11>(
 /// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite
 /// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs
 /// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and
-/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.
+/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison. Made
+/// directly, every call the implementation logged arguments for is logged under its own method, in both of its logs
+/// (`calls`: its log of calls of a place).
 pub fn every_answer_and_argument_equals_the_reference<
     A: direct3d_11::Direct3D11,
     R: direct3d_11::Direct3D11,
@@ -67725,10 +68337,11 @@ pub fn every_answer_and_argument_equals_the_reference<
     reference: R,
     logged: fn() -> usize,
     since: fn(usize) -> Vec<String>,
+    calls: fn(&str) -> Vec<String>,
     refused: &[&str],
     extra: &[(&str, &str)],
 ) {
-    let wanted = answers_received_of(reference, logged, since);
+    let (wanted, misplaced, _) = drive_received(reference, (logged, since, Some(calls)));
     let got = answers_received_of(api, logged, since);
     let mut differing = Vec::new();
     let mut accepted = Vec::new();
@@ -67790,6 +68403,9 @@ pub fn every_answer_and_argument_equals_the_reference<
     for line in &differing {
         println!("DIFFERS {line}");
     }
+    for line in &misplaced {
+        println!("MISPLACED {line}");
+    }
     assert_eq!(
         differing,
         Vec::<String>::new(),
@@ -67799,6 +68415,11 @@ pub fn every_answer_and_argument_equals_the_reference<
         got.len(),
         wanted.len(),
         "through both glues, a different number of answers"
+    );
+    assert_eq!(
+        misplaced,
+        Vec::<String>::new(),
+        "directly, a call was logged under another method than its own"
     );
 }
 
@@ -67820,17 +68441,25 @@ macro_rules! tests {
             $crate::every_answer_equals_the_reference($value, $reference);
         }
     };
-    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr, $lists:expr) => {
+    ($value:expr, $reference:expr, $logged:expr, $since:expr, $calls:expr, $refused:expr, $extra:expr, $lists:expr) => {
         // One test, so that no other drive adds to the implementation's log of arguments while it is read.
         #[test]
         fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {
             $crate::every_method_answers($value);
             $crate::every_answer_and_argument_equals_the_reference(
-                $value, $reference, $logged, $since, $refused, $extra,
+                $value, $reference, $logged, $since, $calls, $refused, $extra,
             );
+            $crate::a_misplaced_call_is_reported(|| $reference, $logged, $since, $calls);
             $crate::every_limit_holds_through_both_glues(
                 || $value,
                 $reference,
+                $logged,
+                $since,
+                $lists,
+            );
+            $crate::a_changed_argument_at_the_limit_is_reported(
+                || $value,
+                || $reference,
                 $logged,
                 $since,
                 $lists,

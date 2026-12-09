@@ -659,9 +659,11 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
     fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
 }
 
-/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
-/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
-/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+/// A source of the known values of this file's calls, drawn one after another from one seed.
+///
+/// Each value is the one after the last, from 1 to `i8::MAX` and then from 1 again, so never zero and within every
+/// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
+/// through both glues, and the values of one call differ.
 #[allow(dead_code, reason = "a file of no known value draws none")]
 struct KnownValues(u8);
 
@@ -18080,7 +18082,7 @@ pub fn drive_where(
         });
     }
     // CreateDXGIFactory
-    if wanted(CREATE_DXGI_FACTORY) {
+    if wanted(directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY) {
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let _ =
@@ -18097,7 +18099,7 @@ pub fn drive_where(
         });
     }
     // CreateDXGIFactory1
-    if wanted(CREATE_DXGI_FACTORY1) {
+    if wanted(directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
@@ -18105,7 +18107,7 @@ pub fn drive_where(
         });
     }
     // CreateDXGIFactory2
-    if wanted(CREATE_DXGI_FACTORY2) {
+    if wanted(directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
@@ -18113,21 +18115,21 @@ pub fn drive_where(
         });
     }
     // DXGIDeclareAdapterRemovalSupport
-    if wanted(DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT) {
+    if wanted(directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT) {
         driven.attempt(|| {
         let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_declare_adapter_removal_support(&o.api);
         true
         });
     }
     // DXGIDisableVBlankVirtualization
-    if wanted(DXGI_DISABLE_V_BLANK_VIRTUALIZATION) {
+    if wanted(directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION) {
         driven.attempt(|| {
         let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_disable_v_blank_virtualization(&o.api);
         true
         });
     }
     // DXGIGetDebugInterface1
-    if wanted(DXGI_GET_DEBUG_INTERFACE1) {
+    if wanted(directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let _ = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::dxgi_get_debug_interface1(&o.api, drawn.draw::<u32>(), &component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
@@ -18137,111 +18139,99 @@ pub fn drive_where(
     driven
 }
 
-/// The interface (or export) `CreateDXGIFactory`, by its name in the header.
-const CREATE_DXGI_FACTORY: &str = "CreateDXGIFactory";
-/// The interface (or export) `CreateDXGIFactory1`, by its name in the header.
-const CREATE_DXGI_FACTORY1: &str = "CreateDXGIFactory1";
-/// The interface (or export) `CreateDXGIFactory2`, by its name in the header.
-const CREATE_DXGI_FACTORY2: &str = "CreateDXGIFactory2";
-/// The interface (or export) `DXGIDeclareAdapterRemovalSupport`, by its name in the header.
-const DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT: &str = "DXGIDeclareAdapterRemovalSupport";
-/// The interface (or export) `DXGIDisableVBlankVirtualization`, by its name in the header.
-const DXGI_DISABLE_V_BLANK_VIRTUALIZATION: &str = "DXGIDisableVBlankVirtualization";
-/// The interface (or export) `DXGIGetDebugInterface1`, by its name in the header.
-const DXGI_GET_DEBUG_INTERFACE1: &str = "DXGIGetDebugInterface1";
-/// The interface (or export) `IDXGIAdapter`, by its name in the header.
+/// The interface `IDXGIAdapter`, by its name in the header.
 const IDXGI_ADAPTER: &str = "IDXGIAdapter";
-/// The interface (or export) `IDXGIAdapter1`, by its name in the header.
+/// The interface `IDXGIAdapter1`, by its name in the header.
 const IDXGI_ADAPTER1: &str = "IDXGIAdapter1";
-/// The interface (or export) `IDXGIAdapter2`, by its name in the header.
+/// The interface `IDXGIAdapter2`, by its name in the header.
 const IDXGI_ADAPTER2: &str = "IDXGIAdapter2";
-/// The interface (or export) `IDXGIAdapter3`, by its name in the header.
+/// The interface `IDXGIAdapter3`, by its name in the header.
 const IDXGI_ADAPTER3: &str = "IDXGIAdapter3";
-/// The interface (or export) `IDXGIAdapter4`, by its name in the header.
+/// The interface `IDXGIAdapter4`, by its name in the header.
 const IDXGI_ADAPTER4: &str = "IDXGIAdapter4";
-/// The interface (or export) `IDXGIDebug`, by its name in the header.
+/// The interface `IDXGIDebug`, by its name in the header.
 const IDXGI_DEBUG: &str = "IDXGIDebug";
-/// The interface (or export) `IDXGIDebug1`, by its name in the header.
+/// The interface `IDXGIDebug1`, by its name in the header.
 const IDXGI_DEBUG1: &str = "IDXGIDebug1";
-/// The interface (or export) `IDXGIDecodeSwapChain`, by its name in the header.
+/// The interface `IDXGIDecodeSwapChain`, by its name in the header.
 const IDXGI_DECODE_SWAP_CHAIN: &str = "IDXGIDecodeSwapChain";
-/// The interface (or export) `IDXGIDevice`, by its name in the header.
+/// The interface `IDXGIDevice`, by its name in the header.
 const IDXGI_DEVICE: &str = "IDXGIDevice";
-/// The interface (or export) `IDXGIDevice1`, by its name in the header.
+/// The interface `IDXGIDevice1`, by its name in the header.
 const IDXGI_DEVICE1: &str = "IDXGIDevice1";
-/// The interface (or export) `IDXGIDevice2`, by its name in the header.
+/// The interface `IDXGIDevice2`, by its name in the header.
 const IDXGI_DEVICE2: &str = "IDXGIDevice2";
-/// The interface (or export) `IDXGIDevice3`, by its name in the header.
+/// The interface `IDXGIDevice3`, by its name in the header.
 const IDXGI_DEVICE3: &str = "IDXGIDevice3";
-/// The interface (or export) `IDXGIDevice4`, by its name in the header.
+/// The interface `IDXGIDevice4`, by its name in the header.
 const IDXGI_DEVICE4: &str = "IDXGIDevice4";
-/// The interface (or export) `IDXGIDeviceSubObject`, by its name in the header.
+/// The interface `IDXGIDeviceSubObject`, by its name in the header.
 const IDXGI_DEVICE_SUB_OBJECT: &str = "IDXGIDeviceSubObject";
-/// The interface (or export) `IDXGIDisplayControl`, by its name in the header.
+/// The interface `IDXGIDisplayControl`, by its name in the header.
 const IDXGI_DISPLAY_CONTROL: &str = "IDXGIDisplayControl";
-/// The interface (or export) `IDXGIFactory`, by its name in the header.
+/// The interface `IDXGIFactory`, by its name in the header.
 const IDXGI_FACTORY: &str = "IDXGIFactory";
-/// The interface (or export) `IDXGIFactory1`, by its name in the header.
+/// The interface `IDXGIFactory1`, by its name in the header.
 const IDXGI_FACTORY1: &str = "IDXGIFactory1";
-/// The interface (or export) `IDXGIFactory2`, by its name in the header.
+/// The interface `IDXGIFactory2`, by its name in the header.
 const IDXGI_FACTORY2: &str = "IDXGIFactory2";
-/// The interface (or export) `IDXGIFactory3`, by its name in the header.
+/// The interface `IDXGIFactory3`, by its name in the header.
 const IDXGI_FACTORY3: &str = "IDXGIFactory3";
-/// The interface (or export) `IDXGIFactory4`, by its name in the header.
+/// The interface `IDXGIFactory4`, by its name in the header.
 const IDXGI_FACTORY4: &str = "IDXGIFactory4";
-/// The interface (or export) `IDXGIFactory5`, by its name in the header.
+/// The interface `IDXGIFactory5`, by its name in the header.
 const IDXGI_FACTORY5: &str = "IDXGIFactory5";
-/// The interface (or export) `IDXGIFactory6`, by its name in the header.
+/// The interface `IDXGIFactory6`, by its name in the header.
 const IDXGI_FACTORY6: &str = "IDXGIFactory6";
-/// The interface (or export) `IDXGIFactory7`, by its name in the header.
+/// The interface `IDXGIFactory7`, by its name in the header.
 const IDXGI_FACTORY7: &str = "IDXGIFactory7";
-/// The interface (or export) `IDXGIFactoryMedia`, by its name in the header.
+/// The interface `IDXGIFactoryMedia`, by its name in the header.
 const IDXGI_FACTORY_MEDIA: &str = "IDXGIFactoryMedia";
-/// The interface (or export) `IDXGIInfoQueue`, by its name in the header.
+/// The interface `IDXGIInfoQueue`, by its name in the header.
 const IDXGI_INFO_QUEUE: &str = "IDXGIInfoQueue";
-/// The interface (or export) `IDXGIKeyedMutex`, by its name in the header.
+/// The interface `IDXGIKeyedMutex`, by its name in the header.
 const IDXGI_KEYED_MUTEX: &str = "IDXGIKeyedMutex";
-/// The interface (or export) `IDXGIObject`, by its name in the header.
+/// The interface `IDXGIObject`, by its name in the header.
 const IDXGI_OBJECT: &str = "IDXGIObject";
-/// The interface (or export) `IDXGIOutput`, by its name in the header.
+/// The interface `IDXGIOutput`, by its name in the header.
 const IDXGI_OUTPUT: &str = "IDXGIOutput";
-/// The interface (or export) `IDXGIOutput1`, by its name in the header.
+/// The interface `IDXGIOutput1`, by its name in the header.
 const IDXGI_OUTPUT1: &str = "IDXGIOutput1";
-/// The interface (or export) `IDXGIOutput2`, by its name in the header.
+/// The interface `IDXGIOutput2`, by its name in the header.
 const IDXGI_OUTPUT2: &str = "IDXGIOutput2";
-/// The interface (or export) `IDXGIOutput3`, by its name in the header.
+/// The interface `IDXGIOutput3`, by its name in the header.
 const IDXGI_OUTPUT3: &str = "IDXGIOutput3";
-/// The interface (or export) `IDXGIOutput4`, by its name in the header.
+/// The interface `IDXGIOutput4`, by its name in the header.
 const IDXGI_OUTPUT4: &str = "IDXGIOutput4";
-/// The interface (or export) `IDXGIOutput5`, by its name in the header.
+/// The interface `IDXGIOutput5`, by its name in the header.
 const IDXGI_OUTPUT5: &str = "IDXGIOutput5";
-/// The interface (or export) `IDXGIOutput6`, by its name in the header.
+/// The interface `IDXGIOutput6`, by its name in the header.
 const IDXGI_OUTPUT6: &str = "IDXGIOutput6";
-/// The interface (or export) `IDXGIOutputDuplication`, by its name in the header.
+/// The interface `IDXGIOutputDuplication`, by its name in the header.
 const IDXGI_OUTPUT_DUPLICATION: &str = "IDXGIOutputDuplication";
-/// The interface (or export) `IDXGIResource`, by its name in the header.
+/// The interface `IDXGIResource`, by its name in the header.
 const IDXGI_RESOURCE: &str = "IDXGIResource";
-/// The interface (or export) `IDXGIResource1`, by its name in the header.
+/// The interface `IDXGIResource1`, by its name in the header.
 const IDXGI_RESOURCE1: &str = "IDXGIResource1";
-/// The interface (or export) `IDXGISurface`, by its name in the header.
+/// The interface `IDXGISurface`, by its name in the header.
 const IDXGI_SURFACE: &str = "IDXGISurface";
-/// The interface (or export) `IDXGISurface1`, by its name in the header.
+/// The interface `IDXGISurface1`, by its name in the header.
 const IDXGI_SURFACE1: &str = "IDXGISurface1";
-/// The interface (or export) `IDXGISurface2`, by its name in the header.
+/// The interface `IDXGISurface2`, by its name in the header.
 const IDXGI_SURFACE2: &str = "IDXGISurface2";
-/// The interface (or export) `IDXGISwapChain`, by its name in the header.
+/// The interface `IDXGISwapChain`, by its name in the header.
 const IDXGI_SWAP_CHAIN: &str = "IDXGISwapChain";
-/// The interface (or export) `IDXGISwapChain1`, by its name in the header.
+/// The interface `IDXGISwapChain1`, by its name in the header.
 const IDXGI_SWAP_CHAIN1: &str = "IDXGISwapChain1";
-/// The interface (or export) `IDXGISwapChain2`, by its name in the header.
+/// The interface `IDXGISwapChain2`, by its name in the header.
 const IDXGI_SWAP_CHAIN2: &str = "IDXGISwapChain2";
-/// The interface (or export) `IDXGISwapChain3`, by its name in the header.
+/// The interface `IDXGISwapChain3`, by its name in the header.
 const IDXGI_SWAP_CHAIN3: &str = "IDXGISwapChain3";
-/// The interface (or export) `IDXGISwapChain4`, by its name in the header.
+/// The interface `IDXGISwapChain4`, by its name in the header.
 const IDXGI_SWAP_CHAIN4: &str = "IDXGISwapChain4";
-/// The interface (or export) `IDXGISwapChainMedia`, by its name in the header.
+/// The interface `IDXGISwapChainMedia`, by its name in the header.
 const IDXGI_SWAP_CHAIN_MEDIA: &str = "IDXGISwapChainMedia";
-/// The interface (or export) `IDXGraphicsAnalysis`, by its name in the header.
+/// The interface `IDXGraphicsAnalysis`, by its name in the header.
 const IDX_GRAPHICS_ANALYSIS: &str = "IDXGraphicsAnalysis";
 /// Each effects judgment of the APIs in reach (src/api.rs `effects`): the interfaces (or exports) judged together, and
 /// the judgment.

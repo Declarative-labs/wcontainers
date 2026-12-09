@@ -271,9 +271,11 @@ impl Drop for Live {
     }
 }
 
-/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
-/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
-/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+/// A source of the known values of this file's calls, drawn one after another from one seed.
+///
+/// Each value is the one after the last, from 1 to `i8::MAX` and then from 1 again, so never zero and within every
+/// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
+/// through both glues, and the values of one call differ.
 #[allow(dead_code, reason = "a file of no known value draws none")]
 struct KnownValues(u8);
 

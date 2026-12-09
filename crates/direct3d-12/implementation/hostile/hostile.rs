@@ -663,9 +663,11 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
     fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
 }
 
-/// The known values of this file's calls, drawn one after another from one seed: each the one after the last, from 1 to
-/// `i8::MAX` and then from 1 again, so never zero and within every integer type. Each call draws from a source of its
-/// own, so that the same call draws the same values, directly and through both glues, and the values of one call differ.
+/// A source of the known values of this file's calls, drawn one after another from one seed.
+///
+/// Each value is the one after the last, from 1 to `i8::MAX` and then from 1 again, so never zero and within every
+/// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
+/// through both glues, and the values of one call differ.
 #[allow(dead_code, reason = "a file of no known value draws none")]
 struct KnownValues(u8);
 
@@ -9322,7 +9324,7 @@ pub fn drive_where(
         });
     }
     // D3D12CreateDevice
-    if wanted(D_3D12_CREATE_DEVICE) {
+    if wanted(direct3d_12::names::D3D12_CREATE_DEVICE) {
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let v1 = if let Some(x) = o.k51.as_ref() {
@@ -9365,25 +9367,23 @@ pub fn drive_where(
     driven
 }
 
-/// The interface (or export) `D3D12CreateDevice`, by its name in the header.
-const D_3D12_CREATE_DEVICE: &str = "D3D12CreateDevice";
-/// The interface (or export) `ID3D12CommandAllocator`, by its name in the header.
+/// The interface `ID3D12CommandAllocator`, by its name in the header.
 const ID_3D12_COMMAND_ALLOCATOR: &str = "ID3D12CommandAllocator";
-/// The interface (or export) `ID3D12CommandQueue`, by its name in the header.
+/// The interface `ID3D12CommandQueue`, by its name in the header.
 const ID_3D12_COMMAND_QUEUE: &str = "ID3D12CommandQueue";
-/// The interface (or export) `ID3D12DescriptorHeap`, by its name in the header.
+/// The interface `ID3D12DescriptorHeap`, by its name in the header.
 const ID_3D12_DESCRIPTOR_HEAP: &str = "ID3D12DescriptorHeap";
-/// The interface (or export) `ID3D12Device`, by its name in the header.
+/// The interface `ID3D12Device`, by its name in the header.
 const ID_3D12_DEVICE: &str = "ID3D12Device";
-/// The interface (or export) `ID3D12Fence`, by its name in the header.
+/// The interface `ID3D12Fence`, by its name in the header.
 const ID_3D12_FENCE: &str = "ID3D12Fence";
-/// The interface (or export) `ID3D12GraphicsCommandList`, by its name in the header.
+/// The interface `ID3D12GraphicsCommandList`, by its name in the header.
 const ID_3D12_GRAPHICS_COMMAND_LIST: &str = "ID3D12GraphicsCommandList";
-/// The interface (or export) `ID3D12Resource`, by its name in the header.
+/// The interface `ID3D12Resource`, by its name in the header.
 const ID_3D12_RESOURCE: &str = "ID3D12Resource";
-/// The interface (or export) `ID3DBlob`, by its name in the header.
+/// The interface `ID3DBlob`, by its name in the header.
 const ID_3D_BLOB: &str = "ID3DBlob";
-/// The interface (or export) `ID3DDestructionNotifier`, by its name in the header.
+/// The interface `ID3DDestructionNotifier`, by its name in the header.
 const ID_3D_DESTRUCTION_NOTIFIER: &str = "ID3DDestructionNotifier";
 /// Each effects judgment of the APIs in reach (src/api.rs `effects`): the interfaces (or exports) judged together, and
 /// the judgment.

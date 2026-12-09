@@ -1822,8 +1822,9 @@ impl Generator<'_> {
         listed
     }
 
-    /// The texts of API `api`'s methods (`Interface::Method`), exports and object kinds (`alias::Kind`), each by its
-    /// constant (src/names.rs `text_name`, `kind_name`), in the order of their constants.
+    /// Returns the texts of API `api`'s methods, exports and object kinds, each by its constant's name.
+    ///
+    /// A method's is `Interface::Method`, a kind's `alias::Kind` (src/names.rs `text_name`, `kind_name`).
     fn names(&self, api: usize) -> BTreeMap<String, (String, &'static str)> {
         let mut texts: Vec<(String, &'static str)> = Vec::new();
         for (interface_key, _) in self.interface_api.iter().filter(|(_, a)| **a == api) {
@@ -1845,17 +1846,23 @@ impl Generator<'_> {
         named
     }
 
-    /// The `names` module of API `api`: one constant per text of `names`; an error where two texts would share a
-    /// constant.
+    /// Returns the `names` module of API `api`, one constant per text of `names`.
+    ///
+    /// Two texts that would share a constant are an error.
     fn names_text(&self, api: usize) -> Result<String, String> {
         let named = self.names(api);
         let mut seen: HashMap<&str, &str> = HashMap::new();
-        let mut text = String::new();
-        for (name, (value, what)) in &named {
+        // One comment for the module: a comment on each constant would outgrow the file's comment budget. An API of no
+        // text has no module.
+        if named.is_empty() {
+            return Ok(String::new());
+        }
+        let mut text = "// Each text by which every log, answer and label of the set names a method (`Interface::Method`), an export or an\n// object kind (`alias::Kind`).\n\n".to_string();
+        for (name, (value, _)) in &named {
             if let Some(other) = seen.insert(value.as_str(), name.as_str()) {
                 return Err(format!("{}: the text {value} has two constants, {other} and {name}", self.apis[api].folder));
             }
-            let _ = writeln!(text, "/// The {what} `{value}` by its name, as every log and answer of the set writes it.\npub const {name}: &str = \"{value}\";\n");
+            let _ = writeln!(text, "pub const {name}: &str = \"{value}\";");
         }
         let expected: usize = self.interface_api.iter().filter(|(_, a)| **a == api).map(|(k, _)| self.all_methods.get(k).unwrap_or(&self.read.interfaces[k].methods).len()).sum::<usize>()
             + self.exports(api).len()
@@ -1866,8 +1873,9 @@ impl Generator<'_> {
         Ok(text)
     }
 
-    /// The path, from a file of the set, of the constant holding `text`: a method's (`Interface::Method`), an export's or
-    /// a kind's (`alias::Kind`) of any API of the set (`names`); none for any other text.
+    /// Returns the path, from a file of the set, of the constant holding `text`, if any API of the set has one.
+    ///
+    /// A text is a method's (`Interface::Method`), an export's or a kind's (`alias::Kind`); `names` holds them.
     pub(crate) fn text_path(&self, text: &str) -> Option<String> {
         self.text_paths
             .get_or_init(|| {

@@ -5,3 +5,39 @@
 wcontainers_directx_graphics_infrastructure_conformance::tests!(
     wcontainers_directx_graphics_infrastructure_recorder::Recorder
 );
+
+/// Returns whether the answer of a line `answers_of` notes holds a number that is zero.
+///
+/// The answer is the text after ` -> `; a number is a word of digits, a sign and a point alone.
+fn holds_a_zero(line: &str) -> bool {
+    let answer = line.split_once(" -> ").map_or("", |(_, answer)| answer);
+    answer
+        .split(|character: char| {
+            !(character.is_ascii_alphanumeric() || character == '.' || character == '-')
+        })
+        .any(|word| {
+            word.contains('0')
+                && word
+                    .chars()
+                    .all(|character| matches!(character, '0' | '.' | '-'))
+        })
+}
+
+/// Checks that no number in any answer of the recorder's that both glues carry is zero.
+///
+/// Every such answer holds known values, never a type's default (recorder.rs `KnownValues`), so that a glue zeroing one
+/// is seen; a method no glue carries answers a made value, never compared.
+#[test]
+fn no_answer_holds_a_zero() {
+    let zeros: Vec<String> = wcontainers_directx_graphics_infrastructure_conformance::answers_of(
+        wcontainers_directx_graphics_infrastructure_recorder::Recorder,
+    )
+    .into_iter()
+    .filter(|line| holds_a_zero(line))
+    .collect();
+    assert_eq!(
+        zeros,
+        Vec::<String>::new(),
+        "an answer of the recorder's holds a zero"
+    );
+}

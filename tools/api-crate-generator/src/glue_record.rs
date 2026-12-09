@@ -484,9 +484,10 @@ impl Writer<'_, '_> {
         Some("Default::default()".to_string())
     }
 
-    /// The recorder's known answer of type `ty`: never the type's default where the type has another value, so that a
-    /// glue dropping, zeroing or mixing up what the implementation gave is seen (the conformance suite compares every
-    /// answer through both glues with the recorder's own). Made of the recorder file's own source of known values and the
+    /// Returns the recorder's known answer of type `ty`, never the type's default where the type has another value.
+    ///
+    /// A glue dropping, zeroing or mixing up what the implementation gave is seen: the conformance suite compares every
+    /// answer through both glues with the recorder's own. Made of the recorder file's own source of known values and the
     /// interface crates' constants (src/glue_hostile.rs `Shapes`, `KNOWN_VALUES`), never of the glue's own decoders, so
     /// that the answer the glues are compared with shares no code with them.
     pub(super) fn known_value(&self, ty: &str, salt: usize) -> Option<String> {
@@ -696,8 +697,9 @@ impl Writer<'_, '_> {
         if k.api == from { format!("Recorded{}", k.name) } else { format!("{}::Recorded{}", recorder_alias(self.g.apis[k.api].folder), k.name) }
     }
 
-    /// One recorded method: logs the call, then answers; its body binds a fresh source of known values first where it
-    /// draws any (src/glue_hostile.rs `with_known`).
+    /// Returns one recorded method, which logs the call, then answers.
+    ///
+    /// Its body binds a fresh source of known values first where it draws any (src/glue_hostile.rs `with_known`).
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
     fn recorded_method(&self, method: &Method, glued: Option<&Glued>, rust_name: &str, inputs: &[(String, String)], result: &str, place: &str, from: usize) -> String {
         let text = self.recorded_method_text(method, glued, rust_name, inputs, result, place, from);
