@@ -32,9 +32,9 @@ const SHARD_START: u64 = u8::MAX as u64;
 /// How long the shard in each address space is: no multiple of a word, so a lend rounded to a word is seen.
 const SHARD_LENGTH: u64 = u8::MAX as u64;
 
-/// Where the shard of the second address space of a batch starts: past the ranges invalidated for the first, so each is
-/// invalidated by its own ranges alone.
-const LATER_SHARD_START: u64 = SHARD_START + SHARD_LENGTH;
+/// Where the shard of the second address space of a batch starts: at the end of its address space, far past the ranges
+/// invalidated for the first, so each is invalidated by its own ranges alone.
+const LATER_SHARD_START: u64 = SPACE_LENGTH - SHARD_LENGTH;
 
 /// Slots of the task's table far from the first slot and from each other, so that no two address spaces there meet.
 const FAR_SLOTS: [u64; 2] = [u8::BITS as u64, u16::BITS as u64];
@@ -112,7 +112,7 @@ fn byte_for(address: u64, round: u8) -> u8 {
 const ROUNDS: [u8; 2] = [u8::MAX, u8::MIN];
 
 /// The round whose bytes a shard holds when it is placed, unlike either round of writes.
-const PLACED_ROUND: u8 = u8::MAX / 2;
+const PLACED_ROUND: u8 = u8::MAX - 1;
 
 /// One address space with one shard in it, placed in a task's table.
 struct PlacedSpace<Space> {
@@ -431,7 +431,7 @@ pub fn refuses_what_no_shard_allows<
     core.set_memory_capabilities(&table, &mut [&mut placed.space]);
     for length in [size_of::<u8>() as u64, WORD, SHARD_LENGTH + 1] {
         let past = SHARD_LENGTH - length + 1;
-        if past < SHARD_LENGTH {
+        if past != SHARD_LENGTH {
             assert!(
                 core.borrow_for_read(placed.address(past), length, Access::Read)
                     .is_err(),
