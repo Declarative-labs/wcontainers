@@ -110,7 +110,12 @@ pub fn serves_stage_registers(limits: &wcontainers_gpu::caps::Limits) -> bool {
 
 /// `D3D12_FORMAT_SUPPORT1_BUFFER` and `D3D12_FORMAT_SUPPORT1_SHADER_LOAD`, which typed buffer
 /// views give: they are loaded.
-pub(crate) const SUPPORT1_TYPED_BUFFER: u32 = support1::BUFFER | support1::SHADER_LOAD;
+pub(crate) const SUPPORT1_TYPED_BUFFER: u32 = either(support1::BUFFER, support1::SHADER_LOAD);
+
+/// Returns the format support flags either of `first` and `second` holds.
+const fn either(first: u32, second: u32) -> u32 {
+    first | second
+}
 
 /// `D3D12_FEATURE_FORMAT_SUPPORT` for DXGI format `value`: the shared answers, with typed buffer
 /// views, stream output and atomics on typed storage views, which this front serves through the
@@ -414,5 +419,26 @@ pub fn quality_levels(caps: &Caps, format: u32, samples: u32) -> Option<u32> {
         0 => None,
         1 => Some(1),
         _ => Some(u32::from(takes_samples(caps, format, samples))),
+    }
+}
+
+#[cfg(test)]
+mod support_tests {
+    use super::{SUPPORT1_TYPED_BUFFER, either};
+
+    /// Checks the support typed buffer views give against Microsoft's values of its two flags.
+    ///
+    /// [`D3D12_FORMAT_SUPPORT1`](https://learn.microsoft.com/windows/win32/api/d3d12/ne-d3d12-d3d12_format_support1) gives
+    /// `D3D12_FORMAT_SUPPORT1_BUFFER` as 0x1 and `D3D12_FORMAT_SUPPORT1_SHADER_LOAD` as 0x100.
+    #[test]
+    fn typed_buffer_views_are_buffers_shaders_load() {
+        assert_eq!(SUPPORT1_TYPED_BUFFER, 0x101);
+    }
+
+    /// Checks that a flag both sets hold is held once: either set's flags, not those of one alone.
+    #[test]
+    fn a_flag_both_hold_is_held() {
+        assert_eq!(either(0x101, 0x1), 0x101);
+        assert_eq!(either(0x1, 0x100), 0x101);
     }
 }

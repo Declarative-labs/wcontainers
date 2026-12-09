@@ -67,18 +67,33 @@ pub mod statistic {
 
     /// The bytes of one member: every member is a u64 count.
     const STATISTIC_BYTES: usize = size_of::<u64>();
-    pub(crate) const IA_VERTICES: usize = offset_of!(PipelineStatistics, ia_vertices) / STATISTIC_BYTES;
-    pub(crate) const IA_PRIMITIVES: usize =
-        offset_of!(PipelineStatistics, ia_primitives) / STATISTIC_BYTES;
-    pub(crate) const VS_INVOCATIONS: usize =
-        offset_of!(PipelineStatistics, vs_invocations) / STATISTIC_BYTES;
-    pub(crate) const C_INVOCATIONS: usize =
-        offset_of!(PipelineStatistics, c_invocations) / STATISTIC_BYTES;
-    pub(crate) const C_PRIMITIVES: usize = offset_of!(PipelineStatistics, c_primitives) / STATISTIC_BYTES;
-    pub(crate) const PS_INVOCATIONS: usize =
-        offset_of!(PipelineStatistics, ps_invocations) / STATISTIC_BYTES;
-    pub(crate) const CS_INVOCATIONS: usize =
-        offset_of!(PipelineStatistics, cs_invocations) / STATISTIC_BYTES;
+
+    /// Returns the word of the member at byte `offset`.
+    const fn word_at(offset: usize) -> usize {
+        offset / STATISTIC_BYTES
+    }
+
+    pub(crate) const IA_VERTICES: usize = word_at(offset_of!(PipelineStatistics, ia_vertices));
+    pub(crate) const IA_PRIMITIVES: usize = word_at(offset_of!(PipelineStatistics, ia_primitives));
+    pub(crate) const VS_INVOCATIONS: usize = word_at(offset_of!(PipelineStatistics, vs_invocations));
+    pub(crate) const C_INVOCATIONS: usize = word_at(offset_of!(PipelineStatistics, c_invocations));
+    pub(crate) const C_PRIMITIVES: usize = word_at(offset_of!(PipelineStatistics, c_primitives));
+    pub(crate) const PS_INVOCATIONS: usize = word_at(offset_of!(PipelineStatistics, ps_invocations));
+    pub(crate) const CS_INVOCATIONS: usize = word_at(offset_of!(PipelineStatistics, cs_invocations));
+
+    #[cfg(test)]
+    mod tests {
+        /// Checks each member's word against the order Microsoft documents the members in.
+        ///
+        /// [`D3D11_QUERY_DATA_PIPELINE_STATISTICS`](https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_query_data_pipeline_statistics)
+        /// lists IAVertices, IAPrimitives, VSInvocations, GSInvocations, GSPrimitives, CInvocations, CPrimitives,
+        /// PSInvocations, HSInvocations, DSInvocations and CSInvocations, each a UINT64.
+        #[test]
+        fn each_statistic_is_at_its_documented_word() {
+            let words = [super::IA_VERTICES, super::IA_PRIMITIVES, super::VS_INVOCATIONS, super::C_INVOCATIONS, super::C_PRIMITIVES, super::PS_INVOCATIONS, super::CS_INVOCATIONS];
+            assert_eq!(words, [0, 1, 2, 5, 6, 7, 10]);
+        }
+    }
 }
 
 /// Slots of one occlusion set: WebGPU's most.
