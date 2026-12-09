@@ -708,11 +708,12 @@ pub fn program_facts_right<M: MesaCompiler>(compiler: M) {
         let form = compiler.prepared_tess_control_variant(&prepared, settings(), &[], &[]);
         let result = form.result;
         let flat = form.shader.and_then(|variant| compiler.variant_flatten(variant, points_in)).unwrap_or_else(|| panic!("the control program over {points_in} points: a flat form (result {result})"));
-        // A stage read of a control point: an intrinsic reaching an arrayed input variable (bridge/flat.c's io_access).
+        // A stage read of a control point: an intrinsic reaching an input variable (bridge/flat.c's io_access; a control
+        // program's every input is arrayed, one a control point).
         let inputs = |instr: &&wcontainers_mesa_compiler::FlatInstr| {
             usize::try_from(instr.value[0]).ok().and_then(|at| flat.vars.get(at)).is_some_and(|var| var.mode == constants::VAR_INPUT)
         };
-        flat.instrs.iter().filter(|instr| instr.arrayed == 1).filter(inputs).count()
+        flat.instrs.iter().filter(|instr| instr.kind == constants::FLAT_INTRINSIC).filter(inputs).count()
     };
     // The program's one read of control point 2: kept over 3 and 4 points, a zero over 2.
     let reads = [3, 4, 2].map(stage_reads);
