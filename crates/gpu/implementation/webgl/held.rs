@@ -434,6 +434,330 @@ fn a_kept_value_gl_does_not_hold_fails_the_check() {
     agree(&b);
 }
 
+/// The back end's own draw checks the values it keeps before it draws, whatever route led to it: a
+/// depth write mask GL does not hold fails it.
+#[test]
+#[should_panic(expected = "the back end keeps GL values GL does not hold: [\"depth write: kept")]
+fn the_back_ends_own_draw_checks_the_kept_values() {
+    let mut b = device();
+    agree(&b);
+    b.gl.depth_mask(!b.values.depth_mask);
+    crate::own_draw(&mut b);
+}
+
+/// A guest draw into a 4 by 4 `rgba8unorm` target with a `depth24plus-stencil8` attachment (so GL
+/// reports eight stencil bits), whose blocks turn on the depth test, the stencil test (reference 0x5a)
+/// and the scissor, drawn twice with the same blocks. Between the two, `change` sets one GL value
+/// behind the back end's back, so the value it keeps is no longer GL's while the second draw needs the
+/// value it keeps and sets nothing. The second draw must fail the check, naming exactly `name` and no
+/// other value.
+fn fires(name: &str, change: impl Fn(&Gl<wcontainers_opengl_es_direct::OpenGlEsContext>)) {
+    use wcontainers_gpu::{
+        Gpu, MAX_BINDING_SETS, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, caps::Features, draw::*,
+        format::*, resource::*, shader::*, state::*,
+    };
+    const PROGRAM: &str = "
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+";
+    let mut b = device();
+    let target = |b: &mut Gl<_>, format| {
+        let t = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width: 4,
+                height: 4,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples: 1,
+                usage: TextureUsage::RENDER,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let v = b
+            .create_view(
+                &t,
+                &TextureViewDesc {
+                    format,
+                    dimension: ViewDimension::D2,
+                    base_mip: 0,
+                    mip_count: 1,
+                    base_layer: 0,
+                    layer_count: 1,
+                    stencil: false,
+                },
+            )
+            .expect("create_view");
+        (t, v)
+    };
+    let (_t, colour) = target(&mut b, Format::Rgba8Unorm);
+    let (_d, depth) = target(&mut b, Format::Depth24PlusStencil8);
+    let module = naga::front::wgsl::parse_str(PROGRAM).expect("the program parses");
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .expect("the program validates");
+    let shader = |b: &mut Gl<_>, entry: &str, stage, key| {
+        b.create_shader(&ShaderModule {
+            module: module.clone(),
+            info: info.clone(),
+            entry_point: entry.into(),
+            stage,
+            key: [key; 32],
+        })
+        .expect("create_shader")
+    };
+    let vs = shader(&mut b, "vs", ShaderStage::Vertex, 1);
+    let fs = shader(&mut b, "fs", ShaderStage::Fragment, 2);
+    let program = b
+        .create_program(&Program::Render {
+            vertex: &vs,
+            fragment: Some(&fs),
+        })
+        .expect("create_program");
+    let blend = b
+        .create_blend(&BlendDesc {
+            targets: [RenderTargetBlend {
+                blend: None,
+                writes: ColorWrites::all(),
+            }; MAX_COLOR_TARGETS],
+            same_for_all: true,
+            alpha_to_coverage: false,
+            logic_op: None,
+        })
+        .expect("create_blend");
+    let face = StencilFace {
+        compare: CompareFn::Always,
+        fail: StencilOp::Keep,
+        depth_fail: StencilOp::Keep,
+        pass: StencilOp::Keep,
+    };
+    let depth_stencil = b
+        .create_depth_stencil(&DepthStencilDesc {
+            depth_compare: Some(CompareFn::Less),
+            depth_write: true,
+            stencil: Some((face, face)),
+            stencil_read_mask: [0xff; 2],
+            stencil_write_mask: [0xff; 2],
+            depth_bounds: None,
+        })
+        .expect("create_depth_stencil");
+    let provoking = if b.caps().features.contains(Features::PROVOKING_VERTEX_FIRST) {
+        ProvokingVertex::First
+    } else {
+        ProvokingVertex::Last
+    };
+    let raster = b
+        .create_raster(&RasterDesc {
+            fill: FillMode::Solid,
+            cull: CullMode::None,
+            front: FrontFace::CounterClockwise,
+            depth_bias: 0,
+            depth_bias_slope: 0,
+            depth_bias_clamp: 0,
+            depth_clip: true,
+            scissor: true,
+            line_width: 1.0f32.to_bits(),
+            provoking,
+            depth_minus_one: false,
+            sample_mask: !0,
+        })
+        .expect("create_raster");
+    let mut layout = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    layout.streams[0] = Some(VertexStream {
+        stride: 8,
+        step: StepMode::Vertex,
+    });
+    layout.attributes[0] = Some(VertexAttribute {
+        location: 0,
+        stream: 0,
+        offset: 0,
+        format: VertexFormat::Float32x2,
+    });
+    let layout = b
+        .create_vertex_layout(&layout)
+        .expect("create_vertex_layout");
+    let vb = b
+        .create_buffer(&BufferDesc {
+            size: 24,
+            usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .expect("create_buffer");
+    let corners: Vec<u8> = [-1.0f32, -1.0, 3.0, -1.0, -1.0, 3.0]
+        .iter()
+        .flat_map(|f| f.to_le_bytes())
+        .collect();
+    b.write_buffer(&vb, 0, &corners, WriteMode::Discard);
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view: &depth,
+            depth: Some(AspectOps {
+                load: LoadOp::Clear(1.0f32.to_bits()),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+            stencil: Some(AspectOps {
+                load: LoadOp::Clear(0),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+        }),
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view: &colour,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([0; 4]),
+        store: StoreOp::Store,
+    });
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let viewports = [Viewport {
+        x: 0,
+        y: 0,
+        width: 4.0f32.to_bits(),
+        height: 4.0f32.to_bits(),
+        min_depth: 0.0f32.to_bits(),
+        max_depth: 1.0f32.to_bits(),
+    }];
+    let scissors = [ScissorRect {
+        x: 0,
+        y: 0,
+        width: 4,
+        height: 4,
+    }];
+    let call = DrawCall {
+        program: &program,
+        blend: &blend,
+        depth_stencil: &depth_stencil,
+        raster: &raster,
+        vertex_layout: &layout,
+        bindings: [None; MAX_BINDING_SETS],
+        vertex_buffers: &streams,
+        index: None,
+        topology: Topology::TriangleList,
+        restart: false,
+        viewports: &viewports,
+        scissors: &scissors,
+        blend_constant: [0; 4],
+        stencil_reference: [0x5a; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        },
+    };
+    b.begin_pass(&pass);
+    b.draw(&call);
+    assert_eq!(platform::integer(&b.gl, gles::STENCIL_BITS), 8);
+    agree(&b);
+    change(&b);
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.draw(&call)))
+        .expect_err("the second draw fails the check");
+    let message = failed
+        .downcast_ref::<String>()
+        .expect("the check's message")
+        .clone();
+    let prefix = format!("the back end keeps GL values GL does not hold: [\"{name}: kept ");
+    assert!(message.starts_with(&prefix), "{message}");
+    assert_eq!(message.matches(": kept ").count(), 1, "{message}");
+}
+
+/// The values the back end keeps that the second draw of [`fires`] needs: each, alone not GL's,
+/// fails the check at that draw, named. (The line offset, the polygon mode and the provoking vertex
+/// are kept only on ANGLE's extensions, which the system's EGL library does not have.)
+macro_rules! each_named_at_a_guest_draw {
+    ($($test:ident: $name:literal, $change:expr;)*) => {$(
+        #[test]
+        fn $test() {
+            fires($name, $change);
+        }
+    )*};
+}
+
+each_named_at_a_guest_draw! {
+    a_draw_names_blending_gl_does_not_hold: "blend", |b| b.gl.enable(gles::BLEND);
+    a_draw_names_a_blend_equation_gl_does_not_hold: "blend equation",
+        |b| b.gl.blend_equation_separate(gles::MAX, gles::MAX);
+    a_draw_names_blend_factors_gl_do_not_hold: "blend factors",
+        |b| b.gl.blend_func_separate(gles::SRC_ALPHA, gles::SRC_ALPHA, gles::SRC_ALPHA, gles::SRC_ALPHA);
+    a_draw_names_a_colour_mask_gl_does_not_hold: "colour mask",
+        |b| b.gl.color_mask(false, true, true, true);
+    a_draw_names_alpha_to_coverage_gl_does_not_hold: "alpha to coverage",
+        |b| b.gl.enable(gles::SAMPLE_ALPHA_TO_COVERAGE);
+    a_draw_names_a_depth_test_gl_does_not_hold: "depth test", |b| b.gl.disable(gles::DEPTH_TEST);
+    a_draw_names_a_depth_compare_gl_does_not_hold: "depth compare",
+        |b| b.gl.depth_func(gles::NOTEQUAL);
+    a_draw_names_a_depth_write_gl_does_not_hold: "depth write", |b| b.gl.depth_mask(false);
+    a_draw_names_a_stencil_test_gl_does_not_hold: "stencil test",
+        |b| b.gl.disable(gles::STENCIL_TEST);
+    a_draw_names_a_stencil_compare_gl_does_not_hold: "stencil compare",
+        |b| b.gl.stencil_func_separate(gles::BACK, gles::NOTEQUAL, 0x5a, 0xff);
+    a_draw_names_a_stencil_reference_gl_does_not_hold: "stencil reference",
+        |b| b.gl.stencil_func(gles::ALWAYS, 0x5b, 0xff);
+    a_draw_names_a_stencil_read_mask_gl_does_not_hold: "stencil read mask",
+        |b| b.gl.stencil_func(gles::ALWAYS, 0x5a, 0x0f);
+    a_draw_names_stencil_operations_gl_do_not_hold: "stencil operations",
+        |b| b.gl.stencil_op_separate(gles::BACK, gles::INVERT, gles::KEEP, gles::KEEP);
+    a_draw_names_a_stencil_write_mask_gl_does_not_hold: "stencil write mask",
+        |b| b.gl.stencil_mask(0x0f);
+    a_draw_names_culling_gl_does_not_hold: "culling", |b| b.gl.enable(gles::CULL_FACE);
+    a_draw_names_a_culled_face_gl_does_not_hold: "culled face",
+        |b| b.gl.cull_face(if b.values.cull_face == gles::BACK { gles::FRONT } else { gles::BACK });
+    a_draw_names_a_front_face_gl_does_not_hold: "front face",
+        |b| b.gl.front_face(b.values.front_face ^ 1);
+    a_draw_names_an_offset_gl_does_not_hold: "offset", |b| b.gl.polygon_offset(1.0, 1.0);
+    a_draw_names_an_offset_clamp_gl_does_not_hold: "offset", |b| {
+        assert!(b.extensions.contains("EXT_polygon_offset_clamp"));
+        b.gl.polygon_offset_clamp_ext(0.0, 0.0, 1.0).expect("glPolygonOffsetClampEXT");
+    };
+    a_draw_names_an_offset_switch_gl_does_not_hold: "offset on", |b| {
+        if b.values.polygon_offset.is_some() {
+            b.gl.disable(gles::POLYGON_OFFSET_FILL)
+        } else {
+            b.gl.enable(gles::POLYGON_OFFSET_FILL)
+        }
+    };
+    a_draw_names_a_scissor_test_gl_does_not_hold: "scissor test",
+        |b| b.gl.disable(gles::SCISSOR_TEST);
+    a_draw_names_a_viewport_gl_does_not_hold: "viewport", |b| b.gl.viewport(0, 0, 1, 1);
+    a_draw_names_a_depth_range_gl_does_not_hold: "depth range", |b| b.gl.depth_rangef(0.25, 0.75);
+    a_draw_names_a_scissor_gl_does_not_hold: "scissor", |b| b.gl.scissor(1, 1, 1, 1);
+    a_draw_names_a_blend_constant_gl_does_not_hold: "blend constant",
+        |b| b.gl.blend_color(0.5, 0.5, 0.5, 0.5);
+    a_draw_names_a_clip_depth_gl_does_not_hold: "clip depth", |b| {
+        assert!(b.extensions.contains("EXT_clip_control"));
+        let origin = platform::integer(&b.gl, gles::CLIP_ORIGIN_EXT) as u32;
+        let depth = if b.values.clip_depth == gles::ZERO_TO_ONE_EXT {
+            gles::NEGATIVE_ONE_TO_ONE_EXT
+        } else {
+            gles::ZERO_TO_ONE_EXT
+        };
+        b.gl.clip_control_ext(origin, depth).expect("glClipControlEXT");
+    };
+    a_draw_names_a_draw_framebuffer_gl_does_not_hold: "draw framebuffer",
+        |b| b.gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, 0);
+}
+
 fn device() -> Gl<wcontainers_opengl_es_direct::OpenGlEsContext> {
     use crate::{GlConfig, StandaloneGpu};
     <Gl<wcontainers_opengl_es_direct::OpenGlEsContext> as StandaloneGpu>::new(GlConfig {

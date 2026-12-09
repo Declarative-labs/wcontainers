@@ -1,0 +1,789 @@
+//! For unit tests: what the back end keeps of the GL objects it last bound (the program, the vertex
+//! layout, the uniform blocks, the draw framebuffer, a texture's level range and stencil mode), which
+//! lets it skip a call that would set what GL holds. A value recorded wrongly shows in one of two ways.
+//! Where the next object can be the one wrongly recorded, the tests below make it so, and the call the
+//! back end then skips shows in what is drawn or read. Where no object can be (a level range whose base
+//! is past its end, a uniform block offset off its alignment, a framebuffer name GL gives), a wrong
+//! record costs a call setting what GL holds, and the tests count those calls.
+
+use crate::{
+    BindingSet, Blend, Buffer, DepthStencil, Gl, Program, Raster, Shader, Texture, TextureView,
+    VertexLayout, calls, platform,
+};
+use wcontainers_gpu::{
+    Gpu, MAX_BINDING_SETS, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, caps::*, draw::*, format::*,
+    resource::*, shader::*, state::*,
+};
+use wcontainers_opengl_es::OpenGlEs;
+use wcontainers_opengl_es::constants as gles;
+
+type Direct = wcontainers_opengl_es_direct::OpenGlEsContext;
+
+fn device() -> Gl<Direct> {
+    use crate::{GlConfig, StandaloneGpu};
+    <Gl<Direct> as StandaloneGpu>::new(GlConfig {
+        egl: None,
+        off: Vec::new(),
+    })
+    .expect("an OpenGL ES 3.0 context from the system's EGL library")
+}
+
+/// A device whose context records its calls ([`calls::Recorded`]).
+fn recorded() -> Gl<calls::Recorded<Direct>> {
+    let library = platform::library(None).expect("the system's EGL library");
+    let (gl, held) = platform::context::<_, Direct>(library).expect("an OpenGL ES 3.0 context");
+    let mut b = Gl::new(
+        calls::Recorded::new(gl),
+        crate::UNUSABLE_UNIFORM_BLOCKS,
+        &[],
+    );
+    b.held = Some(held);
+    // The probes made at creation set their state once each; only what the device does after is judged.
+    b.gl.redundant.borrow_mut().clear();
+    b
+}
+
+/// The calls `work` makes, as `name(arguments)`.
+fn calls_of(
+    b: &mut Gl<calls::Recorded<Direct>>,
+    work: impl FnOnce(&mut Gl<calls::Recorded<Direct>>),
+) -> Vec<String> {
+    *b.gl.log.borrow_mut() = Some(Vec::new());
+    work(b);
+    b.gl.log.borrow_mut().take().expect("the log")
+}
+
+fn count(calls: &[String], prefix: &str) -> usize {
+    calls.iter().filter(|c| c.starts_with(prefix)).count()
+}
+
+fn texture<O: OpenGlEs>(
+    b: &mut Gl<O>,
+    format: Format,
+    size: u32,
+    mips: u32,
+    samples: u32,
+    usage: TextureUsage,
+) -> Texture {
+    b.create_texture(&TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width: size,
+        height: size,
+        depth_or_layers: 1,
+        mip_levels: mips,
+        samples,
+        usage,
+        cube: false,
+        reinterpret: false,
+    })
+    .expect("create_texture")
+}
+
+fn view<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, format: Format, mips: (u32, u32)) -> TextureView {
+    b.create_view(
+        t,
+        &TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2,
+            base_mip: mips.0,
+            mip_count: mips.1,
+            base_layer: 0,
+            layer_count: 1,
+            stencil: false,
+        },
+    )
+    .expect("create_view")
+}
+
+fn shader<O: OpenGlEs>(b: &mut Gl<O>, source: &str, entry: &str, stage: ShaderStage) -> Shader {
+    use std::hash::{Hash, Hasher};
+    let module = naga::front::wgsl::parse_str(source).expect("the program parses");
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .expect("the program validates");
+    let mut hasher = std::hash::DefaultHasher::new();
+    (source, entry).hash(&mut hasher);
+    let key = hasher.finish().to_le_bytes();
+    b.create_shader(&ShaderModule {
+        module,
+        info,
+        entry_point: entry.into(),
+        stage,
+        key: core::array::from_fn(|i| key[i % 8]),
+    })
+    .expect("create_shader")
+}
+
+fn program<O: OpenGlEs>(b: &mut Gl<O>, vertex: &Shader, fragment: &Shader) -> Program {
+    b.create_program(&wcontainers_gpu::shader::Program::Render {
+        vertex,
+        fragment: Some(fragment),
+    })
+    .expect("create_program")
+}
+
+/// Blocks that write every channel and test nothing.
+fn blocks<O: OpenGlEs>(b: &mut Gl<O>) -> (Blend, DepthStencil, Raster) {
+    let blend = b
+        .create_blend(&BlendDesc {
+            targets: [RenderTargetBlend {
+                blend: None,
+                writes: ColorWrites::all(),
+            }; MAX_COLOR_TARGETS],
+            same_for_all: true,
+            alpha_to_coverage: false,
+            logic_op: None,
+        })
+        .expect("create_blend");
+    let depth_stencil = b
+        .create_depth_stencil(&DepthStencilDesc {
+            depth_compare: None,
+            depth_write: false,
+            stencil: None,
+            stencil_read_mask: [0xff; 2],
+            stencil_write_mask: [0xff; 2],
+            depth_bounds: None,
+        })
+        .expect("create_depth_stencil");
+    let provoking = if b.caps().features.contains(Features::PROVOKING_VERTEX_FIRST) {
+        ProvokingVertex::First
+    } else {
+        ProvokingVertex::Last
+    };
+    let raster = b
+        .create_raster(&RasterDesc {
+            fill: FillMode::Solid,
+            cull: CullMode::None,
+            front: FrontFace::CounterClockwise,
+            depth_bias: 0,
+            depth_bias_slope: 0,
+            depth_bias_clamp: 0,
+            depth_clip: true,
+            scissor: false,
+            line_width: 1.0f32.to_bits(),
+            provoking,
+            depth_minus_one: false,
+            sample_mask: !0,
+        })
+        .expect("create_raster");
+    (blend, depth_stencil, raster)
+}
+
+/// A layout of one stream of `vec2<f32>` positions at location 0, `stride` bytes apart.
+fn positions<O: OpenGlEs>(b: &mut Gl<O>, stride: u32) -> VertexLayout {
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    desc.streams[0] = Some(VertexStream {
+        stride,
+        step: StepMode::Vertex,
+    });
+    desc.attributes[0] = Some(VertexAttribute {
+        location: 0,
+        stream: 0,
+        offset: 0,
+        format: VertexFormat::Float32x2,
+    });
+    b.create_vertex_layout(&desc).expect("create_vertex_layout")
+}
+
+fn buffer<O: OpenGlEs>(b: &mut Gl<O>, bytes: &[u8], usage: BufferUsage) -> Buffer {
+    let buffer = b
+        .create_buffer(&BufferDesc {
+            size: bytes.len() as u64,
+            usage: usage | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .expect("create_buffer");
+    b.write_buffer(&buffer, 0, bytes, WriteMode::Discard);
+    buffer
+}
+
+fn floats(v: &[f32]) -> Vec<u8> {
+    v.iter().flat_map(|f| f.to_le_bytes()).collect()
+}
+
+/// The triangle covering the whole target.
+const COVERING: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+
+struct Draw<'a> {
+    program: &'a Program,
+    blocks: &'a (Blend, DepthStencil, Raster),
+    layout: &'a VertexLayout,
+    vertices: &'a Buffer,
+    set: Option<&'a BindingSet>,
+    size: u32,
+}
+
+/// Draws three vertices with what `d` names.
+fn draw<O: OpenGlEs>(b: &mut Gl<O>, d: &Draw<'_>) {
+    let streams = [Some(VertexBinding {
+        buffer: d.vertices,
+        offset: 0,
+    })];
+    let viewports = [Viewport {
+        x: 0,
+        y: 0,
+        width: (d.size as f32).to_bits(),
+        height: (d.size as f32).to_bits(),
+        min_depth: 0.0f32.to_bits(),
+        max_depth: 1.0f32.to_bits(),
+    }];
+    let mut bindings = [None; MAX_BINDING_SETS];
+    bindings[0] = d.set;
+    b.draw(&DrawCall {
+        program: d.program,
+        blend: &d.blocks.0,
+        depth_stencil: &d.blocks.1,
+        raster: &d.blocks.2,
+        vertex_layout: d.layout,
+        bindings,
+        vertex_buffers: &streams,
+        index: None,
+        topology: Topology::TriangleList,
+        restart: false,
+        viewports: &viewports,
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        },
+    });
+}
+
+fn colour_pass<'a, O: OpenGlEs>(
+    target: &'a TextureView,
+    resolve: Option<&'a TextureView>,
+) -> PassDesc<'a, Gl<O>> {
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view: target,
+        depth_slice: 0,
+        resolve,
+        load: LoadOp::Clear([0, 0, 0, 1.0f32.to_bits()]),
+        store: if resolve.is_some() {
+            StoreOp::Discard
+        } else {
+            StoreOp::Store
+        },
+    });
+    pass
+}
+
+/// Reads texel (0, 0) of level `mip` (its stencil byte with `stencil`).
+fn texel<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, mip: u32, stencil: bool, len: usize) -> Vec<u8> {
+    let rb = b
+        .read_back(&ReadSource::Texture {
+            region: TextureRegion {
+                texture: t,
+                mip,
+                layer: 0,
+                origin: Origin { x: 0, y: 0, z: 0 },
+                stencil,
+            },
+            extent: Extent {
+                width: 1,
+                height: 1,
+                depth_or_layers: 1,
+            },
+        })
+        .expect("read_back");
+    b.submit();
+    b.wait_read(&rb);
+    let mut out = vec![0; len];
+    b.finish_read(rb, &mut out);
+    out
+}
+
+const POSITIONS: &str = "
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn red() -> @location(0) vec4<f32> {
+    return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+@fragment fn green() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 1.0, 0.0, 1.0);
+}
+";
+
+/// Program A is put back in use after program B, whose number is A's plus one, has drawn; B's next draw
+/// must put B in use again, so the target holds B's green.
+#[test]
+fn the_program_numbered_next_draws_its_own_after_the_one_before_is_put_back() {
+    let mut b = device();
+    let target = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        1,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
+    let green = shader(&mut b, POSITIONS, "green", ShaderStage::Fragment);
+    let a = program(&mut b, &vs, &red);
+    let next = program(&mut b, &vs, &green);
+    assert_eq!(next.0, a.0 + 1, "the second program is numbered next");
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let with = |program| Draw {
+        program,
+        blocks: &blocks,
+        layout: &layout,
+        vertices: &vertices,
+        set: None,
+        size: 1,
+    };
+    b.begin_pass(&colour_pass(&tv, None));
+    for p in [&a, &next, &a, &next] {
+        draw(&mut b, &with(p));
+    }
+    b.end_pass();
+    assert_eq!(texel(&mut b, &target, 0, false, 4), [0, 255, 0, 255]);
+}
+
+/// A program's first draw reads its link, which leaves it in use: the draw puts it in use once (the
+/// link's), and a second draw with it none.
+#[test]
+fn a_programs_first_draw_puts_it_in_use_once_and_the_next_not_again() {
+    let mut b = recorded();
+    let target = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, TextureUsage::RENDER);
+    let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let d = Draw {
+        program: &p,
+        blocks: &blocks,
+        layout: &layout,
+        vertices: &vertices,
+        set: None,
+        size: 1,
+    };
+    b.begin_pass(&colour_pass(&tv, None));
+    let first = calls_of(&mut b, |b| draw(b, &d));
+    let second = calls_of(&mut b, |b| draw(b, &d));
+    b.end_pass();
+    assert_eq!(count(&first, "use_program("), 1, "{first:?}");
+    assert_eq!(count(&second, "use_program("), 0, "{second:?}");
+}
+
+/// Layout A reads its positions 8 bytes apart, which makes a triangle of no area; layout B, numbered
+/// next, reads the same stream 16 bytes apart, which makes the triangle covering the target. Drawn
+/// after A, B must point GL at its own stride, so the target holds the red B draws.
+#[test]
+fn the_vertex_layout_numbered_next_draws_by_its_own_stride() {
+    let mut b = device();
+    let target = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        1,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let blocks = blocks(&mut b);
+    let a = positions(&mut b, 8);
+    let next = positions(&mut b, 16);
+    assert_eq!(next.0, a.0 + 1, "the second layout is numbered next");
+    let vertices = buffer(
+        &mut b,
+        &floats(&[
+            -1.0, -1.0, -1.0, -1.0, 3.0, -1.0, 3.0, -1.0, -1.0, 3.0, -1.0, 3.0,
+        ]),
+        BufferUsage::VERTEX,
+    );
+    b.begin_pass(&colour_pass(&tv, None));
+    for layout in [&a, &next] {
+        draw(
+            &mut b,
+            &Draw {
+                program: &p,
+                blocks: &blocks,
+                layout,
+                vertices: &vertices,
+                set: None,
+                size: 1,
+            },
+        );
+    }
+    b.end_pass();
+    assert_eq!(texel(&mut b, &target, 0, false, 4), [255, 0, 0, 255]);
+}
+
+/// Reading a `depth24plus-stencil8` texture's depth, then its stencil, then its depth gives each
+/// aspect as cleared: depth 1 (24-bit unorm 0xffffff in the low bits of a word), stencil 0x5a. The
+/// back end switches the texture's stencil mode for the stencil and back for the depth.
+#[test]
+fn depth_then_stencil_then_depth_reads_each_aspect() {
+    let mut b = device();
+    let f = Format::Depth24PlusStencil8;
+    assert!(b.caps().formats.uses[f as usize].contains(FormatUse::COPY_OUT));
+    let t = texture(
+        &mut b,
+        f,
+        1,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &t, f, (0, 1));
+    b.begin_pass(&PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view: &tv,
+            depth: Some(AspectOps {
+                load: LoadOp::Clear(1.0f32.to_bits()),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+            stencil: Some(AspectOps {
+                load: LoadOp::Clear(0x5a),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+        }),
+        empty: None,
+        occlusion: None,
+    });
+    b.end_pass();
+    for (stencil, expected) in [
+        (false, &[0xff, 0xff, 0xff][..]),
+        (true, &[0x5a][..]),
+        (false, &[0xff, 0xff, 0xff][..]),
+    ] {
+        let got = texel(&mut b, &t, 0, stencil, if stencil { 1 } else { 4 });
+        assert_eq!(&got[..expected.len()], expected, "stencil {stencil}");
+    }
+}
+
+/// After `generate_mips` fills levels 1 and 2 of a 4 by 4 texture whose level 0 is a red and black
+/// checkerboard, a draw loading texel (0, 0) of a view of levels 1 and 2 reads level 1: the average
+/// of four texels, half red (127.5 of 255, so 127 or 128).
+#[test]
+fn a_view_from_level_one_after_generated_levels_reads_level_one() {
+    const LOADS: &str = "
+@group(0) @binding(32) var t: texture_2d<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return textureLoad(t, vec2<i32>(0, 0), 0);
+}
+";
+    let mut b = device();
+    let f = Format::Rgba8Unorm;
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: f,
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+        mip_levels: 3,
+        samples: 1,
+        usage,
+        cube: false,
+        reinterpret: false,
+    };
+    let source = b.create_texture(&desc).expect("create_texture");
+    let checkerboard: Vec<u8> = (0..16)
+        .flat_map(|i| {
+            let red = if (i % 4 + i / 4) % 2 == 0 { 255 } else { 0 };
+            [red, 0, 0, 255]
+        })
+        .collect();
+    b.write_texture(
+        &TextureRegion {
+            texture: &source,
+            mip: 0,
+            layer: 0,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil: false,
+        },
+        Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+        },
+        &checkerboard,
+        16,
+        4,
+        WriteMode::Discard,
+    );
+    b.generate_mips(&source, &desc, f, 0..3, 0..1)
+        .expect("generate_mips");
+    let levels = view(&mut b, &source, f, (1, 2));
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&levels),
+        }])
+        .expect("create_binding_set");
+    let target = texture(
+        &mut b,
+        f,
+        1,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, f, (0, 1));
+    let vs = shader(&mut b, LOADS, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, LOADS, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    b.begin_pass(&colour_pass(&tv, None));
+    draw(
+        &mut b,
+        &Draw {
+            program: &p,
+            blocks: &blocks,
+            layout: &layout,
+            vertices: &vertices,
+            set: Some(&set),
+            size: 1,
+        },
+    );
+    b.end_pass();
+    let got = texel(&mut b, &target, 0, false, 4);
+    assert!(got[0] == 127 || got[0] == 128, "{got:?}");
+    assert_eq!(got[1..], [0, 0, 255], "{got:?}");
+}
+
+/// A uniform block bound for one draw stays bound for the next draw binding the same buffer range:
+/// that draw binds no uniform buffer range again.
+#[test]
+fn a_second_draw_with_the_same_uniform_block_binds_no_range_again() {
+    const UNIFORM: &str = "
+struct Colour { value: vec4<f32> }
+@group(0) @binding(0) var<uniform> colour: Colour;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return colour.value;
+}
+";
+    let mut b = recorded();
+    let target = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        1,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    let uniforms = buffer(&mut b, &floats(&[0.0, 1.0, 0.0, 1.0]), BufferUsage::UNIFORM);
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &uniforms,
+                offset: 0,
+                size: 16,
+            }),
+        }])
+        .expect("create_binding_set");
+    let vs = shader(&mut b, UNIFORM, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, UNIFORM, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let d = Draw {
+        program: &p,
+        blocks: &blocks,
+        layout: &layout,
+        vertices: &vertices,
+        set: Some(&set),
+        size: 1,
+    };
+    b.begin_pass(&colour_pass(&tv, None));
+    let first = calls_of(&mut b, |b| draw(b, &d));
+    let second = calls_of(&mut b, |b| draw(b, &d));
+    b.end_pass();
+    assert_eq!(count(&first, "bind_buffer_range("), 1, "{first:?}");
+    assert_eq!(count(&second, "bind_buffer_range("), 0, "{second:?}");
+    assert_eq!(texel(&mut b, &target, 0, false, 4), [0, 255, 0, 255]);
+}
+
+/// An empty pass binds the framebuffer it makes for itself; its first draw binds none.
+#[test]
+fn the_first_draw_of_a_new_empty_pass_binds_no_framebuffer() {
+    let mut b = recorded();
+    let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    b.begin_pass(&PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: Some(EmptyPass {
+            width: 4,
+            height: 4,
+            samples: 1,
+        }),
+        occlusion: None,
+    });
+    let drawn = calls_of(&mut b, |b| {
+        draw(
+            b,
+            &Draw {
+                program: &p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: None,
+                size: 4,
+            },
+        )
+    });
+    b.end_pass();
+    assert_eq!(count(&drawn, "bind_framebuffer("), 0, "{drawn:?}");
+}
+
+/// A pass resolving a multisampled target it then discards ends with its own framebuffer bound
+/// again; the same pass begun once more binds no framebuffer for drawing.
+#[test]
+fn a_pass_begun_again_after_its_resolve_binds_no_draw_framebuffer() {
+    let mut b = recorded();
+    let f = Format::Rgba8Unorm;
+    let ms = texture(&mut b, f, 4, 1, 4, TextureUsage::RENDER);
+    let resolved = texture(
+        &mut b,
+        f,
+        4,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let msv = view(&mut b, &ms, f, (0, 1));
+    let rv = view(&mut b, &resolved, f, (0, 1));
+    b.begin_pass(&colour_pass(&msv, Some(&rv)));
+    b.end_pass();
+    let begun = calls_of(&mut b, |b| b.begin_pass(&colour_pass(&msv, Some(&rv))));
+    b.end_pass();
+    let draw_target = format!("bind_framebuffer({}", gles::DRAW_FRAMEBUFFER);
+    assert_eq!(count(&begun, &draw_target), 0, "{begun:?}");
+}
+
+/// The back end's own read of a texture's depth sets level 0 alone as the texture's level range; a
+/// draw then reading a view of level 0 alone sets no level range again.
+#[test]
+fn a_draw_after_a_depth_read_of_the_same_level_sets_no_level_range() {
+    const LOADS: &str = "
+@group(0) @binding(32) var depth: texture_depth_2d;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(depth, vec2<i32>(0, 0), 0), 0.0, 0.0, 1.0);
+}
+";
+    let mut b = recorded();
+    let f = Format::Depth32Float;
+    let d = texture(
+        &mut b,
+        f,
+        1,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_SRC,
+    );
+    let dv = view(&mut b, &d, f, (0, 1));
+    b.begin_pass(&PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view: &dv,
+            depth: Some(AspectOps {
+                load: LoadOp::Clear(0.5f32.to_bits()),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+            stencil: None,
+        }),
+        empty: None,
+        occlusion: None,
+    });
+    b.end_pass();
+    assert_eq!(texel(&mut b, &d, 0, false, 4), 0.5f32.to_le_bytes());
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&dv),
+        }])
+        .expect("create_binding_set");
+    let target = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        1,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    let vs = shader(&mut b, LOADS, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, LOADS, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    b.begin_pass(&colour_pass(&tv, None));
+    let drawn = calls_of(&mut b, |b| {
+        draw(
+            b,
+            &Draw {
+                program: &p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: Some(&set),
+                size: 1,
+            },
+        )
+    });
+    b.end_pass();
+    let base_level = format!(
+        "tex_parameteri({}, {}",
+        gles::TEXTURE_2D,
+        gles::TEXTURE_BASE_LEVEL
+    );
+    assert_eq!(count(&drawn, &base_level), 0, "{drawn:?}");
+    let got = texel(&mut b, &target, 0, false, 4);
+    assert!(got[0] == 127 || got[0] == 128, "{got:?}");
+}

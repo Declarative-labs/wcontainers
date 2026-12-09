@@ -24,6 +24,8 @@ pub(crate) struct Recorded<O> {
     state: RefCell<BTreeMap<Piece, Vec<String>>>,
     /// The calls that set a piece of state to the value it held.
     pub(crate) redundant: RefCell<Vec<String>>,
+    /// While Some, every call made, as `name(arguments)`, in order (for tests counting calls).
+    pub(crate) log: RefCell<Option<Vec<String>>>,
 }
 
 impl<O> Recorded<O> {
@@ -32,10 +34,14 @@ impl<O> Recorded<O> {
             inner,
             state: RefCell::new(BTreeMap::new()),
             redundant: RefCell::new(Vec::new()),
+            log: RefCell::new(None),
         }
     }
 
     fn note(&self, name: &'static str, args: Vec<String>) {
+        if let Some(log) = self.log.borrow_mut().as_mut() {
+            log.push(format!("{name}({})", args.join(", ")));
+        }
         self.judge(name, &args);
     }
 
