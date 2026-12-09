@@ -12,7 +12,7 @@ use wcontainers_processor_architecture_arm64::branch::decoded_branch;
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::integer::decoded_integer;
 use wcontainers_processor_architecture_arm64::operand::*;
-use wcontainers_processor_architecture_arm64::step::{decodes_as, is_applied, is_hint_without_feature};
+use wcontainers_processor_architecture_arm64::step::{chip_effect, decodes_as, is_applied, is_hint_without_feature};
 use wcontainers_processor_architecture_arm64::encoding::fixed_bits;
 use super::model::{one_field, two_fields};
 
@@ -1357,6 +1357,7 @@ proof fn lemma_row_0()
     ensures
         row_meaning(0),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x13800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x13800000 }) is Some) by (compute_only);
@@ -1367,6 +1368,7 @@ proof fn lemma_row_0()
     assert(row_operands(0).len() == 4 && row_operands(0)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(0)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(0)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(0)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 5 })) by (compute_only);
     assert(row_reserved(0) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(0))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Extr32);
     reveal(is_applied);
 }
 
@@ -1385,6 +1387,7 @@ proof fn lemma_row_1()
     ensures
         row_meaning(1),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x93c00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x93c00000 }) is Some) by (compute_only);
@@ -1395,6 +1398,7 @@ proof fn lemma_row_1()
     assert(row_operands(1).len() == 4 && row_operands(1)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(1)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(1)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(1)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(row_reserved(1) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(1))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Extr64);
     reveal(is_applied);
 }
 
@@ -1413,6 +1417,7 @@ proof fn lemma_row_2()
     ensures
         row_meaning(2),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x11000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x11000000 }) is Some) by (compute_only);
@@ -1423,6 +1428,7 @@ proof fn lemma_row_2()
     assert(row_operands(2).len() == 3 && row_operands(2)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(2)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(2)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(row_reserved(2) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(2))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddImmediate32);
     reveal(is_applied);
 }
 
@@ -1441,6 +1447,7 @@ proof fn lemma_row_3()
     ensures
         row_meaning(3),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x31000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x31000000 }) is Some) by (compute_only);
@@ -1451,6 +1458,7 @@ proof fn lemma_row_3()
     assert(row_operands(3).len() == 3 && row_operands(3)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(3)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(3)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(row_reserved(3) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(3))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsImmediate32);
     reveal(is_applied);
 }
 
@@ -1469,6 +1477,7 @@ proof fn lemma_row_4()
     ensures
         row_meaning(4),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x51000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x51000000 }) is Some) by (compute_only);
@@ -1479,6 +1488,7 @@ proof fn lemma_row_4()
     assert(row_operands(4).len() == 3 && row_operands(4)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(4)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(4)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(row_reserved(4) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(4))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubImmediate32);
     reveal(is_applied);
 }
 
@@ -1497,6 +1507,7 @@ proof fn lemma_row_5()
     ensures
         row_meaning(5),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x71000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x71000000 }) is Some) by (compute_only);
@@ -1507,6 +1518,7 @@ proof fn lemma_row_5()
     assert(row_operands(5).len() == 3 && row_operands(5)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(5)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(5)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(row_reserved(5) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(5))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsImmediate32);
     reveal(is_applied);
 }
 
@@ -1525,6 +1537,7 @@ proof fn lemma_row_6()
     ensures
         row_meaning(6),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x91000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x91000000 }) is Some) by (compute_only);
@@ -1535,6 +1548,7 @@ proof fn lemma_row_6()
     assert(row_operands(6).len() == 3 && row_operands(6)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(6)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(6)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(row_reserved(6) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(6))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddImmediate64);
     reveal(is_applied);
 }
 
@@ -1553,6 +1567,7 @@ proof fn lemma_row_7()
     ensures
         row_meaning(7),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb1000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb1000000 }) is Some) by (compute_only);
@@ -1563,6 +1578,7 @@ proof fn lemma_row_7()
     assert(row_operands(7).len() == 3 && row_operands(7)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(7)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(7)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(row_reserved(7) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(7))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsImmediate64);
     reveal(is_applied);
 }
 
@@ -1581,6 +1597,7 @@ proof fn lemma_row_8()
     ensures
         row_meaning(8),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd1000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd1000000 }) is Some) by (compute_only);
@@ -1591,6 +1608,7 @@ proof fn lemma_row_8()
     assert(row_operands(8).len() == 3 && row_operands(8)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(8)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(8)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(row_reserved(8) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(8))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubImmediate64);
     reveal(is_applied);
 }
 
@@ -1609,6 +1627,7 @@ proof fn lemma_row_9()
     ensures
         row_meaning(9),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf1000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf1000000 }) is Some) by (compute_only);
@@ -1619,6 +1638,7 @@ proof fn lemma_row_9()
     assert(row_operands(9).len() == 3 && row_operands(9)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(9)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(9)[2] == Operand::ArithmeticImmediate { value: Field { lowest_bit: 10, width: 12 }, shift: Field { lowest_bit: 22, width: 1 } }) by (compute_only);
     assert(row_reserved(9) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(9))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsImmediate64);
     reveal(is_applied);
 }
 
@@ -1637,6 +1657,7 @@ proof fn lemma_row_10()
     ensures
         row_meaning(10),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12000000 }) is Some) by (compute_only);
@@ -1647,6 +1668,7 @@ proof fn lemma_row_10()
     assert(row_operands(10).len() == 3 && row_operands(10)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(10)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(10)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 12 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(10) == seq![FixedBits { mask: 0x00007c00, value: 0x00007c00 }, FixedBits { mask: 0x0000bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0000dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0000ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0000f400, value: 0x0000f400 }, FixedBits { mask: 0x0000f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(10))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AndImmediate32);
     reveal(is_applied);
 }
 
@@ -1665,6 +1687,7 @@ proof fn lemma_row_11()
     ensures
         row_meaning(11),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x32000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x32000000 }) is Some) by (compute_only);
@@ -1675,6 +1698,7 @@ proof fn lemma_row_11()
     assert(row_operands(11).len() == 3 && row_operands(11)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(11)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(11)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 12 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(11) == seq![FixedBits { mask: 0x00007c00, value: 0x00007c00 }, FixedBits { mask: 0x0000bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0000dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0000ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0000f400, value: 0x0000f400 }, FixedBits { mask: 0x0000f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(11))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::OrrImmediate32);
     reveal(is_applied);
 }
 
@@ -1693,6 +1717,7 @@ proof fn lemma_row_12()
     ensures
         row_meaning(12),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52000000 }) is Some) by (compute_only);
@@ -1703,6 +1728,7 @@ proof fn lemma_row_12()
     assert(row_operands(12).len() == 3 && row_operands(12)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(12)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(12)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 12 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(12) == seq![FixedBits { mask: 0x00007c00, value: 0x00007c00 }, FixedBits { mask: 0x0000bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0000dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0000ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0000f400, value: 0x0000f400 }, FixedBits { mask: 0x0000f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(12))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::EorImmediate32);
     reveal(is_applied);
 }
 
@@ -1721,6 +1747,7 @@ proof fn lemma_row_13()
     ensures
         row_meaning(13),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72000000 }) is Some) by (compute_only);
@@ -1731,6 +1758,7 @@ proof fn lemma_row_13()
     assert(row_operands(13).len() == 3 && row_operands(13)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(13)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(13)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 12 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(13) == seq![FixedBits { mask: 0x00007c00, value: 0x00007c00 }, FixedBits { mask: 0x0000bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0000dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0000ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0000f400, value: 0x0000f400 }, FixedBits { mask: 0x0000f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(13))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AndsImmediate32);
     reveal(is_applied);
 }
 
@@ -1749,6 +1777,7 @@ proof fn lemma_row_14()
     ensures
         row_meaning(14),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92000000 }) is Some) by (compute_only);
@@ -1759,6 +1788,7 @@ proof fn lemma_row_14()
     assert(row_operands(14).len() == 3 && row_operands(14)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(14)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(14)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 13 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(14) == seq![FixedBits { mask: 0x0000fc00, value: 0x0000fc00 }, FixedBits { mask: 0x00407c00, value: 0x00007c00 }, FixedBits { mask: 0x0040bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0040dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0040ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0040f400, value: 0x0000f400 }, FixedBits { mask: 0x0040f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(14))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AndImmediate64);
     reveal(is_applied);
 }
 
@@ -1777,6 +1807,7 @@ proof fn lemma_row_15()
     ensures
         row_meaning(15),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb2000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb2000000 }) is Some) by (compute_only);
@@ -1787,6 +1818,7 @@ proof fn lemma_row_15()
     assert(row_operands(15).len() == 3 && row_operands(15)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(15)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(15)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 13 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(15) == seq![FixedBits { mask: 0x0000fc00, value: 0x0000fc00 }, FixedBits { mask: 0x00407c00, value: 0x00007c00 }, FixedBits { mask: 0x0040bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0040dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0040ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0040f400, value: 0x0000f400 }, FixedBits { mask: 0x0040f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(15))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::OrrImmediate64);
     reveal(is_applied);
 }
 
@@ -1805,6 +1837,7 @@ proof fn lemma_row_16()
     ensures
         row_meaning(16),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2000000 }) is Some) by (compute_only);
@@ -1815,6 +1848,7 @@ proof fn lemma_row_16()
     assert(row_operands(16).len() == 3 && row_operands(16)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(16)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(16)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 13 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(16) == seq![FixedBits { mask: 0x0000fc00, value: 0x0000fc00 }, FixedBits { mask: 0x00407c00, value: 0x00007c00 }, FixedBits { mask: 0x0040bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0040dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0040ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0040f400, value: 0x0000f400 }, FixedBits { mask: 0x0040f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(16))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::EorImmediate64);
     reveal(is_applied);
 }
 
@@ -1833,6 +1867,7 @@ proof fn lemma_row_17()
     ensures
         row_meaning(17),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2000000 }) is Some) by (compute_only);
@@ -1843,6 +1878,7 @@ proof fn lemma_row_17()
     assert(row_operands(17).len() == 3 && row_operands(17)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(17)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(17)[2] == Operand::BitmaskImmediate { field: Field { lowest_bit: 10, width: 13 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(17) == seq![FixedBits { mask: 0x0000fc00, value: 0x0000fc00 }, FixedBits { mask: 0x00407c00, value: 0x00007c00 }, FixedBits { mask: 0x0040bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0040dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0040ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0040f400, value: 0x0000f400 }, FixedBits { mask: 0x0040f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(17))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AndsImmediate64);
     reveal(is_applied);
 }
 
@@ -1861,6 +1897,7 @@ proof fn lemma_row_18()
     ensures
         row_meaning(18),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12800000 }) is Some) by (compute_only);
@@ -1871,6 +1908,7 @@ proof fn lemma_row_18()
     assert(row_operands(18).len() == 3 && row_operands(18)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(18)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(18)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 1 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(18) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(18))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::MovnImmediate32);
     reveal(is_applied);
 }
 
@@ -1889,6 +1927,7 @@ proof fn lemma_row_19()
     ensures
         row_meaning(19),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52800000 }) is Some) by (compute_only);
@@ -1899,6 +1938,7 @@ proof fn lemma_row_19()
     assert(row_operands(19).len() == 3 && row_operands(19)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(19)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(19)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 1 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(19) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(19))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::MovzImmediate32);
     reveal(is_applied);
 }
 
@@ -1917,6 +1957,7 @@ proof fn lemma_row_20()
     ensures
         row_meaning(20),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72800000 }) is Some) by (compute_only);
@@ -1927,6 +1968,7 @@ proof fn lemma_row_20()
     assert(row_operands(20).len() == 3 && row_operands(20)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(20)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(20)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 1 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(20) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(20))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::MovkImmediate32);
     reveal(is_applied);
 }
 
@@ -1945,6 +1987,7 @@ proof fn lemma_row_21()
     ensures
         row_meaning(21),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92800000 }) is Some) by (compute_only);
@@ -1955,6 +1998,7 @@ proof fn lemma_row_21()
     assert(row_operands(21).len() == 3 && row_operands(21)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(21)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(21)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 2 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(21) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(21))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::MovnImmediate64);
     reveal(is_applied);
 }
 
@@ -1973,6 +2017,7 @@ proof fn lemma_row_22()
     ensures
         row_meaning(22),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2800000 }) is Some) by (compute_only);
@@ -1983,6 +2028,7 @@ proof fn lemma_row_22()
     assert(row_operands(22).len() == 3 && row_operands(22)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(22)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(22)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 2 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(22) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(22))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::MovzImmediate64);
     reveal(is_applied);
 }
 
@@ -2001,6 +2047,7 @@ proof fn lemma_row_23()
     ensures
         row_meaning(23),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2800000 }) is Some) by (compute_only);
@@ -2011,6 +2058,7 @@ proof fn lemma_row_23()
     assert(row_operands(23).len() == 3 && row_operands(23)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(23)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 5, width: 16 }) && row_operands(23)[2] == Operand::WideImmediateShift { field: Field { lowest_bit: 21, width: 2 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(23) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(23))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::MovkImmediate64);
     reveal(is_applied);
 }
 
@@ -2029,6 +2077,7 @@ proof fn lemma_row_24()
     ensures
         row_meaning(24),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x13000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x13000000 }) is Some) by (compute_only);
@@ -2039,6 +2088,7 @@ proof fn lemma_row_24()
     assert(row_operands(24).len() == 4 && row_operands(24)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(24)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(24)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(24)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(row_reserved(24) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00208000, value: 0x00200000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(24))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SbfmImmediate32);
     reveal(is_applied);
 }
 
@@ -2057,6 +2107,7 @@ proof fn lemma_row_25()
     ensures
         row_meaning(25),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x33000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x33000000 }) is Some) by (compute_only);
@@ -2067,6 +2118,7 @@ proof fn lemma_row_25()
     assert(row_operands(25).len() == 4 && row_operands(25)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(25)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(25)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(25)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(row_reserved(25) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00208000, value: 0x00200000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(25))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::BfmImmediate32);
     reveal(is_applied);
 }
 
@@ -2085,6 +2137,7 @@ proof fn lemma_row_26()
     ensures
         row_meaning(26),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x53000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x53000000 }) is Some) by (compute_only);
@@ -2095,6 +2148,7 @@ proof fn lemma_row_26()
     assert(row_operands(26).len() == 4 && row_operands(26)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(26)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(26)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(26)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(row_reserved(26) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00208000, value: 0x00200000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(26))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::UbfmImmediate32);
     reveal(is_applied);
 }
 
@@ -2113,6 +2167,7 @@ proof fn lemma_row_27()
     ensures
         row_meaning(27),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x93400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x93400000 }) is Some) by (compute_only);
@@ -2123,6 +2178,7 @@ proof fn lemma_row_27()
     assert(row_operands(27).len() == 4 && row_operands(27)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(27)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(27)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(27)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(row_reserved(27) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(27))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SbfmImmediate64);
     reveal(is_applied);
 }
 
@@ -2141,6 +2197,7 @@ proof fn lemma_row_28()
     ensures
         row_meaning(28),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xb3400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xb3400000 }) is Some) by (compute_only);
@@ -2151,6 +2208,7 @@ proof fn lemma_row_28()
     assert(row_operands(28).len() == 4 && row_operands(28)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(28)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(28)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(28)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(row_reserved(28) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(28))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::BfmImmediate64);
     reveal(is_applied);
 }
 
@@ -2169,6 +2227,7 @@ proof fn lemma_row_29()
     ensures
         row_meaning(29),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xd3400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xd3400000 }) is Some) by (compute_only);
@@ -2179,6 +2238,7 @@ proof fn lemma_row_29()
     assert(row_operands(29).len() == 4 && row_operands(29)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(29)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(29)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 6 }) && row_operands(29)[3] == Operand::UnsignedImmediate(Field { lowest_bit: 10, width: 6 })) by (compute_only);
     assert(row_reserved(29) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(29))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::UbfmImmediate64);
     reveal(is_applied);
 }
 
@@ -2197,6 +2257,7 @@ proof fn lemma_row_30()
     ensures
         row_meaning(30),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000010, value: 0x54000000 }) is None && decoded_branch(FixedBits { mask: 0xff000010, value: 0x54000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2211,6 +2272,7 @@ proof fn lemma_row_30()
         super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
     }
     assert(row_operands(30)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::BCond);
     reveal(is_applied);
 }
 
@@ -2229,6 +2291,7 @@ proof fn lemma_row_31()
     ensures
         row_meaning(31),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2239,6 +2302,7 @@ proof fn lemma_row_31()
     assert(!is_hint_without_feature(Instruction::<Infallible>::Br, FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 })) by (compute_only);
     assert(row_operands(31).len() == 1 && row_operands(31)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(31) == seq![]) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Br);
     reveal(is_applied);
 }
 
@@ -2257,6 +2321,7 @@ proof fn lemma_row_32()
     ensures
         row_meaning(32),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2267,6 +2332,7 @@ proof fn lemma_row_32()
     assert(!is_hint_without_feature(Instruction::<Infallible>::Blr, FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 })) by (compute_only);
     assert(row_operands(32).len() == 1 && row_operands(32)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(32) == seq![]) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Blr);
     reveal(is_applied);
 }
 
@@ -2285,6 +2351,7 @@ proof fn lemma_row_33()
     ensures
         row_meaning(33),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2295,6 +2362,7 @@ proof fn lemma_row_33()
     assert(!is_hint_without_feature(Instruction::<Infallible>::Ret, FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 })) by (compute_only);
     assert(row_operands(33).len() == 1 && row_operands(33)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(33) == seq![]) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Ret);
     reveal(is_applied);
 }
 
@@ -2313,6 +2381,7 @@ proof fn lemma_row_34()
     ensures
         row_meaning(34),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfc000000, value: 0x14000000 }) is None && decoded_branch(FixedBits { mask: 0xfc000000, value: 0x14000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2327,6 +2396,7 @@ proof fn lemma_row_34()
         super::model::lemma_fields(Field { lowest_bit: 0, width: 26 }, Field { lowest_bit: 0, width: 26 });
     }
     assert(row_operands(34)[0] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 0, width: 26 }), scale: 2 });
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::B);
     reveal(is_applied);
 }
 
@@ -2345,6 +2415,7 @@ proof fn lemma_row_35()
     ensures
         row_meaning(35),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfc000000, value: 0x94000000 }) is None && decoded_branch(FixedBits { mask: 0xfc000000, value: 0x94000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2359,6 +2430,7 @@ proof fn lemma_row_35()
         super::model::lemma_fields(Field { lowest_bit: 0, width: 26 }, Field { lowest_bit: 0, width: 26 });
     }
     assert(row_operands(35)[0] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 0, width: 26 }), scale: 2 });
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Bl);
     reveal(is_applied);
 }
 
@@ -2377,6 +2449,7 @@ proof fn lemma_row_36()
     ensures
         row_meaning(36),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0x34000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0x34000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2391,6 +2464,7 @@ proof fn lemma_row_36()
         super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
     }
     assert(row_operands(36)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Cbz32);
     reveal(is_applied);
 }
 
@@ -2409,6 +2483,7 @@ proof fn lemma_row_37()
     ensures
         row_meaning(37),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0x35000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0x35000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2423,6 +2498,7 @@ proof fn lemma_row_37()
         super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
     }
     assert(row_operands(37)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Cbnz32);
     reveal(is_applied);
 }
 
@@ -2441,6 +2517,7 @@ proof fn lemma_row_38()
     ensures
         row_meaning(38),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0xb4000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0xb4000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2455,6 +2532,7 @@ proof fn lemma_row_38()
         super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
     }
     assert(row_operands(38)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Cbz64);
     reveal(is_applied);
 }
 
@@ -2473,6 +2551,7 @@ proof fn lemma_row_39()
     ensures
         row_meaning(39),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0xb5000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0xb5000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2487,6 +2566,7 @@ proof fn lemma_row_39()
         super::model::lemma_fields(Field { lowest_bit: 5, width: 19 }, Field { lowest_bit: 5, width: 19 });
     }
     assert(row_operands(39)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Cbnz64);
     reveal(is_applied);
 }
 
@@ -2505,6 +2585,7 @@ proof fn lemma_row_40()
     ensures
         row_meaning(40),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0x7f000000, value: 0x36000000 }) is None && decoded_branch(FixedBits { mask: 0x7f000000, value: 0x36000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2523,6 +2604,7 @@ proof fn lemma_row_40()
     }
     assert(row_operands(40)[1] == Operand::SplitImmediate(two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })));
     assert(row_operands(40)[2] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 14 }), scale: 2 });
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Tbz);
     reveal(is_applied);
 }
 
@@ -2541,6 +2623,7 @@ proof fn lemma_row_41()
     ensures
         row_meaning(41),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0x7f000000, value: 0x37000000 }) is None && decoded_branch(FixedBits { mask: 0x7f000000, value: 0x37000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2559,6 +2642,7 @@ proof fn lemma_row_41()
     }
     assert(row_operands(41)[1] == Operand::SplitImmediate(two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })));
     assert(row_operands(41)[2] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 14 }), scale: 2 });
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Tbnz);
     reveal(is_applied);
 }
 
@@ -2577,6 +2661,7 @@ proof fn lemma_row_42()
     ensures
         row_meaning(42),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) is Some) by (compute_only);
@@ -2587,6 +2672,7 @@ proof fn lemma_row_42()
     assert(row_operands(42).len() == 3 && row_operands(42)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(42)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(42)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(42) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(42))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Udiv32);
     reveal(is_applied);
 }
 
@@ -2605,6 +2691,7 @@ proof fn lemma_row_43()
     ensures
         row_meaning(43),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) is Some) by (compute_only);
@@ -2615,6 +2702,7 @@ proof fn lemma_row_43()
     assert(row_operands(43).len() == 3 && row_operands(43)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(43)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(43)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(43) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(43))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Sdiv32);
     reveal(is_applied);
 }
 
@@ -2633,6 +2721,7 @@ proof fn lemma_row_44()
     ensures
         row_meaning(44),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) is Some) by (compute_only);
@@ -2643,6 +2732,7 @@ proof fn lemma_row_44()
     assert(row_operands(44).len() == 3 && row_operands(44)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(44)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(44)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(44) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(44))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Lslv32);
     reveal(is_applied);
 }
 
@@ -2661,6 +2751,7 @@ proof fn lemma_row_45()
     ensures
         row_meaning(45),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) is Some) by (compute_only);
@@ -2671,6 +2762,7 @@ proof fn lemma_row_45()
     assert(row_operands(45).len() == 3 && row_operands(45)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(45)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(45)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(45) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(45))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Lsrv32);
     reveal(is_applied);
 }
 
@@ -2689,6 +2781,7 @@ proof fn lemma_row_46()
     ensures
         row_meaning(46),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) is Some) by (compute_only);
@@ -2699,6 +2792,7 @@ proof fn lemma_row_46()
     assert(row_operands(46).len() == 3 && row_operands(46)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(46)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(46)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(46) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(46))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Asrv32);
     reveal(is_applied);
 }
 
@@ -2717,6 +2811,7 @@ proof fn lemma_row_47()
     ensures
         row_meaning(47),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) is Some) by (compute_only);
@@ -2727,6 +2822,7 @@ proof fn lemma_row_47()
     assert(row_operands(47).len() == 3 && row_operands(47)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(47)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(47)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(47) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(47))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Rorv32);
     reveal(is_applied);
 }
 
@@ -2745,6 +2841,7 @@ proof fn lemma_row_48()
     ensures
         row_meaning(48),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) is Some) by (compute_only);
@@ -2755,6 +2852,7 @@ proof fn lemma_row_48()
     assert(row_operands(48).len() == 3 && row_operands(48)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(48)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(48)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(48) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(48))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32b);
     reveal(is_applied);
 }
 
@@ -2773,6 +2871,7 @@ proof fn lemma_row_49()
     ensures
         row_meaning(49),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) is Some) by (compute_only);
@@ -2783,6 +2882,7 @@ proof fn lemma_row_49()
     assert(row_operands(49).len() == 3 && row_operands(49)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(49)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(49)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(49) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(49))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32h);
     reveal(is_applied);
 }
 
@@ -2801,6 +2901,7 @@ proof fn lemma_row_50()
     ensures
         row_meaning(50),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) is Some) by (compute_only);
@@ -2811,6 +2912,7 @@ proof fn lemma_row_50()
     assert(row_operands(50).len() == 3 && row_operands(50)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(50)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(50)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(50) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(50))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32w);
     reveal(is_applied);
 }
 
@@ -2829,6 +2931,7 @@ proof fn lemma_row_51()
     ensures
         row_meaning(51),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) is Some) by (compute_only);
@@ -2839,6 +2942,7 @@ proof fn lemma_row_51()
     assert(row_operands(51).len() == 3 && row_operands(51)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(51)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(51)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(51) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(51))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32cb);
     reveal(is_applied);
 }
 
@@ -2857,6 +2961,7 @@ proof fn lemma_row_52()
     ensures
         row_meaning(52),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) is Some) by (compute_only);
@@ -2867,6 +2972,7 @@ proof fn lemma_row_52()
     assert(row_operands(52).len() == 3 && row_operands(52)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(52)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(52)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(52) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(52))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32ch);
     reveal(is_applied);
 }
 
@@ -2885,6 +2991,7 @@ proof fn lemma_row_53()
     ensures
         row_meaning(53),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) is Some) by (compute_only);
@@ -2895,6 +3002,7 @@ proof fn lemma_row_53()
     assert(row_operands(53).len() == 3 && row_operands(53)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(53)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(53)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(53) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(53))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32cw);
     reveal(is_applied);
 }
 
@@ -2913,6 +3021,7 @@ proof fn lemma_row_54()
     ensures
         row_meaning(54),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) is Some) by (compute_only);
@@ -2923,6 +3032,7 @@ proof fn lemma_row_54()
     assert(row_operands(54).len() == 3 && row_operands(54)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(54)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(54)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(54) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(54))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Udiv64);
     reveal(is_applied);
 }
 
@@ -2941,6 +3051,7 @@ proof fn lemma_row_55()
     ensures
         row_meaning(55),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) is Some) by (compute_only);
@@ -2951,6 +3062,7 @@ proof fn lemma_row_55()
     assert(row_operands(55).len() == 3 && row_operands(55)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(55)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(55)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(55) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(55))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Sdiv64);
     reveal(is_applied);
 }
 
@@ -2969,6 +3081,7 @@ proof fn lemma_row_56()
     ensures
         row_meaning(56),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) is Some) by (compute_only);
@@ -2979,6 +3092,7 @@ proof fn lemma_row_56()
     assert(row_operands(56).len() == 3 && row_operands(56)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(56)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(56)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(56) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(56))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Lslv64);
     reveal(is_applied);
 }
 
@@ -2997,6 +3111,7 @@ proof fn lemma_row_57()
     ensures
         row_meaning(57),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) is Some) by (compute_only);
@@ -3007,6 +3122,7 @@ proof fn lemma_row_57()
     assert(row_operands(57).len() == 3 && row_operands(57)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(57)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(57)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(57) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(57))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Lsrv64);
     reveal(is_applied);
 }
 
@@ -3025,6 +3141,7 @@ proof fn lemma_row_58()
     ensures
         row_meaning(58),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) is Some) by (compute_only);
@@ -3035,6 +3152,7 @@ proof fn lemma_row_58()
     assert(row_operands(58).len() == 3 && row_operands(58)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(58)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(58)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(58) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(58))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Asrv64);
     reveal(is_applied);
 }
 
@@ -3053,6 +3171,7 @@ proof fn lemma_row_59()
     ensures
         row_meaning(59),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) is Some) by (compute_only);
@@ -3063,6 +3182,7 @@ proof fn lemma_row_59()
     assert(row_operands(59).len() == 3 && row_operands(59)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(59)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(59)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(59) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(59))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Rorv64);
     reveal(is_applied);
 }
 
@@ -3081,6 +3201,7 @@ proof fn lemma_row_60()
     ensures
         row_meaning(60),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) is Some) by (compute_only);
@@ -3091,6 +3212,7 @@ proof fn lemma_row_60()
     assert(row_operands(60).len() == 3 && row_operands(60)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(60)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(60)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(60) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(60))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32x);
     reveal(is_applied);
 }
 
@@ -3109,6 +3231,7 @@ proof fn lemma_row_61()
     ensures
         row_meaning(61),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) is Some) by (compute_only);
@@ -3119,6 +3242,7 @@ proof fn lemma_row_61()
     assert(row_operands(61).len() == 3 && row_operands(61)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(61)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(61)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(61) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(61))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32cx);
     reveal(is_applied);
 }
 
@@ -3137,6 +3261,7 @@ proof fn lemma_row_62()
     ensures
         row_meaning(62),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) is Some) by (compute_only);
@@ -3147,6 +3272,7 @@ proof fn lemma_row_62()
     assert(row_operands(62).len() == 2 && row_operands(62)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(62)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(62) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(62))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Rbit32);
     reveal(is_applied);
 }
 
@@ -3165,6 +3291,7 @@ proof fn lemma_row_63()
     ensures
         row_meaning(63),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) is Some) by (compute_only);
@@ -3175,6 +3302,7 @@ proof fn lemma_row_63()
     assert(row_operands(63).len() == 2 && row_operands(63)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(63)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(63) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(63))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Rev16Register32);
     reveal(is_applied);
 }
 
@@ -3193,6 +3321,7 @@ proof fn lemma_row_64()
     ensures
         row_meaning(64),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) is Some) by (compute_only);
@@ -3203,6 +3332,7 @@ proof fn lemma_row_64()
     assert(row_operands(64).len() == 2 && row_operands(64)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(64)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(64) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(64))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::RevRegister32);
     reveal(is_applied);
 }
 
@@ -3221,6 +3351,7 @@ proof fn lemma_row_65()
     ensures
         row_meaning(65),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) is Some) by (compute_only);
@@ -3231,6 +3362,7 @@ proof fn lemma_row_65()
     assert(row_operands(65).len() == 2 && row_operands(65)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(65)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(65) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(65))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Clz32);
     reveal(is_applied);
 }
 
@@ -3249,6 +3381,7 @@ proof fn lemma_row_66()
     ensures
         row_meaning(66),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) is Some) by (compute_only);
@@ -3259,6 +3392,7 @@ proof fn lemma_row_66()
     assert(row_operands(66).len() == 2 && row_operands(66)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(66)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(66) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(66))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Cls32);
     reveal(is_applied);
 }
 
@@ -3277,6 +3411,7 @@ proof fn lemma_row_67()
     ensures
         row_meaning(67),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) is Some) by (compute_only);
@@ -3287,6 +3422,7 @@ proof fn lemma_row_67()
     assert(row_operands(67).len() == 2 && row_operands(67)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(67)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(67) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(67))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Rbit64);
     reveal(is_applied);
 }
 
@@ -3305,6 +3441,7 @@ proof fn lemma_row_68()
     ensures
         row_meaning(68),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) is Some) by (compute_only);
@@ -3315,6 +3452,7 @@ proof fn lemma_row_68()
     assert(row_operands(68).len() == 2 && row_operands(68)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(68)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(68) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(68))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Rev16Register64);
     reveal(is_applied);
 }
 
@@ -3333,6 +3471,7 @@ proof fn lemma_row_69()
     ensures
         row_meaning(69),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) is Some) by (compute_only);
@@ -3343,6 +3482,7 @@ proof fn lemma_row_69()
     assert(row_operands(69).len() == 2 && row_operands(69)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(69)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(69) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(69))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Rev32Register64);
     reveal(is_applied);
 }
 
@@ -3361,6 +3501,7 @@ proof fn lemma_row_70()
     ensures
         row_meaning(70),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) is Some) by (compute_only);
@@ -3371,6 +3512,7 @@ proof fn lemma_row_70()
     assert(row_operands(70).len() == 2 && row_operands(70)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(70)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(70) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(70))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::RevRegister64);
     reveal(is_applied);
 }
 
@@ -3389,6 +3531,7 @@ proof fn lemma_row_71()
     ensures
         row_meaning(71),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) is Some) by (compute_only);
@@ -3399,6 +3542,7 @@ proof fn lemma_row_71()
     assert(row_operands(71).len() == 2 && row_operands(71)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(71)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(71) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(71))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Clz64);
     reveal(is_applied);
 }
 
@@ -3417,6 +3561,7 @@ proof fn lemma_row_72()
     ensures
         row_meaning(72),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) is Some) by (compute_only);
@@ -3427,6 +3572,7 @@ proof fn lemma_row_72()
     assert(row_operands(72).len() == 2 && row_operands(72)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(72)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(72) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(72))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Cls64);
     reveal(is_applied);
 }
 
@@ -3445,6 +3591,7 @@ proof fn lemma_row_73()
     ensures
         row_meaning(73),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a000000 }) is Some) by (compute_only);
@@ -3455,6 +3602,7 @@ proof fn lemma_row_73()
     assert(row_operands(73).len() == 3 && row_operands(73)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(73)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(73)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(73) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(73))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AndShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3473,6 +3621,7 @@ proof fn lemma_row_74()
     ensures
         row_meaning(74),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a200000 }) is Some) by (compute_only);
@@ -3483,6 +3632,7 @@ proof fn lemma_row_74()
     assert(row_operands(74).len() == 3 && row_operands(74)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(74)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(74)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(74) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(74))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::BicShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3501,6 +3651,7 @@ proof fn lemma_row_75()
     ensures
         row_meaning(75),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a000000 }) is Some) by (compute_only);
@@ -3511,6 +3662,7 @@ proof fn lemma_row_75()
     assert(row_operands(75).len() == 3 && row_operands(75)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(75)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(75)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(75) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(75))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::OrrShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3529,6 +3681,7 @@ proof fn lemma_row_76()
     ensures
         row_meaning(76),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a200000 }) is Some) by (compute_only);
@@ -3539,6 +3692,7 @@ proof fn lemma_row_76()
     assert(row_operands(76).len() == 3 && row_operands(76)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(76)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(76)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(76) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(76))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::OrnShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3557,6 +3711,7 @@ proof fn lemma_row_77()
     ensures
         row_meaning(77),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a000000 }) is Some) by (compute_only);
@@ -3567,6 +3722,7 @@ proof fn lemma_row_77()
     assert(row_operands(77).len() == 3 && row_operands(77)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(77)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(77)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(77) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(77))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::EorShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3585,6 +3741,7 @@ proof fn lemma_row_78()
     ensures
         row_meaning(78),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a200000 }) is Some) by (compute_only);
@@ -3595,6 +3752,7 @@ proof fn lemma_row_78()
     assert(row_operands(78).len() == 3 && row_operands(78)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(78)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(78)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(78) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(78))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::EonShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3613,6 +3771,7 @@ proof fn lemma_row_79()
     ensures
         row_meaning(79),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a000000 }) is Some) by (compute_only);
@@ -3623,6 +3782,7 @@ proof fn lemma_row_79()
     assert(row_operands(79).len() == 3 && row_operands(79)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(79)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(79)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(79) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(79))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AndsShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3641,6 +3801,7 @@ proof fn lemma_row_80()
     ensures
         row_meaning(80),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a200000 }) is Some) by (compute_only);
@@ -3651,6 +3812,7 @@ proof fn lemma_row_80()
     assert(row_operands(80).len() == 3 && row_operands(80)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(80)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(80)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(80) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(80))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::BicsShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3669,6 +3831,7 @@ proof fn lemma_row_81()
     ensures
         row_meaning(81),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a000000 }) is Some) by (compute_only);
@@ -3679,6 +3842,7 @@ proof fn lemma_row_81()
     assert(row_operands(81).len() == 3 && row_operands(81)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(81)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(81)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(81) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(81))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AndShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -3697,6 +3861,7 @@ proof fn lemma_row_82()
     ensures
         row_meaning(82),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a200000 }) is Some) by (compute_only);
@@ -3707,6 +3872,7 @@ proof fn lemma_row_82()
     assert(row_operands(82).len() == 3 && row_operands(82)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(82)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(82)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(82) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(82))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::BicShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -3725,6 +3891,7 @@ proof fn lemma_row_83()
     ensures
         row_meaning(83),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa000000 }) is Some) by (compute_only);
@@ -3735,6 +3902,7 @@ proof fn lemma_row_83()
     assert(row_operands(83).len() == 3 && row_operands(83)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(83)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(83)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(83) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(83))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::OrrShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -3753,6 +3921,7 @@ proof fn lemma_row_84()
     ensures
         row_meaning(84),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa200000 }) is Some) by (compute_only);
@@ -3763,6 +3932,7 @@ proof fn lemma_row_84()
     assert(row_operands(84).len() == 3 && row_operands(84)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(84)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(84)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(84) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(84))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::OrnShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -3781,6 +3951,7 @@ proof fn lemma_row_85()
     ensures
         row_meaning(85),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca000000 }) is Some) by (compute_only);
@@ -3791,6 +3962,7 @@ proof fn lemma_row_85()
     assert(row_operands(85).len() == 3 && row_operands(85)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(85)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(85)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(85) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(85))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::EorShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -3809,6 +3981,7 @@ proof fn lemma_row_86()
     ensures
         row_meaning(86),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca200000 }) is Some) by (compute_only);
@@ -3819,6 +3992,7 @@ proof fn lemma_row_86()
     assert(row_operands(86).len() == 3 && row_operands(86)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(86)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(86)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(86) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(86))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::EonShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -3837,6 +4011,7 @@ proof fn lemma_row_87()
     ensures
         row_meaning(87),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea000000 }) is Some) by (compute_only);
@@ -3847,6 +4022,7 @@ proof fn lemma_row_87()
     assert(row_operands(87).len() == 3 && row_operands(87)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(87)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(87)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(87) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(87))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AndsShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -3865,6 +4041,7 @@ proof fn lemma_row_88()
     ensures
         row_meaning(88),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea200000 }) is Some) by (compute_only);
@@ -3875,6 +4052,7 @@ proof fn lemma_row_88()
     assert(row_operands(88).len() == 3 && row_operands(88)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(88)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(88)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Allowed }) by (compute_only);
     assert(row_reserved(88) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(88))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::BicsShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -3893,6 +4071,7 @@ proof fn lemma_row_89()
     ensures
         row_meaning(89),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0b000000 }) is Some) by (compute_only);
@@ -3903,6 +4082,7 @@ proof fn lemma_row_89()
     assert(row_operands(89).len() == 3 && row_operands(89)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(89)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(89)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }) by (compute_only);
     assert(row_reserved(89) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(89))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3921,6 +4101,7 @@ proof fn lemma_row_90()
     ensures
         row_meaning(90),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2b000000 }) is Some) by (compute_only);
@@ -3931,6 +4112,7 @@ proof fn lemma_row_90()
     assert(row_operands(90).len() == 3 && row_operands(90)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(90)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(90)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }) by (compute_only);
     assert(row_reserved(90) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(90))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3949,6 +4131,7 @@ proof fn lemma_row_91()
     ensures
         row_meaning(91),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4b000000 }) is Some) by (compute_only);
@@ -3959,6 +4142,7 @@ proof fn lemma_row_91()
     assert(row_operands(91).len() == 3 && row_operands(91)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(91)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(91)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }) by (compute_only);
     assert(row_reserved(91) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(91))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -3977,6 +4161,7 @@ proof fn lemma_row_92()
     ensures
         row_meaning(92),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6b000000 }) is Some) by (compute_only);
@@ -3987,6 +4172,7 @@ proof fn lemma_row_92()
     assert(row_operands(92).len() == 3 && row_operands(92)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(92)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(92)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits32, rotation: Rotation::Reserved }) by (compute_only);
     assert(row_reserved(92) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(92))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsShiftedRegister32);
     reveal(is_applied);
 }
 
@@ -4005,6 +4191,7 @@ proof fn lemma_row_93()
     ensures
         row_meaning(93),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8b000000 }) is Some) by (compute_only);
@@ -4015,6 +4202,7 @@ proof fn lemma_row_93()
     assert(row_operands(93).len() == 3 && row_operands(93)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(93)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(93)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }) by (compute_only);
     assert(row_reserved(93) == seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(93))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -4033,6 +4221,7 @@ proof fn lemma_row_94()
     ensures
         row_meaning(94),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xab000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xab000000 }) is Some) by (compute_only);
@@ -4043,6 +4232,7 @@ proof fn lemma_row_94()
     assert(row_operands(94).len() == 3 && row_operands(94)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(94)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(94)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }) by (compute_only);
     assert(row_reserved(94) == seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(94))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -4061,6 +4251,7 @@ proof fn lemma_row_95()
     ensures
         row_meaning(95),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xcb000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xcb000000 }) is Some) by (compute_only);
@@ -4071,6 +4262,7 @@ proof fn lemma_row_95()
     assert(row_operands(95).len() == 3 && row_operands(95)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(95)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(95)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }) by (compute_only);
     assert(row_reserved(95) == seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(95))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -4089,6 +4281,7 @@ proof fn lemma_row_96()
     ensures
         row_meaning(96),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xeb000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xeb000000 }) is Some) by (compute_only);
@@ -4099,6 +4292,7 @@ proof fn lemma_row_96()
     assert(row_operands(96).len() == 3 && row_operands(96)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(96)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(96)[2] == Operand::ShiftedRegister { number: Field { lowest_bit: 16, width: 5 }, shift_type: Field { lowest_bit: 22, width: 2 }, amount: Field { lowest_bit: 10, width: 6 }, width: RegisterWidth::Bits64, rotation: Rotation::Reserved }) by (compute_only);
     assert(row_reserved(96) == seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(96))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsShiftedRegister64);
     reveal(is_applied);
 }
 
@@ -4117,6 +4311,7 @@ proof fn lemma_row_97()
     ensures
         row_meaning(97),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x0b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x0b200000 }) is Some) by (compute_only);
@@ -4127,6 +4322,7 @@ proof fn lemma_row_97()
     assert(row_operands(97).len() == 3 && row_operands(97)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(97)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(97)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(97) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(97))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddExtendedRegister32);
     reveal(is_applied);
 }
 
@@ -4145,6 +4341,7 @@ proof fn lemma_row_98()
     ensures
         row_meaning(98),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x2b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x2b200000 }) is Some) by (compute_only);
@@ -4155,6 +4352,7 @@ proof fn lemma_row_98()
     assert(row_operands(98).len() == 3 && row_operands(98)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(98)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(98)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(98) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(98))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsExtendedRegister32);
     reveal(is_applied);
 }
 
@@ -4173,6 +4371,7 @@ proof fn lemma_row_99()
     ensures
         row_meaning(99),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x4b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x4b200000 }) is Some) by (compute_only);
@@ -4183,6 +4382,7 @@ proof fn lemma_row_99()
     assert(row_operands(99).len() == 3 && row_operands(99)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(99)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(99)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(99) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(99))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubExtendedRegister32);
     reveal(is_applied);
 }
 
@@ -4201,6 +4401,7 @@ proof fn lemma_row_100()
     ensures
         row_meaning(100),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x6b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x6b200000 }) is Some) by (compute_only);
@@ -4211,6 +4412,7 @@ proof fn lemma_row_100()
     assert(row_operands(100).len() == 3 && row_operands(100)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(100)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(100)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits32 }) by (compute_only);
     assert(row_reserved(100) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(100))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsExtendedRegister32);
     reveal(is_applied);
 }
 
@@ -4229,6 +4431,7 @@ proof fn lemma_row_101()
     ensures
         row_meaning(101),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x8b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x8b200000 }) is Some) by (compute_only);
@@ -4239,6 +4442,7 @@ proof fn lemma_row_101()
     assert(row_operands(101).len() == 3 && row_operands(101)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(101)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(101)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(101) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(101))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddExtendedRegister64);
     reveal(is_applied);
 }
 
@@ -4257,6 +4461,7 @@ proof fn lemma_row_102()
     ensures
         row_meaning(102),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xab200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xab200000 }) is Some) by (compute_only);
@@ -4267,6 +4472,7 @@ proof fn lemma_row_102()
     assert(row_operands(102).len() == 3 && row_operands(102)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(102)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(102)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(102) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(102))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsExtendedRegister64);
     reveal(is_applied);
 }
 
@@ -4285,6 +4491,7 @@ proof fn lemma_row_103()
     ensures
         row_meaning(103),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xcb200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xcb200000 }) is Some) by (compute_only);
@@ -4295,6 +4502,7 @@ proof fn lemma_row_103()
     assert(row_operands(103).len() == 3 && row_operands(103)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Written } && row_operands(103)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(103)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(103) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(103))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubExtendedRegister64);
     reveal(is_applied);
 }
 
@@ -4313,6 +4521,7 @@ proof fn lemma_row_104()
     ensures
         row_meaning(104),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xeb200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xeb200000 }) is Some) by (compute_only);
@@ -4323,6 +4532,7 @@ proof fn lemma_row_104()
     assert(row_operands(104).len() == 3 && row_operands(104)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(104)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::StackPointer, access: OperandAccess::Read } && row_operands(104)[2] == Operand::ExtendedRegister { number: Field { lowest_bit: 16, width: 5 }, extend_type: Field { lowest_bit: 13, width: 3 }, amount: Field { lowest_bit: 10, width: 3 }, width: RegisterWidth::Bits64 }) by (compute_only);
     assert(row_reserved(104) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(104))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsExtendedRegister64);
     reveal(is_applied);
 }
 
@@ -4341,6 +4551,7 @@ proof fn lemma_row_105()
     ensures
         row_meaning(105),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) is Some) by (compute_only);
@@ -4351,6 +4562,7 @@ proof fn lemma_row_105()
     assert(row_operands(105).len() == 3 && row_operands(105)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(105)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(105)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(105) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(105))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Adc32);
     reveal(is_applied);
 }
 
@@ -4369,6 +4581,7 @@ proof fn lemma_row_106()
     ensures
         row_meaning(106),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) is Some) by (compute_only);
@@ -4379,6 +4592,7 @@ proof fn lemma_row_106()
     assert(row_operands(106).len() == 3 && row_operands(106)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(106)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(106)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(106) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(106))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Adcs32);
     reveal(is_applied);
 }
 
@@ -4397,6 +4611,7 @@ proof fn lemma_row_107()
     ensures
         row_meaning(107),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) is Some) by (compute_only);
@@ -4407,6 +4622,7 @@ proof fn lemma_row_107()
     assert(row_operands(107).len() == 3 && row_operands(107)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(107)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(107)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(107) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(107))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Sbc32);
     reveal(is_applied);
 }
 
@@ -4425,6 +4641,7 @@ proof fn lemma_row_108()
     ensures
         row_meaning(108),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) is Some) by (compute_only);
@@ -4435,6 +4652,7 @@ proof fn lemma_row_108()
     assert(row_operands(108).len() == 3 && row_operands(108)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(108)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(108)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(108) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(108))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Sbcs32);
     reveal(is_applied);
 }
 
@@ -4453,6 +4671,7 @@ proof fn lemma_row_109()
     ensures
         row_meaning(109),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) is Some) by (compute_only);
@@ -4463,6 +4682,7 @@ proof fn lemma_row_109()
     assert(row_operands(109).len() == 3 && row_operands(109)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(109)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(109)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(109) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(109))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Adc64);
     reveal(is_applied);
 }
 
@@ -4481,6 +4701,7 @@ proof fn lemma_row_110()
     ensures
         row_meaning(110),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) is Some) by (compute_only);
@@ -4491,6 +4712,7 @@ proof fn lemma_row_110()
     assert(row_operands(110).len() == 3 && row_operands(110)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(110)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(110)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(110) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(110))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Adcs64);
     reveal(is_applied);
 }
 
@@ -4509,6 +4731,7 @@ proof fn lemma_row_111()
     ensures
         row_meaning(111),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) is Some) by (compute_only);
@@ -4519,6 +4742,7 @@ proof fn lemma_row_111()
     assert(row_operands(111).len() == 3 && row_operands(111)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(111)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(111)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(111) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(111))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Sbc64);
     reveal(is_applied);
 }
 
@@ -4537,6 +4761,7 @@ proof fn lemma_row_112()
     ensures
         row_meaning(112),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) is Some) by (compute_only);
@@ -4547,6 +4772,7 @@ proof fn lemma_row_112()
     assert(row_operands(112).len() == 3 && row_operands(112)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(112)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(112)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(112) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(112))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Sbcs64);
     reveal(is_applied);
 }
 
@@ -4565,6 +4791,7 @@ proof fn lemma_row_113()
     ensures
         row_meaning(113),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by (compute_only);
@@ -4575,6 +4802,7 @@ proof fn lemma_row_113()
     assert(row_operands(113).len() == 3 && row_operands(113)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(113)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 15, width: 6 }) && row_operands(113)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 })) by (compute_only);
     assert(row_reserved(113) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(113))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Rmif);
     reveal(is_applied);
 }
 
@@ -4593,6 +4821,7 @@ proof fn lemma_row_114()
     ensures
         row_meaning(114),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by (compute_only);
@@ -4603,6 +4832,7 @@ proof fn lemma_row_114()
     assert(row_operands(114).len() == 1 && row_operands(114)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(114) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(114))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Setf8);
     reveal(is_applied);
 }
 
@@ -4621,6 +4851,7 @@ proof fn lemma_row_115()
     ensures
         row_meaning(115),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by (compute_only);
@@ -4631,6 +4862,7 @@ proof fn lemma_row_115()
     assert(row_operands(115).len() == 1 && row_operands(115)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(115) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(115))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Setf16);
     reveal(is_applied);
 }
 
@@ -4649,6 +4881,7 @@ proof fn lemma_row_116()
     ensures
         row_meaning(116),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) is Some) by (compute_only);
@@ -4659,6 +4892,7 @@ proof fn lemma_row_116()
     assert(row_operands(116).len() == 4 && row_operands(116)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(116)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(116)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(116)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(116) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(116))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Ccmn32);
     reveal(is_applied);
 }
 
@@ -4677,6 +4911,7 @@ proof fn lemma_row_117()
     ensures
         row_meaning(117),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) is Some) by (compute_only);
@@ -4687,6 +4922,7 @@ proof fn lemma_row_117()
     assert(row_operands(117).len() == 4 && row_operands(117)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(117)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(117)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(117)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(117) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(117))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Ccmp32);
     reveal(is_applied);
 }
 
@@ -4705,6 +4941,7 @@ proof fn lemma_row_118()
     ensures
         row_meaning(118),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400000 }) is Some) by (compute_only);
@@ -4715,6 +4952,7 @@ proof fn lemma_row_118()
     assert(row_operands(118).len() == 4 && row_operands(118)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(118)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(118)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(118)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(118) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(118))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Ccmn64);
     reveal(is_applied);
 }
 
@@ -4733,6 +4971,7 @@ proof fn lemma_row_119()
     ensures
         row_meaning(119),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) is Some) by (compute_only);
@@ -4743,6 +4982,7 @@ proof fn lemma_row_119()
     assert(row_operands(119).len() == 4 && row_operands(119)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(119)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(119)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(119)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(119) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(119))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Ccmp64);
     reveal(is_applied);
 }
 
@@ -4761,6 +5001,7 @@ proof fn lemma_row_120()
     ensures
         row_meaning(120),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) is Some) by (compute_only);
@@ -4771,6 +5012,7 @@ proof fn lemma_row_120()
     assert(row_operands(120).len() == 4 && row_operands(120)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(120)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }) && row_operands(120)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(120)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(120) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(120))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::CcmnImmediate32);
     reveal(is_applied);
 }
 
@@ -4789,6 +5031,7 @@ proof fn lemma_row_121()
     ensures
         row_meaning(121),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) is Some) by (compute_only);
@@ -4799,6 +5042,7 @@ proof fn lemma_row_121()
     assert(row_operands(121).len() == 4 && row_operands(121)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(121)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }) && row_operands(121)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(121)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(121) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(121))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::CcmpImmediate32);
     reveal(is_applied);
 }
 
@@ -4817,6 +5061,7 @@ proof fn lemma_row_122()
     ensures
         row_meaning(122),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400800 }) is Some) by (compute_only);
@@ -4827,6 +5072,7 @@ proof fn lemma_row_122()
     assert(row_operands(122).len() == 4 && row_operands(122)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(122)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }) && row_operands(122)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(122)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(122) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(122))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::CcmnImmediate64);
     reveal(is_applied);
 }
 
@@ -4845,6 +5091,7 @@ proof fn lemma_row_123()
     ensures
         row_meaning(123),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) is Some) by (compute_only);
@@ -4855,6 +5102,7 @@ proof fn lemma_row_123()
     assert(row_operands(123).len() == 4 && row_operands(123)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(123)[1] == Operand::UnsignedImmediate(Field { lowest_bit: 16, width: 5 }) && row_operands(123)[2] == Operand::UnsignedImmediate(Field { lowest_bit: 0, width: 4 }) && row_operands(123)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(123) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(123))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::CcmpImmediate64);
     reveal(is_applied);
 }
 
@@ -4873,6 +5121,7 @@ proof fn lemma_row_124()
     ensures
         row_meaning(124),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) is Some) by (compute_only);
@@ -4883,6 +5132,7 @@ proof fn lemma_row_124()
     assert(row_operands(124).len() == 4 && row_operands(124)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(124)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(124)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(124)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(124) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(124))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Csel32);
     reveal(is_applied);
 }
 
@@ -4901,6 +5151,7 @@ proof fn lemma_row_125()
     ensures
         row_meaning(125),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) is Some) by (compute_only);
@@ -4911,6 +5162,7 @@ proof fn lemma_row_125()
     assert(row_operands(125).len() == 4 && row_operands(125)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(125)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(125)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(125)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(125) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(125))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Csinc32);
     reveal(is_applied);
 }
 
@@ -4929,6 +5181,7 @@ proof fn lemma_row_126()
     ensures
         row_meaning(126),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) is Some) by (compute_only);
@@ -4939,6 +5192,7 @@ proof fn lemma_row_126()
     assert(row_operands(126).len() == 4 && row_operands(126)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(126)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(126)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(126)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(126) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(126))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Csinv32);
     reveal(is_applied);
 }
 
@@ -4957,6 +5211,7 @@ proof fn lemma_row_127()
     ensures
         row_meaning(127),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) is Some) by (compute_only);
@@ -4967,6 +5222,7 @@ proof fn lemma_row_127()
     assert(row_operands(127).len() == 4 && row_operands(127)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(127)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(127)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(127)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(127) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(127))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Csneg32);
     reveal(is_applied);
 }
 
@@ -4985,6 +5241,7 @@ proof fn lemma_row_128()
     ensures
         row_meaning(128),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) is Some) by (compute_only);
@@ -4995,6 +5252,7 @@ proof fn lemma_row_128()
     assert(row_operands(128).len() == 4 && row_operands(128)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(128)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(128)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(128)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(128) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(128))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Csel64);
     reveal(is_applied);
 }
 
@@ -5013,6 +5271,7 @@ proof fn lemma_row_129()
     ensures
         row_meaning(129),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) is Some) by (compute_only);
@@ -5023,6 +5282,7 @@ proof fn lemma_row_129()
     assert(row_operands(129).len() == 4 && row_operands(129)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(129)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(129)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(129)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(129) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(129))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Csinc64);
     reveal(is_applied);
 }
 
@@ -5041,6 +5301,7 @@ proof fn lemma_row_130()
     ensures
         row_meaning(130),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800000 }) is Some) by (compute_only);
@@ -5051,6 +5312,7 @@ proof fn lemma_row_130()
     assert(row_operands(130).len() == 4 && row_operands(130)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(130)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(130)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(130)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(130) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(130))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Csinv64);
     reveal(is_applied);
 }
 
@@ -5069,6 +5331,7 @@ proof fn lemma_row_131()
     ensures
         row_meaning(131),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800400 }) is Some) by (compute_only);
@@ -5079,6 +5342,7 @@ proof fn lemma_row_131()
     assert(row_operands(131).len() == 4 && row_operands(131)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(131)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(131)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(131)[3] == Operand::Condition(Field { lowest_bit: 12, width: 4 })) by (compute_only);
     assert(row_reserved(131) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(131))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Csneg64);
     reveal(is_applied);
 }
 
@@ -5097,6 +5361,7 @@ proof fn lemma_row_132()
     ensures
         row_meaning(132),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b000000 }) is Some) by (compute_only);
@@ -5107,6 +5372,7 @@ proof fn lemma_row_132()
     assert(row_operands(132).len() == 4 && row_operands(132)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(132)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(132)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(132)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(132) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(132))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Madd32);
     reveal(is_applied);
 }
 
@@ -5125,6 +5391,7 @@ proof fn lemma_row_133()
     ensures
         row_meaning(133),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b008000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b008000 }) is Some) by (compute_only);
@@ -5135,6 +5402,7 @@ proof fn lemma_row_133()
     assert(row_operands(133).len() == 4 && row_operands(133)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(133)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(133)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(133)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(133) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(133))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Msub32);
     reveal(is_applied);
 }
 
@@ -5153,6 +5421,7 @@ proof fn lemma_row_134()
     ensures
         row_meaning(134),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b000000 }) is Some) by (compute_only);
@@ -5163,6 +5432,7 @@ proof fn lemma_row_134()
     assert(row_operands(134).len() == 4 && row_operands(134)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(134)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(134)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(134)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(134) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(134))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Madd64);
     reveal(is_applied);
 }
 
@@ -5181,6 +5451,7 @@ proof fn lemma_row_135()
     ensures
         row_meaning(135),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b008000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b008000 }) is Some) by (compute_only);
@@ -5191,6 +5462,7 @@ proof fn lemma_row_135()
     assert(row_operands(135).len() == 4 && row_operands(135)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(135)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(135)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(135)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(135) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(135))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Msub64);
     reveal(is_applied);
 }
 
@@ -5209,6 +5481,7 @@ proof fn lemma_row_136()
     ensures
         row_meaning(136),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b200000 }) is Some) by (compute_only);
@@ -5219,6 +5492,7 @@ proof fn lemma_row_136()
     assert(row_operands(136).len() == 4 && row_operands(136)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(136)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(136)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(136)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(136) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(136))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Smaddl);
     reveal(is_applied);
 }
 
@@ -5237,6 +5511,7 @@ proof fn lemma_row_137()
     ensures
         row_meaning(137),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b208000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b208000 }) is Some) by (compute_only);
@@ -5247,6 +5522,7 @@ proof fn lemma_row_137()
     assert(row_operands(137).len() == 4 && row_operands(137)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(137)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(137)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(137)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(137) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(137))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Smsubl);
     reveal(is_applied);
 }
 
@@ -5265,6 +5541,7 @@ proof fn lemma_row_138()
     ensures
         row_meaning(138),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b400000 }) is Some) by (compute_only);
@@ -5275,6 +5552,7 @@ proof fn lemma_row_138()
     assert(row_operands(138).len() == 3 && row_operands(138)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(138)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(138)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(138) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(138))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Smulh64);
     reveal(is_applied);
 }
 
@@ -5293,6 +5571,7 @@ proof fn lemma_row_139()
     ensures
         row_meaning(139),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) is Some) by (compute_only);
@@ -5303,6 +5582,7 @@ proof fn lemma_row_139()
     assert(row_operands(139).len() == 4 && row_operands(139)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(139)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(139)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(139)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(139) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(139))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Umaddl);
     reveal(is_applied);
 }
 
@@ -5321,6 +5601,7 @@ proof fn lemma_row_140()
     ensures
         row_meaning(140),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) is Some) by (compute_only);
@@ -5331,6 +5612,7 @@ proof fn lemma_row_140()
     assert(row_operands(140).len() == 4 && row_operands(140)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(140)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(140)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits32, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(140)[3] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 10, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(140) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(140))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Umsubl);
     reveal(is_applied);
 }
 
@@ -5349,6 +5631,7 @@ proof fn lemma_row_141()
     ensures
         row_meaning(141),
 {
+    hide(chip_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) is Some) by (compute_only);
@@ -5359,6 +5642,7 @@ proof fn lemma_row_141()
     assert(row_operands(141).len() == 3 && row_operands(141)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 0, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Written } && row_operands(141)[1] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read } && row_operands(141)[2] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 16, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(141) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(141))) by (compute_only);
+    lemma_chip_effect_is_stated(Instruction::<Infallible>::Umulh64);
     reveal(is_applied);
 }
 

@@ -60,8 +60,8 @@ use wcontainers_processor_architecture_arm64::integer::{FlagSetting, IntegerOper
 use wcontainers_processor_architecture_arm64::operand::{Operand, OperandAccess, RegisterThirtyOne, RegisterWidth};
 use wcontainers_processor_architecture_arm64::integer::source_value;
 use wcontainers_processor_architecture_arm64::step::{
-    StatedEffect, completed, decided_choices, decodes_as, first_decoded, is_applied, is_loaded_or_stored, lacks,
-    matches_any, operation_effect, raised, stated_applied,
+    StatedEffect, chip_effect, completed, decided_choices, decodes_as, first_decoded, is_applied, is_loaded_or_stored,
+    lacks, matches_any, operation_effect, raised, stated_applied, stated_effect,
 };
 use wcontainers_processor_architecture_arm64::LoadStoreChoices;
 use wcontainers_processor_architecture_arm64::system_register::SystemRegisterChoices;
@@ -321,6 +321,17 @@ pub open spec fn writes_only_rd(operands: Seq<Operand>) -> bool
             _ => true,
         }
     }
+}
+
+/// THE CHIP'S SYSTEM REGISTERS CHANGE NO ROW'S STEP: on every chip, the model's effect of an instruction other than MRS
+/// is its stated effect (the model's `chip_effect` reads the chip's system registers for MRS alone).
+pub proof fn lemma_chip_effect_is_stated(i: Instruction<Infallible>)
+    requires
+        !(i is Mrs),
+    ensures
+        forall|system: Option<SystemRegisterChoices>, p: Processor<Infallible>, w: u32|
+            #[trigger] chip_effect(system, i, p, w) == stated_effect(i, p, w),
+{
 }
 
 /// A ROW IS THE MODEL'S OWN: in every memory and on every chip's choices for loads and stores, the model's `is_applied`
