@@ -708,16 +708,13 @@ pub fn program_facts_right<M: MesaCompiler>(compiler: M) {
         let form = compiler.prepared_tess_control_variant(&prepared, settings(), &[], &[]);
         let result = form.result;
         let flat = form.shader.and_then(|variant| compiler.variant_flatten(variant, points_in)).unwrap_or_else(|| panic!("the control program over {points_in} points: a flat form (result {result})"));
-        // A stage read of a control point: an intrinsic reaching an input variable (bridge/flat.c's io_access; a control
-        // program's every input is arrayed, one a control point).
-        let inputs = |instr: &&wcontainers_mesa_compiler::FlatInstr| {
-            usize::try_from(instr.value[0]).ok().and_then(|at| flat.vars.get(at)).is_some_and(|var| var.mode == constants::VAR_INPUT)
-        };
-        flat.instrs.iter().filter(|instr| instr.kind == constants::FLAT_INTRINSIC).filter(inputs).count()
+        // The instructions naming an input variable (a control program's every input is arrayed, one a control point):
+        // the read's two, its stage read (bridge/flat.c's io_access) and the instruction naming its variable.
+        flat.instrs.iter().filter(|instr| usize::try_from(instr.value[0]).ok().and_then(|at| flat.vars.get(at)).is_some_and(|var| var.mode == constants::VAR_INPUT)).count()
     };
     // The program's one read of control point 2: kept over 3 and 4 points, a zero over 2.
     let reads = [3, 4, 2].map(stage_reads);
-    assert_eq!(reads, [1, 1, 0], "the control program's reads of control point 2 over 3, 4 and 2 points");
+    assert_eq!(reads, [2, 2, 0], "the control program's instructions reading control point 2 over 3, 4 and 2 points");
 }
 
 /// A compute program declaring a workgroup array of each scalar kind (signed, unsigned, float, flag; 16 four-byte values
