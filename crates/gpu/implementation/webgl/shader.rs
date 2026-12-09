@@ -2551,6 +2551,45 @@ mod tests {
         );
     }
 
+    /// A depth texture read plainly through two samplers, beside another read plainly through one:
+    /// the plain read's copy for the second sampler stands for its own texture, so every combined
+    /// sampler with the second sampler names that texture's slot, whichever of the two it is.
+    #[test]
+    fn a_second_samplers_copy_of_a_plain_read_names_its_own_texture() {
+        for twice in [32, 33] {
+            let once = 65 - twice;
+            let wgsl = format!(
+                "
+                @group(0) @binding(16) var s: sampler;
+                @group(0) @binding(17) var r: sampler;
+                @group(0) @binding(18) var c: sampler_comparison;
+                @group(0) @binding({once}) var a: texture_depth_2d;
+                @group(0) @binding({twice}) var b: texture_depth_2d;
+                @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{
+                    let x = textureSampleCompare(a, c, p.xy, 0.5) + textureLoad(a, vec2<i32>(p.xy), 0);
+                    let y = textureSampleCompare(b, c, p.xy, 0.5) + textureSampleLevel(b, s, p.xy, 0)
+                        + textureSampleLevel(b, r, p.xy, 0);
+                    return vec4<f32>(x, y, 0.0, 1.0);
+                }}"
+            );
+            let module =
+                ShaderModule::from_wgsl(&wgsl, "fs", ShaderStage::Fragment).expect("validates");
+            let text = write(&module, GlslSettings::default()).expect("writes");
+            let through_r: Vec<Slot> = text
+                .textures
+                .iter()
+                .filter(|t| t.sampler == Some((0, 17)))
+                .map(|t| t.texture)
+                .collect();
+            assert!(!through_r.is_empty(), "{:?}", text.textures);
+            assert!(
+                through_r.iter().all(|t| *t == (0, twice)),
+                "read twice at {twice}: {:?}",
+                text.textures
+            );
+        }
+    }
+
     /// Comparison gathers of a depth 2D array and a depth cube write as `textureGather` with the
     /// reference and nothing after it: GLSL ES 3.10's gathers take no gradients, which naga's
     /// `textureGrad` stand-in for a level-0 sample of those shadow samplers would add.
