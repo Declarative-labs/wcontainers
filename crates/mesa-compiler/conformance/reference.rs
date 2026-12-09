@@ -917,9 +917,18 @@ mod tests {
         assert_eq!(outputs.written.get(&(constants::BUILTIN_NONE, 3)), Some(&0b111));
     }
 
-    /// A loop of eight steps a turn, broken out of in its `turns`th turn, after `before` constants and the four steps that
-    /// start it: a run of 8 + 8 * 124999 steps is 1000000, the most a run takes.
-    fn turning(before: usize, turns: u32) -> wcontainers_mesa_compiler::Flat {
+    /// How a loop's turn goes on to the next: through an else-list it ends (then the end of the loop), or by a continue.
+    #[derive(Clone, Copy)]
+    enum Turn {
+        Else,
+        Continue,
+    }
+
+    /// A loop counting a register up from 0 that turns while the count is below `turns` and breaks out at it, after
+    /// `before` constants and the four steps that start it. A turn through the else-list takes nine steps (six, the if,
+    /// the else, the end of the loop), one by a continue eight (six, the if, the continue), the last eight (six, the if,
+    /// the break).
+    fn turning(turn: Turn, before: usize, turns: u32) -> wcontainers_mesa_compiler::Flat {
         let (types, vars) = one_output();
         let mut instrs: Vec<wcontainers_mesa_compiler::FlatInstr> = (0..before).map(|at| constant(100 + u32::try_from(at).unwrap_or(0), [0; 4])).collect();
         instrs.extend([
@@ -932,20 +941,26 @@ mod tests {
             alu("iadd", 4, &[2, 3], 1),
             intrinsic("store_reg", u32::MAX, &[4, 10], [0, 0, 1, 0], 1),
             constant(5, [turns, 0, 0, 0]),
-            alu("uge", 6, &[4, 5], 1),
+            alu("ult", 6, &[4, 5], 1),
             control(constants::FLAT_IF, &[6]),
-            control(constants::FLAT_BREAK, &[]),
-            control(constants::FLAT_END_IF, &[]),
-            control(constants::FLAT_END_LOOP, &[]),
         ]);
+        match turn {
+            Turn::Else => instrs.extend([control(constants::FLAT_ELSE, &[]), control(constants::FLAT_BREAK, &[]), control(constants::FLAT_END_IF, &[])]),
+            Turn::Continue => instrs.extend([control(constants::FLAT_CONTINUE, &[]), control(constants::FLAT_ELSE, &[]), control(constants::FLAT_BREAK, &[]), control(constants::FLAT_END_IF, &[])]),
+        }
+        instrs.push(control(constants::FLAT_END_LOOP, &[]));
         flat(types, vars, instrs)
     }
 
-    /// A run of exactly the most steps a run takes (1000000) runs; one step more is refused.
+    /// A run of exactly the most steps a run takes (1000000) runs; one step more is refused. Through else-lists: 7
+    /// constants, 4 steps, 111109 turns of 9 and the last of 8; by continues: 4 constants, 4 steps, 124998 turns of 8 and
+    /// the last of 8.
     #[test]
     fn a_run_takes_at_most_its_steps() {
-        assert!(run(&turning(4, 124_999), &Given::default()).is_ok());
-        assert_eq!(run(&turning(5, 124_999), &Given::default()).err().unwrap_or_default(), "more steps than a run takes");
+        assert!(run(&turning(Turn::Else, 7, 111_110), &Given::default()).is_ok());
+        assert_eq!(run(&turning(Turn::Else, 8, 111_110), &Given::default()).err().unwrap_or_default(), "more steps than a run takes");
+        assert!(run(&turning(Turn::Continue, 4, 124_999), &Given::default()).is_ok());
+        assert_eq!(run(&turning(Turn::Continue, 5, 124_999), &Given::default()).err().unwrap_or_default(), "more steps than a run takes");
     }
 
     /// A return ends the run: what is stored before it is kept, nothing after it runs.

@@ -1478,92 +1478,101 @@ fn never_called(counts: &[u64]) -> Vec<usize> {
 fn called_and_never_called_as_counted() {
     assert_eq!(never_called(&[0, 2, 0, 1]), [0, 2]);
     assert_eq!(methods_called(&[0, 2, 0, 1]), 2);
+    assert_eq!(methods_called(&[0, 2, 1]), 2);
 }
 
-/// The pickers, each for fixed inputs, its values from references that share no code with them.
+// The pickers, each for fixed inputs, its values from references that share no code with them.
+
+/// The golden ratio's increment SplitMix64 advances its state by (splitmix64.c).
 #[cfg(test)]
-mod pickers_tests {
-    /// The golden ratio's increment SplitMix64 advances its state by (splitmix64.c).
-    const INCREMENT: u64 = 0x9E37_79B9_7F4A_7C15;
+const INCREMENT: u64 = 0x9E37_79B9_7F4A_7C15;
 
-    /// The mixing is SplitMix64's: the states its first two steps from 0 reach mix to its first two outputs, as Vigna's
-    /// splitmix64.c gives them.
-    #[test]
-    fn the_mixing_is_splitmix64s() {
-        assert_eq!(super::mixed(INCREMENT), 0xE220_A839_7B1D_CDAF);
-        assert_eq!(super::mixed(INCREMENT.wrapping_mul(2)), 0x6E78_9E6A_A1B9_65F4);
-    }
+/// The mixing is SplitMix64's: the states its first two steps from 0 reach mix to its first two outputs, as Vigna's
+/// splitmix64.c gives them.
+#[cfg(test)]
+#[test]
+fn the_mixing_is_splitmix64s() {
+    assert_eq!(mixed(INCREMENT), 0xE220_A839_7B1D_CDAF);
+    assert_eq!(mixed(INCREMENT.wrapping_mul(2)), 0x6E78_9E6A_A1B9_65F4);
+}
 
-    /// A pick is the value at the mixed seed's remainder (worked by a separate script of the same mixing): seeds 1, 2, 3
-    /// pick the 2nd, 11th and 9th of twelve, the 2nd, 5th and 3rd of six; and seed 2's length is LENGTHS's 5th, 16.
-    #[test]
-    fn a_pick_is_the_mixed_seeds_place() {
-        let twelve: [usize; 12] = std::array::from_fn(|at| at);
-        assert_eq!([1, 2, 3].map(|seed| super::pick(&twelve, seed)), [1, 10, 8]);
-        assert_eq!([1, 2, 3].map(|seed| super::pick(&twelve[..6], seed)), [1, 4, 2]);
-        assert_eq!(super::length(2), 16);
-    }
+/// A pick is the value at the mixed seed's remainder (worked by a separate script of the same mixing): seeds 1, 2, 3
+/// pick the 2nd, 11th and 9th of twelve, the 2nd, 5th and 3rd of six; and seed 2's length is LENGTHS's 5th, 16.
+#[cfg(test)]
+#[test]
+fn a_pick_is_the_mixed_seeds_place() {
+    let twelve: [usize; 12] = std::array::from_fn(|at| at);
+    assert_eq!([1, 2, 3].map(|seed| pick(&twelve, seed)), [1, 10, 8]);
+    assert_eq!([1, 2, 3].map(|seed| pick(&twelve[..6], seed)), [1, 4, 2]);
+    assert_eq!(length(2), 16);
+}
 
-    /// Every value of a list of up to twelve (the lists the calls pick from hold six to twelve) is picked by one of the
-    /// seeds 0 to 63.
-    #[test]
-    fn every_value_is_picked() {
-        for count in 1..=12 {
-            let values: Vec<usize> = (0..count).collect();
-            let picked: std::collections::BTreeSet<usize> = (0..64).map(|seed| super::pick(&values, seed)).collect();
-            assert_eq!(picked.len(), count, "{count} values");
-        }
+/// Every value of a list of up to twelve (the lists the calls pick from hold six to twelve) is picked by one of the
+/// seeds 0 to 63.
+#[cfg(test)]
+#[test]
+fn every_value_is_picked() {
+    for count in 1..=12 {
+        let values: Vec<usize> = (0..count).collect();
+        let picked: std::collections::BTreeSet<usize> = (0..64).map(|seed| pick(&values, seed)).collect();
+        assert_eq!(picked.len(), count, "{count} values");
     }
+}
 
-    /// The sequence is xorshift64 with shifts 13, 7 and 17 (Marsaglia, "Xorshift RNGs", 2003), worked by a separate
-    /// script: from 1, 1082269761 then 1152992998833853505.
-    #[test]
-    fn the_sequence_is_xorshift64s() {
-        let mut state = 1;
-        assert_eq!([super::next(&mut state), super::next(&mut state)], [1_082_269_761, 1_152_992_998_833_853_505]);
-    }
+/// The sequence is xorshift64 with shifts 13, 7 and 17 (Marsaglia, "Xorshift RNGs", 2003), worked by a separate
+/// script: from 1, 1082269761 then 1152992998833853505.
+#[cfg(test)]
+#[test]
+fn the_sequence_is_xorshift64s() {
+    let mut state = 1;
+    assert_eq!([next(&mut state), next(&mut state)], [1_082_269_761, 1_152_992_998_833_853_505]);
+}
 
-    /// A choice takes the sequence's next number's remainder by the count (from 1: the 1st of three, then the 3rd);
-    /// among none, nothing, the sequence left as it was.
-    #[test]
-    fn a_choice_is_the_next_numbers_place() {
-        let mut state = 1;
-        assert_eq!([super::chosen(&["a", "b", "c"], &mut state), super::chosen(&["a", "b", "c"], &mut state)], [Some("a"), Some("c")]);
-        let mut state = 1;
-        assert_eq!(super::chosen::<u8>(&[], &mut state), None);
-        assert_eq!(state, 1);
-    }
+/// A choice takes the sequence's next number's remainder by the count (from 1: the 1st of three, then the 3rd);
+/// among none, nothing, the sequence left as it was.
+#[cfg(test)]
+#[test]
+fn a_choice_is_the_next_numbers_place() {
+    let mut state = 1;
+    assert_eq!([chosen(&["a", "b", "c"], &mut state), chosen(&["a", "b", "c"], &mut state)], [Some("a"), Some("c")]);
+    let mut state = 1;
+    assert_eq!(chosen::<u8>(&[], &mut state), None);
+    assert_eq!(state, 1);
+}
 
-    /// The number a variable names, else the default; a value naming no number is refused.
-    #[test]
-    fn a_number_is_named_or_the_default() {
-        assert_eq!(super::number_or("X", None, 7), 7);
-        assert_eq!(super::number_or("X", Some("12".to_string()), 7), 12);
-        let refused = std::panic::catch_unwind(|| super::number_or("X", Some("twelve".to_string()), 7));
-        let message = refused.err().and_then(|payload| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-        assert_eq!(message, "X names a number, not twelve");
-    }
+/// The number a variable names, else the default; a value naming no number is refused.
+#[cfg(test)]
+#[test]
+fn a_number_is_named_or_the_default() {
+    assert_eq!(given("WCONTAINERS_NAMED_BY_NO_ENVIRONMENT", 7), 7);
+    assert_eq!(number_or("X", None, 7), 7);
+    assert_eq!(number_or("X", Some("12".to_string()), 7), 12);
+    let refused = std::panic::catch_unwind(|| number_or("X", Some("twelve".to_string()), 7));
+    let message = refused.err().and_then(|payload| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+    assert_eq!(message, "X names a number, not twelve");
+}
 
-    /// An extension is named by its own name, by its WebGL name from WEBGL_NAMES, or (where that table has none) by its
-    /// name less "GL_"; by nothing else.
-    #[test]
-    fn an_extension_is_named_by_each_of_its_names() {
-        let named = |name: &str| vec![name.as_bytes().to_vec()];
-        assert!(super::names(&named("GL_EXT_clip_cull_distance"), "GL_EXT_clip_cull_distance"));
-        assert!(super::names(&named("WEBGL_clip_cull_distance"), "GL_EXT_clip_cull_distance"));
-        assert!(!super::names(&named("EXT_clip_cull_distance"), "GL_EXT_clip_cull_distance"));
-        assert!(super::names(&named("EXT_texture_filter_anisotropic"), "GL_EXT_texture_filter_anisotropic"));
-        assert!(!super::names(&named("WEBGL_clip_cull_distance"), "GL_EXT_texture_filter_anisotropic"));
-        assert!(!super::names(&[], "GL_EXT_texture_filter_anisotropic"));
-    }
+/// An extension is named by its own name, by its WebGL name from WEBGL_NAMES, or (where that table has none) by its
+/// name less "GL_"; by nothing else.
+#[cfg(test)]
+#[test]
+fn an_extension_is_named_by_each_of_its_names() {
+    let named = |name: &str| vec![name.as_bytes().to_vec()];
+    assert!(names(&named("GL_EXT_clip_cull_distance"), "GL_EXT_clip_cull_distance"));
+    assert!(names(&named("WEBGL_clip_cull_distance"), "GL_EXT_clip_cull_distance"));
+    assert!(!names(&named("EXT_clip_cull_distance"), "GL_EXT_clip_cull_distance"));
+    assert!(names(&named("EXT_texture_filter_anisotropic"), "GL_EXT_texture_filter_anisotropic"));
+    assert!(!names(&named("WEBGL_clip_cull_distance"), "GL_EXT_texture_filter_anisotropic"));
+    assert!(!names(&[], "GL_EXT_texture_filter_anisotropic"));
+}
 
-    /// An extension's suffix drops "GL_" and its vendor; a name of no vendor keeps what it has.
-    #[test]
-    fn an_extensions_suffix_drops_its_vendor() {
-        assert_eq!(super::extension_suffix("GL_EXT_clip_cull_distance"), "clip_cull_distance");
-        assert_eq!(super::extension_suffix("WEBGL_polygon_mode"), "polygon_mode");
-        assert_eq!(super::extension_suffix("single"), "single");
-    }
+/// An extension's suffix drops "GL_" and its vendor; a name of no vendor keeps what it has.
+#[cfg(test)]
+#[test]
+fn an_extensions_suffix_drops_its_vendor() {
+    assert_eq!(extension_suffix("GL_EXT_clip_cull_distance"), "clip_cull_distance");
+    assert_eq!(extension_suffix("WEBGL_polygon_mode"), "polygon_mode");
+    assert_eq!(extension_suffix("single"), "single");
 }
 
 /// The nanoseconds each of `times` calls takes, timed together.

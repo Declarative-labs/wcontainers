@@ -413,6 +413,9 @@ fn the_log_is_judged_line_by_line() {
     calls.not_reached("glBaz");
     assert_eq!(calls.failures.len(), 8, "{:?}", calls.failures);
     assert_eq!(calls.checked, 6);
+    calls.failed("told");
+    assert_eq!(calls.failures.len(), 9);
+    assert_eq!(calls.failures.last().map(String::as_str), Some("told"));
 }
 
 #[test]
