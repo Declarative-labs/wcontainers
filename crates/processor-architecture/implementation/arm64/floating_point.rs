@@ -32,6 +32,7 @@ pub(crate) mod documented_bits;
 pub mod lanes;
 pub mod moves;
 pub mod quotient;
+pub mod root;
 pub mod rounded;
 pub mod scalable_elements;
 pub mod sum;

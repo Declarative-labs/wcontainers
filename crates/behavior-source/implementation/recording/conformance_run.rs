@@ -94,7 +94,7 @@ wcontainers_behavior_source_conformance::tests!(
 /// words of any instruction the list marks unallocated, the one state of each of the 22 cryptography instructions
 /// (247 in all, as on a chip that lacks no encoding), of each instruction of the vector table (`VECTOR_CASES`), of
 /// each floating-point move (`MOVE_CASES`), of each Advanced SIMD copy and modified immediate (`COPY_CASES`) and of
-/// each Advanced SIMD instruction that takes its bytes one by one (`BYTE_CASES`); MRS's one state, with the Neoverse
+/// each Advanced SIMD instruction that takes its bytes one by one (`BYTE_CASES`); MRS's two states, with the Neoverse
 /// V2's system register choices (`MRS_CASES`); and the one state of each instruction the Neoverse V2 lacks
 /// (`LACKED_CASES`), but the 10 hints among them, stated already.
 const STEPPED: [(InstructionClass, usize); 11] = [
@@ -131,9 +131,9 @@ const OTHER_DECODINGS: usize = 3 + 1;
 /// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
 /// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); the states of the vector
 /// table's instructions, of the floating-point moves, of those that round nothing and of those that round, of the
-/// Advanced SIMD copies and modified immediates, of the bytewise ones and of the shifts by an immediate, MRS's, and that
-/// of MRS of CTR_EL0, whose word Arm's decode gives as MRS, stated with the chip's choices; and the states of the
-/// instructions the Neoverse V2 lacks but the 10 hints among them.
+/// Advanced SIMD copies and modified immediates, of the bytewise ones and of the shifts by an immediate, MRS's two,
+/// and that of MRS of CTR_EL0, whose word Arm's decode gives as MRS, stated with the chip's choices; and the states of
+/// the instructions the Neoverse V2 lacks but the 10 hints among them.
 const STEPPED_BY_DECODE: usize = 250
     + MRS_CASES
     + 1
@@ -165,11 +165,12 @@ const UNROUNDED_CASES: usize = 3 + 3 + 3 + 12 + 6;
 
 /// The deciding state of each scalar floating-point instruction that rounds, in half, single and double precision:
 /// FMUL and FNMUL (6), SCVTF and UCVTF of a 32-bit and a 64-bit register, as an integer and as a fixed-point value
-/// (24), FADD and FSUB (6), FMADD, FMSUB, FNMADD and FNMSUB (12), and FDIV (3).
-const ROUNDED_CASES: usize = 3 + 3 + 2 * 2 * 2 * 3 + 3 + 3 + 4 * 3 + 3;
+/// (24), FADD and FSUB (6), FMADD, FMSUB, FNMADD and FNMSUB (12), FDIV (3) and FSQRT (3).
+const ROUNDED_CASES: usize = 3 + 3 + 2 * 2 * 2 * 3 + 3 + 3 + 4 * 3 + 3 + 3;
 
-/// The deciding state of MRS, which reads a register the Neoverse V2's choices decide.
-const MRS_CASES: usize = 1;
+/// The deciding states of MRS: of CTR_EL0, whose value the Neoverse V2's choices fix, and of MIDR_EL1, which EL1 traps
+/// with FEAT_IDST, as the Neoverse V2's choices say, and which is undefined without it.
+const MRS_CASES: usize = 2;
 
 /// The deciding state of each Advanced SIMD copy: DUP of an element, of a general-purpose register and to a scalar,
 /// INS of a general-purpose register and of an element, UMOV to W and to X and SMOV to W and to X (9); and of each

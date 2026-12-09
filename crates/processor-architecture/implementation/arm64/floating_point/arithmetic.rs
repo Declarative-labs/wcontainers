@@ -19,6 +19,9 @@ use crate::encoding::{Field, RD, RM, RN};
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::quotient::divided;
 use crate::floating_point::quotient::to_divided;
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::root::square_root;
+use crate::floating_point::root::to_square_root;
 use crate::floating_point::rounded::to_rounded;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::rounded::{floor_log2, minimum_exponent, rounded, scaled_down};
@@ -286,7 +289,7 @@ pub open spec fn multiplied_added(addend: u64, op1: u64, op2: u64, precision: Pr
 /// Whether the operation is one of this file's.
 pub open spec fn is_arithmetic(operation: FloatingPointOperation) -> bool {
     operation is Multiply || operation is MultiplyNegated || operation is ConvertFromInteger || operation is Add
-        || operation is Subtract || operation is MultiplyAdd || operation is Divide
+        || operation is Subtract || operation is MultiplyAdd || operation is Divide || operation is SquareRoot
 }
 
 /// Ra<14:10>, the addend of FMADD and its forms.
@@ -355,7 +358,7 @@ pub open spec fn integer_operand<L>(processor: Processor<L>, word: u32, unsigned
 /// SCVTF and UCVTF FixedToFP of the integer, with no fraction bits or `64 - UInt(scale)` for a fixed-point one; FADD
 /// and FSUB FPAdd and FPSub of `V[n]` and `V[m]`; FMADD FPMulAdd of `V[a]`, `V[n]` and `V[m]`, FMSUB with `V[n]`
 /// negated, FNMADD with both `V[a]` and `V[n]` negated and FNMSUB with `V[a]` negated, by FPNeg, before NaNs are
-/// processed; FDIV FPDiv of `V[n]` by `V[m]`.
+/// processed; FDIV FPDiv of `V[n]` by `V[m]`; FSQRT FPSqrt of `V[n]`.
 pub open spec fn arithmetic_result<L>(
     processor: Processor<L>,
     word: u32,
@@ -378,6 +381,7 @@ pub open spec fn arithmetic_result<L>(
         ),
         FloatingPointOperation::Add => added(op1, op2, false, precision, fpcr),
         FloatingPointOperation::Divide => divided(op1, op2, precision, fpcr),
+        FloatingPointOperation::SquareRoot => square_root(op1, precision, fpcr),
         FloatingPointOperation::Subtract => added(op1, op2, true, precision, fpcr),
         FloatingPointOperation::MultiplyAdd { negate_product, negate_addend } => multiplied_added(
             register_bits(processor, ADDEND.value(word), precision) ^ if negate_addend {
@@ -839,7 +843,7 @@ fn to_unpacked_magnitude(op: u64, fptype: FloatingPointType, precision: Precisio
 }
 
 /// The minimum exponent of each precision this file rounds to, as `minimum_exponent` gives it.
-fn to_minimum(precision: Precision) -> (minimum: i64)
+pub(crate) fn to_minimum(precision: Precision) -> (minimum: i64)
     requires
         !(precision is BFloat16),
     ensures
@@ -938,6 +942,7 @@ fn to_added(op1: u64, op2: u64, subtract: bool, precision: Precision, fpcr: u64)
 }
 
 /// FPMulAdd of the addend and the multiplicands, as `multiplied_added` states.
+#[verifier::spinoff_prover]
 fn to_multiplied_added(addend: u64, op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (result: (u64, u64))
     requires
         !(precision is BFloat16),
@@ -1196,6 +1201,10 @@ fn to_arithmetic_result<LevelSpecific>(
             let (result, raised) = to_divided(op1, op2, precision, fpcr);
             return ((d, result as u128), kept | raised);
         },
+        FloatingPointOperation::SquareRoot => {
+            let (result, raised) = to_square_root(op1, precision, fpcr);
+            return ((d, result as u128), kept | raised);
+        },
         FloatingPointOperation::MultiplyAdd { negate_product, negate_addend } => {
             proof {
                 ADDEND.lemma_value_below(word, 5);
@@ -1272,7 +1281,7 @@ pub fn simulate_stated_arithmetic<LevelSpecific>(
         FloatingPointOperation::Multiply | FloatingPointOperation::MultiplyNegated
             | FloatingPointOperation::ConvertFromInteger { .. } | FloatingPointOperation::Add
             | FloatingPointOperation::Subtract | FloatingPointOperation::MultiplyAdd { .. }
-            | FloatingPointOperation::Divide
+            | FloatingPointOperation::Divide | FloatingPointOperation::SquareRoot
     ) {
         return None;
     }

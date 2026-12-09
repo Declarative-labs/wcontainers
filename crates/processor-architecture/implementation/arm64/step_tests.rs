@@ -175,11 +175,11 @@ fn every_stated_family_against_every_unstated_control() {
         refused += usize::from(stated_refused && !stated_floating_point && !stated_other);
         not_stated += usize::from(!stated_floating_point && !stated_other && !stated_refused);
     }
-    // 78 scalar floating-point operations, 386 other instructions with a stated step, 11 the relation only refuses on
+    // 81 scalar floating-point operations, 386 other instructions with a stated step, 11 the relation only refuses on
     // these words, and the rest of the 4,429 stated elsewhere (loads and stores) or not at all.
     assert_eq!(
         (floating_point, other, refused, not_stated),
-        (78, 386, 11, 3954)
+        (81, 386, 11, 3951)
     );
 }
 
@@ -556,8 +556,8 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
         }
         tried_rows += usize::from(stated);
     }
-    // 78 rows, 1,824 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 3,834 tries
-    // of a bit the table says the family reads change the step 848 times, and 702 of DN change a NaN 109 times.
+    // 81 rows, 1,902 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 4,068 tries
+    // of a bit the table says the family reads change the step 912 times, and 780 of DN change a NaN 121 times.
     assert_eq!(
         (
             tried_rows,
@@ -568,7 +568,7 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
             changed_by_read,
             changed_by_default_nan
         ),
-        (78, 1824 * 9, 1824 * 55 - 3834 - 702, 3834, 702, 848, 109)
+        (81, 1902 * 9, 1902 * 55 - 4068 - 780, 4068, 780, 912, 121)
     );
 }
 

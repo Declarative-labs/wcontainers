@@ -376,7 +376,7 @@ pub fn to_divided(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (resul
 }
 
 /// A common power of two leaves a quotient as it is and scales its remainder.
-proof fn lemma_common_power(n: nat, d: nat, g: nat)
+pub proof fn lemma_common_power(n: nat, d: nat, g: nat)
     requires
         d > 0,
     ensures
@@ -423,13 +423,15 @@ proof fn lemma_half_scales(r: nat, d: nat, g: nat)
     ;
 }
 
-/// The value `num * 2^c / (den * 2^d) * 2^t` is `num / den * 2^(t + c - d)`: its rounding down, side of one half and
-/// inexactness are the same.
-proof fn lemma_scaled_down_ratio_scales(num: nat, den: nat, c: nat, d: nat, t: int)
+/// The fractions of `num * 2^c / (den * 2^d) * 2^t` and of `num / den * 2^(t + c - d)` are one: the first's numerator
+/// and denominator are the second's times a common power of two, `2^g`.
+pub proof fn lemma_scaled_fraction_scales(num: nat, den: nat, c: nat, d: nat, t: int) -> (g: nat)
     requires
         den > 0,
     ensures
-        scaled_down_ratio(num * pow2(c), den * pow2(d), t) == scaled_down_ratio(num, den, t + c - d),
+        scaled_fraction(num * pow2(c), den * pow2(d), t).0 == scaled_fraction(num, den, t + c - d).0 * pow2(g),
+        scaled_fraction(num * pow2(c), den * pow2(d), t).1 == scaled_fraction(num, den, t + c - d).1 * pow2(g),
+        scaled_fraction(num, den, t + c - d).1 > 0,
 {
     let s = t + c - d;
     let (n1, d1) = scaled_fraction(num * pow2(c), den * pow2(d), t);
@@ -508,6 +510,19 @@ proof fn lemma_scaled_down_ratio_scales(num: nat, den: nat, c: nat, d: nat, t: i
             den > 0,
             pow2(down2) > 0,
     ;
+    g
+}
+
+/// The value `num * 2^c / (den * 2^d) * 2^t` is `num / den * 2^(t + c - d)`: its rounding down, side of one half and
+/// inexactness are the same.
+proof fn lemma_scaled_down_ratio_scales(num: nat, den: nat, c: nat, d: nat, t: int)
+    requires
+        den > 0,
+    ensures
+        scaled_down_ratio(num * pow2(c), den * pow2(d), t) == scaled_down_ratio(num, den, t + c - d),
+{
+    let g = lemma_scaled_fraction_scales(num, den, c, d, t);
+    let (n2, d2) = scaled_fraction(num, den, t + c - d);
     lemma_common_power(n2, d2, g);
     lemma_half_scales(n2 % d2, d2, g);
 }
