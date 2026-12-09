@@ -941,9 +941,7 @@ fn caps_checks(assignments: &str, number: &mut usize, c: &mut String) {
 /// crate's functions giving those values (`filled_shader_caps`, `filled_caps`, `filled_compute_caps`).
 pub(crate) fn caps_filled(header: &Header) -> Result<(String, String), String> {
     let stages = header.known_numbers.get("MESA_SHADER_MESH_STAGES").copied().ok_or("no value for MESA_SHADER_MESH_STAGES")?;
-    let mut c = String::from(
-        "/* Mesa's screen held, field by field, to the capabilities the recording implementation sets for `seed`\n * (Recording::filling_caps): 0 when every field holds its value, else the number of the first that does not, in\n * the order of the seed's assignments; -1 for a seed past the seeds. The screen is destroyed. */\nint wc_caller_caps_filled(uintptr_t address, int seed);\nint wc_caller_caps_filled(uintptr_t address, int seed)\n{\n    struct pipe_screen *screen = (struct pipe_screen *)address;\n    int status = seed < 0 || seed >= SEEDS ? -1 : 0;\n".replace("SEEDS", &CAPS_SEEDS.len().to_string()),
-    );
+    let mut c = "/* Mesa's screen held, field by field, to the capabilities the recording implementation sets for `seed`\n * (Recording::filling_caps): 0 when every field holds its value, else the number of the first that does not, in\n * the order of the seed's assignments; -1 for a seed past the seeds. The screen is destroyed. */\nint wc_caller_caps_filled(uintptr_t address, int seed);\nint wc_caller_caps_filled(uintptr_t address, int seed)\n{\n    struct pipe_screen *screen = (struct pipe_screen *)address;\n    int status = seed < 0 || seed >= SEEDS ? -1 : 0;\n".replace("SEEDS", &CAPS_SEEDS.len().to_string());
     let (mut shader, mut caps, mut compute) = (String::new(), String::new(), String::new());
     let mut number = 0;
     for (seed, (start, filling)) in CAPS_SEEDS.iter().enumerate() {
