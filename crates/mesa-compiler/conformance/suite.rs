@@ -798,8 +798,6 @@ fn hostile_case<M: MesaCompiler>(compiler: &M, case: usize, seed: u64) -> Option
     Some(calls)
 }
 
-/// The cases `hostile_case` takes.
-const CASES: usize = 3 + PROGRAMS.len();
 /// The seeds the hostile caller picks every case's arguments by.
 const ROUNDS: u64 = 16;
 
@@ -808,8 +806,10 @@ const ROUNDS: u64 = 16;
 pub fn every_method_is_called<M: MesaCompiler>(compiler: M) {
     let mut made = std::collections::BTreeSet::new();
     for round in 0..ROUNDS {
-        for case in 0..CASES {
-            made.extend(hostile_case(&compiler, case, round).map(|calls| calls.0).unwrap_or_default());
+        // (Every case, up to the first past the last.)
+        for case in 0.. {
+            let Some(calls) = hostile_case(&compiler, case, round) else { break };
+            made.extend(calls.0);
         }
     }
     let methods: std::collections::BTreeSet<&str> = METHODS.into_iter().collect();
