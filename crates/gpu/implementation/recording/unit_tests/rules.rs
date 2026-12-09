@@ -6446,25 +6446,58 @@ fn a_passs_attachments_agree_in_each_dimension() {
     }
 }
 
-/// A copy between multisampled textures takes whole subresources: an extent as wide but not as high,
-/// or as high but not as wide, as both textures is refused; the whole is taken.
+/// A copy between multisampled textures takes whole subresources: an extent other than the textures' in
+/// width, height or layers, or a corner off the origin in any dimension on either side, is refused; the
+/// whole is taken.
 #[test]
 fn multisampled_copies_take_the_whole_of_each_dimension() {
     const REFUSED: &str =
         "a multisampled copy that is not of whole subresources of one sample count";
-    for (width, height, refused) in [(4, 2, false), (3, 2, true), (4, 1, true)] {
+    let whole = Extent {
+        width: 4,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    let at = |x, y, z| Origin { x, y, z };
+    let zero = at(0, 0, 0);
+    // (extent, source origin, destination origin, refused): the whole subresource is taken; one short in
+    // width or height, two layers of a texture of one, or a corner off the origin in x, y or z on either
+    // side is refused.
+    let cases = [
+        (whole, zero, zero, false),
+        (Extent { width: 3, ..whole }, zero, zero, true),
+        (Extent { height: 1, ..whole }, zero, zero, true),
+        (
+            Extent {
+                depth_or_layers: 2,
+                ..whole
+            },
+            zero,
+            zero,
+            true,
+        ),
+        (whole, at(1, 0, 0), zero, true),
+        (whole, at(0, 1, 0), zero, true),
+        (whole, at(0, 0, 1), zero, true),
+        (whole, zero, at(1, 0, 0), true),
+        (whole, zero, at(0, 1, 0), true),
+        (whole, zero, at(0, 0, 1), true),
+    ];
+    for (e, from, to, refused) in cases {
         let mut r = full();
         let (a, b) = (sized(&mut r, 4, 2, 4), sized(&mut r, 4, 2, 4));
         r.copy_texture(
-            &region(&a),
-            &region(&b),
-            Extent {
-                width,
-                height,
-                depth_or_layers: 1,
+            &TextureRegion {
+                origin: from,
+                ..region(&a)
             },
+            &TextureRegion {
+                origin: to,
+                ..region(&b)
+            },
+            e,
         );
         let want: &[&str] = if refused { &[REFUSED] } else { &[] };
-        assert_eq!(r.violations, want, "{width} by {height}");
+        assert_eq!(r.violations, want, "{e:?} from {from:?} to {to:?}");
     }
 }

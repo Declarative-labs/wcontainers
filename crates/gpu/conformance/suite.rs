@@ -11285,6 +11285,142 @@ pub fn each_draw_takes_each_field_of_each_face_of_its_own_stencil_block<B: Gpu>(
     ok(&mut b);
 }
 
+/// After a write of stencil texels, and after that write read back, a draw takes every field of its own
+/// stencil state: whatever state the back end's own work for the write or the read left behind.
+pub fn a_draw_after_stencil_texels_are_written_or_read_takes_its_own_stencil_state<B: Gpu>(mut b: B) {
+    // Each case writes the stencil (0x00 or 0x81) of a 2 by 2 target, reads it back or not, then draws a
+    // quad over it with one compare (always or equal), reference (0x00, 0x80 or 0xff) and read mask (0x80
+    // or 0xff), replacing the stencil where the test passes, through write mask 0xff. So each case's draw
+    // differs from others in one field. WebGPU's rule: the test passes where the reference and the
+    // stencil agree through the read mask; then the pixel is red and the stencil the reference, else
+    // the pixel stays clear and the stencil as written.
+    let n: u32 = 2;
+    let texels = (n * n) as usize;
+    let wanted = FormatUse::DEPTH_STENCIL | FormatUse::COPY_OUT;
+    let format = [Format::Stencil8, Format::Depth24PlusStencil8]
+        .into_iter()
+        .find(|f| b.caps().formats.uses[*f as usize].contains(wanted))
+        .expect("a stencil format drawn into and copied out, which every back end has");
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let st = texture(&mut b, format, (n, n), 1, 1, usage);
+    let sv = view(&mut b, &st, format);
+    let stencil = || TextureRegion {
+        stencil: true,
+        ..region(&st, 0, 0, 0, 0)
+    };
+    let (t, v) = rgba8_target(&mut b, n);
+    let vb = vertex_buffer(&mut b, &column_quads(n, &[(0, n, 1.0, false)]));
+    let p = program(&mut b, VALUED, "half", "red");
+    let bl = blend(&mut b, opaque());
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(n, n);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let mut cases = 0;
+    for read_first in [false, true] {
+        for compare in [CompareFn::Always, CompareFn::Equal] {
+            for reference in [0x00u8, 0x80, 0xff] {
+                for read_mask in [0x80u8, 0xff] {
+                    for held in [0x00u8, 0x81] {
+                        let what = format!(
+                            "{format:?} written {held:#x}, read first {read_first}: {compare:?}, \
+                             reference {reference:#x}, read mask {read_mask:#x}"
+                        );
+                        b.write_texture(
+                            &stencil(),
+                            extent(n, n, 1),
+                            &vec![held; texels],
+                            n,
+                            n,
+                            WriteMode::Ordered,
+                        );
+                        if read_first {
+                            assert_eq!(
+                                read_texture(&mut b, stencil(), extent(n, n, 1), 1),
+                                vec![held; texels],
+                                "{what}: the stencil read back"
+                            );
+                        }
+                        let face = StencilFace {
+                            compare,
+                            fail: StencilOp::Keep,
+                            depth_fail: StencilOp::Keep,
+                            pass: StencilOp::Replace,
+                        };
+                        let ds = b
+                            .create_depth_stencil(&DepthStencilDesc {
+                                depth_compare: None,
+                                depth_write: false,
+                                stencil: Some((face, face)),
+                                stencil_read_mask: [read_mask; 2],
+                                stencil_write_mask: [0xff; 2],
+                                depth_bounds: None,
+                            })
+                            .expect("create_depth_stencil");
+                        let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+                        pass.depth = Some(DepthAttachment {
+                            view: &sv,
+                            depth: (format == Format::Depth24PlusStencil8).then_some(AspectOps {
+                                load: LoadOp::Clear(1.0f32.to_bits()),
+                                store: StoreOp::Discard,
+                                read_only: false,
+                            }),
+                            stencil: Some(AspectOps {
+                                load: LoadOp::Load,
+                                store: StoreOp::Store,
+                                read_only: false,
+                            }),
+                        });
+                        pass_of(
+                            &mut b,
+                            &pass,
+                            &[DrawCall {
+                                stencil_reference: [reference; 2],
+                                ..call(
+                                    &p,
+                                    &bl,
+                                    &ds,
+                                    &rs,
+                                    &vl,
+                                    &streams,
+                                    &vp,
+                                    Topology::TriangleStrip,
+                                    vertices(0, 4),
+                                )
+                            }],
+                        );
+                        let passes = match compare {
+                            CompareFn::Always => true,
+                            _ => reference & read_mask == held & read_mask,
+                        };
+                        let (colour, after) = if passes {
+                            ([255, 0, 0, 255], reference)
+                        } else {
+                            ([0; 4], held)
+                        };
+                        assert_eq!(
+                            read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4),
+                            picture(n, |_, _| colour),
+                            "{what}: the picture"
+                        );
+                        assert_eq!(
+                            read_texture(&mut b, stencil(), extent(n, n, 1), 1),
+                            vec![after; texels],
+                            "{what}: the stencil drawn"
+                        );
+                        cases += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 48);
+    ok(&mut b);
+}
+
 /// Draws with depth and stencil blocks that each change one value of the block before, and states the picture twice.
 pub fn each_draw_takes_its_own_depth_and_stencil_block<B: Gpu>(mut b: B) {
     // Each draw takes its own depth and stencil block, each changing one value of the one before: depth
@@ -16839,6 +16975,11 @@ macro_rules! tests {
         #[test]
         fn each_draw_takes_each_field_of_its_own_blend() {
             $crate::each_draw_takes_each_field_of_its_own_blend($value);
+        }
+
+        #[test]
+        fn a_draw_after_stencil_texels_are_written_or_read_takes_its_own_stencil_state() {
+            $crate::a_draw_after_stencil_texels_are_written_or_read_takes_its_own_stencil_state($value);
         }
 
         #[test]

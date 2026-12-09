@@ -14,6 +14,8 @@ mod capture;
 mod convert;
 mod depth;
 mod format;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod held;
 mod host;
 mod platform;
 mod restart;
@@ -2011,6 +2013,7 @@ fn blit_same<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: E
 /// Opens the write masks and the scissor for a clear or a copy, which obey them, and makes the next
 /// draw apply its blocks again.
 fn open_writes<O: OpenGlEs>(gpu: &mut Gl<O>) {
+    values_agree(gpu);
     let (gl, v) = (&gpu.gl, &mut gpu.values);
     if v.scissor_test {
         gl.disable(gles::SCISSOR_TEST);
@@ -2626,7 +2629,15 @@ fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &TextureRef, dst: &Region,
 
 /// Draws the back end's full-screen triangle (GL's lower-left window origin is the only one used).
 fn own_draw<O: OpenGlEs>(gpu: &mut Gl<O>) {
+    values_agree(gpu);
     gpu.gl.draw_arrays(gles::TRIANGLES, 0, 3);
+}
+
+/// In unit tests, checks that the GL values the back end keeps as GL's are what GL holds
+/// ([`held::agree`]); elsewhere nothing.
+fn values_agree<O: OpenGlEs>(_gpu: &Gl<O>) {
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    held::agree(_gpu);
 }
 
 /// One of the back end's own programs failed to build: a bug of ours, so the device is lost with
@@ -3864,6 +3875,7 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
         }
     }
     shader::set_immediates(&gpu.gl, linked, call.immediates);
+    values_agree(gpu);
     let mode = state::mode(call.topology);
     let gl = &gpu.gl;
     match call.range {
@@ -6871,22 +6883,35 @@ mod tests {
 }
 
 /// The shared suite on the system's EGL library through a context that records every call, so that each test
-/// also holds the back end to setting only GL values that differ ([`calls::Recorded`]).
+/// also holds the back end to setting only GL values that differ ([`calls::Recorded`]); every draw also
+/// checks the values it keeps as GL's against GL ([`held::agree`]).
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod state_set_once {
     use super::*;
 
-    fn device() -> Gl<calls::Recorded<wcontainers_opengl_es_direct::OpenGlEsContext>> {
+    /// A device leaving the WebGL extensions `off` unused.
+    pub(super) fn device(
+        off: &[&str],
+    ) -> Gl<calls::Recorded<wcontainers_opengl_es_direct::OpenGlEsContext>> {
         let library = platform::library(None).expect("the system's EGL library");
         let (gl, held) =
             platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
                 .expect("an OpenGL ES 3.0 context");
-        let mut b = Gl::new(calls::Recorded::new(gl), UNUSABLE_UNIFORM_BLOCKS, &[]);
+        let mut b = Gl::new(calls::Recorded::new(gl), UNUSABLE_UNIFORM_BLOCKS, off);
         b.held = Some(held);
         // The probes made at creation set their state once each; only what the device does after is judged.
         b.gl.redundant.borrow_mut().clear();
         b
     }
 
-    wcontainers_gpu_conformance::tests!(device(); StandaloneGpu: yes);
+    wcontainers_gpu_conformance::tests!(device(&[]); StandaloneGpu: yes);
+}
+
+/// As [`state_set_once`], without WEBGL_stencil_texturing, so the stencil is read by draws
+/// ([`SlowPath::StencilCopiedByDraw`]) as browsers without it read it.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod state_set_once_without_stencil_texturing {
+    use super::*;
+
+    wcontainers_gpu_conformance::tests!(state_set_once::device(&["WEBGL_stencil_texturing"]); StandaloneGpu: yes);
 }
