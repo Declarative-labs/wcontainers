@@ -28,10 +28,10 @@ use crate::{Exception, Instruction, Processor};
 
 pub mod arithmetic;
 pub mod convert;
-pub mod extremum;
-pub mod fixed;
 #[cfg(test)]
 pub(crate) mod documented_bits;
+pub mod extremum;
+pub mod fixed;
 pub mod lanes;
 pub mod moves;
 pub mod quotient;
@@ -889,13 +889,19 @@ macro_rules! floating_point_table {
                 })
             }
             Instruction::FcvtDoubleToSingle | Instruction::FcvtHalfToSingle => {
-                Some(FloatingPointOperation::ConvertPrecision { to: Precision::Single })
+                Some(FloatingPointOperation::ConvertPrecision {
+                    to: Precision::Single,
+                })
             }
             Instruction::FcvtSingleToDouble | Instruction::FcvtHalfToDouble => {
-                Some(FloatingPointOperation::ConvertPrecision { to: Precision::Double })
+                Some(FloatingPointOperation::ConvertPrecision {
+                    to: Precision::Double,
+                })
             }
             Instruction::FcvtSingleToHalf | Instruction::FcvtDoubleToHalf => {
-                Some(FloatingPointOperation::ConvertPrecision { to: Precision::Half })
+                Some(FloatingPointOperation::ConvertPrecision {
+                    to: Precision::Half,
+                })
             }
             Instruction::FcvtasIntegerSingleTo32
             | Instruction::FcvtasIntegerDoubleTo32

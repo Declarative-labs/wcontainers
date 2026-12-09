@@ -15,8 +15,8 @@ use crate::floating_point::unrounded::{
     exponent_width, flushes_inputs, fraction_width, low_ones, sign_bit,
 };
 use crate::floating_point::{
-    FLUSH_HALF_TO_ZERO, FLUSH_TO_ZERO, INEXACT, INVALID_OPERATION, OVERFLOW, Precision, ROUNDING_MODE_SHIFT,
-    UNDERFLOW,
+    FLUSH_HALF_TO_ZERO, FLUSH_TO_ZERO, INEXACT, INVALID_OPERATION, OVERFLOW, Precision,
+    ROUNDING_MODE_SHIFT, UNDERFLOW,
 };
 
 verus! {

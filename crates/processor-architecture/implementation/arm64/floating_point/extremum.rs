@@ -7,12 +7,16 @@
 
 use vstd::prelude::*;
 
+use crate::floating_point::arithmetic::to_processed_nans;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::arithmetic::{infinity, processed_nans};
-use crate::floating_point::arithmetic::to_processed_nans;
-use crate::floating_point::unrounded::{FloatingPointType, to_unpacked_type, to_value_order, to_widths};
+use crate::floating_point::unrounded::{
+    FloatingPointType, to_unpacked_type, to_value_order, to_widths,
+};
 #[cfg(verus_keep_ghost)]
-use crate::floating_point::unrounded::{lemma_widths, raises_input_denormal, sign_bit, unpacked_type, value_order};
+use crate::floating_point::unrounded::{
+    lemma_widths, raises_input_denormal, sign_bit, unpacked_type, value_order,
+};
 use crate::floating_point::{INPUT_DENORMAL, Precision};
 
 verus! {

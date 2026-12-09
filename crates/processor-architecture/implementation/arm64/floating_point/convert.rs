@@ -9,23 +9,23 @@ use vstd::arithmetic::power2::lemma2_to64;
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
+use crate::floating_point::FLUSH_TO_ZERO;
+#[cfg(verus_keep_ghost)]
 use crate::floating_point::arithmetic::{default_nan, infinity, lemma_rounded_scales, quiet_bit};
 use crate::floating_point::arithmetic::{to_mantissa, to_minimum};
+use crate::floating_point::rounded::to_rounded_in;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::rounded::{minimum_exponent, rounded_in};
-use crate::floating_point::rounded::to_rounded_in;
 use crate::floating_point::unrounded::FloatingPointType;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::unrounded::{
-    exponent_field, exponent_width, fraction_field, fraction_width, lemma_widths, low_ones, raises_input_denormal,
-    scaled_magnitude, sign_bit, unpacked_type,
+    exponent_field, exponent_width, fraction_field, fraction_width, lemma_widths, low_ones,
+    raises_input_denormal, scaled_magnitude, sign_bit, unpacked_type,
 };
 use crate::floating_point::unrounded::{to_unpacked_type, to_widths};
 use crate::floating_point::{
     ALTERNATIVE_HALF, DEFAULT_NAN, FLUSH_HALF_TO_ZERO, INPUT_DENORMAL, INVALID_OPERATION, Precision,
 };
-#[cfg(verus_keep_ghost)]
-use crate::floating_point::FLUSH_TO_ZERO;
 
 verus! {
 

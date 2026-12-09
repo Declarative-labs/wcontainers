@@ -12,20 +12,22 @@ use vstd::prelude::*;
 
 use crate::Processor;
 use crate::encoding::{RD, RN};
-#[cfg(verus_keep_ghost)]
-use crate::floating_point::arithmetic::{is_refused_scale, lemma_scaled_down_scales};
 use crate::floating_point::arithmetic::{SCALE, SIXTY_FOUR, to_mantissa, to_minimum};
 #[cfg(verus_keep_ghost)]
+use crate::floating_point::arithmetic::{is_refused_scale, lemma_scaled_down_scales};
+#[cfg(verus_keep_ghost)]
 use crate::floating_point::rounded::{minimum_exponent, scaled_down};
-use crate::floating_point::unrounded::{FTYPE, FloatingPointType, to_register_bits, to_unpacked_type, to_widths};
+use crate::floating_point::unrounded::{
+    FTYPE, FloatingPointType, to_register_bits, to_unpacked_type, to_widths,
+};
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::unrounded::{
-    exponent_field, fraction_field, fraction_width, ftype_precision, is_nan, is_stated_control, lemma_widths,
-    raises_input_denormal, register_bits, scaled_magnitude, sign_bit, unpacked_type,
+    exponent_field, fraction_field, fraction_width, ftype_precision, is_nan, is_stated_control,
+    lemma_widths, raises_input_denormal, register_bits, scaled_magnitude, sign_bit, unpacked_type,
 };
 use crate::floating_point::{
-    ALTERNATE_HANDLING, FloatingPointOperation, INEXACT, INPUT_DENORMAL, INVALID_OPERATION, Precision, Rounding,
-    TRAP_ENABLES,
+    ALTERNATE_HANDLING, FloatingPointOperation, INEXACT, INPUT_DENORMAL, INVALID_OPERATION,
+    Precision, Rounding, TRAP_ENABLES,
 };
 
 verus! {

@@ -16,9 +16,9 @@ use vstd::prelude::*;
 
 use crate::Processor;
 use crate::encoding::{Field, RD, RM, RN};
-use crate::floating_point::convert::to_converted;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::convert::converted;
+use crate::floating_point::convert::to_converted;
 use crate::floating_point::extremum::to_extremum;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::extremum::{extremum, numbered};
@@ -30,7 +30,9 @@ use crate::floating_point::root::square_root;
 use crate::floating_point::root::to_square_root;
 use crate::floating_point::rounded::to_rounded;
 #[cfg(verus_keep_ghost)]
-use crate::floating_point::rounded::{floor_log2, minimum_exponent, rounded, rounded_in, scaled_down};
+use crate::floating_point::rounded::{
+    floor_log2, minimum_exponent, rounded, rounded_in, scaled_down,
+};
 use crate::floating_point::sum::{Term, to_rounded_sum};
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::sum::{rounded_sum, signed};
