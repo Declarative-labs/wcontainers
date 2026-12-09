@@ -25,22 +25,22 @@ pub struct TargetView {
 
 /// `D3D12_SRV_DIMENSION` values.
 pub const SRV_DIMENSION_BUFFER: u32 = 1;
-pub const SRV_DIMENSION_TEXTURE1D: u32 = 2;
-pub const SRV_DIMENSION_TEXTURE1DARRAY: u32 = 3;
+pub(crate) const SRV_DIMENSION_TEXTURE1D: u32 = 2;
+pub(crate) const SRV_DIMENSION_TEXTURE1DARRAY: u32 = 3;
 pub const SRV_DIMENSION_TEXTURE2D: u32 = 4;
-pub const SRV_DIMENSION_TEXTURE2DARRAY: u32 = 5;
+pub(crate) const SRV_DIMENSION_TEXTURE2DARRAY: u32 = 5;
 pub const SRV_DIMENSION_TEXTURE2DMS: u32 = 6;
-pub const SRV_DIMENSION_TEXTURE2DMSARRAY: u32 = 7;
-pub const SRV_DIMENSION_TEXTURE3D: u32 = 8;
-pub const SRV_DIMENSION_TEXTURECUBE: u32 = 9;
-pub const SRV_DIMENSION_TEXTURECUBEARRAY: u32 = 10;
+pub(crate) const SRV_DIMENSION_TEXTURE2DMSARRAY: u32 = 7;
+pub(crate) const SRV_DIMENSION_TEXTURE3D: u32 = 8;
+pub(crate) const SRV_DIMENSION_TEXTURECUBE: u32 = 9;
+pub(crate) const SRV_DIMENSION_TEXTURECUBEARRAY: u32 = 10;
 /// `D3D12_UAV_DIMENSION` values.
 pub const UAV_DIMENSION_BUFFER: u32 = 1;
-pub const UAV_DIMENSION_TEXTURE1D: u32 = 2;
-pub const UAV_DIMENSION_TEXTURE1DARRAY: u32 = 3;
+pub(crate) const UAV_DIMENSION_TEXTURE1D: u32 = 2;
+pub(crate) const UAV_DIMENSION_TEXTURE1DARRAY: u32 = 3;
 pub const UAV_DIMENSION_TEXTURE2D: u32 = 4;
-pub const UAV_DIMENSION_TEXTURE2DARRAY: u32 = 5;
-pub const UAV_DIMENSION_TEXTURE3D: u32 = 8;
+pub(crate) const UAV_DIMENSION_TEXTURE2DARRAY: u32 = 5;
+pub(crate) const UAV_DIMENSION_TEXTURE3D: u32 = 8;
 
 /// A shader resource or unordered access view as a descriptor holds it
 /// (`D3D12_SHADER_RESOURCE_VIEW_DESC`, `D3D12_UNORDERED_ACCESS_VIEW_DESC`).
@@ -103,9 +103,9 @@ pub struct SamplerView {
 }
 
 /// `D3D12_DSV_FLAG_READ_ONLY_DEPTH`: draws only read the view's depth.
-pub const DSV_READ_ONLY_DEPTH: u32 = 1;
+pub(crate) const DSV_READ_ONLY_DEPTH: u32 = 1;
 /// `D3D12_DSV_FLAG_READ_ONLY_STENCIL`: draws only read the view's stencil.
-pub const DSV_READ_ONLY_STENCIL: u32 = 2;
+pub(crate) const DSV_READ_ONLY_STENCIL: u32 = 2;
 
 /// What one descriptor slot of a heap holds. At most [`crate::address::DESCRIPTOR_SIZE`] bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -245,7 +245,7 @@ impl CommandSignature {
     }
 
     /// The draw or dispatch alone: commands the back end's indirect calls take as they are.
-    pub fn call_only(&self) -> bool {
+    pub(crate) fn call_only(&self) -> bool {
         self.arguments.len() == 1
     }
 

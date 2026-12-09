@@ -303,7 +303,7 @@ pub(super) struct RootState {
 impl RootState {
     /// `Set*RootSignature`: every argument is unset again, unless the same root signature is
     /// already set, whose bindings stay.
-    pub fn set_root(&mut self, root: Option<RootSignature>) {
+    pub(crate) fn set_root(&mut self, root: Option<RootSignature>) {
         let same = match (&self.root, &root) {
             (Some(a), Some(b)) => RootSignature::ptr_eq(a, b),
             _ => false,

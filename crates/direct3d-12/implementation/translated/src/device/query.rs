@@ -25,12 +25,12 @@ const HEAP_PIPELINE_STATISTICS1: u32 = 7;
 pub(super) const HEAP_PIPELINE_STATISTICS: u32 = 2;
 pub(super) const HEAP_SO_STATISTICS: u32 = 3;
 /// `D3D12_QUERY_TYPE` values.
-pub const QUERY_OCCLUSION: u32 = 0;
-pub const QUERY_BINARY_OCCLUSION: u32 = 1;
-pub const QUERY_TIMESTAMP: u32 = 2;
-pub const QUERY_PIPELINE_STATISTICS: u32 = 3;
+pub(crate) const QUERY_OCCLUSION: u32 = 0;
+pub(crate) const QUERY_BINARY_OCCLUSION: u32 = 1;
+pub(crate) const QUERY_TIMESTAMP: u32 = 2;
+pub(crate) const QUERY_PIPELINE_STATISTICS: u32 = 3;
 /// `SO_STATISTICS_STREAM0` to `STREAM3`.
-pub const QUERY_SO_STATISTICS: std::ops::RangeInclusive<u32> = 4..=7;
+pub(crate) const QUERY_SO_STATISTICS: std::ops::RangeInclusive<u32> = 4..=7;
 
 /// An exact occlusion count, the value of `D3D12_QUERY_TYPE_OCCLUSION`.
 type OcclusionCount = u64;

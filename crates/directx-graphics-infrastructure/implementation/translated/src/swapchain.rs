@@ -25,10 +25,10 @@ use wcontainers_gpu::{
 use crate::format::{BACK_BUFFER_FORMATS, back_buffer_format, dxgi, present_format};
 
 /// The most buffers a swap chain may have (`DXGI_MAX_SWAP_CHAIN_BUFFERS`).
-pub const MAX_BUFFERS: u32 = 16;
+pub(crate) const MAX_BUFFERS: u32 = 16;
 /// The frames queued before `Present` blocks, unless the program sets another
 /// (`IDXGIDevice1::SetMaximumFrameLatency`, `IDXGISwapChain2::SetMaximumFrameLatency`).
-pub const DEFAULT_LATENCY: u32 = 3;
+pub(crate) const DEFAULT_LATENCY: u32 = 3;
 
 /// The presentation model (`DXGI_SWAP_EFFECT`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

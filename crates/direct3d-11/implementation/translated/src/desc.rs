@@ -33,7 +33,7 @@ pub mod cpu {
 pub mod map {
     pub const READ: u32 = 1;
     pub const WRITE: u32 = 2;
-    pub const READ_WRITE: u32 = 3;
+    pub(crate) const READ_WRITE: u32 = 3;
     pub const WRITE_DISCARD: u32 = 4;
     pub const WRITE_NO_OVERWRITE: u32 = 5;
     /// `D3D11_MAP_FLAG_DO_NOT_WAIT`.
@@ -105,16 +105,16 @@ pub struct TextureDesc {
 
 /// `D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS`, `_BUFFER_ALLOW_RAW_VIEWS` and `_BUFFER_STRUCTURED`.
 pub const MISC_DRAWINDIRECT_ARGS: u32 = 0x10;
-pub const MISC_ALLOW_RAW_VIEWS: u32 = 0x20;
+pub(crate) const MISC_ALLOW_RAW_VIEWS: u32 = 0x20;
 pub const MISC_STRUCTURED: u32 = 0x40;
 /// `D3D11_BUFFER_UAV_FLAG`.
 pub mod buffer_uav {
     pub const RAW: u32 = 0x1;
     pub const APPEND: u32 = 0x2;
-    pub const COUNTER_FLAG: u32 = 0x4;
+    pub(crate) const COUNTER_FLAG: u32 = 0x4;
 }
 /// `D3D11_RESOURCE_MISC_GENERATE_MIPS`.
-pub const MISC_GENERATE_MIPS: u32 = 0x1;
+pub(crate) const MISC_GENERATE_MIPS: u32 = 0x1;
 /// `D3D11_RESOURCE_MISC_TEXTURECUBE`.
 pub const MISC_TEXTURECUBE: u32 = 0x4;
 /// `D3D11_RESOURCE_MISC_SHARED`: shareable with other devices.
@@ -128,8 +128,8 @@ pub const MISC_GDI_COMPATIBLE: u32 = 0x200;
 /// `D3D11_RESOURCE_MISC_RESOURCE_CLAMP`: the texture takes `SetResourceMinLOD`.
 pub const MISC_RESOURCE_CLAMP: u32 = 0x80;
 /// `D3D11_STANDARD_MULTISAMPLE_PATTERN` and `D3D11_CENTER_MULTISAMPLE_PATTERN`, sample qualities.
-pub const STANDARD_MULTISAMPLE_PATTERN: u32 = 0xffff_ffff;
-pub const CENTER_MULTISAMPLE_PATTERN: u32 = 0xffff_fffe;
+pub(crate) const STANDARD_MULTISAMPLE_PATTERN: u32 = 0xffff_ffff;
+pub(crate) const CENTER_MULTISAMPLE_PATTERN: u32 = 0xffff_fffe;
 
 /// One subresource of initial data (`D3D11_SUBRESOURCE_DATA`), its bytes already bounded.
 #[derive(Clone, Copy, Debug)]
@@ -175,26 +175,26 @@ pub enum ViewDim {
 
 /// The bits of `D3D11_FILTER`.
 pub mod filter {
-    pub const MIP_LINEAR: u32 = 0x1;
-    pub const MAG_LINEAR: u32 = 0x4;
-    pub const MIN_LINEAR: u32 = 0x10;
-    pub const ANISOTROPIC: u32 = 0x40;
-    pub const COMPARISON: u32 = 0x80;
+    pub(crate) const MIP_LINEAR: u32 = 0x1;
+    pub(crate) const MAG_LINEAR: u32 = 0x4;
+    pub(crate) const MIN_LINEAR: u32 = 0x10;
+    pub(crate) const ANISOTROPIC: u32 = 0x40;
+    pub(crate) const COMPARISON: u32 = 0x80;
     /// Every bit but the minimum and maximum reductions.
     pub const SERVED: u32 = MIP_LINEAR | MAG_LINEAR | MIN_LINEAR | ANISOTROPIC | COMPARISON;
 }
 
 /// `D3D11_TEXTURE_ADDRESS_MODE`.
 pub mod address {
-    pub const WRAP: u32 = 1;
-    pub const MIRROR: u32 = 2;
-    pub const CLAMP: u32 = 3;
-    pub const BORDER: u32 = 4;
-    pub const MIRROR_ONCE: u32 = 5;
+    pub(crate) const WRAP: u32 = 1;
+    pub(crate) const MIRROR: u32 = 2;
+    pub(crate) const CLAMP: u32 = 3;
+    pub(crate) const BORDER: u32 = 4;
+    pub(crate) const MIRROR_ONCE: u32 = 5;
 }
 
 /// `D3D11_REQ_MAXANISOTROPY`.
-pub const REQ_MAXANISOTROPY: u32 = 16;
+pub(crate) const REQ_MAXANISOTROPY: u32 = 16;
 
 /// `D3D11_SAMPLER_DESC`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -228,35 +228,35 @@ impl SamplerDesc {
 /// `D3D11_BLEND`.
 pub mod blend {
     pub const ZERO: u32 = 1;
-    pub const ONE: u32 = 2;
-    pub const SRC_COLOR: u32 = 3;
-    pub const INV_SRC_COLOR: u32 = 4;
-    pub const SRC_ALPHA: u32 = 5;
-    pub const INV_SRC_ALPHA: u32 = 6;
-    pub const DEST_ALPHA: u32 = 7;
-    pub const INV_DEST_ALPHA: u32 = 8;
-    pub const DEST_COLOR: u32 = 9;
-    pub const INV_DEST_COLOR: u32 = 10;
-    pub const SRC_ALPHA_SAT: u32 = 11;
-    pub const BLEND_FACTOR: u32 = 14;
-    pub const INV_BLEND_FACTOR: u32 = 15;
-    pub const SRC1_COLOR: u32 = 16;
-    pub const INV_SRC1_COLOR: u32 = 17;
-    pub const SRC1_ALPHA: u32 = 18;
-    pub const INV_SRC1_ALPHA: u32 = 19;
+    pub(crate) const ONE: u32 = 2;
+    pub(crate) const SRC_COLOR: u32 = 3;
+    pub(crate) const INV_SRC_COLOR: u32 = 4;
+    pub(crate) const SRC_ALPHA: u32 = 5;
+    pub(crate) const INV_SRC_ALPHA: u32 = 6;
+    pub(crate) const DEST_ALPHA: u32 = 7;
+    pub(crate) const INV_DEST_ALPHA: u32 = 8;
+    pub(crate) const DEST_COLOR: u32 = 9;
+    pub(crate) const INV_DEST_COLOR: u32 = 10;
+    pub(crate) const SRC_ALPHA_SAT: u32 = 11;
+    pub(crate) const BLEND_FACTOR: u32 = 14;
+    pub(crate) const INV_BLEND_FACTOR: u32 = 15;
+    pub(crate) const SRC1_COLOR: u32 = 16;
+    pub(crate) const INV_SRC1_COLOR: u32 = 17;
+    pub(crate) const SRC1_ALPHA: u32 = 18;
+    pub(crate) const INV_SRC1_ALPHA: u32 = 19;
 }
 
 /// `D3D11_BLEND_OP`.
 pub mod blend_operation {
-    pub const ADD: u32 = 1;
-    pub const SUBTRACT: u32 = 2;
-    pub const REV_SUBTRACT: u32 = 3;
+    pub(crate) const ADD: u32 = 1;
+    pub(crate) const SUBTRACT: u32 = 2;
+    pub(crate) const REV_SUBTRACT: u32 = 3;
     pub const MIN: u32 = 4;
     pub const MAX: u32 = 5;
 }
 
 /// `D3D11_COLOR_WRITE_ENABLE_ALL`.
-pub const COLOR_WRITE_ENABLE_ALL: u8 = 0xf;
+pub(crate) const COLOR_WRITE_ENABLE_ALL: u8 = 0xf;
 
 /// `D3D11_RENDER_TARGET_BLEND_DESC`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -281,7 +281,7 @@ pub struct BlendDesc {
 
 impl BlendDesc {
     /// Whether a target that blends reads the pixel shader's second output (`D3D11_BLEND_SRC1_*`).
-    pub fn dual_source(&self) -> bool {
+    pub(crate) fn dual_source(&self) -> bool {
         self.targets.iter().filter(|t| t.enable).any(|t| {
             [t.src, t.dst, t.src_alpha, t.dst_alpha]
                 .iter()
@@ -312,29 +312,29 @@ impl BlendDesc {
 /// `D3D11_COMPARISON_FUNC`.
 pub mod comparison {
     pub const NEVER: u32 = 1;
-    pub const LESS: u32 = 2;
-    pub const EQUAL: u32 = 3;
-    pub const LESS_EQUAL: u32 = 4;
-    pub const GREATER: u32 = 5;
-    pub const NOT_EQUAL: u32 = 6;
-    pub const GREATER_EQUAL: u32 = 7;
-    pub const ALWAYS: u32 = 8;
+    pub(crate) const LESS: u32 = 2;
+    pub(crate) const EQUAL: u32 = 3;
+    pub(crate) const LESS_EQUAL: u32 = 4;
+    pub(crate) const GREATER: u32 = 5;
+    pub(crate) const NOT_EQUAL: u32 = 6;
+    pub(crate) const GREATER_EQUAL: u32 = 7;
+    pub(crate) const ALWAYS: u32 = 8;
 }
 
 /// `D3D11_STENCIL_OP`.
 pub mod stencil_operation {
     pub const KEEP: u32 = 1;
     pub const ZERO: u32 = 2;
-    pub const REPLACE: u32 = 3;
-    pub const INCR_SAT: u32 = 4;
-    pub const DECR_SAT: u32 = 5;
-    pub const INVERT: u32 = 6;
-    pub const INCR: u32 = 7;
-    pub const DECR: u32 = 8;
+    pub(crate) const REPLACE: u32 = 3;
+    pub(crate) const INCR_SAT: u32 = 4;
+    pub(crate) const DECR_SAT: u32 = 5;
+    pub(crate) const INVERT: u32 = 6;
+    pub(crate) const INCR: u32 = 7;
+    pub(crate) const DECR: u32 = 8;
 }
 
 /// `D3D11_DEFAULT_STENCIL_READ_MASK` and `D3D11_DEFAULT_STENCIL_WRITE_MASK`.
-pub const DEFAULT_STENCIL_MASK: u8 = u8::MAX;
+pub(crate) const DEFAULT_STENCIL_MASK: u8 = u8::MAX;
 
 /// `D3D11_DEPTH_STENCILOP_DESC`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -382,15 +382,15 @@ impl DepthStencilDesc {
 
 /// `D3D11_FILL_MODE`.
 pub mod fill_mode {
-    pub const WIREFRAME: u32 = 2;
-    pub const SOLID: u32 = 3;
+    pub(crate) const WIREFRAME: u32 = 2;
+    pub(crate) const SOLID: u32 = 3;
 }
 
 /// `D3D11_CULL_MODE`.
 pub mod cull_mode {
-    pub const NONE: u32 = 1;
-    pub const FRONT: u32 = 2;
-    pub const BACK: u32 = 3;
+    pub(crate) const NONE: u32 = 1;
+    pub(crate) const FRONT: u32 = 2;
+    pub(crate) const BACK: u32 = 3;
 }
 
 /// `D3D11_RASTERIZER_DESC`.
@@ -465,7 +465,7 @@ impl Box3 {
 
 /// `D3D11_PRIMITIVE_TOPOLOGY`.
 pub mod topology {
-    pub const UNDEFINED: u32 = 0;
+    pub(crate) const UNDEFINED: u32 = 0;
     pub const POINTLIST: u32 = 1;
     pub const LINELIST: u32 = 2;
     pub const LINESTRIP: u32 = 3;
@@ -478,5 +478,5 @@ pub mod topology {
     /// The first of the patch list topologies, of one control point.
     pub const PATCHLIST_1: u32 = 33;
     /// The control points of the last patch list topology (`D3D11_IA_PATCH_MAX_CONTROL_POINT_COUNT`).
-    pub const PATCH_CONTROL_POINTS_MAX: u32 = 32;
+    pub(crate) const PATCH_CONTROL_POINTS_MAX: u32 = 32;
 }

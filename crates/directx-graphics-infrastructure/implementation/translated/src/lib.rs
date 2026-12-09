@@ -22,9 +22,7 @@ pub use support::{
     FormatSupport, atomic_operations, format_support, plane_count, storage_viewed, support1,
     support2, takes_samples,
 };
-pub use swapchain::{
-    DEFAULT_LATENCY, MAX_BUFFERS, Model, SwapChain, SwapChainDesc, SwapChainError,
-};
+pub use swapchain::{Model, SwapChain, SwapChainDesc, SwapChainError};
 
 use wcontainers_gpu::caps::Caps;
 

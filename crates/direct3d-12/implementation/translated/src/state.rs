@@ -19,8 +19,8 @@ use crate::Error;
 
 /// `D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED`, `_POINT`, `_LINE`, `_TRIANGLE` and `_PATCH`.
 pub const TOPOLOGY_TYPE_UNDEFINED: u32 = 0;
-pub const TOPOLOGY_TYPE_POINT: u32 = 1;
-pub const TOPOLOGY_TYPE_LINE: u32 = 2;
+pub(crate) const TOPOLOGY_TYPE_POINT: u32 = 1;
+pub(crate) const TOPOLOGY_TYPE_LINE: u32 = 2;
 pub const TOPOLOGY_TYPE_TRIANGLE: u32 = 3;
 pub const TOPOLOGY_TYPE_PATCH: u32 = 4;
 
@@ -30,26 +30,26 @@ pub const FILL_MODE_SOLID: u32 = 3;
 
 /// `D3D12_CULL_MODE_NONE`, `_FRONT` and `_BACK`.
 pub const CULL_MODE_NONE: u32 = 1;
-pub const CULL_MODE_FRONT: u32 = 2;
-pub const CULL_MODE_BACK: u32 = 3;
+pub(crate) const CULL_MODE_FRONT: u32 = 2;
+pub(crate) const CULL_MODE_BACK: u32 = 3;
 
 /// `D3D12_COMPARISON_FUNC_NEVER` to `_ALWAYS`.
-pub const COMPARISON_NEVER: u32 = 1;
-pub const COMPARISON_LESS: u32 = 2;
-pub const COMPARISON_EQUAL: u32 = 3;
+pub(crate) const COMPARISON_NEVER: u32 = 1;
+pub(crate) const COMPARISON_LESS: u32 = 2;
+pub(crate) const COMPARISON_EQUAL: u32 = 3;
 pub const COMPARISON_LESS_EQUAL: u32 = 4;
-pub const COMPARISON_GREATER: u32 = 5;
-pub const COMPARISON_NOT_EQUAL: u32 = 6;
-pub const COMPARISON_GREATER_EQUAL: u32 = 7;
+pub(crate) const COMPARISON_GREATER: u32 = 5;
+pub(crate) const COMPARISON_NOT_EQUAL: u32 = 6;
+pub(crate) const COMPARISON_GREATER_EQUAL: u32 = 7;
 pub const COMPARISON_ALWAYS: u32 = 8;
 
 /// `D3D_PRIMITIVE_TOPOLOGY_POINTLIST`, `_LINELIST`, `_LINESTRIP`, `_TRIANGLELIST` and
 /// `_TRIANGLESTRIP`.
-pub const TOPOLOGY_POINTLIST: u32 = 1;
-pub const TOPOLOGY_LINELIST: u32 = 2;
-pub const TOPOLOGY_LINESTRIP: u32 = 3;
+pub(crate) const TOPOLOGY_POINTLIST: u32 = 1;
+pub(crate) const TOPOLOGY_LINELIST: u32 = 2;
+pub(crate) const TOPOLOGY_LINESTRIP: u32 = 3;
 pub const TOPOLOGY_TRIANGLELIST: u32 = 4;
-pub const TOPOLOGY_TRIANGLESTRIP: u32 = 5;
+pub(crate) const TOPOLOGY_TRIANGLESTRIP: u32 = 5;
 
 /// `D3D12_RENDER_TARGET_BLEND_DESC`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub struct Blend {
 impl Blend {
     /// Target 0 blends with the pixel shader's second output (`D3D12_BLEND_SRC1_*`), which the
     /// program then writes as the blend's second source (`VariantFlags::DUAL_SOURCE`).
-    pub fn dual_source(&self) -> bool {
+    pub(crate) fn dual_source(&self) -> bool {
         let t = &self.targets[0];
         t.blend_enable
             && [t.src, t.dst, t.src_alpha, t.dst_alpha]
@@ -422,7 +422,7 @@ impl DepthStencil {
 
 /// Fills in `D3D12_APPEND_ALIGNED_ELEMENT` offsets: each such element follows the previous one of
 /// its slot.
-pub fn resolve_offsets(elements: &mut [InputElement]) -> Result<(), Error> {
+pub(crate) fn resolve_offsets(elements: &mut [InputElement]) -> Result<(), Error> {
     let mut ends = [0u32; wcontainers_gpu::MAX_VERTEX_STREAMS];
     for e in elements {
         let slot = ends
@@ -444,7 +444,7 @@ pub fn resolve_offsets(elements: &mut [InputElement]) -> Result<(), Error> {
 }
 
 /// The vertex format of a `DXGI_FORMAT` value and its size in bytes.
-pub fn vertex_format(value: u32) -> Result<(VertexFormat, u32), Error> {
+pub(crate) fn vertex_format(value: u32) -> Result<(VertexFormat, u32), Error> {
     dxgi_vertex_format(value).ok_or(Error::Invalid("not a vertex format"))
 }
 
@@ -466,16 +466,16 @@ pub fn topology(value: u32) -> Result<Topology, Error> {
 
 /// `D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ`, `_LINESTRIP_ADJ`, `_TRIANGLELIST_ADJ` and
 /// `_TRIANGLESTRIP_ADJ`.
-pub const TOPOLOGY_LINELIST_ADJ: u32 = 10;
-pub const TOPOLOGY_LINESTRIP_ADJ: u32 = 11;
-pub const TOPOLOGY_TRIANGLELIST_ADJ: u32 = 12;
-pub const TOPOLOGY_TRIANGLESTRIP_ADJ: u32 = 13;
+pub(crate) const TOPOLOGY_LINELIST_ADJ: u32 = 10;
+pub(crate) const TOPOLOGY_LINESTRIP_ADJ: u32 = 11;
+pub(crate) const TOPOLOGY_TRIANGLELIST_ADJ: u32 = 12;
+pub(crate) const TOPOLOGY_TRIANGLESTRIP_ADJ: u32 = 13;
 
 /// An adjacency topology drawn without a geometry stage, which ignores the adjacent vertices:
 /// the list or strip of its own vertices and the vertices of `first..first + count` it keeps;
 /// `None` for other topologies. Each vertex of a primitive with adjacency is followed by one
 /// adjacent vertex, but a line's ends, which have one before and after.
-pub fn adjacency_dropped(value: u32, first: u32, count: u32) -> Option<(Topology, Vec<u32>)> {
+pub(crate) fn adjacency_dropped(value: u32, first: u32, count: u32) -> Option<(Topology, Vec<u32>)> {
     let (topology, kept): (Topology, Vec<u32>) = match value {
         TOPOLOGY_LINELIST_ADJ => {
             let per = LINE_ADJACENCY_VERTICES;
@@ -505,13 +505,13 @@ pub fn adjacency_dropped(value: u32, first: u32, count: u32) -> Option<(Topology
 }
 
 /// `D3D_PRIMITIVE_TOPOLOGY` values only a geometry or hull stage takes: adjacency and patches.
-pub fn staged_only(value: u32) -> bool {
+pub(crate) fn staged_only(value: u32) -> bool {
     (TOPOLOGY_LINELIST_ADJ..=TOPOLOGY_TRIANGLESTRIP_ADJ).contains(&value)
         || (33..=64).contains(&value)
 }
 
 /// `D3D_PRIMITIVE_TOPOLOGY` as a geometry stage takes it.
-pub fn input_topology(value: u32) -> Result<InputTopology, Error> {
+pub(crate) fn input_topology(value: u32) -> Result<InputTopology, Error> {
     Ok(match value {
         1 => InputTopology::PointList,
         2 => InputTopology::LineList,
@@ -600,7 +600,7 @@ pub fn sampler(v: &crate::list::SamplerView, caps: &Caps) -> Result<SamplerDesc,
 /// What a program applies itself for sampler `v`: its level-of-detail bias
 /// (`VariantKey::lod_bias`), and its addressing and filtering where the back end lacks border or
 /// mirror-once addressing (`VariantKey::border_in_shader`, which applies every address mode).
-pub fn in_program(v: &crate::list::SamplerView, caps: &Caps) -> (bool, bool) {
+pub(crate) fn in_program(v: &crate::list::SamplerView, caps: &Caps) -> (bool, bool) {
     let bias = f32::from_bits(v.lod_bias) != 0.0;
     let border = v.address.iter().any(|&a| {
         a == 4 && !caps.features.contains(Features::BORDER_COLOR)
@@ -611,7 +611,7 @@ pub fn in_program(v: &crate::list::SamplerView, caps: &Caps) -> (bool, bool) {
 
 /// `HelperValue::SamplerState` of sampler `v` made as `made`: min, mag and mip filter, the three
 /// address modes as Direct3D gives them, anisotropy, then the level range.
-pub fn sampler_state(v: &crate::list::SamplerView, made: &SamplerDesc) -> [u32; 9] {
+pub(crate) fn sampler_state(v: &crate::list::SamplerView, made: &SamplerDesc) -> [u32; 9] {
     let mut words = [0; 9];
     for (w, f) in words.iter_mut().zip([made.min, made.mag, made.mip]) {
         *w = f as u32;
@@ -631,7 +631,7 @@ pub fn sampler_state(v: &crate::list::SamplerView, made: &SamplerDesc) -> [u32; 
 }
 
 /// A root signature's static sampler as a sampler descriptor would hold it.
-pub fn static_sampler(s: &crate::root::StaticSampler) -> crate::list::SamplerView {
+pub(crate) fn static_sampler(s: &crate::root::StaticSampler) -> crate::list::SamplerView {
     let w = s.0;
     let one = 1.0f32.to_bits();
     crate::list::SamplerView {

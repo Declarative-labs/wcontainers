@@ -20,7 +20,7 @@ pub const MOVED_ONTO_A_TYPE: &str = "stage values moved onto a type the program 
 /// Refused: a program whose stage values moved fails validation.
 pub const MOVED_INVALID: &str = "a program whose stage values moved does not validate";
 /// Refused: moves asked of a program passing no values between the vertex and pixel stages.
-pub const UNMOVABLE: &str = "stage values moved in a program of no such values";
+pub(crate) const UNMOVABLE: &str = "stage values moved in a program of no such values";
 
 /// The locations of the values `module` passes between the stages, in order, each once: a vertex
 /// program's outputs, a pixel program's inputs, with those the converter adds beside its

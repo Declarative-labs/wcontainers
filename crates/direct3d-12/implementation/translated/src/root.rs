@@ -38,7 +38,7 @@ pub const RANGE_UAV: u32 = 1;
 pub const RANGE_CBV: u32 = 2;
 pub const RANGE_SAMPLER: u32 = 3;
 /// `D3D12_DESCRIPTOR_RANGE_UNBOUNDED`.
-pub const RANGE_UNBOUNDED: u32 = u32::MAX;
+pub(crate) const RANGE_UNBOUNDED: u32 = u32::MAX;
 
 /// `D3D_ROOT_SIGNATURE_VERSION_1_0` and `_1_1`.
 pub const VERSION_1_0: u32 = 1;
@@ -96,7 +96,7 @@ impl RootSignatureDesc {
     /// The register ranges of the descriptor tables a stage of `D3D12_SHADER_VISIBILITY`
     /// `visibility` sees, by kind and space (`VariantKey::register_ranges`). Unbounded ranges are
     /// left out: resource binding tier 1 sizes no array by them.
-    pub fn register_ranges(&self, visibility: u32) -> Vec<(SlotKind, u32, Range<u32>)> {
+    pub(crate) fn register_ranges(&self, visibility: u32) -> Vec<(SlotKind, u32, Range<u32>)> {
         let all = 0;
         self.parameters
             .iter()

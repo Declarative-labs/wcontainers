@@ -21,11 +21,11 @@ pub mod stream;
 pub mod views;
 
 pub use context::{
-    BUFFER_SUBRESOURCE, COLOR_COMPONENTS, COMPUTE, Color, DOMAIN, GEOMETRY, HULL, Mapped, PIXEL,
-    RECT_EDGES, Rect, STAGES, UAV_SLOTS, VERTEX, update_length,
+    COLOR_COMPONENTS, COMPUTE, Color, DOMAIN, GEOMETRY, HULL, Mapped, PIXEL, Rect, STAGES, UAV_SLOTS,
+    VERTEX, update_length,
 };
 pub use device::{
-    CUBE_FACES, Device, FormatSupport, Removal, initial_length, level_texture_limits, top_level,
+    CUBE_FACES, Device, FormatSupport, Removal, initial_length, level_texture_limits,
 };
 pub use error::{Error, Result, WARNING_PREFIX, warn_once, warned};
 pub use present::Chain;

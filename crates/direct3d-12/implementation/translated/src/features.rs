@@ -18,9 +18,9 @@ use wcontainers_gpu::{
 pub const FEATURE_LEVEL_11_0: u32 = required::level::L11_0;
 /// Feature level 11_0's sizes (`D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION`, which cube faces share,
 /// `D3D12_REQ_TEXTURE3D_U_V_OR_W_DIMENSION`, `D3D12_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION`).
-pub const LEVEL_11_0_TEXTURE_2D: u32 = 16384;
-pub const LEVEL_11_0_TEXTURE_3D: u32 = 2048;
-pub const LEVEL_11_0_TEXTURE_LAYERS: u32 = 2048;
+pub(crate) const LEVEL_11_0_TEXTURE_2D: u32 = 16384;
+pub(crate) const LEVEL_11_0_TEXTURE_3D: u32 = 2048;
+pub(crate) const LEVEL_11_0_TEXTURE_LAYERS: u32 = 2048;
 /// Resource binding tier 1's counts a stage binds at 11_0 (Microsoft's hardware tiers table):
 /// shader resource views (`D3D12_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT`), constant buffers
 /// (`D3D12_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT`), samplers
@@ -30,7 +30,7 @@ pub const TIER_1_SHADER_RESOURCES: u32 = 128;
 pub const TIER_1_CONSTANT_BUFFERS: u32 = 14;
 pub const TIER_1_SAMPLERS: u32 = 16;
 pub const TIER_1_UNORDERED_ACCESS_AT_11_0: u32 = 8;
-pub const LEVEL_11_0_TARGETS: u32 = 8;
+pub(crate) const LEVEL_11_0_TARGETS: u32 = 8;
 /// What 11_0 asks of the raster and blend blocks that the front draws only through the back end:
 /// a depth bias clamp, independent blending and a partial sample mask. Depth clamping is done in
 /// the programs where the back end lacks it (`DepthClampInShader`); wireframe without the back
@@ -88,7 +88,7 @@ pub fn has_abilities_of_11_0(caps: &Caps) -> bool {
 /// Whether `limits` bind resource binding tier 1's counts in a stage, with the uniform block that
 /// holds a converted program's helper constants beside its constant buffers, and draw 11_0's
 /// targets at once.
-pub fn binds_tier_1(limits: &wcontainers_gpu::caps::Limits) -> bool {
+pub(crate) fn binds_tier_1(limits: &wcontainers_gpu::caps::Limits) -> bool {
     limits.textures_per_stage >= TIER_1_SHADER_RESOURCES
         && limits.uniform_buffers_per_stage > TIER_1_CONSTANT_BUFFERS
         && limits.samplers_per_stage >= TIER_1_SAMPLERS
@@ -110,7 +110,7 @@ pub fn serves_stage_registers(limits: &wcontainers_gpu::caps::Limits) -> bool {
 
 /// `D3D12_FORMAT_SUPPORT1_BUFFER` and `D3D12_FORMAT_SUPPORT1_SHADER_LOAD`, which typed buffer
 /// views give: they are loaded.
-pub const SUPPORT1_TYPED_BUFFER: u32 = support1::BUFFER | support1::SHADER_LOAD;
+pub(crate) const SUPPORT1_TYPED_BUFFER: u32 = support1::BUFFER | support1::SHADER_LOAD;
 
 /// `D3D12_FEATURE_FORMAT_SUPPORT` for DXGI format `value`: the shared answers, with typed buffer
 /// views, stream output and atomics on typed storage views, which this front serves through the
@@ -238,7 +238,7 @@ fn video_format_support(caps: &Caps, value: u32) -> Option<FormatSupport> {
 /// Storage views of DXGI format `value` are served through a buffer of their texels where the
 /// back end cannot store into its texture format (`StorageFormatThroughBuffer`): its texels are
 /// copied out and back whole.
-pub fn stored_through(caps: &Caps, value: u32) -> bool {
+pub(crate) fn stored_through(caps: &Caps, value: u32) -> bool {
     storage_viewed(value)
         && caps.features.contains(Features::COMPUTE)
         && caps.limits.storage_buffers_per_stage > 0
@@ -250,7 +250,7 @@ pub fn stored_through(caps: &Caps, value: u32) -> bool {
 
 /// Typed buffer views of DXGI format `value` are read: through storage buffers, decoded in the
 /// program (`TexelBufferAsStorage`), for the formats that have a vertex fetch form.
-pub fn typed_buffer(caps: &Caps, value: u32) -> bool {
+pub(crate) fn typed_buffer(caps: &Caps, value: u32) -> bool {
     !caps.features.contains(Features::TEXEL_BUFFERS)
         && caps.limits.storage_buffers_per_stage > 0
         && dxgi_vertex_format(value).is_some()

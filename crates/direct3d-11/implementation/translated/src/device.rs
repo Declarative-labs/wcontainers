@@ -369,7 +369,7 @@ fn slots_served(limits: &wcontainers_gpu::caps::Limits, level: u32) -> bool {
 }
 
 /// The highest feature level `caps` serves, if any, with `cube_arrays` as [`serves`] takes it.
-pub fn top_level(caps: &wcontainers_gpu::caps::Caps, cube_arrays: bool) -> Option<u32> {
+pub(crate) fn top_level(caps: &wcontainers_gpu::caps::Caps, cube_arrays: bool) -> Option<u32> {
     DEFAULT_LEVELS
         .into_iter()
         .find(|&l| serves(caps, l, cube_arrays))
@@ -460,7 +460,7 @@ impl<B: Gpu> Device<B> {
     /// What Microsoft's format tables require at the device's level that it lacks
     /// (`required::LEVEL_REQUIRED`): per format, the missing bits of both words and 4- and 8-sample
     /// counts, of every format the tables require or the device has.
-    pub fn unmet_format_requirements(&self) -> Vec<(u32, crate::required::Required)> {
+    pub(crate) fn unmet_format_requirements(&self) -> Vec<(u32, crate::required::Required)> {
         crate::required::unmet(
             self.level,
             crate::required::Required::default(),

@@ -34,17 +34,17 @@ use crate::object::Kept;
 
 /// `D3D11_QUERY`.
 pub mod kind {
-    pub const EVENT: u32 = 0;
+    pub(crate) const EVENT: u32 = 0;
     pub const OCCLUSION: u32 = 1;
-    pub const TIMESTAMP: u32 = 2;
-    pub const TIMESTAMP_DISJOINT: u32 = 3;
-    pub const PIPELINE_STATISTICS: u32 = 4;
-    pub const OCCLUSION_PREDICATE: u32 = 5;
-    pub const SO_STATISTICS: u32 = 6;
-    pub const SO_OVERFLOW_PREDICATE: u32 = 7;
-    pub const SO_STATISTICS_STREAM0: u32 = 8;
-    pub const SO_STATISTICS_STREAM3: u32 = 14;
-    pub const SO_OVERFLOW_PREDICATE_STREAM3: u32 = 15;
+    pub(crate) const TIMESTAMP: u32 = 2;
+    pub(crate) const TIMESTAMP_DISJOINT: u32 = 3;
+    pub(crate) const PIPELINE_STATISTICS: u32 = 4;
+    pub(crate) const OCCLUSION_PREDICATE: u32 = 5;
+    pub(crate) const SO_STATISTICS: u32 = 6;
+    pub(crate) const SO_OVERFLOW_PREDICATE: u32 = 7;
+    pub(crate) const SO_STATISTICS_STREAM0: u32 = 8;
+    pub(crate) const SO_STATISTICS_STREAM3: u32 = 14;
+    pub(crate) const SO_OVERFLOW_PREDICATE_STREAM3: u32 = 15;
 }
 
 /// What `GetData` gives, as the words of its bytes: the largest answer is the pipeline
@@ -67,17 +67,17 @@ pub mod statistic {
 
     /// The bytes of one member: every member is a u64 count.
     const STATISTIC_BYTES: usize = size_of::<u64>();
-    pub const IA_VERTICES: usize = offset_of!(PipelineStatistics, ia_vertices) / STATISTIC_BYTES;
-    pub const IA_PRIMITIVES: usize =
+    pub(crate) const IA_VERTICES: usize = offset_of!(PipelineStatistics, ia_vertices) / STATISTIC_BYTES;
+    pub(crate) const IA_PRIMITIVES: usize =
         offset_of!(PipelineStatistics, ia_primitives) / STATISTIC_BYTES;
-    pub const VS_INVOCATIONS: usize =
+    pub(crate) const VS_INVOCATIONS: usize =
         offset_of!(PipelineStatistics, vs_invocations) / STATISTIC_BYTES;
-    pub const C_INVOCATIONS: usize =
+    pub(crate) const C_INVOCATIONS: usize =
         offset_of!(PipelineStatistics, c_invocations) / STATISTIC_BYTES;
-    pub const C_PRIMITIVES: usize = offset_of!(PipelineStatistics, c_primitives) / STATISTIC_BYTES;
-    pub const PS_INVOCATIONS: usize =
+    pub(crate) const C_PRIMITIVES: usize = offset_of!(PipelineStatistics, c_primitives) / STATISTIC_BYTES;
+    pub(crate) const PS_INVOCATIONS: usize =
         offset_of!(PipelineStatistics, ps_invocations) / STATISTIC_BYTES;
-    pub const CS_INVOCATIONS: usize =
+    pub(crate) const CS_INVOCATIONS: usize =
         offset_of!(PipelineStatistics, cs_invocations) / STATISTIC_BYTES;
 }
 
@@ -207,7 +207,7 @@ pub struct Query<B: Gpu> {
 }
 
 /// `D3D11_QUERY_MISC_PREDICATEHINT`.
-pub const PREDICATE_HINT: u32 = 1;
+pub(crate) const PREDICATE_HINT: u32 = 1;
 
 /// The timestamps' frequency: nanoseconds, the host's clocks' unit.
 const NANOSECONDS: u64 = NANOSECONDS_PER_SECOND;

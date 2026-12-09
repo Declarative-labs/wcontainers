@@ -405,7 +405,7 @@ pub const COLOR_COMPONENTS: usize = 4;
 /// A rectangle as Direct3D gives it (left, top, right, bottom).
 pub type Rect = [i32; RECT_EDGES];
 /// The edges of a [`Rect`].
-pub const RECT_EDGES: usize = 4;
+pub(crate) const RECT_EDGES: usize = 4;
 const COMPUTE_VARIANT_OF_DRAWS: &str = "a compute program variant only draws take";
 const LINES_FACING: &str = "a pixel shader reading its facing on alpha-antialiased lines";
 /// The bits of the channels of `R10G10B10A2` and of `R11G11B10_FLOAT`.
@@ -655,7 +655,7 @@ fn argument_words<const N: usize>(bytes: &[u8]) -> [u32; N] {
 }
 
 /// A buffer's one subresource (Microsoft's Subresources page: a buffer is a single subresource).
-pub const BUFFER_SUBRESOURCE: u32 = 0;
+pub(crate) const BUFFER_SUBRESOURCE: u32 = 0;
 
 /// Why a call naming a subresource the resource lacks is invalid.
 const SUBRESOURCE_PAST: &str = "subresource past the resource";

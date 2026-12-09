@@ -44,7 +44,7 @@ pub fn warned(what: &str) -> bool {
 }
 
 /// Returns `NotImplemented` after warning once on standard error.
-pub fn not_implemented<T>(what: &'static str) -> Result<T> {
+pub(crate) fn not_implemented<T>(what: &'static str) -> Result<T> {
     eprintln!("{WARNING_PREFIX}: not implemented: {what}");
     Err(Error::NotImplemented(what))
 }

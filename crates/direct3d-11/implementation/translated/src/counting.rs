@@ -34,7 +34,7 @@ const INVALID_COUNTING_PROGRAM: &str =
     "counted occlusion of a pixel shader whose counting program does not validate";
 
 /// The fragment program of a draw without a pixel shader.
-pub fn without_pixel_shader() -> Result<ShaderModule> {
+pub(crate) fn without_pixel_shader() -> Result<ShaderModule> {
     ShaderModule::from_wgsl(WITHOUT_PIXEL_SHADER, ENTRY_POINT, ShaderStage::Fragment)
         .or_else(|_| not_implemented(WITHOUT_PIXEL_SHADER_UNMADE))
 }
@@ -52,7 +52,7 @@ struct Plan {
 
 /// `pixel`'s program rewritten to count. A program writing storage is not served: the counting
 /// draw would write it again.
-pub fn from_pixel_shader(pixel: &ShaderModule) -> Result<ShaderModule> {
+pub(crate) fn from_pixel_shader(pixel: &ShaderModule) -> Result<ShaderModule> {
     let mut module = pixel.module.clone();
     let writes = module.global_variables.iter().any(|(_, g)| {
         let image_store = matches!(

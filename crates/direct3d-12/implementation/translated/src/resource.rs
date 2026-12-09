@@ -20,7 +20,7 @@ pub fn has_chroma_plane(format: u32) -> bool {
 
 /// The pixels one stored texel of DXGI format `format` holds: two for `YUY2`, whose pixel pairs
 /// are stored as `rgba8unorm` texels (plan 4.12), one otherwise.
-pub fn pixels_per_texel(format: u32) -> u32 {
+pub(crate) fn pixels_per_texel(format: u32) -> u32 {
     if format == YUY2 { 2 } else { 1 }
 }
 
@@ -49,7 +49,7 @@ pub const LAYOUT_ROW_MAJOR: u32 = 1;
 pub const FLAG_RENDER_TARGET: u32 = 1;
 pub const FLAG_DEPTH_STENCIL: u32 = 2;
 pub const FLAG_UNORDERED_ACCESS: u32 = 4;
-pub const FLAG_DENY_SHADER_RESOURCE: u32 = 8;
+pub(crate) const FLAG_DENY_SHADER_RESOURCE: u32 = 8;
 
 /// Rows of a texture in a buffer start at multiples of this (`D3D12_TEXTURE_DATA_PITCH_ALIGNMENT`).
 pub const PITCH_ALIGNMENT: u64 = 256;
@@ -160,7 +160,7 @@ pub fn check_heap_flags(
 
 /// `CreateHeap`'s checks of what the description asks beyond its type: an alignment of 0, 64 KiB
 /// or 4 MiB, and no display flag (only committed resources are displayed).
-pub fn check_heap(alignment: u64, heap: HeapType, flags: u32) -> Result<(), Error> {
+pub(crate) fn check_heap(alignment: u64, heap: HeapType, flags: u32) -> Result<(), Error> {
     if ![
         0,
         DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
@@ -306,17 +306,17 @@ pub fn check_creation(
 
 impl HeapType {
     /// Upload and readback heaps, which hold buffers only.
-    pub fn cpu_only(self) -> bool {
+    pub(crate) fn cpu_only(self) -> bool {
         matches!(self, HeapType::Upload | HeapType::Readback)
     }
 
     /// Buffers whose bytes the program writes, written to the GPU before work reading them.
-    pub fn uploads(self) -> bool {
+    pub(crate) fn uploads(self) -> bool {
         matches!(self, HeapType::Upload | HeapType::Shared)
     }
 
     /// Buffers whose bytes the GPU writes, read back into the program's memory.
-    pub fn reads_back(self) -> bool {
+    pub(crate) fn reads_back(self) -> bool {
         matches!(self, HeapType::Readback | HeapType::Shared)
     }
 
@@ -360,7 +360,7 @@ impl ResourceDesc {
     }
 
     /// The levels down to one texel.
-    pub fn full_chain(&self) -> u32 {
+    pub(crate) fn full_chain(&self) -> u32 {
         let depth = if self.dimension == DIMENSION_TEXTURE3D {
             u64::from(self.depth_or_array_size)
         } else {
@@ -395,7 +395,7 @@ impl ResourceDesc {
     }
 
     /// The texels the stored texture is wide: the width in pixels over `pixels_per_texel`.
-    pub fn stored_width(&self) -> u64 {
+    pub(crate) fn stored_width(&self) -> u64 {
         self.width / u64::from(pixels_per_texel(self.format))
     }
 
@@ -505,7 +505,7 @@ impl ResourceDesc {
     }
 
     /// The depth format whose depth a view of colour format `view` reads.
-    pub fn depth_read_as(view: Format) -> Option<Format> {
+    pub(crate) fn depth_read_as(view: Format) -> Option<Format> {
         match view {
             Format::R32Float => Some(Format::Depth32Float),
             Format::R16Unorm => Some(Format::Depth16Unorm),
