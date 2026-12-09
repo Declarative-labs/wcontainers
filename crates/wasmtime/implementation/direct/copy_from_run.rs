@@ -227,6 +227,38 @@ fn copies_only_what_the_source_holds() {
     assert_eq!(copied, moved(usize::MIN, DISJOINT + start, SHIFT));
 }
 
+/// A view of [`SHIFT`] bytes holds fewer than the other, so the copy stops at its end, as a source or a destination.
+#[test]
+fn copies_only_what_the_shorter_view_holds() {
+    let (long, short) = (usize::MIN..VIEW_LENGTH, DISJOINT..DISJOINT + SHIFT);
+    for (source_offset, from) in [(u64::MIN, usize::MIN), (offset_of(ODD), ODD)] {
+        let copied = copies(
+            long.clone(),
+            u64::MIN,
+            short.clone(),
+            source_offset,
+            VIEW_LENGTH,
+        );
+        assert_eq!(
+            copied,
+            moved(usize::MIN, DISJOINT + from, SHIFT - from),
+            "from the short view at {source_offset}"
+        );
+        let copied = copies(
+            short.clone(),
+            source_offset,
+            long.clone(),
+            u64::MIN,
+            VIEW_LENGTH,
+        );
+        assert_eq!(
+            copied,
+            moved(DISJOINT + from, usize::MIN, SHIFT - from),
+            "into the short view at {source_offset}"
+        );
+    }
+}
+
 #[test]
 fn copies_nothing_at_or_past_either_end() {
     let (destination, source) = (usize::MIN..VIEW_LENGTH, DISJOINT..DISJOINT + VIEW_LENGTH);
