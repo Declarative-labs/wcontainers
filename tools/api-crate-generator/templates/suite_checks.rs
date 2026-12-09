@@ -32,12 +32,12 @@ pub fn limit_label(place: &str, what: &str) -> String {
 
 /// Returns the label a line of what the implementation received notes a call under: the text before what it received.
 pub fn limit_line_label(line: &str) -> &str {
-    line.split(RECEIVED).next().unwrap_or(line)
+    line.split_once(RECEIVED).map_or(line, |(label, _)| label)
 }
 
 /// The method of a call's label (`Interface::Method on Kind`), or the export a label names alone.
 pub fn place_of(label: &str) -> &str {
-    label.split(" on ").next().unwrap_or(label)
+    label.split_once(" on ").map_or(label, |(place, _)| place)
 }
 
 /// Compares the limit drive's lines: `wanted` made directly at each limit, `got` through both glues at it, and `past`
@@ -129,7 +129,7 @@ pub fn placement(place: &str, received: &[String], calls_before: usize, calls_af
 /// The method's place of a line the drive notes: the text before ` -> `, ` wrote `, ` on ` or `: ` (a line of a call
 /// not made, or of what the implementation received, names the kind too).
 pub fn answer_place(line: &str) -> &str {
-    [" -> ", " wrote ", " on ", ": "].iter().fold(line, |place, mark| place.split(mark).next().unwrap_or(place))
+    [" -> ", " wrote ", " on ", ": "].iter().fold(line, |place, mark| place.split_once(mark).map_or(place, |(before, _)| before))
 }
 
 /// `line` with each call the calling glue makes of its own for `place` (`extra`: the method and the line) taken out of
@@ -338,8 +338,9 @@ pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
     (written, other)
 }
 
-/// The numbers of an answer, in order: each word of digits alone, or of digits and a point, between characters that are
-/// none of a letter, a digit, an underscore or a point (so that a name's digits, `ModeDesc1` or `_11`, are no number).
+/// The numbers of an answer, in order: each word that starts with a digit and holds only digits and points, between
+/// characters that are none of a letter, a digit, an underscore or a point (so that a name's digits, `ModeDesc1` or
+/// `_11`, are no number).
 pub fn numbers_of(answer: &str) -> Vec<&str> {
     answer
         .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_' || character == '.'))
@@ -472,10 +473,10 @@ pub fn changed(change: Change, mut lines: Vec<String>) -> Vec<String> {
         Change::CharacterAdded => lines.iter_mut().for_each(|line| line.push_str(NO_PLACE)),
         Change::DigitChanged => {
             for line in &mut lines {
-                // The digit's next character (nine's is a colon): the line keeps its length. A line of no digit among its
-                // arguments is changed as it can be: longer.
-                match last_value_digit(line).and_then(|(at, digit)| char::from_u32(u32::from(digit) + 1).map(|next| (at, digit, next))) {
-                    Some((at, digit, next)) => line.replace_range(at..at + digit.len_utf8(), &next.to_string()),
+                // The digit's next character (nine's is a colon), in the digit's one byte (an ASCII digit's): the line keeps
+                // its length. A line of no digit among its arguments is changed as it can be: longer.
+                match last_value_digit(line).and_then(|(at, digit)| char::from_u32(u32::from(digit) + 1).map(|next| (at, next))) {
+                    Some((at, next)) => line.replace_range(at..=at, &next.to_string()),
                     None => line.push_str(NO_PLACE),
                 }
             }

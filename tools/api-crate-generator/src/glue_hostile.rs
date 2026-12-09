@@ -3315,7 +3315,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
         // as if it were the system's library (every method's C form crossed twice).
         let direct_crate = format!("{}_direct", package(spec).replace('-', "_"));
         let serve_text = std::fs::read_to_string(crate_folder.join("implementation").join("direct").join("serve.rs")).unwrap_or_default();
-        if runs_suite && serve_text.contains("pub fn served") {
+        if serve_text.contains("pub fn served") {
             // The recorder's every answer through both glues is compared with the recorder's own (its answers are known
             // values, never a type's default); the hostile implementation's answers are its lies, so only checked.
             let run = if implementation == "recorder" {

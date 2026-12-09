@@ -167,6 +167,53 @@ fn a_call_reached_only_under_another_label_is_unreached() {
 }
 
 #[test]
+fn a_call_reached_only_directly_at_the_limit_is_unreached() {
+    // Whether the call reached the implementation is read from the lines through both glues.
+    let wanted = vec![reached()];
+    let got = vec![received("[]")];
+    let report = compare_limits(
+        &wanted,
+        &got,
+        &refused_past(REFUSED),
+        &one_limit(Some(REFUSED), false),
+    );
+    assert_eq!(report.unreached, vec![limit_label(PLACE, WHAT)]);
+    let report = compare_limits(
+        &got,
+        &wanted,
+        &refused_past(REFUSED),
+        &one_limit(Some(REFUSED), false),
+    );
+    assert_eq!(report.unreached, Vec::<String>::new());
+}
+
+#[test]
+fn a_call_is_found_past_the_limit_by_its_whole_label_and_not_by_a_longer_one() {
+    // Two counts of one method, the second's name the first's and more: each call one past the limit is found by its
+    // label and what the implementation received, never by the longer label's line.
+    let longer = "count CD";
+    let limits = [
+        (PLACE, WHAT, Some(REFUSED), false),
+        (PLACE, longer, Some(REFUSED), false),
+    ];
+    let at_limit = vec![
+        reached(),
+        format!("{}{RECEIVED}[\"I::M(a=1)\"]", limit_label(PLACE, longer)),
+    ];
+    let past = vec![
+        format!("{PLACE} -> {REFUSED}"),
+        format!("{}{RECEIVED}[\"I::M(a=2)\"]", limit_label(PLACE, longer)),
+        format!("{PLACE} -> {REFUSED}"),
+        received("[]"),
+    ];
+    let report = compare_limits(&at_limit, &at_limit, &past, &limits);
+    assert_eq!(
+        report.wrong_past,
+        vec!["I::M count CD: the implementation received something".to_string()]
+    );
+}
+
+#[test]
 fn a_call_with_no_line_one_past_the_limit_is_not_driven() {
     let at_limit = vec![reached()];
     let past = lines(&[&format!("{PLACE} -> {REFUSED}")]);
@@ -537,6 +584,37 @@ fn received_lines_are_compared_after_extra_calls_and_refused_places() {
 }
 
 #[test]
+fn an_equal_line_holding_an_extra_call_differs_in_nothing() {
+    // Equal lines are the same whatever they hold: an extra call is taken out only of a line that differs.
+    let both = lines(&["I::M on K: the implementation received [\"I::Get()\", \"I::M(a=1)\"]"]);
+    assert_eq!(
+        compare_received(&both, &both, &[], &[(PLACE, "I::Get()")]),
+        (Vec::new(), Vec::new())
+    );
+}
+
+#[test]
+fn a_line_differs_by_design_by_the_label_through_both_glues() {
+    // The line through both glues is of a refused place, the line made directly of another: refused by design, by the
+    // place of the line through both glues.
+    let wanted = lines(&["I::M on K: the implementation received []"]);
+    let got = lines(&["J::N on K: the implementation received []"]);
+    assert_eq!(
+        compare_received(&got, &wanted, &[OTHER], &[]),
+        (Vec::new(), vec![OTHER.to_string()])
+    );
+    let (differing, accepted) = compare_received(&wanted, &got, &[OTHER], &[]);
+    assert_eq!(
+        differing,
+        vec![format!(
+            "0: through both glues {}, directly {}",
+            wanted[0], got[0]
+        )]
+    );
+    assert_eq!(accepted, Vec::<String>::new());
+}
+
+#[test]
 fn a_method_differing_by_design_twice_in_a_row_is_named_once() {
     let wanted = lines(&[
         "J::N: the implementation received [1]",
@@ -603,6 +681,8 @@ fn no_other_number_reads_as_zero() {
     assert!(!holds_a_zero(
         "I::M on api::Kind: not called, for want of an object 0"
     ));
+    // A zero before the answer is not the answer's.
+    assert!(!holds_a_zero("I::0 -> 1"));
 }
 
 #[test]
@@ -858,6 +938,7 @@ fn the_numbers_of_an_answer_are_its_words_of_digits_alone() {
         vec!["1", "2.5", "3", "4", "5", "6"]
     );
     assert_eq!(numbers_of("Ok(an object)"), Vec::<&str>::new());
+    assert_eq!(numbers_of("a: .5, b: 2."), vec!["2."]);
 }
 
 #[test]
@@ -881,6 +962,7 @@ fn a_drawn_answer_holds_one_two_three_in_order_and_halves() {
         "I::M on K -> Ok(Desc { a: 1.25 })",
         "I::M on K -> 0",
         "I::M on K -> nothing",
+        "I::M on K 7 -> 1",
         "J::N on K -> 7",
         "I::M on K: not called, for want of an object",
     ]);
@@ -888,7 +970,7 @@ fn a_drawn_answer_holds_one_two_three_in_order_and_halves() {
     assert_eq!(
         report,
         HeldReport {
-            answered: 9,
+            answered: 10,
             unreached: Vec::new(),
             other: vec![
                 lines[4].clone(),
