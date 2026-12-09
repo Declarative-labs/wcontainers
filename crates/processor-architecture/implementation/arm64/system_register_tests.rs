@@ -26,7 +26,23 @@ enum Feature {
     Mte,
     /// [FEAT_RNG](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/RNDR--Random-Number): RNDR and RNDRRS.
     Rng,
+    /// [FEAT_AMUv1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/AMCR-EL0--Activity-Monitors-Control-Register): the activity monitors' registers.
+    Amu,
+    /// [FEAT_CSV2_2](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCXTNUM-EL0--EL0-Read-Write-Software-Context-Number): SCXTNUM_EL0.
+    Csv2,
+    /// [FEAT_IDST](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv8-4-architecture-extension#:~:text=FEAT_IDST):
+    /// the trap of a read of the ID registers' space, undefined without it.
+    Idst,
 }
+
+/// Each feature as a table row names it.
+const SSBS: Option<Feature> = Some(Feature::Ssbs);
+const DIT: Option<Feature> = Some(Feature::Dit);
+const MTE: Option<Feature> = Some(Feature::Mte);
+const RNG: Option<Feature> = Some(Feature::Rng);
+const AMU: Option<Feature> = Some(Feature::Amu);
+const CSV2: Option<Feature> = Some(Feature::Csv2);
+const IDST: Option<Feature> = Some(Feature::Idst);
 
 /// Whether a chip with these choices has the feature: the field whose documentation names it.
 fn has(choices: SystemRegisterChoices, feature: Feature) -> bool {
@@ -35,6 +51,9 @@ fn has(choices: SystemRegisterChoices, feature: Feature) -> bool {
         Feature::Dit => choices.data_independent_timing,
         Feature::Mte => choices.memory_tagging,
         Feature::Rng => choices.random_number_registers,
+        Feature::Amu => choices.activity_monitors,
+        Feature::Csv2 => choices.software_context_number,
+        Feature::Idst => choices.identification_trap,
     }
 }
 
@@ -69,23 +88,18 @@ enum E {
 const REFERENCE: [(&str, (u32, u32, u32, u32, u32), E, Option<Feature>); 50] = [
     ("NZCV", (3, 3, 4, 2, 0), E::Nzcv, None),
     ("DAIF", (3, 3, 4, 2, 1), E::Trapped, None),
-    ("DIT", (3, 3, 4, 2, 5), E::Dit, Some(Feature::Dit)),
-    ("SSBS", (3, 3, 4, 2, 6), E::Ssbs, Some(Feature::Ssbs)),
-    ("TCO", (3, 3, 4, 2, 7), E::Tco, Some(Feature::Mte)),
+    ("DIT", (3, 3, 4, 2, 5), E::Dit, DIT),
+    ("SSBS", (3, 3, 4, 2, 6), E::Ssbs, SSBS),
+    ("TCO", (3, 3, 4, 2, 7), E::Tco, MTE),
     ("FPCR", (3, 3, 4, 4, 0), E::Fpcr, None),
     ("FPSR", (3, 3, 4, 4, 1), E::Fpsr, None),
     ("TPIDR_EL0", (3, 3, 13, 0, 2), E::Tpidr, None),
     ("TPIDRRO_EL0", (3, 3, 13, 0, 3), E::ReadOnlyThreadId, None),
-    ("SCXTNUM_EL0", (3, 3, 13, 0, 7), E::Trapped, None),
+    ("SCXTNUM_EL0", (3, 3, 13, 0, 7), E::Trapped, CSV2),
     ("CTR_EL0", (3, 3, 0, 0, 1), E::CacheType, None),
     ("DCZID_EL0", (3, 3, 0, 0, 7), E::ZeroBlockSize, None),
-    ("RNDR", (3, 3, 2, 4, 0), E::RandomNumber, Some(Feature::Rng)),
-    (
-        "RNDRRS",
-        (3, 3, 2, 4, 1),
-        E::RandomNumber,
-        Some(Feature::Rng),
-    ),
+    ("RNDR", (3, 3, 2, 4, 0), E::RandomNumber, RNG),
+    ("RNDRRS", (3, 3, 2, 4, 1), E::RandomNumber, RNG),
     ("MDCCSR_EL0", (2, 3, 0, 1, 0), E::ReadOnlyZero, None),
     ("DBGDTR_EL0", (2, 3, 0, 4, 0), E::Zero, None),
     ("DBGDTRRX_EL0", (2, 3, 0, 5, 0), E::Zero, None),
@@ -98,34 +112,34 @@ const REFERENCE: [(&str, (u32, u32, u32, u32, u32), E, Option<Feature>); 50] = [
     ("CNTV_TVAL_EL0", (3, 3, 14, 3, 0), E::Trapped, None),
     ("CNTV_CTL_EL0", (3, 3, 14, 3, 1), E::Trapped, None),
     ("CNTV_CVAL_EL0", (3, 3, 14, 3, 2), E::Trapped, None),
-    ("AMCR_EL0", (3, 3, 13, 2, 0), E::ReadTrapped, None),
-    ("AMCFGR_EL0", (3, 3, 13, 2, 1), E::ReadTrapped, None),
-    ("AMCGCR_EL0", (3, 3, 13, 2, 2), E::ReadTrapped, None),
-    ("AMCNTENCLR0_EL0", (3, 3, 13, 2, 4), E::ReadTrapped, None),
-    ("AMCNTENSET0_EL0", (3, 3, 13, 2, 5), E::ReadTrapped, None),
-    ("AMCNTENCLR1_EL0", (3, 3, 13, 3, 0), E::ReadTrapped, None),
-    ("AMCNTENSET1_EL0", (3, 3, 13, 3, 1), E::ReadTrapped, None),
-    ("AMEVCNTR00_EL0", (3, 3, 13, 4, 0), E::ReadTrapped, None),
-    ("AMEVCNTR01_EL0", (3, 3, 13, 4, 1), E::ReadTrapped, None),
-    ("AMEVCNTR02_EL0", (3, 3, 13, 4, 2), E::ReadTrapped, None),
-    ("AMEVCNTR03_EL0", (3, 3, 13, 4, 3), E::ReadTrapped, None),
-    ("AMEVTYPER00_EL0", (3, 3, 13, 6, 0), E::ReadTrapped, None),
-    ("AMEVTYPER01_EL0", (3, 3, 13, 6, 1), E::ReadTrapped, None),
-    ("AMEVTYPER02_EL0", (3, 3, 13, 6, 2), E::ReadTrapped, None),
-    ("AMEVTYPER03_EL0", (3, 3, 13, 6, 3), E::ReadTrapped, None),
-    ("AMEVCNTR10_EL0", (3, 3, 13, 12, 0), E::ReadTrapped, None),
-    ("AMEVCNTR11_EL0", (3, 3, 13, 12, 1), E::ReadTrapped, None),
-    ("AMEVCNTR12_EL0", (3, 3, 13, 12, 2), E::ReadTrapped, None),
-    ("AMEVTYPER10_EL0", (3, 3, 13, 14, 0), E::ReadTrapped, None),
-    ("AMEVTYPER11_EL0", (3, 3, 13, 14, 1), E::ReadTrapped, None),
-    ("AMEVTYPER12_EL0", (3, 3, 13, 14, 2), E::ReadTrapped, None),
-    ("MIDR_EL1", (3, 0, 0, 0, 0), E::ReadTrapped, None),
+    ("AMCR_EL0", (3, 3, 13, 2, 0), E::ReadTrapped, AMU),
+    ("AMCFGR_EL0", (3, 3, 13, 2, 1), E::ReadTrapped, AMU),
+    ("AMCGCR_EL0", (3, 3, 13, 2, 2), E::ReadTrapped, AMU),
+    ("AMCNTENCLR0_EL0", (3, 3, 13, 2, 4), E::ReadTrapped, AMU),
+    ("AMCNTENSET0_EL0", (3, 3, 13, 2, 5), E::ReadTrapped, AMU),
+    ("AMCNTENCLR1_EL0", (3, 3, 13, 3, 0), E::ReadTrapped, AMU),
+    ("AMCNTENSET1_EL0", (3, 3, 13, 3, 1), E::ReadTrapped, AMU),
+    ("AMEVCNTR00_EL0", (3, 3, 13, 4, 0), E::ReadTrapped, AMU),
+    ("AMEVCNTR01_EL0", (3, 3, 13, 4, 1), E::ReadTrapped, AMU),
+    ("AMEVCNTR02_EL0", (3, 3, 13, 4, 2), E::ReadTrapped, AMU),
+    ("AMEVCNTR03_EL0", (3, 3, 13, 4, 3), E::ReadTrapped, AMU),
+    ("AMEVTYPER00_EL0", (3, 3, 13, 6, 0), E::ReadTrapped, AMU),
+    ("AMEVTYPER01_EL0", (3, 3, 13, 6, 1), E::ReadTrapped, AMU),
+    ("AMEVTYPER02_EL0", (3, 3, 13, 6, 2), E::ReadTrapped, AMU),
+    ("AMEVTYPER03_EL0", (3, 3, 13, 6, 3), E::ReadTrapped, AMU),
+    ("AMEVCNTR10_EL0", (3, 3, 13, 12, 0), E::ReadTrapped, AMU),
+    ("AMEVCNTR11_EL0", (3, 3, 13, 12, 1), E::ReadTrapped, AMU),
+    ("AMEVCNTR12_EL0", (3, 3, 13, 12, 2), E::ReadTrapped, AMU),
+    ("AMEVTYPER10_EL0", (3, 3, 13, 14, 0), E::ReadTrapped, AMU),
+    ("AMEVTYPER11_EL0", (3, 3, 13, 14, 1), E::ReadTrapped, AMU),
+    ("AMEVTYPER12_EL0", (3, 3, 13, 14, 2), E::ReadTrapped, AMU),
+    ("MIDR_EL1", (3, 0, 0, 0, 0), E::ReadTrapped, IDST),
     ("SCTLR_EL1", (3, 0, 1, 0, 0), E::Undefined, None),
     ("SVCR", (3, 3, 4, 2, 2), E::Undefined, None),
 ];
 
-/// The choices a chip's features and fields can take, one bit of the index each: the 32 chips hold every mix of them.
-const CHIPS: u32 = 1 << 5;
+/// The choices a chip's features and fields can take, one bit of the index each: the 256 chips hold every mix of them.
+const CHIPS: u32 = 1 << 8;
 
 /// The chip of the index: each feature, and whether MRS and MSR reach PSTATE.TCO, set by one bit of the index; each
 /// value a register reads or a write keeps different from every other field's, and from chip to chip. Every field is
@@ -143,6 +157,9 @@ fn chip(index: u32) -> SystemRegisterChoices {
         speculative_store_bypass_safe: bit(2),
         data_independent_timing: bit(3),
         memory_tagging: bit(4),
+        activity_monitors: bit(5),
+        software_context_number: bit(6),
+        identification_trap: bit(7),
     }
 }
 
@@ -212,7 +229,11 @@ fn expected(
     let Some((expectation, present)) = listed(named, choices) else {
         // FEAT_IDST: EL1 traps a read of the ID registers' space, op0 3, op1 0, 1 or 3, CRn 0, CRm 0 to 7.
         if named.0 == 3 && [0, 1, 3].contains(&named.1) && named.2 == 0 && named.3 < 8 {
-            return trapped;
+            return if has(choices, Feature::Idst) {
+                trapped
+            } else {
+                undefined
+            };
         }
         return undefined;
     };
@@ -283,7 +304,7 @@ fn step_mrs(chip: &ChipChoices<'_>, start: &Processor<()>, word: u32) -> (bool, 
     (stepped, processor)
 }
 
-/// Every MRS word, into X0, X7 and XZR, on each of the 32 chips that mix every choice: the relation states the step
+/// Every MRS word, into X0, X7 and XZR, on each of the 256 chips that mix every choice: the relation states the step
 /// the reference gives, completing with the value written to Rt (none to XZR) and the next instruction, or raising the
 /// exception, undefined where the chip lacks the feature the register index names for the register; none for a random
 /// number on a chip that has them, whose register and NZCV are left undecided. A register the model states and the
@@ -291,15 +312,15 @@ fn step_mrs(chip: &ChipChoices<'_>, start: &Processor<()>, word: u32) -> (bool, 
 #[test]
 fn every_system_register_read_steps_as_the_register_index_says_on_every_mix_of_choices() {
     let start = telling_processor();
-    // Encodings by what the reference gives: listed, trapped ID register, undefined.
+    // Encodings by what the reference gives on the chip with every feature: listed, trapped ID register, undefined.
     let (mut listed_registers, mut identification, mut undefined) = (0, 0, 0);
     let (mut not_stated, mut absent) = (0, 0);
     for field in 0..1_u32 << 15 {
         let named = named(field);
-        if listed(named, chip(0)).is_some() {
+        if listed(named, chip(CHIPS - 1)).is_some() {
             listed_registers += 1;
         } else if matches!(
-            expected(named, 0, chip(0), &start),
+            expected(named, 0, chip(CHIPS - 1), &start),
             Some(Err(Exception::SystemAccessTrapped(_)))
         ) {
             identification += 1;
@@ -353,10 +374,11 @@ fn every_system_register_read_steps_as_the_register_index_says_on_every_mix_of_c
         (listed_registers, identification, undefined),
         (50, 189, 32768 - 50 - 189)
     );
-    // RNDR and RNDRRS, into three registers, on the 16 chips with FEAT_RNG.
-    assert_eq!(not_stated, 2 * 3 * 16);
-    // SSBS, DIT, TCO, RNDR and RNDRRS, each absent on the 16 chips without its feature.
-    assert_eq!(absent, 5 * 16);
+    // RNDR and RNDRRS, into three registers, on the 128 chips with FEAT_RNG.
+    assert_eq!(not_stated, 2 * 3 * 128);
+    // SSBS, DIT, TCO, RNDR, RNDRRS, SCXTNUM_EL0, the 21 activity monitors' registers and MIDR_EL1, each absent on the
+    // 128 chips without its feature.
+    assert_eq!(absent, (5 + 1 + 21 + 1) * 128);
 }
 
 /// The other choices a chip makes change no MRS: without system register choices the relation states no MRS; a chip
@@ -433,7 +455,7 @@ fn every_mrs_steps_as_the_chip_s_other_choices_say() {
     }
 }
 
-/// Every MSR (register) word, from X3 and from XZR, on each of the 32 chips that mix every choice: the step the
+/// Every MSR (register) word, from X3 and from XZR, on each of the 256 chips that mix every choice: the step the
 /// register index gives, from a processor whose PSTATE controls differ from the value written at SSBS<12>, DIT<24> and
 /// TCO<25>: undefined where the chip lacks the register's feature; else NZCV takes the value's bits 31 to 28; FPCR and
 /// FPSR the bits the chip holds; TPIDR_EL0 the whole value; a PSTATE control its own bit, TCO only where MSR reaches
@@ -532,8 +554,8 @@ fn every_system_register_write_does_what_the_register_index_says_on_every_mix_of
             }
         }
     }
-    // The writes that change the processor: NZCV, FPCR, FPSR and TPIDR_EL0, from X3 and from XZR, on each of the 32
-    // chips; SSBS from X3 (which sets it) on the 16 chips with FEAT_SSBS; DIT from X3 and from XZR (which clear it) on
-    // the 16 with FEAT_DIT; TCO from X3 on the 8 with FEAT_MTE whose MSR reaches it.
-    assert_eq!(written, 4 * 2 * 32 + 16 + 2 * 16 + 8);
+    // The writes that change the processor: NZCV, FPCR, FPSR and TPIDR_EL0, from X3 and from XZR, on each of the 256
+    // chips; SSBS from X3 (which sets it) on the 128 chips with FEAT_SSBS; DIT from X3 and from XZR (which clear it) on
+    // the 128 with FEAT_DIT; TCO from X3 on the 64 with FEAT_MTE whose MSR reaches it.
+    assert_eq!(written, 4 * 2 * 256 + 128 + 2 * 128 + 64);
 }

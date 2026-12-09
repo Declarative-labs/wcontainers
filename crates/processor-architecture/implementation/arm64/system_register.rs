@@ -469,6 +469,12 @@ pub struct SystemRegisterChoices {
     pub data_independent_timing: bool,
     /// Whether the chip has FEAT_MTE, without which an MRS or MSR of PSTATE's TCO is undefined.
     pub memory_tagging: bool,
+    /// Whether the chip has the activity monitors, [FEAT_AMUv1](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv8-4-architecture-extension#:~:text=FEAT_AMUv1), without which an access to one of their registers is undefined.
+    pub activity_monitors: bool,
+    /// Whether the chip has SCXTNUM_EL0, [FEAT_CSV2_2](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCXTNUM-EL0--EL0-Read-Write-Software-Context-Number), without which an access to it is undefined.
+    pub software_context_number: bool,
+    /// Whether EL1 traps a read of the ID registers' space at EL0, [FEAT_IDST](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv8-4-architecture-extension#:~:text=FEAT_IDST), without which it is undefined.
+    pub identification_trap: bool,
 }
 
 /// Whether the chip has the register, false only for a PSTATE control whose feature it lacks.
@@ -494,6 +500,63 @@ fn has_process_state_control(register: HeldRegister, choices: SystemRegisterChoi
         | HeldRegister::FloatingPointControl
         | HeldRegister::FloatingPointStatus
         | HeldRegister::SoftwareThreadId => true,
+    }
+}
+
+/// The activity monitors' registers EL0 reaches, op0 3, op1 3, CRn 13, CRm 2 to 15:
+/// [AMCR_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/AMCR-EL0--Activity-Monitors-Control-Register) to AMEVTYPER1<n>_EL0.
+pub open spec fn is_activity_monitor_register(named: (u32, u32, u32, u32, u32)) -> bool {
+    named.0 == 3 && named.1 == 3 && named.2 == 13 && named.3 >= 2
+}
+
+/// Whether a chip with these choices has the register of the 15-bit field: false where it lacks the feature the
+/// register index says the register is present only with, FEAT_SSBS, FEAT_DIT and FEAT_MTE for a PSTATE control,
+/// FEAT_RNG for RNDR and RNDRRS, FEAT_CSV2_2 for SCXTNUM_EL0, FEAT_AMUv1 for the activity monitors' registers and
+/// FEAT_IDST for a read EL1 traps in the ID registers' space. An access to a register the chip lacks is undefined.
+pub open spec fn has_register(field: u32, choices: SystemRegisterChoices) -> bool {
+    let named = register_named(field);
+    match system_register_access(field) {
+        SystemRegisterAccess::Held(register) => has_held_register(register, choices),
+        SystemRegisterAccess::RandomNumber => choices.random_number_registers,
+        SystemRegisterAccess::Trapped => choices.software_context_number || named != (3u32, 3u32, 13u32, 0u32, 7u32),
+        SystemRegisterAccess::ReadTrapped => if is_activity_monitor_register(named) {
+            choices.activity_monitors
+        } else if is_identification_register(named) {
+            choices.identification_trap
+        } else {
+            true
+        },
+        _ => true,
+    }
+}
+
+/// Returns whether the chip has the register of the field, whose access and name are given, as `has_register` states.
+fn to_has_register(
+    _field: u32,
+    access: SystemRegisterAccess,
+    named: (u32, u32, u32, u32, u32),
+    choices: SystemRegisterChoices,
+) -> (has: bool)
+    requires
+        access == system_register_access(_field),
+        named == register_named(_field),
+    ensures
+        has == has_register(_field, choices),
+{
+    let (op0, op1, crn, crm, op2) = named;
+    match access {
+        SystemRegisterAccess::Held(register) => has_process_state_control(register, choices),
+        SystemRegisterAccess::RandomNumber => choices.random_number_registers,
+        SystemRegisterAccess::Trapped => choices.software_context_number || !(op0 == 3 && op1 == 3 && crn == 13 && crm == 0
+            && op2 == 7),
+        SystemRegisterAccess::ReadTrapped => if op0 == 3 && op1 == 3 && crn == 13 && crm >= 2 {
+            choices.activity_monitors
+        } else if op0 == 3 && (op1 == 0 || op1 == 1 || op1 == 3) && crn == 0 && crm < 8 {
+            choices.identification_trap
+        } else {
+            true
+        },
+        _ => true,
     }
 }
 
@@ -580,45 +643,39 @@ pub open spec fn fixed_value(value: FixedValue, choices: SystemRegisterChoices) 
 
 /// What an [MRS](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MRS--Move-system-register-to-general-purpose-register-)
 /// of the word does at EL0 on a chip with these choices: the value it writes to Rt, or its exception: undefined for a
-/// PSTATE control the chip lacks, for a random number register without FEAT_RNG and for a register EL0 cannot reach,
-/// trapped to EL1 with its op0, op1, CRn, CRm, op2 and Rt where EL1 traps it. None for a random number register the
-/// chip has, whose value and NZCV are not decided.
+/// register the chip lacks (`has_register`) and for a register EL0 cannot reach, trapped to EL1 with its op0, op1, CRn,
+/// CRm, op2 and Rt where EL1 traps it. None for a random number register the chip has, whose value and NZCV are not
+/// decided.
 pub open spec fn system_register_read<L>(choices: SystemRegisterChoices, processor: Processor<L>, word: u32) -> Option<
     Result<u64, Exception>,
 > {
     let field = SYSTEM_REGISTER.value(word) as u32;
     let named = register_named(field);
-    match system_register_access(field) {
-        SystemRegisterAccess::Held(register) => Some(
-            if has_held_register(register, choices) {
-                Ok(held_value(register, choices, processor))
-            } else {
-                Err(Exception::UndefinedInstruction)
-            },
-        ),
-        SystemRegisterAccess::Fixed(value) => Some(Ok(fixed_value(value, choices))),
-        SystemRegisterAccess::ReadsZero | SystemRegisterAccess::ReadOnlyZero => Some(Ok(0)),
-        SystemRegisterAccess::RandomNumber => if choices.random_number_registers {
-            None
-        } else {
-            Some(Err(Exception::UndefinedInstruction))
-        },
-        SystemRegisterAccess::Trapped | SystemRegisterAccess::ReadTrapped => Some(
-            Err(
-                Exception::SystemAccessTrapped(
-                    SystemAccess {
-                        op0: named.0 as u8,
-                        op1: named.1 as u8,
-                        crn: named.2 as u8,
-                        crm: named.3 as u8,
-                        op2: named.4 as u8,
-                        rt: RT.value(word) as u8,
-                        direction: AccessDirection::Read,
-                    },
+    if !has_register(field, choices) {
+        Some(Err(Exception::UndefinedInstruction))
+    } else {
+        match system_register_access(field) {
+            SystemRegisterAccess::Held(register) => Some(Ok(held_value(register, choices, processor))),
+            SystemRegisterAccess::Fixed(value) => Some(Ok(fixed_value(value, choices))),
+            SystemRegisterAccess::ReadsZero | SystemRegisterAccess::ReadOnlyZero => Some(Ok(0)),
+            SystemRegisterAccess::RandomNumber => None,
+            SystemRegisterAccess::Trapped | SystemRegisterAccess::ReadTrapped => Some(
+                Err(
+                    Exception::SystemAccessTrapped(
+                        SystemAccess {
+                            op0: named.0 as u8,
+                            op1: named.1 as u8,
+                            crn: named.2 as u8,
+                            crm: named.3 as u8,
+                            op2: named.4 as u8,
+                            rt: RT.value(word) as u8,
+                            direction: AccessDirection::Read,
+                        },
+                    ),
                 ),
             ),
-        ),
-        SystemRegisterAccess::Undefined => Some(Err(Exception::UndefinedInstruction)),
+            SystemRegisterAccess::Undefined => Some(Err(Exception::UndefinedInstruction)),
+        }
     }
 }
 
@@ -632,14 +689,12 @@ pub fn to_system_register_read<L>(choices: SystemRegisterChoices, processor: &Pr
     let field = SYSTEM_REGISTER.read(word);
     let number = RT.read(word);
     let named = to_register_named(field);
-    match to_system_register_access(field) {
-        SystemRegisterAccess::Held(register) => Some(
-            if has_process_state_control(register, choices) {
-                Ok(to_held_value(register, choices, processor))
-            } else {
-                Err(Exception::UndefinedInstruction)
-            },
-        ),
+    let access = to_system_register_access(field);
+    if !to_has_register(field, access, named, choices) {
+        return Some(Err(Exception::UndefinedInstruction));
+    }
+    match access {
+        SystemRegisterAccess::Held(register) => Some(Ok(to_held_value(register, choices, processor))),
         SystemRegisterAccess::Fixed(value) => Some(
             Ok(
                 match value {
@@ -651,7 +706,7 @@ pub fn to_system_register_read<L>(choices: SystemRegisterChoices, processor: &Pr
         ),
         SystemRegisterAccess::ReadsZero | SystemRegisterAccess::ReadOnlyZero => Some(Ok(0)),
         // The planted bug makes a random number register undefined on a chip that has it.
-        SystemRegisterAccess::RandomNumber => if choices.random_number_registers && !crate::planted::is(509) {
+        SystemRegisterAccess::RandomNumber => if !crate::planted::is(509) {
             None
         } else {
             Some(Err(Exception::UndefinedInstruction))
@@ -681,7 +736,8 @@ pub fn to_system_register_read<L>(choices: SystemRegisterChoices, processor: &Pr
 /// cache type and zero block size, the TPIDRRO_EL0 its guest holds, and FPCR's AHP, DN, FZ, RMode and FZ16 and FPSR's
 /// N, Z, C, V, QC and cumulative flags; and the random number registers, MEASURED by the whole-set run; and TCO, which
 /// KVM's guest cannot reach, MEASURED by the system family's check pass (PSTATE.TCO set before stays set after an MSR
-/// that clears it and reads as zero).
+/// that clears it and reads as zero); and the activity monitors' registers, SCXTNUM_EL0 and the ID registers' space,
+/// which EL1 traps there.
 pub const NEOVERSE_V2_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoices {
     cache_type: 0xB444_C004,
     zero_block_size: 0x4,
@@ -693,6 +749,9 @@ pub const NEOVERSE_V2_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterCh
     speculative_store_bypass_safe: true,
     data_independent_timing: true,
     memory_tagging: true,
+    activity_monitors: true,
+    software_context_number: true,
+    identification_trap: true,
 };
 
 /// Another chip's choices, every value different, so that each is told apart.
@@ -707,13 +766,17 @@ pub const OTHER_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoices 
     speculative_store_bypass_safe: false,
     data_independent_timing: false,
     memory_tagging: true,
+    activity_monitors: false,
+    software_context_number: false,
+    identification_trap: false,
 };
 
 /// What a chip without FEAT_SSBS, FEAT_DIT, FEAT_MTE, FEAT_RNG, FEAT_FP16 and AArch32 shows, as the translator presents it.
 ///
 /// Its [CTR_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register)
 /// is unicorn's, its zero block 64 bytes, its TPIDRRO_EL0 zero as Linux leaves it for a 64-bit program; FPCR holds AHP,
-/// DN, FZ and RMode, and FPSR QC and the cumulative flags.
+/// DN, FZ and RMode, and FPSR QC and the cumulative flags; EL1 traps its activity monitors' registers, SCXTNUM_EL0 and
+/// its ID registers' space as on the Neoverse V2.
 pub const PRESENTED_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoices {
     cache_type: 0x8444_C004,
     zero_block_size: 0x4,
@@ -725,6 +788,9 @@ pub const PRESENTED_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoi
     speculative_store_bypass_safe: false,
     data_independent_timing: false,
     memory_tagging: false,
+    activity_monitors: true,
+    software_context_number: true,
+    identification_trap: true,
 };
 
 /// [MRS](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MRS--Move-system-register-to-general-purpose-register-)
@@ -744,12 +810,16 @@ pub fn simulate_system_register_move<LevelSpecific>(
     if direction == AccessDirection::Read {
         return Ok(());
     }
-    let register = match to_system_register_access(field) {
-        A::Held(register) if has_process_state_control(register, choices) => register,
+    let named = to_register_named(field);
+    let access = to_system_register_access(field);
+    if !to_has_register(field, access, named, choices) {
+        return Err(Exception::UndefinedInstruction);
+    }
+    let register = match access {
+        A::Held(register) => register,
         A::RandomNumber if crate::planted::is(510) => return Ok(()),
         A::ReadsZero => return Ok(()),
         A::Trapped => {
-            let named = to_register_named(field);
             return Err(Exception::SystemAccessTrapped(SystemAccess {
                 op0: named.0 as u8,
                 op1: named.1 as u8,
@@ -760,12 +830,9 @@ pub fn simulate_system_register_move<LevelSpecific>(
                 direction,
             }));
         }
-        A::Held(_)
-        | A::Fixed(_)
-        | A::ReadOnlyZero
-        | A::ReadTrapped
-        | A::RandomNumber
-        | A::Undefined => return Err(Exception::UndefinedInstruction),
+        A::Fixed(_) | A::ReadOnlyZero | A::ReadTrapped | A::RandomNumber | A::Undefined => {
+            return Err(Exception::UndefinedInstruction);
+        }
     };
     let value = read_register(processor, number, RegisterThirtyOne::ZeroRegister);
     match register {
