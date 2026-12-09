@@ -93,7 +93,7 @@ fn swap_in_order(order: &mut Vec<usize>, first: usize, second: usize, count: Gho
 }
 
 /// Whether the number of the address space at the first place is below the number of the one at the second.
-fn comes_before(keys: &Vec<u64>, order: &Vec<usize>, first: usize, second: usize) -> bool
+fn comes_before(keys: &[u64], order: &[usize], first: usize, second: usize) -> bool
     requires
         is_order_of(order@, keys@.len() as int),
         first < order@.len(),
@@ -103,7 +103,7 @@ fn comes_before(keys: &Vec<u64>, order: &Vec<usize>, first: usize, second: usize
 }
 
 /// Moves the address space at the root down the heap of the first `end` places until neither child's number is above its own.
-fn sift_down(keys: &Vec<u64>, order: &mut Vec<usize>, root: usize, end: usize)
+fn sift_down(keys: &[u64], order: &mut Vec<usize>, root: usize, end: usize)
     requires
         is_order_of(old(order)@, keys@.len() as int),
         root < end,
@@ -139,10 +139,10 @@ fn sift_down(keys: &Vec<u64>, order: &mut Vec<usize>, root: usize, end: usize)
                 ;
             }
             let mut child = 2 * root + 1;
-            if child + 1 < end && comes_before(keys, order, child, child + 1) {
-                child = child + 1;
+            if child + 1 < end && comes_before(keys, order.as_slice(), child, child + 1) {
+                child += 1;
             }
-            if comes_before(keys, order, root, child) {
+            if comes_before(keys, order.as_slice(), root, child) {
                 swap_in_order(order, root, child, count);
                 root = child;
             } else {
@@ -153,7 +153,7 @@ fn sift_down(keys: &Vec<u64>, order: &mut Vec<usize>, root: usize, end: usize)
 }
 
 /// The places of the numbers, `0` to their count, in increasing order of number.
-pub fn handling_order(keys: &Vec<u64>) -> (order: Vec<usize>)
+pub fn handling_order(keys: &[u64]) -> (order: Vec<usize>)
     ensures
         is_order_of(order@, keys@.len() as int),
 {

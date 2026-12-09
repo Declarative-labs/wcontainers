@@ -403,7 +403,7 @@ impl<T> Slots<T> {
         let mut held = Some(item);
         exchange(&mut self.places, front, &mut held);
         self.front = front + 1;
-        self.live = self.live + 1;
+        self.live += 1;
         proof {
             assert(before.places@[front as int] is None);
             assert forall|place: int| 0 <= place < self.places@.len() implies (
@@ -452,7 +452,7 @@ impl<T> Slots<T> {
         }
         let mut removed: Option<T> = None;
         exchange(&mut self.places, at, &mut removed);
-        self.live = self.live - 1;
+        self.live -= 1;
         proof {
             assert(removed == Some(before@[position as int]));
             assert forall|place: int| 0 <= place < self.places@.len() implies (

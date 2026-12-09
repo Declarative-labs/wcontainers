@@ -6020,7 +6020,7 @@ impl<V: CachedView + 'static> LogicalCore<
             keys.push(capability.number);
             index += 1;
         }
-        let order = handling_order(&keys);
+        let order = handling_order(keys.as_slice());
         let ghost mut handled: Set<int> = Set::empty();
         let mut step: usize = 0;
         while step < count
