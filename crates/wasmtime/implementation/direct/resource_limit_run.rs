@@ -247,7 +247,7 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
             needed: bytes_of(8) + guard,
         },
     ];
-    // For each row: the refused growth and what the memory shows after it, then the same growth lifted and what it shows.
+    // For each row: whether the memory stayed and what it shows after the refused growth, then the same growth lifted.
     let observed: Vec<_> = rows
         .iter()
         .map(|row| {
@@ -269,6 +269,13 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
                 .call(&mut made.store, row.grown_pages)
                 .expect("a call");
             drop(limited);
+            // Checked before any load, which a size the growth set past the reservation would let reach unmapped bytes.
+            assert_eq!(
+                (refused, made.memory.data_size(&made.store) as u64),
+                (GROW_FAILED, bytes_of(row.start_pages)),
+                "the refused growth and the size after it: {}",
+                row.name
+            );
             let kept_in_place = made.memory.data_ptr(&made.store).addr() == base;
             let after_refused = seen(&mut made);
             let lifted = made
@@ -277,7 +284,6 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
                 .expect("a call");
             (
                 row.name,
-                refused,
                 kept_in_place,
                 after_refused,
                 lifted,
@@ -290,7 +296,6 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
         .map(|row| {
             (
                 row.name,
-                GROW_FAILED,
                 true,
                 (row.start_pages, MARK, Some(Trap::MemoryOutOfBounds)),
                 row.start_pages,
@@ -304,8 +309,8 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
         .collect();
     assert_eq!(
         observed, expected,
-        "for each row: the refused growth, whether the memory stayed in place and what it shows, then the same growth \
-         lifted and what the memory shows"
+        "for each row: whether the memory stayed in place and what it shows after the refused growth, then the same \
+         growth lifted and what the memory shows"
     );
     // A memory of its own the kernel refuses to open, and one whose reservation and guard it refuses.
     let opened = engine(&wasmtime, MADE_OPENED_RESERVED_PAGES, true);
