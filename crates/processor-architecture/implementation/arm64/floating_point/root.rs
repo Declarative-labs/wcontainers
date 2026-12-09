@@ -37,9 +37,9 @@ use crate::floating_point::unrounded::{
     exponent_width, flushes_inputs, fraction_width, lemma_widths, low_ones, raises_input_denormal,
     scaled_magnitude, sign_bit, unpacked_type,
 };
+use crate::floating_point::{INEXACT, INPUT_DENORMAL, INVALID_OPERATION, Precision};
 #[cfg(verus_keep_ghost)]
-use crate::floating_point::{INEXACT, OVERFLOW, UNDERFLOW};
-use crate::floating_point::{INPUT_DENORMAL, INVALID_OPERATION, Precision};
+use crate::floating_point::{OVERFLOW, UNDERFLOW};
 
 verus! {
 
@@ -818,9 +818,22 @@ pub fn to_square_root(op: u64, precision: Precision, fpcr: u64) -> (result: (u64
     let sign_mask = 1u64 << (bits - 1);
     let negative = op & sign_mask != 0;
     let (result, raised) = if let Some(processed) = to_processed_nans(op, op, precision, fpcr) {
-        processed
+        // The planted bug gives the default NaN for every NaN.
+        if crate::planted::is(314) {
+            ((((1u64 << e) - 1) << f) | (1u64 << (f - 1)), processed.1)
+        } else {
+            processed
+        }
     } else if matches!(fptype, FloatingPointType::Zero) {
-        (op & sign_mask, 0)
+        // The planted bug gives the root of -0 as +0.
+        (
+            if crate::planted::is(65) {
+                0
+            } else {
+                op & sign_mask
+            },
+            0,
+        )
     } else if matches!(fptype, FloatingPointType::Infinity) && !negative {
         let infinite = ((1u64 << e) - 1) << f;
         proof {
@@ -831,7 +844,13 @@ pub fn to_square_root(op: u64, precision: Precision, fpcr: u64) -> (result: (u64
         ((((1u64 << e) - 1) << f) | (1u64 << (f - 1)), INVALID_OPERATION)
     } else {
         let (m, k) = to_mantissa(op, precision, Ghost(fpcr));
-        to_rounded_root(m, k, precision, fpcr)
+        let (root, flags) = to_rounded_root(m, k, precision, fpcr);
+        // The planted bug never raises Inexact.
+        if crate::planted::is(482) {
+            (root, flags & !INEXACT)
+        } else {
+            (root, flags)
+        }
     };
     (result, raised | denormal)
 }
