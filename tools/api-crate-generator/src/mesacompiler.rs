@@ -1355,7 +1355,23 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{FieldKind, boolean, call_plants, convert, fields, from_plants, handles, method_return, one_of, owned_plants, return_of, uses_as_length, zero_of};
+    use super::{FieldKind, boolean, call_plants, convert, fields, from_plants, handles, method_return, one_of, owned_plants, plain, return_of, uses_as_length, zero_of};
+
+    /// A kind read out with no pointer read is plain: a number, a flag, a structure of plain fields, a fixed array of a
+    /// plain kind; a text, an array, a shader, shaders by stage, and a structure or fixed array holding one are not.
+    #[test]
+    fn plain_kinds() {
+        let header = crate::cheader::read(&["struct wc_plain { uint32_t a; bool b; };\nstruct wc_named { uint32_t a; const char *name; };\n".to_string()]);
+        assert!(header.structures.contains_key("wc_plain") && header.structures.contains_key("wc_named"), "{:?}", header.structures.keys());
+        let number = FieldKind::Number { mirror: "u32", owned: "u32" };
+        let fixed = |element: FieldKind| FieldKind::Fixed { element: Box::new(element), length: 2 };
+        assert!(plain(&number, &header) && plain(&FieldKind::Bool, &header));
+        assert!(plain(&FieldKind::Structure("wc_plain".to_string()), &header) && plain(&fixed(number.clone()), &header));
+        assert!(!plain(&FieldKind::Text, &header) && !plain(&FieldKind::Handle("wc_shader".to_string()), &header));
+        assert!(!plain(&FieldKind::Array { element: Box::new(number), count: "count".to_string() }, &header));
+        assert!(!plain(&FieldKind::ByStage { handle: "wc_shader".to_string(), length: 6 }, &header));
+        assert!(!plain(&FieldKind::Structure("wc_named".to_string()), &header) && !plain(&fixed(FieldKind::Text), &header));
+    }
 
     /// Each argument's zero and one by its type: a null address of its mutability, a number's 0 and 1, a float's 0.0 and
     /// 1.0, a structure's default (and no one).
