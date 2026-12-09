@@ -470,7 +470,8 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
             let _ = writeln!(out, "{pad}{to} = (uintptr_t){from};");
         }
         Kind::Color => {
-            let _ = writeln!(out, "{pad}memcpy({to}, &{from}, sizeof {to});");
+            // (By address on both sides: a color is Mesa's union one way and the flat form's words the other.)
+            let _ = writeln!(out, "{pad}memcpy(&{to}, &{from}, sizeof {to});");
         }
         Kind::Nested(inner) if header.unions.contains(inner) => {
             // A union: the one member the structure around it selects, the others left zero.

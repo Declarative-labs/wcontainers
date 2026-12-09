@@ -963,7 +963,7 @@ void wc_flat_pipe_sampler_state_from(const struct pipe_sampler_state *in, struct
     out->lod_bias = in->lod_bias;
     out->min_lod = in->min_lod;
     out->max_lod = in->max_lod;
-    memcpy(out->border_color, &in->border_color, sizeof out->border_color);
+    memcpy(&out->border_color, &in->border_color, sizeof out->border_color);
     out->border_color_format = in->border_color_format;
 }
 
@@ -986,7 +986,7 @@ void wc_flat_pipe_sampler_state_to(const struct wc_flat_pipe_sampler_state *in, 
     out->lod_bias = in->lod_bias;
     out->min_lod = in->min_lod;
     out->max_lod = in->max_lod;
-    memcpy(out->border_color, &in->border_color, sizeof out->border_color);
+    memcpy(&out->border_color, &in->border_color, sizeof out->border_color);
     out->border_color_format = in->border_color_format;
 }
 
