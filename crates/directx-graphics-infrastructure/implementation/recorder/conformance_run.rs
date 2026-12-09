@@ -23,6 +23,23 @@ fn holds_a_zero(line: &str) -> bool {
         })
 }
 
+/// Checks that `holds_a_zero` sees a zero in each form an answer writes a number in, and no other number.
+#[test]
+fn a_zero_is_seen_in_every_form_of_an_answer() {
+    assert!(holds_a_zero("Interface::Method -> 0"));
+    assert!(holds_a_zero(
+        "Interface::Method -> Ok(Desc { width: 0, depth: 1 })"
+    ));
+    assert!(holds_a_zero("Interface::Method -> [1, 0.0]"));
+    assert!(holds_a_zero("Interface::Method -> Kind(-0)"));
+    assert!(!holds_a_zero(
+        "Interface::Method -> Ok(Desc { width: 10, depth: 1.5, kind: D3D11 })"
+    ));
+    assert!(!holds_a_zero(
+        "Interface::Method on direct3d_11::Device: not called, for want of an object 0"
+    ));
+}
+
 /// Checks that no number in any answer of the recorder's that both glues carry is zero.
 ///
 /// Every such answer holds known values, never a type's default (recorder.rs `KnownValues`), so that a glue zeroing one
