@@ -2304,7 +2304,10 @@ fn stencil_operations_and_tests_in<B: Gpu>(b: &mut B, format: Format) {
 /// one over the right, wound opposite ways, drawn with one block whose front face replaces the stencil
 /// with the reference (5) and whose back face increments it (to 1), then read by draws over the whole
 /// target that pass where it equals 5 (red) and where it equals 1 (green). The right strip is
-/// counter-clockwise as its positions are given (y up), the front face; the left one the back.
+/// counter-clockwise as its positions are given (y up), the front face; the left one the back. Three
+/// rounds, the faces differing in one operation each: the one taken where the stencil test fails
+/// (compare never), where it passes and the depth test fails (depth compare never), and where both
+/// pass.
 pub fn each_face_takes_its_own_stencil_operations<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     needs(&b, Format::Depth24PlusStencil8, FormatUse::DEPTH_STENCIL);
@@ -2340,9 +2343,9 @@ pub fn each_face_takes_its_own_stencil_operations<B: Gpu>(mut b: B) {
         depth_fail: StencilOp::Keep,
         pass,
     };
-    let block = |b: &mut B, front, back| {
+    let block = |b: &mut B, depth_compare, front, back| {
         b.create_depth_stencil(&DepthStencilDesc {
-            depth_compare: None,
+            depth_compare,
             depth_write: false,
             stencil: Some((front, back)),
             stencil_read_mask: [0xff; 2],
@@ -2360,68 +2363,82 @@ pub fn each_face_takes_its_own_stencil_operations<B: Gpu>(mut b: B) {
             },
         )
     };
-    let two_sided = block(
-        &mut b,
-        face(CompareFn::Always, StencilOp::Replace),
-        face(CompareFn::Always, StencilOp::IncrementClamp),
-    );
     let equal = face(CompareFn::Equal, StencilOp::Keep);
-    let equal = block(&mut b, equal, equal);
+    let equal = block(&mut b, None, equal, equal);
     let none = writes(&mut b, ColorWrites::empty());
     let red = writes(&mut b, ColorWrites::R);
     let green = writes(&mut b, ColorWrites::G);
-    let mut pass = color_pass::<B>(&v, LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0])));
-    pass.depth = Some(DepthAttachment {
-        view: &sv,
-        depth: Some(AspectOps {
-            load: LoadOp::Clear(1.0f32.to_bits()),
-            store: StoreOp::Discard,
-            read_only: false,
-        }),
-        stencil: Some(AspectOps {
-            load: LoadOp::Clear(0),
-            store: StoreOp::Discard,
-            read_only: false,
-        }),
-    });
-    b.begin_pass(&pass);
-    // (block, writes, reference, first vertex)
-    let draws = [
-        (&two_sided, &none, 5, 0),
-        (&two_sided, &none, 5, 4),
-        (&equal, &red, 5, 8),
-        (&equal, &green, 1, 8),
+    // (the operation the faces differ in, the stencil compare, the depth compare)
+    let rounds = [
+        (0, CompareFn::Never, None),
+        (1, CompareFn::Always, Some(CompareFn::Never)),
+        (2, CompareFn::Always, None),
     ];
-    for (ds, bl, reference, first) in draws {
-        b.draw(&DrawCall {
-            stencil_reference: [reference; 2],
-            ..call(
-                &p,
-                bl,
-                ds,
-                &rs,
-                &vl,
-                &streams,
-                &vp,
-                Topology::TriangleStrip,
-                vertices(first, 4),
-            )
+    for (op, compare, depth_compare) in rounds {
+        let differing = |with| {
+            let mut f = face(compare, StencilOp::Keep);
+            *[&mut f.fail, &mut f.depth_fail, &mut f.pass][op] = with;
+            f
+        };
+        let two_sided = block(
+            &mut b,
+            depth_compare,
+            differing(StencilOp::Replace),
+            differing(StencilOp::IncrementClamp),
+        );
+        let mut pass = color_pass::<B>(&v, LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0])));
+        pass.depth = Some(DepthAttachment {
+            view: &sv,
+            depth: Some(AspectOps {
+                load: LoadOp::Clear(1.0f32.to_bits()),
+                store: StoreOp::Discard,
+                read_only: false,
+            }),
+            stencil: Some(AspectOps {
+                load: LoadOp::Clear(0),
+                store: StoreOp::Discard,
+                read_only: false,
+            }),
         });
-    }
-    b.end_pass();
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    let mut expected = Vec::new();
-    for _ in 0..N {
-        for x in 0..N {
-            // CONSTANT's colour through the green or the red channel alone.
-            expected.extend_from_slice(&if x < N / 2 {
-                [0, 217, 0, 255]
-            } else {
-                [64, 0, 0, 255]
+        b.begin_pass(&pass);
+        // (block, writes, reference, first vertex)
+        let draws = [
+            (&two_sided, &none, 5, 0),
+            (&two_sided, &none, 5, 4),
+            (&equal, &red, 5, 8),
+            (&equal, &green, 1, 8),
+        ];
+        for (ds, bl, reference, first) in draws {
+            b.draw(&DrawCall {
+                stencil_reference: [reference; 2],
+                ..call(
+                    &p,
+                    bl,
+                    ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &vp,
+                    Topology::TriangleStrip,
+                    vertices(first, 4),
+                )
             });
         }
+        b.end_pass();
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        let mut expected = Vec::new();
+        for _ in 0..N {
+            for x in 0..N {
+                // CONSTANT's colour through the green or the red channel alone.
+                expected.extend_from_slice(&if x < N / 2 {
+                    [0, 217, 0, 255]
+                } else {
+                    [64, 0, 0, 255]
+                });
+            }
+        }
+        assert_close(&got, &expected, 0, 4, N as usize);
     }
-    assert_close(&got, &expected, 0, 4, N as usize);
     ok(&mut b);
 }
 

@@ -238,8 +238,9 @@ pub(crate) fn differences(
             ),
         );
     }
-    // The depth clamp is not asked for: Mesa answers glGet of DEPTH_CLAMP_EXT with INVALID_ENUM, and the
-    // OpenGL ES crate's trait has no glIsEnabled.
+    // The depth clamp is not asked for: Mesa's OpenGL ES names EXT_depth_clamp, yet answers glGetBooleanv
+    // of DEPTH_CLAMP_EXT with INVALID_ENUM (MEASURED, run 50), and the OpenGL ES crate's trait has no
+    // glIsEnabled.
     check(
         "scissor test",
         format!("{}", v.scissor_test),
