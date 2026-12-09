@@ -144,8 +144,10 @@ impl<M: MesaCompiler> Lying<M> {
             instr.src[0].def = flat.values;
         }
         if self.is(Lie::FloatsNarrowed) {
-            for ty in flat.types.iter_mut().filter(|ty| ty.scalar == constants::SCALAR_FLOAT) {
-                ty.bits = 16;
+            for ty in &mut flat.types {
+                if let constants::SCALAR_FLOAT = ty.scalar {
+                    ty.bits = 16;
+                }
             }
         }
         let images: Vec<bool> = flat.vars.iter().map(|var| usize::try_from(var.type_).ok().and_then(|ty| flat.types.get(ty)).is_some_and(|ty| ty.kind == constants::TYPE_IMAGE)).collect();
