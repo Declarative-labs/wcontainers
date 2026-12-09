@@ -53,7 +53,7 @@ pub(crate) fn compare_limits(wanted: &[String], got: &[String], past: &[String],
             report.differing_labels.push(limit_line_label(got_line).to_string());
         }
     }
-    for (place, what, answer, asked_first) in limits {
+    for &(place, what, answer, asked_first) in limits {
         let label = limit_label(place, what);
         let reached = format!("{label}{RECEIVED}[\"{place}(");
         if !got.iter().any(|line| line.starts_with(&reached)) {

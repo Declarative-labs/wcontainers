@@ -65,9 +65,9 @@ fn a_line_changed_at_the_limit_differs_under_its_label() {
 
 #[test]
 fn a_differing_line_is_shown_to_its_first_three_hundred_characters() {
-    let long = "y".repeat(SHOWN + 1);
+    let long = "y".repeat(301);
     let report = compare_limits(&lines(&["x"]), &[long], &[], &[]);
-    assert_eq!(report.differing, vec![format!("0: through both glues {}, directly x", "y".repeat(SHOWN))]);
+    assert_eq!(report.differing, vec![format!("0: through both glues {}, directly x", "y".repeat(300))]);
 }
 
 #[test]
