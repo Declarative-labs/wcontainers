@@ -783,19 +783,27 @@ pub fn refuses_what_is_not_a_program<M: MesaCompiler>(compiler: M) {
     );
 }
 
-/// The walks the hostile caller takes, one a case: every SPIR-V module, with and without alphaToOne's pick, and every
-/// GLSL program, each with arguments picked by `seed`. Returns the calls made, or None past the last case.
-fn hostile_case<M: MesaCompiler>(compiler: &M, case: usize, seed: u64) -> Option<Calls> {
+/// A walk the hostile caller takes: from a SPIR-V module (its stage and words), or from a GLSL program.
+enum Walk {
+    Spirv(u32, Vec<u32>),
+    Glsl(Sources<'static>),
+}
+
+/// The walks the hostile caller takes, one a case: every SPIR-V module, then every GLSL program.
+fn hostile_walks() -> Vec<Walk> {
+    modules().into_iter().map(|(stage, words)| Walk::Spirv(stage, words)).chain(PROGRAMS.into_iter().map(Walk::Glsl)).collect()
+}
+
+/// A hostile caller's walk, case `case` of `hostile_walks`, with arguments picked by `seed`: the methods that made what
+/// they make.
+fn hostile_case<M: MesaCompiler>(compiler: &M, walk: &Walk, case: usize, seed: u64) -> Calls {
     let mut calls = Calls::new();
     let mut picks = Picks::new(seed.wrapping_mul(0x2545_F491_4F6C_DD1D).wrapping_add(u64::try_from(case).unwrap_or(0)));
-    let modules = modules();
-    if let Some((stage, words)) = modules.get(case) {
-        spirv_walk(compiler, *stage, words, &mut picks, &mut calls);
-    } else {
-        let sources = PROGRAMS.get(case - modules.len())?;
-        glsl_walk(compiler, *sources, &mut picks, &mut calls);
+    match walk {
+        Walk::Spirv(stage, words) => spirv_walk(compiler, *stage, words, &mut picks, &mut calls),
+        Walk::Glsl(sources) => glsl_walk(compiler, *sources, &mut picks, &mut calls),
     }
-    Some(calls)
+    calls
 }
 
 /// The seeds the hostile caller picks every case's arguments by.
@@ -805,11 +813,10 @@ const ROUNDS: u64 = 16;
 /// seeds; nothing may end the process, and every method makes what it makes in some walk.
 pub fn every_method_is_called<M: MesaCompiler>(compiler: M) {
     let mut made = std::collections::BTreeSet::new();
+    let walks = hostile_walks();
     for round in 0..ROUNDS {
-        // (Every case, up to the first past the last.)
-        for case in 0.. {
-            let Some(calls) = hostile_case(&compiler, case, round) else { break };
-            made.extend(calls.0);
+        for (case, walk) in walks.iter().enumerate() {
+            made.extend(hostile_case(&compiler, walk, case, round).0);
         }
     }
     let methods: std::collections::BTreeSet<&str> = METHODS.into_iter().collect();
