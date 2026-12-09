@@ -12,7 +12,7 @@ use wcontainers_wasmtime_direct::DirectWasmtime;
 ///
 /// <https://webassembly.github.io/spec/core/exec/runtime.html#memory-instances>
 pub(crate) const WEBASSEMBLY_PAGE_BYTES: u64 = 1 << 16;
-/// The name a test module exports its own memory under, its `memory.grow`, and its load of a byte.
+/// The name a test module exports its own memory under, its `memory.grow`, and its load of the byte a page on.
 pub(crate) const OWN_MEMORY_EXPORT: &str = "own memory";
 pub(crate) const GROW_EXPORT: &str = "grow";
 pub(crate) const LOAD_EXPORT: &str = "load";
@@ -20,7 +20,7 @@ pub(crate) const LOAD_EXPORT: &str = "load";
 pub(crate) const OWN_MEMORY_INDEX: u32 = u32::MIN;
 pub(crate) const GROW_FUNCTION: u32 = u32::MIN;
 pub(crate) const LOAD_FUNCTION: u32 = 1;
-/// The one parameter of each function: the pages to grow by, or the address of the byte to load.
+/// The one parameter of each function: the pages to grow by, or the address a page before the byte to load.
 pub(crate) const FIRST_PARAMETER: u32 = u32::MIN;
 
 /// Returns an engine that takes its memories from the value, reserving and guarding the bytes, letting them move or not.
@@ -47,7 +47,9 @@ pub(crate) fn own_memory_module(pages: u64) -> Vec<u8> {
 
 /// Returns a module that defines a 64-bit memory of the pages and maximum and exports it, its `memory.grow` and a load.
 ///
-/// The load takes an address and gives the byte there, unsigned; an address past the size traps.
+/// The load takes an address and gives the byte one page past it, unsigned; a byte past the size traps. With the page as
+/// its static offset, an engine may check only the address against the size and leave the byte to the closed pages past
+/// it.
 pub(crate) fn bounded_memory_module(pages: u64, maximum: Option<u64>) -> Vec<u8> {
     let mut types = TypeSection::new();
     types.ty().function([ValType::I64], [ValType::I64]);
@@ -78,7 +80,7 @@ pub(crate) fn bounded_memory_module(pages: u64, maximum: Option<u64>) -> Vec<u8>
     load.instructions()
         .local_get(FIRST_PARAMETER)
         .i32_load8_u(MemArg {
-            offset: u64::MIN,
+            offset: WEBASSEMBLY_PAGE_BYTES,
             align: u32::MIN,
             target: MemArgTarget::Memory(OWN_MEMORY_INDEX),
             ordering: None,

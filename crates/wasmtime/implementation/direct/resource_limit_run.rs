@@ -141,19 +141,19 @@ fn made(wasmtime: &DirectWasmtime, row: &Refused) -> Made {
     }
 }
 
-/// What a memory shows: its size in pages, the byte its first load gives, and the trap of a load just past its size.
-fn seen(made: &mut Made) -> (u64, u32, Option<Trap>) {
+/// What a memory shows: its size in pages, its first byte, and the trap of a load of the byte just past its size.
+fn seen(made: &mut Made) -> (u64, u8, Option<Trap>) {
     let size = made.memory.data_size(&made.store) as u64;
-    let first = made
-        .load
-        .call(&mut made.store, u64::MIN)
-        .expect("a load inside the size");
+    let mut first = [u8::MAX];
+    made.memory
+        .read(&made.store, usize::MIN, &mut first)
+        .expect("a read");
     let past = made
         .load
-        .call(&mut made.store, size)
+        .call(&mut made.store, size - WEBASSEMBLY_PAGE_BYTES)
         .err()
         .map(|error| *error.downcast_ref::<Trap>().expect("a trap"));
-    (size / WEBASSEMBLY_PAGE_BYTES, first, past)
+    (size / WEBASSEMBLY_PAGE_BYTES, first[0], past)
 }
 
 /// Returns whether the instance of the module is refused one host page short of the bytes needed, then made once lifted.
@@ -172,7 +172,7 @@ fn instance_refused(engine: &Engine, module: &Module, resource: Resource, needed
 
 /// A growth the kernel refuses gives -1 and leaves the size, the bytes and the trap past the size as they were.
 ///
-/// This holds wherever the refusal falls. A module whose memory the kernel refuses to open or to reserve with its guard
+/// This holds wherever the refusal falls, and the memory stays where it was: it moves only when it grows. A module whose memory the kernel refuses to open or to reserve with its guard
 /// is not instantiated, and a host memory whose reservation and guard it refuses is not made, with the kernel's `ENOMEM`
 /// (<https://man7.org/linux/man-pages/man2/mmap.2.html>). Once the limit is lifted, the same growth gives the size
 /// before, and the same instance and host memory are made.
@@ -275,18 +275,27 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
                 "memory.grow of no pages gives the size: {}",
                 row.name
             );
+            let base = made.memory.data_ptr(&made.store).addr();
             let limited = Limited::short_of(row.resource, row.needed);
             let refused = made
                 .grow
                 .call(&mut made.store, row.grown_pages)
                 .expect("a call");
             drop(limited);
+            let kept_in_place = made.memory.data_ptr(&made.store).addr() == base;
             let after_refused = seen(&mut made);
             let lifted = made
                 .grow
                 .call(&mut made.store, row.grown_pages)
                 .expect("a call");
-            (row.name, refused, after_refused, lifted, seen(&mut made))
+            (
+                row.name,
+                refused,
+                kept_in_place,
+                after_refused,
+                lifted,
+                seen(&mut made),
+            )
         })
         .collect();
     let expected: Vec<_> = rows
@@ -295,15 +304,16 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
             (
                 row.name,
                 GROW_FAILED,
+                true,
                 (
                     row.start_pages,
-                    u32::from(MARK),
+                    MARK,
                     Some(Trap::MemoryOutOfBounds),
                 ),
                 row.start_pages,
                 (
                     row.start_pages + row.grown_pages,
-                    u32::from(MARK),
+                    MARK,
                     Some(Trap::MemoryOutOfBounds),
                 ),
             )
@@ -311,7 +321,8 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
         .collect();
     assert_eq!(
         observed, expected,
-        "for each row: the refused growth and what the memory shows, the growth lifted and what the memory shows"
+        "for each row: the refused growth, whether the memory stayed in place and what it shows, then the same growth \
+         lifted and what the memory shows"
     );
     // A memory of its own the kernel refuses to open, and one whose reservation and guard it refuses.
     let opened = engine(&wasmtime, MADE_OPENED_RESERVED_PAGES, true);
