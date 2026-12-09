@@ -1841,13 +1841,8 @@ fn apply(
             };
             let operand = unpack(bits_of(0), precision, context);
             let fbits = if fixed_point { fbits } else { 0 };
-            let chosen = if crate::planted::is(322) && chosen == Rounding::TiesToEven {
-                Rounding::TiesAway
-            } else if crate::planted::is(324) && chosen == Rounding::TowardMinusInfinity {
-                Rounding::TowardZero
-            } else {
-                chosen
-            };
+            // Planted bugs 322 and 324 live in the proven conversion (`fixed`), which states this step under every
+            // FPCR the relation states.
             to_fixed(operand, fbits, unsigned, width, chosen, context)
         }
         O::ConvertFromInteger {
