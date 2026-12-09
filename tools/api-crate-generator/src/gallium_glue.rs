@@ -286,9 +286,9 @@ impl Writer<'_> {
         } else {
             String::new()
         };
-        // (A structure the driver fills only goes toward Mesa, and one no served pointer takes is read by nothing: neither
-        // has an `owned`.)
-        let owned_from = if filled_or_held(name) || !self.taken.contains(name) {
+        // (One no served pointer takes is read by nothing, and has no `owned`: so is every structure the driver fills,
+        // which only goes toward Mesa.)
+        let owned_from = if !self.taken.contains(name) {
             String::new()
         } else if !refuses(name, self.header) {
             // (No field of it can be refused: its owned structure is made whatever Mesa passes, and the entries taking it
