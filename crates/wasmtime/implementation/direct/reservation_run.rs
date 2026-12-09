@@ -310,7 +310,7 @@ fn own_memory_that_may_move_grows_by_many_pages_from_any_size() {
             true,
         );
         let mut store = Store::new(&engine, ());
-        let (memory, grow, _) = instantiate(&engine, &mut store, &own_memory_module(first));
+        let (memory, grow, load) = instantiate(&engine, &mut store, &own_memory_module(first));
         for page in u64::MIN..first {
             memory
                 .write(&mut store, last_byte_of(page), &[mark_of(page)])
@@ -321,6 +321,19 @@ fn own_memory_that_may_move_grows_by_many_pages_from_any_size() {
             grow.call(&mut store, grown).expect("a growth"),
             first,
             "memory.grow gives the size before: {row}"
+        );
+        // The guest loads the last byte of each new page before the host reads any, so a closed page is a trap here.
+        let loads: Vec<Option<u32>> = (first..first + grown)
+            .map(|page| {
+                let address = last_byte_of(page) as u64 - WEBASSEMBLY_PAGE_BYTES;
+                load.call(&mut store, address).ok()
+            })
+            .collect();
+        let zeros = (first..first + grown).map(|_| Some(u32::from(u8::MIN)));
+        assert_eq!(
+            loads,
+            zeros.collect::<Vec<_>>(),
+            "the guest's load of the last byte of each new page: {row}"
         );
         let mut bytes = Vec::new();
         for page in u64::MIN..first + grown {
