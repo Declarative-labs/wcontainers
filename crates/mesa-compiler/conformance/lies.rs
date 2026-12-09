@@ -4,6 +4,9 @@
 
 use wcontainers_mesa_compiler::{Flat, GlslProgram, MesaCompiler, NearestSampler, PreparedForm, SlotRange, SpirvCommonForm, Squares, TextureSwizzle, VariantForm, VariantSettings, constants};
 
+/// A generic slot none of the suite's programs writes or reads (theirs are 0 to 5).
+const UNUSED_GENERIC_SLOT: u32 = 31;
+
 /// One wrong answer, named for the suite function that must refuse it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lie {
@@ -11,27 +14,27 @@ pub enum Lie {
     FlipIgnored,
     /// `samplers_right`: a draw's variant made without the nearest samplers asked for.
     SamplersDropped,
-    /// `bindings_right`: every binding of a draw's variant one place further than the one made.
+    /// `bindings_right`: every binding of a draw's variant at a place past every slot.
     BindingsMoved,
-    /// `squares_right`: points as squares reading the point size one slot after the one asked for.
+    /// `squares_right`: points as squares reading the point size at a slot no program uses, whatever slot is asked for.
     SquaresSlotMoved,
-    /// `declarations_right`: a geometry program's flat form telling one invocation more.
+    /// `declarations_right`: a geometry program's flat form telling more invocations than any program has.
     InvocationsOneMore,
     /// `program_facts_right`: a flat form's workgroup sizes x and y swapped.
     WorkgroupTurned,
     /// `declared_kinds_right`: a flat form's rgba32f and rgba16f images each of the other's format.
     FloatFormatsSwapped,
-    /// `stage_values_right`: every stage value of a flat form unreadable.
+    /// `stage_values_right`: every variable of a flat form unreadable.
     StageValuesUnreadable,
     /// `invariance_right`: every output of a flat form invariant.
     EveryOutputInvariant,
-    /// `stream_and_blend_limits_right`: a prepared program's first stream buffer of four bytes more a vertex.
+    /// `stream_and_blend_limits_right`: a prepared program's stream buffers' strides in the reverse order.
     StrideGrown,
     /// `prepared_facts_right`: a prepared program making points exactly where it does not.
     PointsTurned,
-    /// `names_right`: every GLSL name one place further than the one compiled.
+    /// `names_right`: every GLSL name at a place past every place.
     NamesMoved,
-    /// `binding_strides_right`: every binding's stride doubled and four bytes more.
+    /// `binding_strides_right`: every binding's stride past every size.
     StridesGrown,
     /// `squares_sized_right`: squares sized exactly where they are not.
     SizedTurned,
@@ -70,10 +73,10 @@ impl<M: MesaCompiler> Lying<M> {
     fn form<V>(&self, mut form: VariantForm<V>) -> VariantForm<V> {
         for binding in &mut form.bindings {
             if self.is(Lie::BindingsMoved) {
-                binding.new_binding += 1;
+                binding.new_binding = u32::MAX;
             }
             if self.is(Lie::StridesGrown) {
-                binding.stride = binding.stride * 2 + 4;
+                binding.stride = u32::MAX;
             }
         }
         form
@@ -82,7 +85,7 @@ impl<M: MesaCompiler> Lying<M> {
     fn common<S>(&self, mut form: SpirvCommonForm<S>) -> SpirvCommonForm<S> {
         if self.is(Lie::StridesGrown) {
             for binding in &mut form.bindings {
-                binding.stride = binding.stride * 2 + 4;
+                binding.stride = u32::MAX;
             }
         }
         form
@@ -91,7 +94,7 @@ impl<M: MesaCompiler> Lying<M> {
     fn flat(&self, flat: Option<Flat>) -> Option<Flat> {
         let mut flat = flat?;
         if self.is(Lie::InvocationsOneMore) && flat.stage == constants::FLAT_GEOMETRY {
-            flat.geometry.invocations += 1;
+            flat.geometry.invocations = u32::MAX;
         }
         if self.is(Lie::WorkgroupTurned) {
             flat.workgroup_size.swap(0, 1);
@@ -105,8 +108,7 @@ impl<M: MesaCompiler> Lying<M> {
                     other => other,
                 };
             }
-            let stage_value = var.mode == constants::VAR_INPUT || var.mode == constants::VAR_OUTPUT;
-            if self.is(Lie::StageValuesUnreadable) && stage_value {
+            if self.is(Lie::StageValuesUnreadable) {
                 var.readable = 0;
             }
             if self.is(Lie::EveryOutputInvariant) && var.mode == constants::VAR_OUTPUT {
@@ -121,7 +123,7 @@ impl<M: MesaCompiler> Lying<M> {
 
     fn prepared<P, D>(&self, mut form: PreparedForm<P, D>) -> PreparedForm<P, D> {
         if self.is(Lie::StrideGrown) {
-            form.strides[0] += 4;
+            form.strides.reverse();
         }
         if self.is(Lie::PointsTurned) {
             form.makes_points = !form.makes_points;
@@ -130,7 +132,7 @@ impl<M: MesaCompiler> Lying<M> {
     }
 
     fn at(&self, at: u32) -> u32 {
-        if self.is(Lie::SquaresSlotMoved) { at + 1 } else { at }
+        if self.is(Lie::SquaresSlotMoved) { UNUSED_GENERIC_SLOT } else { at }
     }
 
     fn squares<D>(&self, mut squares: Squares<D>) -> Squares<D> {
@@ -183,7 +185,7 @@ impl<M: MesaCompiler> MesaCompiler for Lying<M> {
     fn glsl_to_nir(&self, sources: [Option<&core::ffi::CStr>; 6]) -> Result<GlslProgram<Self::ReceivedVertex, Self::ReceivedFragment, Self::ReceivedCompute, Self::ReceivedGeometry, Self::ReceivedTessControl, Self::ReceivedTessEvaluation>, Vec<u8>> {
         let mut program = self.inner.glsl_to_nir(sources)?;
         if self.is(Lie::NamesMoved) {
-            program.names.iter_mut().flatten().for_each(|name| name.at += 1);
+            program.names.iter_mut().flatten().for_each(|name| name.at = u32::MAX);
         }
         Ok(program)
     }
