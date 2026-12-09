@@ -1048,3 +1048,219 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     let flat = spirv_flat(compiler, SUBPASS_SPIRV, constants::STAGE_FRAGMENT, "spirv/subpass.spv");
     assert_eq!(resources(&flat), [(handle, image, constants::DIM_SUBPASS, 0, float, constants::FORMAT_NONE); 2], "spirv/subpass.spv's input attachments: {}", declared(&flat));
 }
+
+/// The helpers that make the tests' inputs and right values, and judge their outputs, each for fixed inputs worked by
+/// hand from the rules their docs state.
+#[cfg(test)]
+mod helpers_tests {
+    use super::{Made, assert_corners, assert_transformed_sized, corners, field_scalars, generic_output, images_source, nearest, placed, points_given, sampling_given, three, transformed, transforms, type_of};
+    use crate::reference::build::{flat, ty, var};
+    use crate::reference::{Outputs, Texture};
+    use wcontainers_mesa_compiler::{Binding, FlatField, NearestSampler, PositionTransform, constants};
+
+    fn transform(flip_y: bool, half_z: bool, reverse_z: bool, fixed_point_size: bool) -> PositionTransform {
+        PositionTransform { flip_y, half_z, reverse_z, fixed_point_size }
+    }
+
+    /// The position (0.25, 0.5, 0.75, 2) transformed: y negated; z to (z + w) / 2 = 1.375; z reversed to w - z = 1.25,
+    /// or after halving 0.625; the point size's flag moves nothing.
+    #[test]
+    fn positions_are_transformed_field_by_field() {
+        assert_eq!(transformed(&transform(false, false, false, true)), [0.25, 0.5, 0.75, 2.0]);
+        assert_eq!(transformed(&transform(true, false, false, false)), [0.25, -0.5, 0.75, 2.0]);
+        assert_eq!(transformed(&transform(false, true, false, false)), [0.25, 0.5, 1.375, 2.0]);
+        assert_eq!(transformed(&transform(false, false, true, false)), [0.25, 0.5, 1.25, 2.0]);
+        assert_eq!(transformed(&transform(true, true, true, false)), [0.25, -0.5, 0.625, 2.0]);
+    }
+
+    /// The transforms are the 16 of the four flags, each once.
+    #[test]
+    fn the_transforms_are_every_one() {
+        let every: std::collections::BTreeSet<(bool, bool, bool, bool)> = transforms().iter().map(|t| (t.flip_y, t.half_z, t.reverse_z, t.fixed_point_size)).collect();
+        assert_eq!((transforms().len(), every.len()), (16, 16));
+    }
+
+    /// A sampler like the suite's base one: unit 1, every axis clamped to its edge, mipmapped, levels 1 to 2, border
+    /// 11, 22, 33, 44.
+    fn sampler(wrap: [u32; 2], mipmapped: bool, min_lod: f32, max_lod: f32) -> NearestSampler {
+        let byte = |value: u32| u8::try_from(value).unwrap_or(u8::MAX);
+        NearestSampler { unit: 1, wrap: [byte(wrap[0]), byte(wrap[1]), byte(constants::WRAP_CLAMP_TO_EDGE)], mipmapped, min_lod, max_lod, border: [11, 22, 33, 44] }
+    }
+
+    /// OpenGL's nearest rules worked by hand on the 8x8 texture's levels (8, 4, 2, 1): the level of detail clamped, its
+    /// level ceil(lod + 0.5) - 1 (at least 0, at most 3), the texel floor(at * side) wrapped on each axis, the border where
+    /// an axis that wraps to it is left, and a unit no sampler names as the program wrote it.
+    #[test]
+    fn nearest_samples_by_opengls_rules() {
+        let clamp = constants::WRAP_CLAMP_TO_EDGE;
+        let (inside, outside) = ([0.3, 0.6], [1.3, -0.4]);
+        // The level: 0 clamped up to 1 (level 1, side 4: texel 1, 2); 5 down to 2 (level 2, side 2: 0, 1); none without
+        // mipmaps (level 0, side 8: 2, 4); one half level 0, one and a half level 1; 6 past the last (level 3: 0, 0); -1
+        // level 0.
+        assert_eq!(nearest(Some(&sampler([clamp; 2], true, 1.0, 2.0)), inside, 0.0), Texture::texel(1, 1, 2));
+        assert_eq!(nearest(Some(&sampler([clamp; 2], true, 1.0, 2.0)), inside, 5.0), Texture::texel(2, 0, 1));
+        assert_eq!(nearest(Some(&sampler([clamp; 2], false, 1.0, 2.0)), inside, 5.0), Texture::texel(0, 2, 4));
+        assert_eq!(nearest(Some(&sampler([clamp; 2], true, 0.0, 4.0)), inside, 0.5), Texture::texel(0, 2, 4));
+        assert_eq!(nearest(Some(&sampler([clamp; 2], true, 0.0, 4.0)), inside, 1.5), Texture::texel(1, 1, 2));
+        assert_eq!(nearest(Some(&sampler([clamp; 2], true, 0.0, 8.0)), inside, 6.0), Texture::texel(3, 0, 0));
+        assert_eq!(nearest(Some(&sampler([clamp; 2], true, -1.0, 4.0)), inside, -1.0), Texture::texel(0, 2, 4));
+        // The wraps at level 1 (side 4) of the place (5, -2): repeated 1 and 2, mirrored 2 and 1, clamped 3 and 0.
+        let (repeat, mirrored, border) = (constants::WRAP_REPEAT, constants::WRAP_MIRRORED_REPEAT, constants::WRAP_CLAMP_TO_BORDER);
+        assert_eq!(nearest(Some(&sampler([repeat, clamp], true, 1.0, 2.0)), outside, 1.0), Texture::texel(1, 1, 0));
+        assert_eq!(nearest(Some(&sampler([clamp, repeat], true, 1.0, 2.0)), outside, 1.0), Texture::texel(1, 3, 2));
+        assert_eq!(nearest(Some(&sampler([mirrored, mirrored], true, 1.0, 2.0)), outside, 1.0), Texture::texel(1, 2, 1));
+        assert_eq!(nearest(Some(&sampler([clamp, clamp], true, 1.0, 2.0)), outside, 1.0), Texture::texel(1, 3, 0));
+        // The border where an axis that wraps to it is left, on either axis; inside, the texel.
+        assert_eq!(nearest(Some(&sampler([border, clamp], true, 1.0, 2.0)), [1.3, 0.6], 1.0), [11, 22, 33, 44]);
+        assert_eq!(nearest(Some(&sampler([clamp, border], true, 1.0, 2.0)), [0.3, -0.4], 1.0), [11, 22, 33, 44]);
+        assert_eq!(nearest(Some(&sampler([border, border], true, 1.0, 2.0)), inside, 1.0), Texture::texel(1, 1, 2));
+        assert_eq!(nearest(None, inside, 1.0), [9999, 9998, 9997, 9996]);
+    }
+
+    /// A square's corners worked by hand: the size 3 clamped to the largest, 2; the steps 2 * 0.125 * w (2) = 0.5 in x
+    /// and 2 * -0.25 * 2 = -1 in y; the point coordinate's t turned by the block's -1. A size below 1 is 1.
+    #[test]
+    fn corners_by_the_documented_rule() {
+        let block = [2.0, 0.125, -0.25, -1.0];
+        let expected = [
+            ([-0.5, 1.0, 0.5, 2.0], [0.0, 1.0]),
+            ([0.5, 1.0, 0.5, 2.0], [1.0, 1.0]),
+            ([-0.5, -1.0, 0.5, 2.0], [0.0, 0.0]),
+            ([0.5, -1.0, 0.5, 2.0], [1.0, 0.0]),
+        ];
+        assert_eq!(corners([0.0, 0.0, 0.5, 2.0], 3.0, 2.0, block), expected);
+        assert_eq!(corners([0.0, 0.0, 0.5, 2.0], 0.25, 8.0, block)[0].0, [-0.25, 0.5, 0.5, 2.0]);
+    }
+
+    /// A variant of the given bindings (kind, binding, new binding).
+    fn variant(bindings: &[(u32, u32, u32)]) -> Made {
+        let bindings = bindings.iter().map(|&(kind, binding, new_binding)| Binding { kind, set: 0, binding, count: 1, new_binding, stride: 0 }).collect();
+        Made { result: 0, bindings, key: Vec::new(), flat: None }
+    }
+
+    /// A resource is placed in the set asked at the new binding of its kind and binding; one the variant lacks is refused.
+    #[test]
+    fn a_resource_is_placed_by_its_kind_and_binding() {
+        let made = variant(&[(constants::SLOT_UNIFORM, 1, 7), (constants::SLOT_TEXTURE, 1, 9), (constants::SLOT_TEXTURE, 0, 8)]);
+        assert_eq!(placed(&made, 4, constants::SLOT_TEXTURE, 1), (4, 9));
+        assert_eq!(placed(&made, 4, constants::SLOT_UNIFORM, 1), (4, 7));
+        assert!(std::panic::catch_unwind(|| placed(&made, 4, constants::SLOT_SAMPLER, 1)).is_err(), "a sampler the variant lacks");
+    }
+
+    /// The sampling program's inputs: its block (at, lod) at the uniform's place, the float texture of COLOUR and the
+    /// integer one at the textures' places, each of the 8x8 texture's levels.
+    #[test]
+    fn the_sampling_program_is_given_its_block_and_textures() {
+        let made = variant(&[(constants::SLOT_UNIFORM, 1, 7), (constants::SLOT_TEXTURE, 0, 8), (constants::SLOT_TEXTURE, 1, 9)]);
+        let given = sampling_given(&made, 3, [0.25, 0.75], 1.5);
+        assert_eq!(given.buffers.get(&(3, 7)), Some(&vec![0.25_f32.to_bits(), 0.75_f32.to_bits(), 1.5_f32.to_bits(), 0]));
+        let float = given.textures.get(&(3, 8)).expect("the float texture");
+        assert_eq!((float.integer, float.colour, float.sizes.clone()), (false, [0.125_f32, 0.25, 0.375, 0.5].map(f32::to_bits), vec![[8, 8, 1], [4, 4, 1], [2, 2, 1], [1, 1, 1]]));
+        let integer = given.textures.get(&(3, 9)).expect("the integer texture");
+        assert_eq!((integer.integer, integer.colour), (true, [9999, 9998, 9997, 9996]));
+        assert_eq!((given.buffers.len(), given.textures.len(), given.inputs.len()), (1, 2, 0));
+    }
+
+    /// A point's inputs: its position and size (its w) at the built-ins and at the generic inputs of four and one.
+    #[test]
+    fn a_point_is_given_in_every_place() {
+        let given = points_given([1.0, 2.0, 3.0, 4.0]);
+        let at = [1.0_f32, 2.0, 3.0, 4.0].map(f32::to_bits);
+        let size = [4.0_f32.to_bits(), 0, 0, 0];
+        assert_eq!(given.inputs.get(&(constants::BUILTIN_POSITION, 0)), Some(&vec![at]));
+        assert_eq!(given.inputs.get(&(constants::BUILTIN_POINT_SIZE, 0)), Some(&vec![size]));
+        assert_eq!(given.generic.get(&4), Some(&vec![at]));
+        assert_eq!(given.generic.get(&1), Some(&vec![size]));
+        assert_eq!((given.inputs.len(), given.generic.len()), (2, 2));
+    }
+
+    /// The three words of an integer output.
+    #[test]
+    fn three_words_of_four() {
+        assert_eq!(three(Some([1, 2, 3, 4])), Some([1, 2, 3]));
+        assert_eq!(three(None), None);
+    }
+
+    /// The location of the one generic output of a count of components: not a built-in's, not an input's.
+    #[test]
+    fn the_generic_output_of_a_count() {
+        let types = vec![ty(constants::TYPE_VECTOR, constants::SCALAR_FLOAT, 4, 0, 0, 0), ty(constants::TYPE_VECTOR, constants::SCALAR_FLOAT, 3, 0, 0, 0)];
+        let vars = vec![
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_POSITION, 0, 0, 0),
+            var(constants::VAR_INPUT, 0, constants::BUILTIN_NONE, 1, 0, 0),
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 2, 0, 0),
+            var(constants::VAR_OUTPUT, 1, constants::BUILTIN_NONE, 5, 0, 0),
+        ];
+        let program = flat(types.clone(), vars, Vec::new());
+        assert_eq!((generic_output(&program, 4), generic_output(&program, 3)), (2, 5));
+        let two = flat(types, vec![var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 2, 0, 0), var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 6, 0, 0)], Vec::new());
+        assert!(std::panic::catch_unwind(|| generic_output(&two, 4)).is_err(), "two of four components");
+    }
+
+    /// Outputs of a position and a point size.
+    fn outputs(position: [f32; 4], size: Option<f32>) -> Outputs {
+        let mut outputs = Outputs::default();
+        outputs.values.insert((constants::BUILTIN_POSITION, 0), position.map(f32::to_bits));
+        if let Some(size) = size {
+            outputs.values.insert((constants::BUILTIN_POINT_SIZE, 0), [size.to_bits(), 0, 0, 0]);
+        }
+        outputs
+    }
+
+    /// The transform's judge: the position transformed and the size written hold; another position, another size, a size
+    /// left under a fixed point size or one removed without it do not.
+    #[test]
+    fn a_transformed_output_is_judged() {
+        let flipped = transform(true, false, false, false);
+        let fixed = transform(true, false, false, true);
+        let judged = |outputs: Outputs, transform: PositionTransform| std::panic::catch_unwind(move || assert_transformed_sized("m", &outputs, &transform, 6.0)).is_ok();
+        assert!(judged(outputs([0.25, -0.5, 0.75, 2.0], Some(6.0)), flipped.clone()));
+        assert!(judged(outputs([0.25, -0.5, 0.75, 2.0], None), fixed.clone()));
+        assert!(!judged(outputs([0.25, 0.5, 0.75, 2.0], Some(6.0)), flipped.clone()));
+        assert!(!judged(outputs([0.25, -0.5, 0.75, 2.0], Some(5.0)), flipped.clone()));
+        assert!(!judged(outputs([0.25, -0.5, 0.75, 2.0], Some(6.0)), fixed));
+        assert!(!judged(outputs([0.25, -0.5, 0.75, 2.0], None), flipped));
+    }
+
+    /// The corners' judge: each vertex its corner's position and point coordinate (at its location) holds; another
+    /// count, position or coordinate does not.
+    #[test]
+    fn corners_are_judged() {
+        let corner = |position: [f32; 4], coord: [f32; 2]| {
+            let mut vertex = outputs(position, None);
+            vertex.values.insert((constants::BUILTIN_NONE, 3), [coord[0].to_bits(), coord[1].to_bits(), 0, 0]);
+            vertex
+        };
+        let expected = [([1.0, 2.0, 3.0, 4.0], [0.0, 1.0]), ([5.0, 6.0, 7.0, 8.0], [1.0, 0.0])];
+        let judged = |emitted: Vec<Outputs>| std::panic::catch_unwind(move || assert_corners("m", &emitted, &expected, 3)).is_ok();
+        assert!(judged(vec![corner([1.0, 2.0, 3.0, 4.0], [0.0, 1.0]), corner([5.0, 6.0, 7.0, 8.0], [1.0, 0.0])]));
+        assert!(!judged(vec![corner([1.0, 2.0, 3.0, 4.0], [0.0, 1.0])]));
+        assert!(!judged(vec![corner([1.0, 2.0, 3.0, 4.0], [0.0, 1.0]), corner([5.0, 6.0, 7.0, 9.0], [1.0, 0.0])]));
+        assert!(!judged(vec![corner([1.0, 2.0, 3.0, 4.0], [0.0, 1.0]), corner([5.0, 6.0, 7.0, 8.0], [1.0, 1.0])]));
+    }
+
+    /// A struct's fields' scalars, in order; nothing of a type not a struct. A variable's type is the one it names.
+    #[test]
+    fn a_structs_field_scalars_and_a_variables_type() {
+        let types = vec![
+            ty(constants::TYPE_SCALAR, constants::SCALAR_FLOAT, 1, 0, 0, 0),
+            ty(constants::TYPE_SCALAR, constants::SCALAR_UINT, 1, 0, 0, 0),
+            ty(constants::TYPE_STRUCT, 0, 0, 1, 2, 0),
+        ];
+        let mut program = flat(types, vec![var(constants::VAR_UNIFORM_BUFFER, 2, constants::BUILTIN_NONE, 0, 0, 0)], Vec::new());
+        program.fields = vec![FlatField { type_: 0, offset: 0 }, FlatField { type_: 1, offset: 4 }, FlatField { type_: 0, offset: 8 }];
+        let block = type_of(&program, &program.vars[0]).clone();
+        assert_eq!(block.kind, constants::TYPE_STRUCT);
+        assert_eq!(field_scalars(&program, &block), [constants::SCALAR_UINT, constants::SCALAR_FLOAT]);
+        assert_eq!(field_scalars(&program, &program.types[0]), Vec::<u32>::new());
+    }
+
+    /// The images' program: each image declared at its binding with its format and prefix, read and written; one of no
+    /// format only written.
+    #[test]
+    fn the_images_program_declares_each_image() {
+        let text = images_source(&[("rgba8ui", "u", 0), ("", "", 0)]);
+        let expected = "#version 450\nlayout(local_size_x = 1) in;\nlayout(binding = 0, rgba8ui) uniform uimage2D image_0;\nlayout(binding = 1) writeonly uniform image2D image_1;\nvoid main() {\n    imageStore(image_0, ivec2(0, 1), imageLoad(image_0, ivec2(1, 0)));\n    imageStore(image_1, ivec2(1, 1), vec4(0.5));\n}\n";
+        assert_eq!(text, expected);
+    }
+}

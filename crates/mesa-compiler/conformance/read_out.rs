@@ -727,3 +727,93 @@ pub fn flat_layout_right<M: MesaCompiler>(compiler: M) {
     streams.sort_unstable();
     assert_eq!(streams, [(0, 0), (1, 1)], "spirv/streams.spv's outputs' (location, stream): {}", declared(&geometry));
 }
+
+/// The helpers that read the flat form out and judge it, and the SPIR-V changer, each for fixed inputs worked by hand.
+#[cfg(test)]
+mod helpers_tests {
+    use super::{assert_stage_values_plain, generic, in_set, named, position_invariant, shape};
+    use crate::reference::build::{flat, ty, var};
+    use wcontainers_mesa_compiler::{GlslName, constants};
+
+    /// A program of a float vec3, a uint scalar, and an array of float vec2s; an output of each, a built-in output of the
+    /// vec3, and an input of the scalar.
+    fn program() -> wcontainers_mesa_compiler::Flat {
+        let (float, uint) = (constants::SCALAR_FLOAT, constants::SCALAR_UINT);
+        let types = vec![ty(constants::TYPE_VECTOR, float, 3, 0, 0, 0), ty(constants::TYPE_SCALAR, uint, 0, 0, 0, 0), ty(constants::TYPE_VECTOR, float, 2, 0, 0, 0), ty(constants::TYPE_ARRAY, 0, 0, 2, 3, 0)];
+        let vars = vec![
+            var(constants::VAR_OUTPUT, 3, constants::BUILTIN_NONE, 4, 0, 0),
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 2, 0, 0),
+            var(constants::VAR_OUTPUT, 1, constants::BUILTIN_NONE, 1, 0, 0),
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_POSITION, 0, 0, 0),
+            var(constants::VAR_INPUT, 1, constants::BUILTIN_NONE, 0, 0, 0),
+        ];
+        flat(types, vars, Vec::new())
+    }
+
+    /// A value's shape: its scalar and components (a scalar's 1), and an array's its element's, marked an array.
+    #[test]
+    fn a_values_shape() {
+        let program = program();
+        let shapes: Vec<(u32, u32, bool)> = program.vars.iter().map(|var| shape(&program, var)).collect();
+        let (float, uint) = (constants::SCALAR_FLOAT, constants::SCALAR_UINT);
+        assert_eq!(shapes, [(float, 2, true), (float, 3, false), (uint, 1, false), (float, 3, false), (uint, 1, false)]);
+    }
+
+    /// The generic values of a mode (no built-in, no other mode), each its shape and what is picked, in order.
+    #[test]
+    fn the_generic_values_of_a_mode() {
+        let program = program();
+        let (float, uint) = (constants::SCALAR_FLOAT, constants::SCALAR_UINT);
+        assert_eq!(generic(&program, constants::VAR_OUTPUT, |var| var.location), [((float, 2, true), 4), ((float, 3, false), 2), ((uint, 1, false), 1)]);
+        assert_eq!(generic(&program, constants::VAR_INPUT, |var| var.location), [((uint, 1, false), 0)]);
+    }
+
+    /// Plain stage values hold; one not writable, one of a format, one initialised do not; a value of another mode is
+    /// not judged.
+    #[test]
+    fn stage_values_are_judged_plain() {
+        let judged = |change: fn(&mut wcontainers_mesa_compiler::FlatVar), mode: u32| {
+            let mut program = program();
+            program.vars[0].mode = mode;
+            change(&mut program.vars[0]);
+            std::panic::catch_unwind(move || assert_stage_values_plain(&program, "m")).is_ok()
+        };
+        assert!(judged(|_| {}, constants::VAR_OUTPUT));
+        assert!(!judged(|var| var.writable = 0, constants::VAR_OUTPUT));
+        assert!(!judged(|var| var.readable = 0, constants::VAR_INPUT));
+        assert!(!judged(|var| var.format = constants::FORMAT_NONE + 1, constants::VAR_OUTPUT));
+        assert!(!judged(|var| var.initialised = 0, constants::VAR_OUTPUT));
+        assert!(judged(|var| var.writable = 0, constants::VAR_UNIFORM_BUFFER));
+    }
+
+    /// The position output's invariant; none without a position output (a position input is not one).
+    #[test]
+    fn the_positions_invariant() {
+        let mut program = program();
+        program.vars[3].invariant = 1;
+        assert_eq!(position_invariant(&program), Some(1));
+        program.vars[3].mode = constants::VAR_INPUT;
+        assert_eq!(position_invariant(&program), None);
+    }
+
+    /// A name as the tests state it, each field in its place; a name or type of none is empty or none.
+    #[test]
+    fn a_name_as_stated() {
+        let name = GlslName { kind: 1, name: Some(b"pair".to_vec()), type_: Some(b"vec4[2]".to_vec()), interpolation: 2, at: 4, count: 2, element: 3 };
+        assert_eq!(named(&name), (1, "pair".to_string(), Some("vec4[2]".to_string()), 2, 4, 2, 3));
+        let bare = GlslName { kind: 0, name: None, type_: None, interpolation: 0, at: 0, count: 0, element: 0 };
+        assert_eq!(named(&bare), (0, String::new(), None, 0, 0, 0, 0));
+    }
+
+    /// Every DescriptorSet decoration made the set (OpDecorate %id DescriptorSet n: four words, its last the set), and
+    /// nothing else: a Binding decoration and another instruction as they were; the header's five words skipped.
+    #[test]
+    fn descriptor_sets_are_moved() {
+        let decorate = (4 << 16) | 71;
+        let words: [u32; 15] = [0x0723_0203, 0x0001_0000, 0, 9, 0, decorate, 5, 34, 0, decorate, 5, 33, 1, (2 << 16) | 17, 34];
+        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let mut expected = words.to_vec();
+        expected[8] = 6;
+        assert_eq!(in_set(&bytes, 6), expected);
+    }
+}

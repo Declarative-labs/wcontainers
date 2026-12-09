@@ -924,7 +924,16 @@ fn fuzz<M: MesaCompiler>(compiler: &M, seed: u64, walks: u64) -> (Calls, Picks) 
 /// The number the environment names, else `default`: a run asked for by name takes its input from the environment,
 /// and the suite's own run tests with the default (never nothing).
 fn given(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().map_or(default, |value| value.parse::<u64>().unwrap_or_else(|_| panic!("{name} names a number, not {value}")))
+    number_or(name, std::env::var(name).ok(), default)
+}
+
+/// The number `value` (of the variable `name`) names, else `default` where it is none.
+///
+/// # Panics
+///
+/// Where the value names no number.
+fn number_or(name: &str, value: Option<String>, default: u64) -> u64 {
+    value.map_or(default, |value| value.parse::<u64>().unwrap_or_else(|_| panic!("{name} names a number, not {value}")))
 }
 
 /// The seed and walks the suite's own run fuzzes with.
@@ -2062,6 +2071,63 @@ mod walks_tests {
             }
         }
         assert_eq!(compiler.0.into_inner(), expected);
+    }
+
+    /// A variant made: its result, key and bindings as given, and its flat form flattened with no control points.
+    #[test]
+    fn a_variant_is_made_with_its_flat_form() {
+        let compiler = Logged::new();
+        let form = VariantForm { shader: Some("v".to_string()), result: 7, key: vec![1, 2], bindings: Vec::new() };
+        let made = crate::right::made(&compiler, form);
+        assert_eq!((made.result, made.key, made.bindings.len(), made.flat.is_none()), (7, vec![1, 2], 0, true));
+        assert_eq!(compiler.0.into_inner(), ["variant_flatten v points 0"]);
+        let none = Logged::new();
+        let _ = crate::right::made(&none, VariantForm::<String> { shader: None, result: 3, key: Vec::new(), bindings: Vec::new() });
+        assert!(none.0.into_inner().is_empty(), "nothing flattened where nothing was made");
+    }
+
+    /// A program compiled from its sources, each stage's source in its place.
+    #[test]
+    fn a_program_is_compiled_from_its_sources() {
+        let compiler = Logged::new();
+        let program = crate::right::compiled(&compiler, [Some("v"), None, None, Some("g"), None, None]);
+        assert_eq!((program.vertex, program.geometry, program.fragment), (Some("received 0".to_string()), Some("received 3".to_string()), None));
+        assert_eq!(compiler.0.into_inner(), ["glsl_to_nir v none none g none none"]);
+    }
+
+    /// The hostile caller's walks: each module (vertex, fragment, compute), then each program; a walk of a module reads it
+    /// and takes it to the common form whatever the seed picks.
+    #[test]
+    fn the_hostile_walks_and_a_case() {
+        let walks = super::hostile_walks();
+        let stages: Vec<u32> = walks.iter().filter_map(|walk| if let super::Walk::Spirv(stage, _) = walk { Some(*stage) } else { None }).collect();
+        assert_eq!(stages, [super::VERTEX, super::FRAGMENT, super::COMPUTE]);
+        assert_eq!(walks.len(), 3 + super::PROGRAMS.len());
+        assert!(walks[3..].iter().zip(super::PROGRAMS).all(|(walk, program)| matches!(walk, super::Walk::Glsl(sources) if *sources == program)));
+        for seed in 0..4 {
+            let calls = super::hostile_case(&Logged::new(), &walks[0], 0, seed);
+            assert!(calls.0.contains("spirv_read") && calls.0.contains("spirv_to_common_form"), "seed {seed}: {:?}", calls.0);
+        }
+    }
+
+    /// A SPIR-V file's words, little-endian; the modules are of the vertex, fragment and compute stages, each a module (its
+    /// first word SPIR-V's magic number).
+    #[test]
+    fn words_and_modules() {
+        assert_eq!(super::words(&[1, 0, 0, 0, 0, 0, 0, 0x80, 9]), [1, 0x8000_0000]);
+        let modules = super::modules();
+        assert_eq!(modules.iter().map(|(stage, _)| *stage).collect::<Vec<_>>(), [super::VERTEX, super::FRAGMENT, super::COMPUTE]);
+        assert!(modules.iter().all(|(_, words)| words.first() == Some(&0x0723_0203)));
+    }
+
+    /// The number a variable names, else the default; a value naming no number is refused.
+    #[test]
+    fn a_number_is_named_or_the_default() {
+        assert_eq!(super::number_or("X", None, 7), 7);
+        assert_eq!(super::number_or("X", Some("12".to_string()), 7), 12);
+        let refused = std::panic::catch_unwind(|| super::number_or("X", Some("twelve".to_string()), 7));
+        let message = refused.err().and_then(|payload| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+        assert_eq!(message, "X names a number, not twelve");
     }
 
     /// Where a stage draws its points as squares, the squares' arguments are picked: the geometry stage's block too.

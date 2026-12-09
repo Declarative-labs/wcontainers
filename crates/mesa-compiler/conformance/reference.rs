@@ -543,24 +543,389 @@ fn componentwise(op: &str, a: u32, b: u32, c: u32) -> Option<u32> {
     })
 }
 
+/// Flat forms built by hand, for the helpers' own tests.
+#[cfg(test)]
+pub(crate) mod build {
+    use wcontainers_mesa_compiler::{Flat, FlatGeometry, FlatInstr, FlatSrc, FlatTessellation, FlatType, FlatVar, constants};
+
+    /// A flat form of the types, variables and instructions given (a vertex program, nothing else set).
+    pub(crate) fn flat(types: Vec<FlatType>, vars: Vec<FlatVar>, instrs: Vec<FlatInstr>) -> Flat {
+        Flat {
+            stage: constants::FLAT_VERTEX,
+            workgroup_size: [0; 3],
+            early_fragment_tests: 0,
+            values: 64,
+            types,
+            fields: Vec::new(),
+            vars,
+            initialisers: Vec::new(),
+            instrs,
+            geometry: FlatGeometry { input: 0, output: 0, vertices_in: 0, max_vertices: 0, invocations: 0, streams: 0 },
+            tessellation: FlatTessellation { points_in: 0, points_out: 0, domain: 0, spacing: 0, counter_clockwise: 0, point_mode: 0 },
+        }
+    }
+
+    /// A type of `kind`: its scalar and components (a vector's), or its element, length and stride (an array's).
+    pub(crate) fn ty(kind: u32, scalar: u32, components: u32, element: u32, length: u32, stride: u32) -> FlatType {
+        FlatType { kind, scalar, bits: 32, components, columns: 1, length, element, stride, row_major: 0, dim: 0, arrayed: 0, shadow: 0, multisampled: 0, sampled: 0 }
+    }
+
+    /// A variable of `mode` and type, at a built-in and location, and a set and binding; readable, writable, of no
+    /// format and no initialiser.
+    pub(crate) fn var(mode: u32, type_: u32, builtin: u32, location: u32, set: u32, binding: u32) -> FlatVar {
+        FlatVar {
+            mode,
+            type_,
+            builtin,
+            location,
+            set,
+            binding,
+            interpolation: 0,
+            centroid: 0,
+            sample: 0,
+            readable: 1,
+            writable: 1,
+            format: constants::FORMAT_NONE,
+            initialised: u32::MAX,
+            stream: 0,
+            blend_source: 0,
+            patch: 0,
+            invariant: 0,
+        }
+    }
+
+    /// An instruction of `kind` and `op`, making `def`, with its sources (each read whole, in order), its value words, its
+    /// components and its name.
+    pub(crate) fn instr(kind: u32, op: u32, def: u32, sources: &[u32], value: [u32; 4], components: u32, name: &str) -> FlatInstr {
+        let src: [FlatSrc; 5] = std::array::from_fn(|at| FlatSrc { def: sources.get(at).copied().unwrap_or(u32::MAX), swizzle: [0, 1, 2, 3] });
+        FlatInstr {
+            kind,
+            op,
+            def,
+            components,
+            bits: 32,
+            sources: u32::try_from(sources.len()).unwrap_or(0),
+            src,
+            value,
+            type_: 0,
+            tex: [u32::MAX; 10],
+            dim: 0,
+            arrayed: 0,
+            shadow: 0,
+            component: 0,
+            name: (!name.is_empty()).then(|| name.as_bytes().to_vec()),
+        }
+    }
+
+    /// A constant `def` of the words.
+    pub(crate) fn constant(def: u32, value: [u32; 4]) -> FlatInstr {
+        instr(constants::FLAT_CONST, 0, def, &[], value, 4, "")
+    }
+
+    /// An ALU operation `name` making `def` of `components` from the sources.
+    pub(crate) fn alu(name: &str, def: u32, sources: &[u32], components: u32) -> FlatInstr {
+        instr(constants::FLAT_ALU, 0, def, sources, [0; 4], components, name)
+    }
+
+    /// An intrinsic `name` making `def`, with its sources and its index words.
+    pub(crate) fn intrinsic(name: &str, def: u32, sources: &[u32], value: [u32; 4], components: u32) -> FlatInstr {
+        instr(constants::FLAT_INTRINSIC, 0, def, sources, value, components, name)
+    }
+
+    /// A structured instruction (if, else, end, loop, break...), reading `sources`.
+    pub(crate) fn control(kind: u32, sources: &[u32]) -> FlatInstr {
+        instr(kind, 0, u32::MAX, sources, [0; 4], 0, "")
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::componentwise;
+    use super::build::{alu, constant, control, flat, instr, intrinsic, ty, var};
+    use super::{Given, Outputs, Texture, componentwise, run};
+    use wcontainers_mesa_compiler::constants;
 
-    /// The operations by NIR's meaning, each on numbers worked by hand.
+    /// The operations by NIR's meaning (nir_opcodes.py), each on numbers worked by hand: every operation the reference
+    /// takes.
     #[test]
     fn operations_as_nir_means_them() {
         let f = f32::to_bits;
-        assert_eq!(componentwise("fsub", f(2.0), f(0.75), 0), Some(f(1.25)));
-        assert_eq!(componentwise("fdiv", f(2.75), f(2.0), 0), Some(f(1.375)));
-        assert_eq!(componentwise("fneg", f(0.5), 0, 0), Some(f(-0.5)));
-        assert_eq!(componentwise("bcsel", 1, 7, 9), Some(7));
-        assert_eq!(componentwise("bcsel", 0, 7, 9), Some(9));
-        assert_eq!(componentwise("ffloor", f(-0.5), 0, 0), Some(f(-1.0)));
-        assert_eq!(componentwise("f2i32", f(-1.0), 0, 0), Some(u32::MAX));
-        assert_eq!(componentwise("ilt", u32::MAX, 0, 0), Some(1));
-        assert_eq!(componentwise("ult", u32::MAX, 0, 0), Some(0));
-        assert_eq!(componentwise("imod", u32::MAX, 4, 0), Some(3));
+        let i = |value: i32| u32::from_ne_bytes(value.to_ne_bytes());
+        let max = u32::MAX;
+        let cases: &[(&str, u32, u32, u32, u32)] = &[
+            ("mov", 5, 0, 0, 5),
+            ("b2b1", 5, 0, 0, 5),
+            ("u2u32", 5, 0, 0, 5),
+            ("fcanonicalize", f(1.5), 0, 0, f(1.5)),
+            ("b2b32", 2, 0, 0, max),
+            ("b2b32", 0, 0, 0, 0),
+            ("fadd", f(1.5), f(2.25), 0, f(3.75)),
+            ("fsub", f(2.0), f(0.75), 0, f(1.25)),
+            ("fmul", f(1.5), f(2.5), 0, f(3.75)),
+            ("ffma", f(2.0), f(3.0), f(0.5), f(6.5)),
+            ("ffma_weak", f(2.0), f(3.0), f(0.5), f(6.5)),
+            ("flrp", f(2.0), f(4.0), f(0.25), f(2.5)),
+            ("fdiv", f(2.75), f(2.0), 0, f(1.375)),
+            ("fneg", f(0.5), 0, 0, f(-0.5)),
+            ("fabs", f(-2.5), 0, 0, f(2.5)),
+            ("fsign", f(3.0), 0, 0, f(1.0)),
+            ("fsign", f(-3.0), 0, 0, f(-1.0)),
+            ("fsign", f(0.0), 0, 0, f(0.0)),
+            ("fmin", f(1.0), f(-2.0), 0, f(-2.0)),
+            ("fmax", f(1.0), f(-2.0), 0, f(1.0)),
+            ("ffloor", f(-0.5), 0, 0, f(-1.0)),
+            ("fceil", f(1.25), 0, 0, f(2.0)),
+            ("ffract", f(-0.25), 0, 0, f(0.75)),
+            ("ftrunc", f(-1.75), 0, 0, f(-1.0)),
+            ("fround_even", f(2.5), 0, 0, f(2.0)),
+            ("fround_even", f(3.5), 0, 0, f(4.0)),
+            ("fsqrt", f(6.25), 0, 0, f(2.5)),
+            ("frsq", f(0.25), 0, 0, f(2.0)),
+            ("frcp", f(4.0), 0, 0, f(0.25)),
+            ("fexp2", f(3.0), 0, 0, f(8.0)),
+            ("flog2", f(8.0), 0, 0, f(3.0)),
+            ("fpow", f(2.0), f(10.0), 0, f(1024.0)),
+            ("flt", f(1.0), f(2.0), 0, 1),
+            ("flt", f(2.0), f(2.0), 0, 0),
+            ("fge", f(2.0), f(2.0), 0, 1),
+            ("fge", f(1.0), f(2.0), 0, 0),
+            ("feq", f(f32::NAN), f(f32::NAN), 0, 0),
+            ("feq", f(2.0), f(2.0), 0, 1),
+            ("fneu", f(f32::NAN), f(f32::NAN), 0, 1),
+            ("fneu", f(2.0), f(2.0), 0, 0),
+            ("iadd", max, 2, 0, 1),
+            ("isub", 1, 2, 0, max),
+            ("imul", 0x1_0000, 0x1_0001, 0, 0x1_0000),
+            ("ineg", 5, 0, 0, i(-5)),
+            ("iabs", i(-7), 0, 0, 7),
+            ("iabs", i(i32::MIN), 0, 0, i(i32::MIN)),
+            ("imin", max, 1, 0, max),
+            ("imax", max, 1, 0, 1),
+            ("umin", max, 1, 0, 1),
+            ("umax", max, 1, 0, max),
+            ("ishl", 1, 33, 0, 2),
+            ("ishr", i(-8), 1, 0, i(-4)),
+            ("ushr", 0xFFFF_FFF8, 33, 0, 0x7FFF_FFFC),
+            ("iand", 0b1100, 0b1010, 0, 0b1000),
+            ("ior", 0b1100, 0b1010, 0, 0b1110),
+            ("ixor", 0b1100, 0b1010, 0, 0b0110),
+            ("inot", 0, 0, 0, max),
+            ("ilt", max, 0, 0, 1),
+            ("ilt", 0, 0, 0, 0),
+            ("ige", 0, max, 0, 1),
+            ("ige", max, 0, 0, 0),
+            ("ieq", 3, 3, 0, 1),
+            ("ieq", 3, 4, 0, 0),
+            ("ine", 3, 4, 0, 1),
+            ("ine", 3, 3, 0, 0),
+            ("ult", max, 0, 0, 0),
+            ("ult", 0, max, 0, 1),
+            ("uge", max, 0, 0, 1),
+            ("uge", 0, max, 0, 0),
+            ("bcsel", 1, 7, 9, 7),
+            ("bcsel", 0, 7, 9, 9),
+            ("i2f32", i(-2), 0, 0, f(-2.0)),
+            ("u2f32", 3, 0, 0, f(3.0)),
+            ("u2f32", max, 0, 0, f(4_294_967_296.0)),
+            ("f2i32", f(-1.0), 0, 0, max),
+            ("f2i32", f(2.75), 0, 0, 2),
+            ("f2u32", f(3.5), 0, 0, 3),
+            ("b2f32", 7, 0, 0, f(1.0)),
+            ("b2f32", 0, 0, 0, f(0.0)),
+            ("b2i32", 7, 0, 0, 1),
+            ("b2i32", 0, 0, 0, 0),
+            ("fmod", f(5.5), f(2.0), 0, f(1.5)),
+            ("fmod", f(-1.0), f(3.0), 0, f(2.0)),
+            ("imod", 7, 0, 0, 0),
+            ("irem", 7, 0, 0, 0),
+            ("idiv", 7, 0, 0, 0),
+            ("udiv", 7, 0, 0, 0),
+            ("umod", 7, 0, 0, 0),
+            ("idiv", i(-7), 2, 0, i(-3)),
+            ("udiv", 7, 2, 0, 3),
+            ("irem", i(-7), 2, 0, i(-1)),
+            ("umod", 7, 2, 0, 1),
+            ("imod", i(-7), 2, 0, 1),
+            ("imod", max, 4, 0, 3),
+        ];
+        for (op, a, b, c, expected) in cases {
+            assert_eq!(componentwise(op, *a, *b, *c), Some(*expected), "{op} {a:#x} {b:#x} {c:#x}");
+        }
         assert_eq!(componentwise("no such operation", 0, 0, 0), None);
+    }
+
+    /// The integer textures' texels name their level (1000s), place (10s and units) and component.
+    #[test]
+    fn a_texel_names_its_level_and_place() {
+        assert_eq!(Texture::texel(2, 3, 4), [2034, 2035, 2036, 2037]);
+        assert_eq!(Texture::texel(0, 0, 0), [0, 1, 2, 3]);
+    }
+
+    /// An output read as floats, at its built-in and location; none where not written.
+    #[test]
+    fn outputs_read_as_floats() {
+        let mut outputs = Outputs::default();
+        outputs.values.insert((constants::BUILTIN_NONE, 2), [1.5_f32, -2.0, 0.0, 8.0].map(f32::to_bits));
+        assert_eq!(outputs.floats(constants::BUILTIN_NONE, 2), Some([1.5, -2.0, 0.0, 8.0]));
+        assert_eq!(outputs.floats(constants::BUILTIN_NONE, 3), None);
+        assert_eq!(outputs.floats(constants::BUILTIN_POSITION, 2), None);
+    }
+
+    /// A vec4 output at location 3 (variable 0) and its type.
+    fn one_output() -> (Vec<wcontainers_mesa_compiler::FlatType>, Vec<wcontainers_mesa_compiler::FlatVar>) {
+        (vec![ty(constants::TYPE_VECTOR, constants::SCALAR_FLOAT, 4, 0, 0, 0)], vec![var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0)])
+    }
+
+    /// A store of value `def` to the output, its first component (write mask 1).
+    fn store(def: u32) -> wcontainers_mesa_compiler::FlatInstr {
+        intrinsic("store_output", u32::MAX, &[def], [0, 0, 1, 0], 1)
+    }
+
+    /// Straight code: 2 - 0.75 stored to the output's first component, which alone is written.
+    #[test]
+    fn straight_code_runs() {
+        let (types, vars) = one_output();
+        let program = flat(types, vars, vec![constant(1, [2.0_f32.to_bits(), 0, 0, 0]), constant(2, [0.75_f32.to_bits(), 0, 0, 0]), alu("fsub", 3, &[1, 2], 1), store(3)]);
+        let (outputs, emitted) = run(&program, &Given::default()).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[1.25_f32.to_bits(), 0, 0, 0]));
+        assert_eq!(outputs.written.get(&(constants::BUILTIN_NONE, 3)), Some(&1));
+        assert!(emitted.is_empty());
+    }
+
+    /// An if takes its then-list where its condition is not zero, else its else-list.
+    #[test]
+    fn an_if_takes_one_list() {
+        for (condition, stored) in [(1, 10), (0, 20)] {
+            let (types, vars) = one_output();
+            let program = flat(
+                types,
+                vars,
+                vec![
+                    constant(1, [condition, 0, 0, 0]),
+                    constant(2, [10, 0, 0, 0]),
+                    constant(3, [20, 0, 0, 0]),
+                    control(constants::FLAT_IF, &[1]),
+                    store(2),
+                    control(constants::FLAT_ELSE, &[]),
+                    store(3),
+                    control(constants::FLAT_END_IF, &[]),
+                ],
+            );
+            let (outputs, _) = run(&program, &Given::default()).expect("the program runs");
+            assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)).map(|words| words[0]), Some(stored), "condition {condition}");
+        }
+    }
+
+    /// A loop counting a register up from 0, broken out of at 3, and the register stored after it.
+    #[test]
+    fn a_loop_runs_to_its_break() {
+        let (types, vars) = one_output();
+        let program = flat(
+            types,
+            vars,
+            vec![
+                intrinsic("decl_reg", 10, &[], [0; 4], 1),
+                constant(1, [0; 4]),
+                intrinsic("store_reg", u32::MAX, &[1, 10], [0, 0, 1, 0], 1),
+                control(constants::FLAT_LOOP, &[]),
+                intrinsic("load_reg", 2, &[10], [0; 4], 1),
+                constant(3, [1, 0, 0, 0]),
+                alu("iadd", 4, &[2, 3], 1),
+                intrinsic("store_reg", u32::MAX, &[4, 10], [0, 0, 1, 0], 1),
+                constant(5, [3, 0, 0, 0]),
+                alu("uge", 6, &[4, 5], 1),
+                control(constants::FLAT_IF, &[6]),
+                control(constants::FLAT_BREAK, &[]),
+                control(constants::FLAT_END_IF, &[]),
+                control(constants::FLAT_CONTINUE, &[]),
+                // (Never reached: past the continue. It would write the output's second component.)
+                intrinsic("store_output", u32::MAX, &[3], [0, 0, 2, 0], 1),
+                control(constants::FLAT_END_LOOP, &[]),
+                intrinsic("load_reg", 7, &[10], [0; 4], 1),
+                store(7),
+            ],
+        );
+        let (outputs, _) = run(&program, &Given::default()).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)).map(|words| words[0]), Some(3));
+        assert_eq!(outputs.written.get(&(constants::BUILTIN_NONE, 3)), Some(&1), "nothing past the continue ran");
+    }
+
+    /// Each vertex emitted keeps the outputs stored before it, and the next starts with none.
+    #[test]
+    fn emitted_vertices_keep_their_outputs() {
+        let (types, vars) = one_output();
+        let program = flat(types, vars, vec![constant(1, [7, 0, 0, 0]), store(1), intrinsic("emit_vertex", u32::MAX, &[], [0; 4], 0), intrinsic("emit_vertex", u32::MAX, &[], [0; 4], 0)]);
+        let (outputs, emitted) = run(&program, &Given::default()).expect("the program runs");
+        assert_eq!(emitted.len(), 2);
+        assert_eq!(emitted[0].values.get(&(constants::BUILTIN_NONE, 3)), Some(&[7, 0, 0, 0]));
+        assert_eq!(emitted[1], Outputs::default());
+        assert_eq!(outputs, Outputs::default());
+    }
+
+    /// An input read from what is given at its location (one of two components given by count where its location is the
+    /// linker's), a buffer's word through a deref of its element, and an integer texture's texel.
+    #[test]
+    fn inputs_buffers_and_texels_are_read() {
+        let types = vec![
+            ty(constants::TYPE_VECTOR, constants::SCALAR_FLOAT, 4, 0, 0, 0),
+            ty(constants::TYPE_SCALAR, constants::SCALAR_UINT, 1, 0, 0, 0),
+            ty(constants::TYPE_ARRAY, 0, 0, 1, 4, 4),
+            ty(constants::TYPE_TEXTURE, 0, 0, 0, 0, 0),
+        ];
+        let vars = vec![
+            var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0),
+            var(constants::VAR_INPUT, 0, constants::BUILTIN_NONE, 5, 0, 0),
+            var(constants::VAR_UNIFORM_BUFFER, 2, constants::BUILTIN_NONE, 0, 0, 1),
+            var(constants::VAR_HANDLE, 3, constants::BUILTIN_NONE, 0, 0, 2),
+        ];
+        let mut deref_var = instr(constants::FLAT_DEREF, constants::DEREF_VAR, 20, &[], [2, 0, 0, 0], 1, "");
+        deref_var.type_ = 2;
+        let mut element = instr(constants::FLAT_DEREF, constants::DEREF_ARRAY, 21, &[20, 2], [0; 4], 1, "");
+        element.type_ = 1;
+        let texture = instr(constants::FLAT_DEREF, constants::DEREF_VAR, 30, &[], [3, 0, 0, 0], 1, "");
+        let mut load = instr(constants::FLAT_TEX, constants::TEX_LOAD, 31, &[], [0; 4], 4, "");
+        load.tex[usize::try_from(constants::TEX_SRC_TEXTURE).unwrap_or(0)] = 30;
+        load.tex[usize::try_from(constants::TEX_SRC_COORD).unwrap_or(0)] = 2;
+        // The buffer's word stored at the output's second component, the texel's first word at its third.
+        let mut word_stored = intrinsic("store_output", u32::MAX, &[22], [0, 0, 1, 0], 1);
+        word_stored.component = 1;
+        let mut texel_stored = intrinsic("store_output", u32::MAX, &[31], [0, 0, 1, 0], 1);
+        texel_stored.component = 2;
+        let program = flat(
+            types,
+            vars,
+            vec![
+                intrinsic("load_input", 1, &[], [1, 0, 0, 0], 4),
+                alu("fadd", 4, &[1, 1], 4),
+                constant(2, [2, 1, 0, 0]),
+                deref_var,
+                element,
+                intrinsic("load_deref", 22, &[21], [0; 4], 1),
+                texture,
+                load,
+                intrinsic("store_output", u32::MAX, &[4], [0, 0, 1, 0], 1),
+                word_stored,
+                texel_stored,
+            ],
+        );
+        let mut given = Given::default();
+        given.generic.insert(4, vec![[1.5_f32.to_bits(), 0, 0, 0]]);
+        given.buffers.insert((0, 1), vec![10, 11, 12, 13]);
+        given.textures.insert((0, 2), Texture { sizes: vec![[4, 4, 1]], integer: true, colour: [0; 4] });
+        let (outputs, _) = run(&program, &given).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[3.0_f32.to_bits(), 12, 21, 0]));
+        assert_eq!(outputs.written.get(&(constants::BUILTIN_NONE, 3)), Some(&0b111));
+    }
+
+    /// What a run refuses: an else outside an if, a loop left open, a value read before it is made, an operation it does
+    /// not take, a loop that never ends.
+    #[test]
+    fn a_run_refuses_what_it_cannot_take() {
+        let (types, vars) = one_output();
+        let refused = |instrs| run(&flat(types.clone(), vars.clone(), instrs), &Given::default()).err().unwrap_or_default();
+        assert_eq!(refused(vec![control(constants::FLAT_ELSE, &[])]), "an else outside an if");
+        assert_eq!(refused(vec![control(constants::FLAT_LOOP, &[])]), "an if or loop left open");
+        assert_eq!(refused(vec![store(9)]), "value 9 read before it is made");
+        assert_eq!(refused(vec![constant(1, [0; 4]), alu("no such operation", 2, &[1], 1)]), "an operation the reference does not take: no such operation");
+        assert_eq!(refused(vec![control(constants::FLAT_LOOP, &[]), control(constants::FLAT_END_LOOP, &[])]), "more steps than a run takes");
     }
 }
