@@ -40,6 +40,17 @@ pub open spec fn as_desc(d: ProcessDesc) -> Desc {
     }
 }
 
+/// [`as_desc`]'S STRAIGHT BLOCK READS AS ANY REGISTER BLOCK: the words it owns, where it goes and how it ranks do not
+/// read the register block's `rd` or `sp`, so the 31 and `false` it names stand for every choice (they are what a
+/// process straight block writes: no general register, not the stack pointer).
+proof fn lemma_straight_block_names_no_register(a: Allowed, rank: Seq<int>, j: int, rd: int, sp: bool, i: int, t: int)
+    ensures
+        block_of(a, Desc::Register { j, rd, sp, bb: 24, cut: 31 }) == block_of(a, as_desc(ProcessDesc::Straight { j })),
+        goes_to(Desc::Register { j, rd, sp, bb: 24, cut: 31 }, i, t) == goes_to(as_desc(ProcessDesc::Straight { j }), i, t),
+        desc_ranked(rank, Desc::Register { j, rd, sp, bb: 24, cut: 31 }) == desc_ranked(rank, as_desc(ProcessDesc::Straight { j })),
+{
+}
+
 pub open spec fn process_descs_ranked(rank: Seq<int>, descs: Seq<ProcessDesc>, k: int) -> bool
     decreases k,
 {

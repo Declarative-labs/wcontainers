@@ -5987,6 +5987,32 @@ proof fn pair_marks_agree()
     }
 }
 
+/// THE MARKS ARE CHECKED BOTH WAYS: the load pair's row, which marks x1 Written, does not agree with a step said to
+/// write no register; the store pair's row, which marks x1 Read, does not agree with the load pair's step, which
+/// changes x1.
+proof fn marks_can_disagree()
+    ensures
+        !marks_agree(operands_of(PAIR_X3_PRE), PAIR_X3_PRE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE).after, Set::<int>::empty()),
+        !marks_agree(operands_of(PAIR_SP_PRE_STORE), PAIR_SP_PRE_STORE, machine_at(0x200001000),
+            model_access(window_lo(), window_hi(), machine_at(0x200001000), PAIR_X3_PRE).after, Set::<int>::empty()),
+{
+    let m = machine_at(0x200001000);
+    pair_values();
+    let after = model_access(window_lo(), window_hi(), m, PAIR_X3_PRE).after;
+    assert(operands_of(PAIR_X3_PRE) == pair_operands(true, Indexing::PreIndex));
+    assert(operands_of(PAIR_SP_PRE_STORE) == pair_operands(false, Indexing::PreIndex));
+    assert(m.x[1] == 0x200001000u64);
+    assert(after.x[1] == 0x1716151413121110u64);
+    vstd::bits::lemma_low_bits_mask_values();
+    assert((0xa9c10861u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
+    lemma_field(0xa9c10861u32, 0, 5, 0x1f, 1);
+    assert((0xa9810be1u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
+    lemma_field(0xa9810be1u32, 0, 5, 0x1f, 1);
+    assert(!mark_agrees(operands_of(PAIR_X3_PRE)[0], PAIR_X3_PRE, m, after, Set::<int>::empty()));
+    assert(!mark_agrees(operands_of(PAIR_SP_PRE_STORE)[0], PAIR_SP_PRE_STORE, m, after, Set::<int>::empty()));
+}
+
 /// The load pair's register marks agree with its step: Rt (x1) and Rt2 (x2), each written and changed.
 proof fn pair_load_marks_agree()
     ensures

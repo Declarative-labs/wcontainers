@@ -479,3 +479,5 @@ mod arm_complete;
 mod arm_branch;
 #[cfg(verus_keep_ghost)]
 mod witnesses;
+#[cfg(verus_keep_ghost)]
+mod instances;
