@@ -2504,24 +2504,58 @@ fn a_changed_line_of_the_limit_drive_is_reported(wanted: &[String], got: &[Strin
 
 /// The recorder's own tests of its answers, after the suite's run on it.
 ///
-/// `@SUITE@` is the suite's crate, `@VALUE@` the recorder's value.
+/// `@SUITE@` is the suite's crate, `@VALUE@` the recorder's value, `@CHECKS@` the crate of the suites' checks.
 const RECORDER_KNOWN_ANSWERS: &str = r#"
 /// Checks that every answer of the recorder's that both glues carry holds known values: no number in it is zero
-/// (`holds_a_zero`), and an answer of one number is the method's first known value after the salt of the caller's bytes it
-/// writes (`not_first_known_values`).
+/// (`holds_a_zero`), an answer of one number is the method's first known value after the salt of the caller's bytes it
+/// writes (`not_first_known_values`), and the caller's bytes it wrote are the known bytes of that salt
+/// (`not_known_bytes`).
 ///
 /// Every such answer holds known values, never a type's default (recorder.rs `KnownValues`), so that a glue zeroing one
-/// is seen, and a method draws them from a new source, so that one that drew another value first is seen; a method no
-/// glue carries answers a made value, never compared.
+/// is seen, and a method draws them from a new source, so that one that drew another value first is seen; a method the
+/// suite compares no answer of is held by `every_answer_not_compared_holds_the_recorders_values`.
 #[test]
 fn every_answer_holds_known_values() {
     let answers = @SUITE@::answers_of(@VALUE@);
-    let zeros: Vec<&String> = answers.iter().filter(|line| @SUITE@::holds_a_zero(line)).collect();
-    let (numbers, other) = @SUITE@::not_first_known_values(&answers);
-    println!("ANSWERS OF KNOWN VALUES: {} answers, {} of one number, {} holding a zero, {} of one number not the first known value", answers.len(), numbers, zeros.len(), other.len());
+    let zeros: Vec<&String> = answers.iter().filter(|line| @CHECKS@::holds_a_zero(line)).collect();
+    let (numbers, other) = @CHECKS@::not_first_known_values(&answers);
+    let (written, other_bytes) = @CHECKS@::not_known_bytes(&answers);
+    println!("ANSWERS OF KNOWN VALUES: {} answers, {} of one number, {} holding a zero, {} of one number not the first known value, {} of written bytes, {} not the known bytes", answers.len(), numbers, zeros.len(), other.len(), written, other_bytes.len());
     assert!(!answers.is_empty(), "the recorder answered nothing");
     assert_eq!(zeros, Vec::<&String>::new(), "an answer of the recorder's holds a zero");
     assert_eq!(other, Vec::<String>::new(), "an answer of one number is not the first known value");
+    assert_eq!(other_bytes, Vec::<String>::new(), "the caller's bytes written are not the known bytes of the first salt");
+}
+"#;
+
+/// The recorder's test of its answers to the methods the suite compares no answer of (src/glue_hostile.rs `compared`).
+///
+/// `@SUITE@`, `@VALUE@` and `@CHECKS@` as for `RECORDER_KNOWN_ANSWERS`; `@DRAWN@` the places a glue answers from its own
+/// record, `@MADE@` the places no glue carries, of those the suite reaches; `@NONE_MAKES@` the places it reaches by nothing
+/// (called only on kinds it has no maker of); each a list of the places' constants.
+const RECORDER_HELD_ANSWERS: &str = r#"
+/// Checks that every answer of a method the suite compares no answer of holds what the recorder documents (recorder.rs):
+/// a method a glue answers from its own record answers its values drawn in order from a new source (`Held::Drawn`), a
+/// method no glue carries its type's made value (`Held::Made`); that every such method is reached; and that each method
+/// called only on kinds the suite has no maker of is reached by nothing, so that none is left unheld.
+///
+/// No comparison through both glues sees these answers, so that the recorder drawing another value first, or answering
+/// another value, is seen only here.
+#[test]
+fn every_answer_not_compared_holds_the_recorders_values() {
+    let every = @SUITE@::every_answer_of(@VALUE@);
+    let drawn: &[&str] = &[@DRAWN@];
+    let made: &[&str] = &[@MADE@];
+    for (places, held) in [(drawn, @CHECKS@::Held::Drawn), (made, @CHECKS@::Held::Made)] {
+        let report = @CHECKS@::held_answers(&every, places, held);
+        println!("ANSWERS NOT COMPARED, {held:?}: {} methods, {} answers held, {} unreached, {} other", places.len(), report.answered, report.unreached.len(), report.other.len());
+        assert_eq!(report.unreached, Vec::<String>::new(), "a method the suite compares no answer of is reached by nothing");
+        assert_eq!(report.other, Vec::<String>::new(), "an answer not compared is not the recorder's documented value");
+    }
+    let none_makes: &[&str] = &[@NONE_MAKES@];
+    let report = @CHECKS@::held_answers(&every, none_makes, @CHECKS@::Held::Made);
+    println!("ANSWERS NOT COMPARED, reached by nothing: {} methods", none_makes.len());
+    assert_eq!(report.unreached, none_makes.iter().map(|place| place.to_string()).collect::<Vec<String>>(), "a method of a kind the suite makes none of is reached");
 }
 "#;
 
@@ -2589,11 +2623,11 @@ fn a_misplaced_call_is_reported<R: @TOP@>(reference: impl Fn() -> R, logged: fn(
 "#;
 
 const SUITE_BASE: &str = r#"
-#[path = "checks.rs"]
-mod checks;
+// The checks every suite makes on its own results, one source for every suite (component-object-model's conformance
+// crate).
+use wcontainers_component_object_model_conformance as checks;
 
 use checks::{Change, Driven, NO_PLACE, Placement, answers_changed, changed, compare_limits, compare_received, equals_its_clone, every_not_called_line, failure_is_negative, limit_label, made, place_of, placement, received_line};
-pub use checks::{holds_a_zero, not_first_known_values};
 
 /// The caller's bytes: a buffer of ours, read and written in full.
 #[derive(Debug, Default)]
@@ -2817,6 +2851,7 @@ impl Writer<'_, '_> {
         let top_name = spec.top_trait?;
         let top = format!("{}::{top_name}", alias(spec));
         let scope = self.driver_scope(api);
+        self.not_compared.borrow_mut().clear();
         let generic = |k: usize| {
             let kind_api = g.apis[g.kinds[k].api];
             format!("<A as {}::{}>::{}", alias(kind_api), kind_api.top_trait.unwrap_or(""), g.kinds[k].name)
@@ -2869,10 +2904,12 @@ impl Writer<'_, '_> {
             let rowed = self.g.exceptions().any(|exception| matches!(exception, Exception::Recorded { getter, .. } | Exception::Derived { getter, .. } if *getter == place));
             if !glued {
                 count("not glued: refused by both glues, nothing asked of the implementation", place);
+                self.not_compared.borrow_mut().push((place.to_string(), false, self.suite_kind.get()));
                 return call.to_string();
             }
             if !carried || rowed {
                 count("answered by a glue from its own record or row, never asking the implementation", place);
+                self.not_compared.borrow_mut().push((place.to_string(), true, self.suite_kind.get()));
                 return call.to_string();
             }
             let bytes = prelude.contains("let mut lying = bytes();");
@@ -2897,6 +2934,7 @@ impl Writer<'_, '_> {
             if lines.is_empty() { call.to_string() } else { format!("{{ let answer = {call}; {lines}answer }}") }
         };
         for &k in &scope {
+            self.suite_kind.set(Some(k));
             for (interface_key, trait_path, sig_api, method, glued) in self.kind_methods(k) {
                 let place = format!("{}::{}", interface_key.1, method.name);
                 let saved = self.current.replace(sig_api);
@@ -3045,6 +3083,7 @@ impl Writer<'_, '_> {
                 }
             }
         }
+        self.suite_kind.set(None);
         for function in self.exported(api) {
             let rust_name = crate::names::escaped(snake(crate::names::strip_first(&function.name, spec.function_prefixes)));
             let mut renamed = function.clone();
@@ -3066,6 +3105,7 @@ impl Writer<'_, '_> {
         // none of those makes a new one, those that hand out an interface by id: an object a creation made carries the
         // description the serving glue recorded, which the length rules read.
         makers.sort_by_key(|maker| (maker.place.contains(" for "), !maker.place.contains("::Create")));
+        *self.suite_made.borrow_mut() = makers.iter().flat_map(|maker| maker.stores.iter().map(|(kind, _)| *kind)).collect();
         let _ = writeln!(text, "/// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new: first by\n/// the methods that hand out an object of their own kind, then by those too that hand out an interface by id.\nfn make_all<A: {top}>(o: &mut Objects<A>) -> usize {{\n    for by_id in [false, true] {{\n    for _ in 0..6 {{\n        let before = o.kinds_held();");
         for maker in &makers {
             let mut wanted: Vec<String> = maker.stores.iter().map(|(k, _)| format!("o.k{k}.is_none()")).collect();
@@ -3183,6 +3223,24 @@ pub(super) fn write_bytes_tests(folder: &Path, bytes: &str, make: &str) -> Resul
     Ok("\n#[cfg(test)]\n#[path = \"bytes_tests.rs\"]\nmod bytes_tests;\n")
 }
 
+/// The package of the checks every suite makes on its own results (templates/suite_checks.rs).
+const SUITE_CHECKS_PACKAGE: &str = "wcontainers-component-object-model-conformance";
+
+/// Its folder under crates/.
+const SUITE_CHECKS_FOLDER: &str = "component-object-model/conformance";
+
+/// Writes the checks every suite makes on its own results, and their tests, as component-object-model's conformance crate
+/// under `crates`: one source for every COM API's suite.
+fn write_suite_checks(crates: &Path) -> Result<(), String> {
+    let folder = crates.join(SUITE_CHECKS_FOLDER);
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    for (file, template) in [("suite.rs", include_str!("../templates/suite_checks.rs")), ("checks_tests.rs", include_str!("../templates/suite_checks_tests.rs"))] {
+        std::fs::write(folder.join(file), format!("//! {}\n//!\n{template}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
+    }
+    let manifest = format!("[package]\nname = \"{SUITE_CHECKS_PACKAGE}\"\ndescription = \"The checks every conformance suite of a COM API makes on its own results.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"suite.rs\"\n\n[dependencies]\nwcontainers-component-object-model = {{ path = \"..\" }}\n\n[lints]\nworkspace = true\n");
+    std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())
+}
+
 pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
     writer.current.set(api);
@@ -3198,10 +3256,9 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let tests = write_bytes_tests(&folder, "SuiteBytes", "SuiteBytes(std::sync::Mutex::new(bytes.to_vec()))")?;
     std::fs::write(folder.join("suite.rs"), format!("{text}{tests}")).map_err(|error| error.to_string())?;
-    // The suite's checks on its own results (`mod checks` in `SUITE_BASE`), and their tests.
-    for (file, template) in [("checks.rs", include_str!("../templates/suite_checks.rs")), ("checks_tests.rs", include_str!("../templates/suite_checks_tests.rs"))] {
-        std::fs::write(folder.join(file), format!("//! {}\n//!\n{template}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
-    }
+    // The checks every suite makes on its own results (`SUITE_BASE`), one source for every suite: component-object-model's
+    // conformance crate, which every COM API's suite depends on.
+    write_suite_checks(crates)?;
     let mut manifest = format!("[package]\nname = \"{}-conformance\"\ndescription = \"The conformance suite of {}'s traits.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"suite.rs\"\n\n[dependencies]\n", package(spec), spec.folder);
     for other in g.apis.iter() {
         if text.contains(&format!("use {} as", package(other).replace('-', "_"))) {
@@ -3209,7 +3266,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
             let _ = writeln!(manifest, "{} = {{ path = \"{path}\" }}", package(other));
         }
     }
-    let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n\n[lints]\nworkspace = true");
+    let _ = writeln!(manifest, "{SUITE_CHECKS_PACKAGE} = {{ path = \"../../{SUITE_CHECKS_FOLDER}\" }}\nwcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n\n[lints]\nworkspace = true");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
     // Each implementation of this set runs the suite once.
     let suite_crate = format!("{}_conformance", package(spec).replace('-', "_"));
@@ -3221,18 +3278,32 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
         if !manifest.contains("[lib]") {
             continue;
         }
+        // A suite that makes no object (`made(` in none of its makers: the API exports no maker of its kinds) calls no
+        // method, so that its run would check nothing: no implementation runs it.
+        let runs_suite = text.contains("made(||");
+        let checks_crate = SUITE_CHECKS_PACKAGE.replace('-', "_");
+        let filled = |template: &str| template.replace("@SUITE@", &suite_crate).replace("@VALUE@", &value).replace("@CHECKS@", &checks_crate);
         // The recorder's answers hold its known values (src/glue_record.rs `KnownValues`), checked over every answer the
-        // suite notes.
-        // (A suite that makes no object, `made(` in none of its makers, or compares no answer, `answers.push` in none of its
-        // calls, has no answer of the recorder's to hold.)
-        let mut known = if implementation == "recorder" && text.contains("made(||") && text.contains("answers.push(") { RECORDER_KNOWN_ANSWERS.replace("@SUITE@", &suite_crate).replace("@VALUE@", &value) } else { String::new() };
-        // A method of the recorder's that no glue carries, held to its documented answer by a call of its own (src/api.rs
-        // `RECORDER_DIRECT_ANSWERS`).
-        for (_, test) in crate::api::RECORDER_DIRECT_ANSWERS.iter().filter(|(folder, _)| implementation == "recorder" && *folder == spec.folder) {
-            known.push_str(test);
+        // suite compares (a suite that compares none, `answers.push` in none of its calls, has none to hold), and over
+        // every answer of each method it compares no answer of.
+        let mut known = if implementation == "recorder" && text.contains("answers.push(") { filled(RECORDER_KNOWN_ANSWERS) } else { String::new() };
+        // Each method the suite compares no answer of, with whether a glue carries it, and whether the suite reaches it: a
+        // call of it is on an export, or on a kind the suite has a maker of.
+        let made_kinds = writer.suite_made.borrow().clone();
+        let mut not_compared: BTreeMap<(String, bool), bool> = BTreeMap::new();
+        for (place, glued, kind) in writer.not_compared.borrow().iter() {
+            let reached = kind.is_none_or(|kind| made_kinds.contains(&kind));
+            *not_compared.entry((place.clone(), *glued)).or_default() |= reached;
         }
-        std::fs::write(place.join("conformance_run.rs"), format!("//! {}\n//!\n//! The conformance suite of {}, run on this implementation.\n\n{suite_crate}::tests!({value});\n{known}", crate::emit::HEADER, spec.folder)).map_err(|error| error.to_string())?;
-        let mut test = "\n[[test]]\nname = \"conformance_run\"\npath = \"conformance_run.rs\"\n".to_string();
+        if implementation == "recorder" && !not_compared.is_empty() {
+            let places = |wanted: &dyn Fn(bool, bool) -> bool| not_compared.iter().filter(|((_, glued), reached)| wanted(*glued, **reached)).map(|((place, _), _)| format!("\n        {},", package_path(&writer.text_constant(place)))).collect::<String>();
+            known.push_str(&filled(RECORDER_HELD_ANSWERS).replace("@DRAWN@", &places(&|glued, reached| glued && reached)).replace("@MADE@", &places(&|glued, reached| !glued && reached)).replace("@NONE_MAKES@", &places(&|_, reached| !reached)));
+        }
+        let mut test = String::new();
+        if runs_suite {
+            std::fs::write(place.join("conformance_run.rs"), format!("//! {}\n//!\n//! The conformance suite of {}, run on this implementation.\n\n{suite_crate}::tests!({value});\n{known}", crate::emit::HEADER, spec.folder)).map_err(|error| error.to_string())?;
+            test.push_str("\n[[test]]\nname = \"conformance_run\"\npath = \"conformance_run.rs\"\n");
+        }
         // Every kind's answers to QueryInterface, on the recorder's types (src/glue_write.rs `interface_answers`).
         if implementation == "recorder"
             && let Some(answers) = super::write::interface_answers(writer, api)
@@ -3244,7 +3315,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
         // as if it were the system's library (every method's C form crossed twice).
         let direct_crate = format!("{}_direct", package(spec).replace('-', "_"));
         let serve_text = std::fs::read_to_string(crate_folder.join("implementation").join("direct").join("serve.rs")).unwrap_or_default();
-        if serve_text.contains("pub fn served") {
+        if runs_suite && serve_text.contains("pub fn served") {
             // The recorder's every answer through both glues is compared with the recorder's own (its answers are known
             // values, never a type's default); the hostile implementation's answers are its lies, so only checked.
             let run = if implementation == "recorder" {
@@ -3272,15 +3343,20 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
         let test = test.as_str();
         let at = manifest.find("\n[dependencies]").unwrap_or(manifest.len());
         manifest.insert_str(at, test);
-        let dev = format!("{}-conformance = {{ path = \"../../conformance\" }}\n", package(spec));
-        if let Some(at) = manifest.find("[dev-dependencies]\n") {
-            manifest.insert_str(at + "[dev-dependencies]\n".len(), &dev);
-        } else {
-            let at = manifest.find("\n[lints]").unwrap_or(manifest.len());
-            manifest.insert_str(at, &format!("\n[dev-dependencies]\n{dev}"));
+        if runs_suite {
+            let mut dev = format!("{}-conformance = {{ path = \"../../conformance\" }}\n", package(spec));
+            if !known.is_empty() {
+                let _ = writeln!(dev, "{SUITE_CHECKS_PACKAGE} = {{ path = \"../../../{SUITE_CHECKS_FOLDER}\" }}");
+            }
+            if let Some(at) = manifest.find("[dev-dependencies]\n") {
+                manifest.insert_str(at + "[dev-dependencies]\n".len(), &dev);
+            } else {
+                let at = manifest.find("\n[lints]").unwrap_or(manifest.len());
+                manifest.insert_str(at, &format!("\n[dev-dependencies]\n{dev}"));
+            }
+            runs.push(implementation);
         }
         std::fs::write(&manifest_path, manifest).map_err(|error| error.to_string())?;
-        runs.push(implementation);
     }
     Ok(format!("SUITE {}: written; run by {}\n{answers}", spec.folder, if runs.is_empty() { "none".to_string() } else { runs.join(", ") }))
 }

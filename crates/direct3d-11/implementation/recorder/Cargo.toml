@@ -41,6 +41,7 @@ wcontainers-direct3d-12-direct = { path = "../../../direct3d-12/implementation/d
 
 [dev-dependencies]
 wcontainers-direct3d-11-conformance = { path = "../../conformance" }
+wcontainers-component-object-model-conformance = { path = "../../../component-object-model/conformance" }
 
 [lints]
 workspace = true

@@ -394,6 +394,14 @@ pub(super) struct Writer<'g, 'a> {
     object_paths: RefCell<Vec<String>>,
     /// Every list place of the hostile crate being written, with each path an object in it is held at (`OBJECT_PATHS`).
     listed_paths: RefCell<Vec<(String, String)>>,
+    /// While the conformance suite is written: each method it compares no answer of, with whether a glue carries it (a
+    /// glue then answers it from its own record) and the kind it is called on (none for an export), in the order met
+    /// (src/glue_hostile.rs `compared`).
+    pub(super) not_compared: RefCell<Vec<(String, bool, Option<usize>)>>,
+    /// While the conformance suite writes the calls of a kind: that kind (none for the exports).
+    suite_kind: std::cell::Cell<Option<usize>>,
+    /// The kinds the conformance suite last written has a maker of (`made(` by a method that hands one out).
+    pub(super) suite_made: RefCell<BTreeSet<usize>>,
 }
 
 impl<'g, 'a> Writer<'g, 'a> {
@@ -421,6 +429,9 @@ impl<'g, 'a> Writer<'g, 'a> {
             suite_none: std::cell::Cell::new(false),
             object_paths: RefCell::new(Vec::new()),
             listed_paths: RefCell::new(Vec::new()),
+            not_compared: RefCell::new(Vec::new()),
+            suite_kind: std::cell::Cell::new(None),
+            suite_made: RefCell::new(BTreeSet::new()),
         }
     }
 

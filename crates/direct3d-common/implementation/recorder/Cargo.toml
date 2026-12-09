@@ -9,10 +9,6 @@ publish = false
 path = "recorder.rs"
 
 [[test]]
-name = "conformance_run"
-path = "conformance_run.rs"
-
-[[test]]
 name = "interface_answers"
 path = "interface_answers.rs"
 
@@ -30,7 +26,6 @@ wcontainers-direct3d-12 = { path = "../../../direct3d-12" }
 wcontainers-direct3d-12-direct = { path = "../../../direct3d-12/implementation/direct" }
 
 [dev-dependencies]
-wcontainers-direct3d-common-conformance = { path = "../../conformance" }
 
 [lints]
 workspace = true

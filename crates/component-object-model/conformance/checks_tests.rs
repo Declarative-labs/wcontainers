@@ -94,6 +94,26 @@ fn a_line_changed_at_the_limit_differs_under_its_label() {
 }
 
 #[test]
+fn a_line_noted_under_another_label_through_both_glues_differs_under_that_label() {
+    // The line through both glues is of the same call, but noted under what another call limits: `differing_labels`
+    // holds the label the glues noted it under, the line through both glues' own.
+    let wanted = vec![reached()];
+    let got = vec![format!(
+        "{}{RECEIVED}[\"I::M(a=1)\"]",
+        limit_label(PLACE, "count D")
+    )];
+    let report = compare_limits(&wanted, &got, &[], &[]);
+    assert_eq!(
+        report.differing,
+        vec![format!(
+            "0: through both glues {}, directly {}",
+            got[0], wanted[0]
+        )]
+    );
+    assert_eq!(report.differing_labels, vec!["I::M count D".to_string()]);
+}
+
+#[test]
 fn a_differing_line_is_shown_to_its_first_three_hundred_characters() {
     let long = "y".repeat(301);
     let report = compare_limits(&lines(&["x"]), &[long], &[], &[]);
@@ -793,4 +813,158 @@ fn an_answer_of_one_number_is_the_first_known_value_after_any_salt() {
         )
     );
     assert_eq!(not_first_known_values(&[]), (0, Vec::new()));
+}
+
+#[test]
+fn a_known_byte_is_one_past_the_salt_and_twenty_nine_times_its_place_within_a_hundred_and_twenty_six()
+ {
+    // recorder.rs `known_byte`: 1 + (salt + 29 * at) % 126, worked out by hand.
+    assert_eq!(known_byte(1, 0), 2);
+    assert_eq!(known_byte(1, 1), 31);
+    assert_eq!(known_byte(1, 4), 118);
+    assert_eq!(known_byte(1, 5), 21);
+    assert_eq!(known_byte(2, 0), 3);
+    assert_eq!(known_byte(0, 13), 126);
+    assert_eq!(known_byte(125, 0), 126);
+    assert_eq!(known_byte(126, 0), 1);
+}
+
+#[test]
+fn written_bytes_are_the_known_bytes_of_the_first_salt() {
+    let noted = lines(&[
+        "I::M -> Ok(())",
+        "I::M wrote [2, 31, 60, 89, 118, 21]",
+        "J::N wrote [3, 32, 61]",
+        "J::N wrote [2, 31, 61]",
+        "J::N wrote [2, 31]",
+        "J::N wrote [2, 31, 60, 0]",
+        "J::N -> 2",
+    ]);
+    let (written, other) = not_known_bytes(&noted);
+    assert_eq!(written, 5);
+    assert_eq!(
+        other,
+        vec![noted[2].clone(), noted[3].clone(), noted[5].clone()]
+    );
+    assert_eq!(not_known_bytes(&lines(&["I::M -> 2"])), (0, Vec::new()));
+}
+
+#[test]
+fn the_numbers_of_an_answer_are_its_words_of_digits_alone() {
+    assert_eq!(
+        numbers_of(
+            "Ok(ModeDesc1 { width: 1, _11: 2.5, rate: Rational(3), d3: [4, 5], x: -6, f: 1.5e3 })"
+        ),
+        vec!["1", "2.5", "3", "4", "5", "6"]
+    );
+    assert_eq!(numbers_of("Ok(an object)"), Vec::<&str>::new());
+}
+
+#[test]
+fn a_new_source_draws_one_to_the_largest_i8_then_one_again() {
+    assert_eq!(drawn_value(0), 1);
+    assert_eq!(drawn_value(1), 2);
+    assert_eq!(drawn_value(126), 127);
+    assert_eq!(drawn_value(127), 1);
+    assert_eq!(drawn_value(128), 2);
+}
+
+#[test]
+fn a_drawn_answer_holds_one_two_three_in_order_and_halves() {
+    let lines = lines(&[
+        "I::M on K -> Ok(Desc { a: 1, b: Format(2), c: true, d: 3.5, e: [4, 5] })",
+        "I::M on L -> 1",
+        "I::M on K with every object element and optional list none -> Ok([R(1), R(2)])",
+        "I::M on K -> Err(HResult(-2147467263))",
+        "I::M on K -> Ok(Desc { a: 2, b: Format(3) })",
+        "I::M on K -> Ok(Desc { a: 1, b: Format(3) })",
+        "I::M on K -> Ok(Desc { a: 1.25 })",
+        "I::M on K -> 0",
+        "I::M on K -> nothing",
+        "J::N on K -> 7",
+        "I::M on K: not called, for want of an object",
+    ]);
+    let report = held_answers(&lines, &["I::M"], Held::Drawn);
+    assert_eq!(
+        report,
+        HeldReport {
+            answered: 9,
+            unreached: Vec::new(),
+            other: vec![
+                lines[4].clone(),
+                lines[5].clone(),
+                lines[6].clone(),
+                lines[7].clone()
+            ]
+        }
+    );
+}
+
+#[test]
+fn a_drawn_answer_after_the_largest_i8_starts_again_at_one() {
+    let numbers: Vec<String> = (1..=127)
+        .chain(1..=2)
+        .map(|value: u32| value.to_string())
+        .collect();
+    let line = format!("I::M -> [{}]", numbers.join(", "));
+    assert_eq!(
+        held_answers(std::slice::from_ref(&line), &["I::M"], Held::Drawn).other,
+        Vec::<String>::new()
+    );
+    let past: Vec<String> = (1..=129).map(|value: u32| value.to_string()).collect();
+    let past_line = format!("I::M -> [{}]", past.join(", "));
+    assert_eq!(
+        held_answers(std::slice::from_ref(&past_line), &["I::M"], Held::Drawn).other,
+        vec![past_line]
+    );
+}
+
+#[test]
+fn a_made_answer_holds_only_zeros() {
+    let lines = lines(&[
+        "I::M on K -> (0, Desc { a: 0, b: 0.0 }, [])",
+        "I::M on K -> 1",
+        "I::M on K -> 10",
+        "I::M on K -> 0.5",
+        "I::M on K -> Err(HResult(-1))",
+        "I::M on K -> None",
+        "I::M on K -> Err(HResult(-2147467263))",
+        "I::M on K -> Err(HResult(-2147467263)) ",
+        "I::M on K -> Err(0x80004001)",
+        "I::M on K -> Err(0x80004002)",
+    ]);
+    let report = held_answers(&lines, &["I::M"], Held::Made);
+    assert_eq!(
+        report,
+        HeldReport {
+            answered: 10,
+            unreached: Vec::new(),
+            other: vec![
+                lines[1].clone(),
+                lines[2].clone(),
+                lines[3].clone(),
+                lines[4].clone(),
+                lines[7].clone(),
+                lines[9].clone()
+            ]
+        }
+    );
+}
+
+#[test]
+fn a_place_no_line_answers_is_unreached() {
+    let lines = lines(&[
+        "I::M on K: not called, for want of an object",
+        "I::MN on K -> 1",
+        "J::N on K -> Err(HResult(-2147467263))",
+    ]);
+    let report = held_answers(&lines, &["I::M", "J::N"], Held::Drawn);
+    assert_eq!(
+        report,
+        HeldReport {
+            answered: 1,
+            unreached: vec!["I::M".to_string()],
+            other: Vec::new()
+        }
+    );
 }

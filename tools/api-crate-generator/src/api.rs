@@ -1310,21 +1310,3 @@ pub const SUITE_EXTRA_CALLS: &[(&str, &str, &str)] = &[
     ("D3D11CreateDevice", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),
     ("D3D11CreateDeviceAndSwapChain", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),
 ];
-
-/// Tests of the recorder's own answers to methods no glue carries (so that the suite compares none of them), each by its
-/// API's folder, written into that recorder's conformance run: each calls the method on the recorder's object directly and
-/// states the answer its documentation gives (recorder.rs `KnownValues`: a method draws from a new source, whose first
-/// value is 1). The independent check of 2026-12-09 planted IDXGISurface1::GetDC drawing a second value (its C10).
-pub const RECORDER_DIRECT_ANSWERS: &[(&str, &str)] = &[(
-    "directx-graphics-infrastructure",
-    r#"
-/// Checks that IDXGISurface1::GetDC, called on the recorder's surface directly, answers the first known value: its only
-/// draw, from a new source (recorder.rs `KnownValues`).
-#[test]
-fn get_dc_answers_the_first_known_value() {
-    let surface = wcontainers_directx_graphics_infrastructure_recorder::RecordedSurface::<wcontainers_directx_graphics_infrastructure_recorder::Recorder>::new();
-    let answer = wcontainers_directx_graphics_infrastructure::Surface1::get_dc(&surface, true);
-    assert_eq!(answer, Ok(wcontainers_component_object_model::structures::Hdc(1)));
-}
-"#,
-)];

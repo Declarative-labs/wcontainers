@@ -1,40 +1,42 @@
-//! The checks the suite makes on its own results, each a function of the lines the drives noted alone, so that every
-//! condition in them is tested on lines made to decide it (checks_tests.rs).
+//! The checks every conformance suite of a COM API makes on its own results, and the recorders' tests on their answers,
+//! each a function of the lines the drives noted alone, so that every condition in them is tested on lines made to decide
+//! it (checks_tests.rs). One source for every suite.
 
 /// What the text of a line of what the implementation received holds after its label.
-pub(crate) const RECEIVED: &str = ": the implementation received ";
+pub const RECEIVED: &str = ": the implementation received ";
 
 /// A call of the limit drive: the method and what is limited, the answer the call gives when a glue refuses it (none
 /// where the suite notes no answer), and whether the implementation is asked how many first.
-pub(crate) type Limit<'a> = (&'a str, &'a str, Option<&'a str>, bool);
+pub type Limit<'a> = (&'a str, &'a str, Option<&'a str>, bool);
 
 /// What the limit drive's comparison found (`compare_limits`): every list is empty when the glues hold every limit.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct LimitReport {
+pub struct LimitReport {
     /// How many lines the drive noted through both glues, then directly.
-    pub(crate) lengths: (usize, usize),
+    pub lengths: (usize, usize),
     /// Each line through both glues that differs from the same line directly, by its place in the drive, with both.
-    pub(crate) differing: Vec<String>,
-    /// The label of each line in `differing` (`limit_label`), in the same order.
-    pub(crate) differing_labels: Vec<String>,
+    pub differing: Vec<String>,
+    /// The label of each line through both glues in `differing` (`limit_line_label`), in the same order: the call the
+    /// glues noted it under.
+    pub differing_labels: Vec<String>,
     /// The label of each call made at the limit that never reached the implementation through both glues.
-    pub(crate) unreached: Vec<String>,
+    pub unreached: Vec<String>,
     /// Each call one past the limit that reached the implementation or answered otherwise than a glue's refusal.
-    pub(crate) wrong_past: Vec<String>,
+    pub wrong_past: Vec<String>,
 }
 
 /// The label a call of the limit drive notes what the implementation received under: its method, then what is limited.
-pub(crate) fn limit_label(place: &str, what: &str) -> String {
+pub fn limit_label(place: &str, what: &str) -> String {
     format!("{place} {what}")
 }
 
 /// Returns the label a line of what the implementation received notes a call under: the text before what it received.
-pub(crate) fn limit_line_label(line: &str) -> &str {
+pub fn limit_line_label(line: &str) -> &str {
     line.split(RECEIVED).next().unwrap_or(line)
 }
 
 /// The method of a call's label (`Interface::Method on Kind`), or the export a label names alone.
-pub(crate) fn place_of(label: &str) -> &str {
+pub fn place_of(label: &str) -> &str {
     label.split(" on ").next().unwrap_or(label)
 }
 
@@ -45,7 +47,7 @@ pub(crate) fn place_of(label: &str) -> &str {
 /// a line of its own method). One past it, every call must be driven, the implementation must receive nothing unless it
 /// is asked how many first, and a call with a refused answer must answer it (the caller's bytes the call wrote are noted
 /// between its answer and what the implementation received).
-pub(crate) fn compare_limits(wanted: &[String], got: &[String], past: &[String], limits: &[Limit<'_>]) -> LimitReport {
+pub fn compare_limits(wanted: &[String], got: &[String], past: &[String], limits: &[Limit<'_>]) -> LimitReport {
     let mut report = LimitReport { lengths: (got.len(), wanted.len()), ..LimitReport::default() };
     for (at, (got_line, wanted_line)) in got.iter().zip(wanted).enumerate() {
         if got_line != wanted_line {
@@ -91,13 +93,13 @@ fn shortened(line: &str) -> String {
 }
 
 /// Whether `line` of what the implementation received is a call of `place`: the place, then its arguments' bracket.
-pub(crate) fn of_place(line: &str, place: &str) -> bool {
+pub fn of_place(line: &str, place: &str) -> bool {
     line.strip_prefix(place).is_some_and(|arguments| arguments.starts_with('('))
 }
 
 /// What the misplaced check finds of one call (`placement`).
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Placement {
+pub enum Placement {
     /// The implementation logged no argument during the call: nothing to check.
     NotHeld,
     /// Logged under its own method in both logs.
@@ -111,7 +113,7 @@ pub(crate) enum Placement {
 ///
 /// A call is held when the implementation logged arguments during it, and then misplaced when no line among them is of
 /// its own place, or when no new call of it is in its log of calls.
-pub(crate) fn placement(place: &str, received: &[String], calls_before: usize, calls_after: usize) -> Placement {
+pub fn placement(place: &str, received: &[String], calls_before: usize, calls_after: usize) -> Placement {
     if received.is_empty() {
         return Placement::NotHeld;
     }
@@ -126,13 +128,13 @@ pub(crate) fn placement(place: &str, received: &[String], calls_before: usize, c
 
 /// The method's place of a line the drive notes: the text before ` -> `, ` wrote `, ` on ` or `: ` (a line of a call
 /// not made, or of what the implementation received, names the kind too).
-pub(crate) fn answer_place(line: &str) -> &str {
+pub fn answer_place(line: &str) -> &str {
     [" -> ", " wrote ", " on ", ": "].iter().fold(line, |place, mark| place.split(mark).next().unwrap_or(place))
 }
 
 /// `line` with each call the calling glue makes of its own for `place` (`extra`: the method and the line) taken out of
 /// the list of what the implementation received: first, last or alone in it.
-pub(crate) fn without_extra(line: &str, place: &str, extra: &[(&str, &str)]) -> String {
+pub fn without_extra(line: &str, place: &str, extra: &[(&str, &str)]) -> String {
     let mut without = line.to_string();
     for (_, call) in extra.iter().filter(|(of, _)| *of == place) {
         for form in [format!(", \"{call}\""), format!("\"{call}\", "), format!("\"{call}\"")] {
@@ -144,14 +146,14 @@ pub(crate) fn without_extra(line: &str, place: &str, extra: &[(&str, &str)]) -> 
 
 /// Whether `line`, of what the implementation received, is one `refused` names as differing by design: its label starts
 /// with an entry (a place, or a place and its kind), then a space or a colon.
-pub(crate) fn refused_by_design(line: &str, refused: &[&str]) -> bool {
+pub fn refused_by_design(line: &str, refused: &[&str]) -> bool {
     line.contains(RECEIVED) && refused.iter().any(|entry| line.strip_prefix(entry).is_some_and(|rest| rest.starts_with([' ', ':'])))
 }
 
 /// What the drive through both glues (`got`) noted otherwise than the drive made directly (`wanted`), line by line: each
 /// differing line, and the place of each method that differs by design (`refused_by_design`, each once in a row),
 /// after the calls the calling glue makes of its own (`without_extra`) are taken out.
-pub(crate) fn compare_received(got: &[String], wanted: &[String], refused: &[&str], extra: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
+pub fn compare_received(got: &[String], wanted: &[String], refused: &[&str], extra: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
     let mut differing = Vec::new();
     let mut accepted: Vec<String> = Vec::new();
     for (at, (got_line, wanted_line)) in got.iter().zip(wanted).enumerate() {
@@ -177,7 +179,7 @@ pub(crate) fn compare_received(got: &[String], wanted: &[String], refused: &[&st
 ///
 /// The same drive passes the same objects in the same order, directly and through both glues (an object one glue hands
 /// out by an interface id is the object it is of, so that only the order within a kind is compared).
-pub(crate) fn numbered(met: &mut Vec<(String, u64)>, line: &str) -> String {
+pub fn numbered(met: &mut Vec<(String, u64)>, line: &str) -> String {
     let mut out = String::new();
     let mut rest = line;
     while let Some(at) = rest.find('#') {
@@ -212,15 +214,15 @@ pub fn holds_a_zero(line: &str) -> bool {
 
 /// What one drive did: methods called, skipped for want of an object or an argument, and calls that panicked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Driven {
-    pub(crate) called: usize,
-    pub(crate) skipped: usize,
-    pub(crate) panicked: usize,
+pub struct Driven {
+    pub called: usize,
+    pub skipped: usize,
+    pub panicked: usize,
 }
 
 impl Driven {
     /// Makes `call`, which answers whether it was made: a call that panicked was made, and is counted as panicked too.
-    pub(crate) fn attempt(&mut self, call: impl FnOnce() -> bool) {
+    pub fn attempt(&mut self, call: impl FnOnce() -> bool) {
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
             Ok(true) => self.called += 1,
             Ok(false) => self.skipped += 1,
@@ -233,12 +235,12 @@ impl Driven {
 }
 
 /// Runs a maker: its object, if any (a panic is counted by the drive, not here).
-pub(crate) fn made<T>(make: impl FnOnce() -> Option<T>) -> Option<T> {
+pub fn made<T>(make: impl FnOnce() -> Option<T>) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).ok().flatten()
 }
 
 /// A method's failure is negative, as every HRESULT failure is.
-pub(crate) fn failure_is_negative<T>(answer: Result<T, wcontainers_component_object_model::structures::HResult>) -> bool {
+pub fn failure_is_negative<T>(answer: Result<T, wcontainers_component_object_model::structures::HResult>) -> bool {
     if let Err(failure) = answer {
         assert!(failure.0 < 0, "a failure answered as {:#x}, which reads as success", failure.0);
     }
@@ -246,14 +248,14 @@ pub(crate) fn failure_is_negative<T>(answer: Result<T, wcontainers_component_obj
 }
 
 /// An object handed out equals its clone, as COM's identity is the object's.
-pub(crate) fn equals_its_clone<T: Clone + Eq>(object: T) -> bool {
+pub fn equals_its_clone<T: Clone + Eq>(object: T) -> bool {
     assert!(object.clone() == object, "an object differs from its clone");
     true
 }
 
 /// The line noted among every call's answers for the call of `place`: that it panicked, or, when it noted no answer
 /// (`noted` before it, `now` after), that it was not called for want of an object.
-pub(crate) fn every_not_called_line(place: &str, panicked: bool, noted: usize, now: usize) -> Option<String> {
+pub fn every_not_called_line(place: &str, panicked: bool, noted: usize, now: usize) -> Option<String> {
     if panicked {
         Some(format!("{place}: panicked"))
     } else {
@@ -263,7 +265,7 @@ pub(crate) fn every_not_called_line(place: &str, panicked: bool, noted: usize, n
 
 /// The line of what the implementation received during the call of `place`: each line it logged, numbered
 /// (`numbered`), the same line asked again in a row (a list's length, then the list) once.
-pub(crate) fn received_line(place: &str, met: &mut Vec<(String, u64)>, logged: &[String]) -> String {
+pub fn received_line(place: &str, met: &mut Vec<(String, u64)>, logged: &[String]) -> String {
     let mut received: Vec<String> = logged.iter().map(|line| numbered(met, line)).collect();
     received.dedup();
     format!("{place}{RECEIVED}{received:?}")
@@ -271,7 +273,7 @@ pub(crate) fn received_line(place: &str, met: &mut Vec<(String, u64)>, logged: &
 
 /// The number an answer line `every_answer_of` notes is, when the answer is one number: the text after ` -> `, a success
 /// (`Ok(..)`) or not, of digits alone or of a name and digits alone in its brackets (`Name(1)`). None for a failure.
-pub(crate) fn one_number(line: &str) -> Option<u64> {
+pub fn one_number(line: &str) -> Option<u64> {
     let (_, answer) = line.split_once(" -> ")?;
     if answer.starts_with("Err(") {
         return None;
@@ -303,12 +305,118 @@ pub fn not_first_known_values(lines: &[String]) -> (usize, Vec<String>) {
     (numbers, other)
 }
 
+/// The salt of a method's first caller's bytes: the first value a new source of known values draws (recorder.rs
+/// `KnownValues`), drawn before the method's answer.
+const FIRST_SALT: usize = 1;
+
+/// How many values a known byte of the recorder's is one of, from 1 (recorder.rs `known_byte`).
+const RECORDER_BYTE_SPAN: usize = 126;
+
+/// What a known byte of the recorder's moves by from one byte to the next (recorder.rs `known_byte`).
+const RECORDER_BYTE_STRIDE: usize = 29;
+
+/// The known byte the recorder writes at `at` of the caller's bytes of salt `salt`, as recorder.rs `known_byte` documents
+/// it: one of `RECORDER_BYTE_SPAN` values from 1, moving by `RECORDER_BYTE_STRIDE` from one byte to the next.
+pub fn known_byte(salt: usize, at: usize) -> usize {
+    1 + (salt + at * RECORDER_BYTE_STRIDE) % RECORDER_BYTE_SPAN
+}
+
+/// Of the lines `answers_of` notes, how many hold the caller's bytes a method wrote (`{place} wrote [..]`), and each whose
+/// bytes are not the recorder's known bytes of salt `FIRST_SALT`: only a call's first caller's bytes are noted, and their
+/// salt is the first value the method draws (recorder.rs `known_fill`).
+pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
+    let mut written = 0;
+    let mut other = Vec::new();
+    for line in lines {
+        let Some((_, bytes)) = line.split_once(" wrote ") else { continue };
+        written += 1;
+        let known: Vec<usize> = (0..bytes.split(',').count()).map(|at| known_byte(FIRST_SALT, at)).collect();
+        if bytes != format!("{known:?}") {
+            other.push(line.clone());
+        }
+    }
+    (written, other)
+}
+
+/// The numbers of an answer, in order: each word of digits alone, or of digits and a point, between characters that are
+/// none of a letter, a digit, an underscore or a point (so that a name's digits, `ModeDesc1` or `_11`, are no number).
+pub fn numbers_of(answer: &str) -> Vec<&str> {
+    answer
+        .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_' || character == '.'))
+        .filter(|word| word.starts_with(|character: char| character.is_ascii_digit()) && word.chars().all(|character| character.is_ascii_digit() || character == '.'))
+        .collect()
+}
+
+/// The value a new source of known values draws `at` values after its first (from 0): 1, 2 and on to `i8::MAX`, then 1
+/// again (recorder.rs `KnownValues`).
+pub fn drawn_value(at: usize) -> usize {
+    at % usize::from(i8::MAX.unsigned_abs()) + 1
+}
+
+/// How the recorder answers a method the suite compares no answer of (recorder.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// Its values drawn in order from a new source (`drawn_value`), a floating-point one as the value and a half: the
+    /// recorder's answer to a method a glue answers from its own record.
+    Drawn,
+    /// Its type's made value, every number zero: the recorder's answer to a method no glue carries.
+    Made,
+}
+
+/// The recorder's answer where it makes no value of a method's result: E_NOTIMPL, 0x80004001
+/// ([Microsoft's COM error codes](https://learn.microsoft.com/windows/win32/com/com-error-codes-1)), as an answer's line
+/// shows it: by the `HResult`'s `Debug`, or by its code.
+pub const NOT_IMPLEMENTED: [&str; 2] = ["Err(HResult(-2147467263))", "Err(0x80004001)"];
+
+/// What `held_answers` found.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct HeldReport {
+    /// How many answers of the places were held: every line of one.
+    pub answered: usize,
+    /// Each place no line answers (a line that notes a call not made answers nothing).
+    pub unreached: Vec<String>,
+    /// Each line held whose numbers (`numbers_of`) are not as `Held` says, or whose failure is not `NOT_IMPLEMENTED`.
+    pub other: Vec<String>,
+}
+
+/// Holds, of every call's answers (`every_answer_of`), each answer of a method of `places` as `held` says: a failure is
+/// the recorder's `NOT_IMPLEMENTED`, its answer where it makes no value.
+pub fn held_answers(lines: &[String], places: &[&str], held: Held) -> HeldReport {
+    let mut report = HeldReport::default();
+    for &place in places {
+        let answers: Vec<(&String, &str)> = lines
+            .iter()
+            .filter(|line| answer_place(line) == place)
+            .filter_map(|line| line.split_once(" -> ").map(|(_, answer)| (line, answer)))
+            .collect();
+        if answers.is_empty() {
+            report.unreached.push(place.to_string());
+        }
+        for (line, answer) in answers {
+            report.answered += 1;
+            let numbers = numbers_of(answer);
+            let holds = match held {
+                _ if answer.starts_with("Err(") => NOT_IMPLEMENTED.contains(&answer),
+                Held::Drawn => numbers.iter().enumerate().all(|(at, number)| {
+                    let value = drawn_value(at);
+                    *number == value.to_string() || *number == format!("{value}.5")
+                }),
+                Held::Made => numbers.iter().all(|number| number.trim_matches(['0', '.']).is_empty()),
+            };
+            if !holds {
+                report.other.push(line.clone());
+            }
+        }
+    }
+    report
+}
+
 /// The place `Change` writes: no method's.
-pub(crate) const NO_PLACE: &str = "NoInterface::NoMethod";
+pub const NO_PLACE: &str = "NoInterface::NoMethod";
 
 /// A change the suite makes to what the implementation received, to show that its comparison sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Change {
+pub enum Change {
     /// Nothing.
     Unchanged,
     /// The last digit of each line's arguments the next character, so that the line keeps its length (a line of no such
@@ -328,7 +436,7 @@ pub(crate) enum Change {
 ///
 /// The arguments follow the place's opening bracket. The drive numbers identities by the order it meets them, so a changed
 /// identity would read the same.
-pub(crate) fn last_value_digit(line: &str) -> Option<(usize, char)> {
+pub fn last_value_digit(line: &str) -> Option<(usize, char)> {
     let mut found = None;
     let mut in_identity = false;
     let arguments = line.find('(')?;
@@ -343,7 +451,7 @@ pub(crate) fn last_value_digit(line: &str) -> Option<(usize, char)> {
 }
 
 /// Returns `lines` changed as `change` says.
-pub(crate) fn changed(change: Change, mut lines: Vec<String>) -> Vec<String> {
+pub fn changed(change: Change, mut lines: Vec<String>) -> Vec<String> {
     match change {
         Change::Unchanged => {}
         Change::LineAdded => lines.push(format!("{NO_PLACE}()")),
@@ -378,7 +486,7 @@ pub(crate) fn changed(change: Change, mut lines: Vec<String>) -> Vec<String> {
 
 /// `past` with the answer line of each call of `limits` that has a refused answer changed (`NO_PLACE` added to it): what a
 /// glue that answered a call one past its limit otherwise than its refusal would have noted.
-pub(crate) fn answers_changed(past: &[String], limits: &[Limit<'_>]) -> Vec<String> {
+pub fn answers_changed(past: &[String], limits: &[Limit<'_>]) -> Vec<String> {
     past.iter()
         .map(|line| {
             let refused = limits.iter().any(|(place, _, answer, _)| answer.is_some_and(|answer| *line == format!("{place} -> {answer}")));

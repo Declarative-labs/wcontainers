@@ -27,15 +27,15 @@ use wcontainers_direct3d_12 as direct3d_12;
 use wcontainers_direct3d_common as direct3d_common;
 use wcontainers_directx_graphics_infrastructure as directx_graphics_infrastructure;
 
-#[path = "checks.rs"]
-mod checks;
+// The checks every suite makes on its own results, one source for every suite (component-object-model's conformance
+// crate).
+use wcontainers_component_object_model_conformance as checks;
 
 use checks::{
     Change, Driven, NO_PLACE, Placement, answers_changed, changed, compare_limits,
     compare_received, equals_its_clone, every_not_called_line, failure_is_negative, limit_label,
     made, place_of, placement, received_line,
 };
-pub use checks::{holds_a_zero, not_first_known_values};
 
 /// The caller's bytes: a buffer of ours, read and written in full.
 #[derive(Debug, Default)]

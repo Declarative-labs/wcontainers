@@ -1,0 +1,15 @@
+[package]
+name = "wcontainers-component-object-model-conformance"
+description = "The checks every conformance suite of a COM API makes on its own results."
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "suite.rs"
+
+[dependencies]
+wcontainers-component-object-model = { path = ".." }
+
+[lints]
+workspace = true

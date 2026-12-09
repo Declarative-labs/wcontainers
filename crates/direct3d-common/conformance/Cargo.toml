@@ -11,6 +11,7 @@ path = "suite.rs"
 [dependencies]
 wcontainers-component-object-model = { path = "../../component-object-model" }
 wcontainers-direct3d-common = { path = ".." }
+wcontainers-component-object-model-conformance = { path = "../../component-object-model/conformance" }
 wcontainers-volatile-bytes = { path = "../../volatile-bytes" }
 
 [lints]
