@@ -3575,11 +3575,56 @@ const FUZZ_LIMIT: Duration = Duration::from_secs(3600);
 
 /// The seeds and the calls of each the fuzzing test runs (FUZZ_VARIABLE).
 fn fuzz_runs() -> (u64, u64) {
-    let asked = std::env::var(FUZZ_VARIABLE).unwrap_or_default();
+    fuzz_runs_asked(&std::env::var(FUZZ_VARIABLE).unwrap_or_default())
+}
+
+/// The seeds and calls `asked` names ("seeds:calls"), else 3 seeds of 20000 calls.
+fn fuzz_runs_asked(asked: &str) -> (u64, u64) {
     let mut parts = asked.split(':').map(str::parse::<u64>);
     match (parts.next(), parts.next()) {
         (Some(Ok(seeds)), Some(Ok(calls))) => (seeds, calls),
         _ => (3, 20_000),
+    }
+}
+
+/// The plain judges and makers of these tests, each for fixed inputs worked by hand.
+mod helpers_tests {
+    /// Two values the same hold; two that differ are told, each named.
+    #[test]
+    fn same_tells_what_differs() {
+        assert_eq!(super::same(1, 1, "w"), Ok(()));
+        assert_eq!(super::same(1, 2, "w"), Err("w: 1, expected 2".to_string()));
+    }
+
+    /// caller.c's filled box from 50: each number past its narrower type (2^16, 2^8) by 50 and its place, negated.
+    #[test]
+    fn the_filled_box_from_50() {
+        let filled = super::filled_box(50);
+        assert_eq!((filled.x, filled.width, filled.y, filled.height, filled.z, filled.depth), (-65586, -65587, -65588, -65589, -310, -311));
+    }
+
+    /// A list is within its bound where start, count and unbind sum to at most it, summed without wrapping.
+    #[test]
+    fn a_list_within_its_bound() {
+        assert!(super::kept_within([1, 2, 3], 6));
+        assert!(!super::kept_within([1, 2, 3], 5));
+        assert!(!super::kept_within([u32::MAX, u32::MAX, 2], u32::MAX));
+    }
+
+    /// The seeds and calls asked for, else 3 of 20000.
+    #[test]
+    fn the_fuzz_runs_asked_for() {
+        assert_eq!(super::fuzz_runs_asked("5:100"), (5, 100));
+        assert_eq!(super::fuzz_runs_asked(""), (3, 20_000));
+        assert_eq!(super::fuzz_runs_asked("5"), (3, 20_000));
+        assert_eq!(super::fuzz_runs_asked("x:100"), (3, 20_000));
+    }
+
+    /// A received program as Rust's derived Debug shows it.
+    #[test]
+    fn a_received_program_as_debug_shows_it() {
+        let expected = "Received { nir: 0x10, _stage: PhantomData<fn() -> wcontainers_mesa_compiler_direct::stage::Vertex>, _thread: PhantomData<*const ()> }";
+        assert_eq!(super::received(16, "Vertex"), expected);
     }
 }
 

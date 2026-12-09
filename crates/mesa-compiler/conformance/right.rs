@@ -1053,7 +1053,7 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
 /// hand from the rules their docs state.
 #[cfg(test)]
 mod helpers_tests {
-    use super::{Made, assert_corners, assert_transformed_sized, corners, field_scalars, generic_output, images_source, nearest, placed, points_given, sampling_given, three, transformed, transforms, type_of};
+    use super::{Made, assert_corners, assert_transformed, assert_transformed_sized, corners, field_scalars, generic_output, images_source, nearest, placed, points_given, sampling_given, three, transformed, transforms, type_of};
     use crate::reference::build::{flat, ty, var};
     use crate::reference::{Outputs, Texture};
     use wcontainers_mesa_compiler::{Binding, FlatField, NearestSampler, PositionTransform, constants};
@@ -1109,11 +1109,15 @@ mod helpers_tests {
         assert_eq!(nearest(Some(&sampler([repeat, clamp], true, 1.0, 2.0)), outside, 1.0), Texture::texel(1, 1, 0));
         assert_eq!(nearest(Some(&sampler([clamp, repeat], true, 1.0, 2.0)), outside, 1.0), Texture::texel(1, 3, 2));
         assert_eq!(nearest(Some(&sampler([mirrored, mirrored], true, 1.0, 2.0)), outside, 1.0), Texture::texel(1, 2, 1));
+        // Mirrored at (4, 2): the side itself turns back to 3; below it, as it is.
+        assert_eq!(nearest(Some(&sampler([mirrored, mirrored], true, 1.0, 2.0)), [1.1, 0.6], 1.0), Texture::texel(1, 3, 2));
         assert_eq!(nearest(Some(&sampler([clamp, clamp], true, 1.0, 2.0)), outside, 1.0), Texture::texel(1, 3, 0));
         // The border where an axis that wraps to it is left, on either axis; inside, the texel.
         assert_eq!(nearest(Some(&sampler([border, clamp], true, 1.0, 2.0)), [1.3, 0.6], 1.0), [11, 22, 33, 44]);
         assert_eq!(nearest(Some(&sampler([clamp, border], true, 1.0, 2.0)), [0.3, -0.4], 1.0), [11, 22, 33, 44]);
         assert_eq!(nearest(Some(&sampler([border, border], true, 1.0, 2.0)), inside, 1.0), Texture::texel(1, 1, 2));
+        // The first texel (0) is inside.
+        assert_eq!(nearest(Some(&sampler([border, border], true, 1.0, 2.0)), [0.1, 0.6], 1.0), Texture::texel(1, 0, 2));
         assert_eq!(nearest(None, inside, 1.0), [9999, 9998, 9997, 9996]);
     }
 
@@ -1219,7 +1223,12 @@ mod helpers_tests {
         assert!(!judged(outputs([0.25, 0.5, 0.75, 2.0], Some(6.0)), flipped.clone()));
         assert!(!judged(outputs([0.25, -0.5, 0.75, 2.0], Some(5.0)), flipped.clone()));
         assert!(!judged(outputs([0.25, -0.5, 0.75, 2.0], Some(6.0)), fixed));
-        assert!(!judged(outputs([0.25, -0.5, 0.75, 2.0], None), flipped));
+        assert!(!judged(outputs([0.25, -0.5, 0.75, 2.0], None), flipped.clone()));
+        // The sampling program's own point size, 6.
+        let judged = |outputs: Outputs| std::panic::catch_unwind(|| assert_transformed("m", &outputs, &flipped)).is_ok();
+        assert!(judged(outputs([0.25, -0.5, 0.75, 2.0], Some(6.0))));
+        assert!(!judged(outputs([0.25, 0.5, 0.75, 2.0], Some(6.0))));
+        assert!(!judged(outputs([0.25, -0.5, 0.75, 2.0], Some(5.0))));
     }
 
     /// The corners' judge: each vertex its corner's position and point coordinate (at its location) holds; another

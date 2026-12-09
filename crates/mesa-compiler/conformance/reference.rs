@@ -719,6 +719,7 @@ mod tests {
             ("ine", 3, 3, 0, 0),
             ("ult", max, 0, 0, 0),
             ("ult", 0, max, 0, 1),
+            ("ult", 3, 3, 0, 0),
             ("uge", max, 0, 0, 1),
             ("uge", 0, max, 0, 0),
             ("bcsel", 1, 7, 9, 7),
@@ -914,6 +915,46 @@ mod tests {
         let (outputs, _) = run(&program, &given).expect("the program runs");
         assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[3.0_f32.to_bits(), 12, 21, 0]));
         assert_eq!(outputs.written.get(&(constants::BUILTIN_NONE, 3)), Some(&0b111));
+    }
+
+    /// A loop of eight steps a turn, broken out of in its `turns`th turn, after `before` constants and the four steps that
+    /// start it: a run of 8 + 8 * 124999 steps is 1000000, the most a run takes.
+    fn turning(before: usize, turns: u32) -> wcontainers_mesa_compiler::Flat {
+        let (types, vars) = one_output();
+        let mut instrs: Vec<wcontainers_mesa_compiler::FlatInstr> = (0..before).map(|at| constant(100 + u32::try_from(at).unwrap_or(0), [0; 4])).collect();
+        instrs.extend([
+            intrinsic("decl_reg", 10, &[], [0; 4], 1),
+            constant(1, [0; 4]),
+            intrinsic("store_reg", u32::MAX, &[1, 10], [0, 0, 1, 0], 1),
+            control(constants::FLAT_LOOP, &[]),
+            intrinsic("load_reg", 2, &[10], [0; 4], 1),
+            constant(3, [1, 0, 0, 0]),
+            alu("iadd", 4, &[2, 3], 1),
+            intrinsic("store_reg", u32::MAX, &[4, 10], [0, 0, 1, 0], 1),
+            constant(5, [turns, 0, 0, 0]),
+            alu("uge", 6, &[4, 5], 1),
+            control(constants::FLAT_IF, &[6]),
+            control(constants::FLAT_BREAK, &[]),
+            control(constants::FLAT_END_IF, &[]),
+            control(constants::FLAT_END_LOOP, &[]),
+        ]);
+        flat(types, vars, instrs)
+    }
+
+    /// A run of exactly the most steps a run takes (1000000) runs; one step more is refused.
+    #[test]
+    fn a_run_takes_at_most_its_steps() {
+        assert!(run(&turning(4, 124_999), &Given::default()).is_ok());
+        assert_eq!(run(&turning(5, 124_999), &Given::default()).err().unwrap_or_default(), "more steps than a run takes");
+    }
+
+    /// A return ends the run: what is stored before it is kept, nothing after it runs.
+    #[test]
+    fn a_return_ends_the_run() {
+        let (types, vars) = one_output();
+        let program = flat(types, vars, vec![constant(1, [4, 0, 0, 0]), constant(2, [5, 0, 0, 0]), store(1), control(constants::FLAT_RETURN, &[]), store(2)]);
+        let (outputs, _) = run(&program, &Given::default()).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[4, 0, 0, 0]));
     }
 
     /// What a run refuses: an else outside an if, a loop left open, a value read before it is made, an operation it does

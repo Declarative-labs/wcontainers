@@ -2141,9 +2141,11 @@ mod walks_tests {
         assert!(refused.is_err(), "no made program's key fails the fuzzing");
     }
 
-    /// The number a variable names, else the default; a value naming no number is refused.
+    /// The number a variable names, else the default; a value naming no number is refused. A variable no environment
+    /// sets gives the default.
     #[test]
     fn a_number_is_named_or_the_default() {
+        assert_eq!(super::given("WCONTAINERS_NAMED_BY_NO_ENVIRONMENT", 7), 7);
         assert_eq!(super::number_or("X", None, 7), 7);
         assert_eq!(super::number_or("X", Some("12".to_string()), 7), 12);
         let refused = std::panic::catch_unwind(|| super::number_or("X", Some("twelve".to_string()), 7));

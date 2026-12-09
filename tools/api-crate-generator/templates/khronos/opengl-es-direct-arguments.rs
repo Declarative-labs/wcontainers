@@ -351,6 +351,70 @@ impl Calls {
     }
 }
 
+/// The makers, each for fixed inputs: a byte range as the stand-in logs it, by FNV-1a's published values (the empty
+/// range, "a" and "foobar"); patterned bytes, none zero, told apart by their seed.
+#[test]
+fn bytes_are_logged_and_patterned() {
+    assert_eq!(bytes(b""), "bytes 0 cbf29ce484222325");
+    assert_eq!(bytes(b"a"), "bytes 1 af63dc4c8601ec8c");
+    assert_eq!(bytes(b"foobar"), "bytes 6 85944171f73967e8");
+    assert_eq!(patterned(4, 0), [1, 32, 63, 94]);
+    assert_eq!(patterned(2, 1), [8, 39]);
+    assert!(patterned(600, 3).iter().all(|byte| *byte != 0));
+}
+
+/// A value is logged as C prints it: a number as itself, a float as its bits, a flag as any number not zero for true.
+#[test]
+fn values_are_logged_as_c_prints_them() {
+    assert!(5_i32.is_logged("5") && !5_i32.is_logged("6") && (-1_i32).is_logged("-1"));
+    assert!(7_u32.is_logged("7") && !7_u32.is_logged("-7"));
+    assert!((-3_i64).is_logged("-3") && 9_u64.is_logged("9") && 255_u8.is_logged("255") && !255_u8.is_logged("256"));
+    assert!(1.5_f32.is_logged("0x3fc00000") && !1.5_f32.is_logged("1.5"));
+    assert!(true.is_logged("2") && !true.is_logged("0") && false.is_logged("0") && !false.is_logged("1"));
+}
+
+/// The log's judges over a log written here, line by line: a call's line as expected (a fence its handle), what it gave
+/// back as the library wrote and returned, a call that should not have reached the library; each wrong one told once.
+#[test]
+fn the_log_is_judged_line_by_line() {
+    let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join("judged.log");
+    std::fs::write(&log, "glFoo 1 2\n  returned 7\n  wrote 1 [3,4]\n  wrote 2 bytes 1 af63dc4c8601ec8c\n  wrote 3 [h1,h2,]\nglOther\n").expect("the log written");
+    let mut calls = Calls { log: log.clone(), read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new() };
+    calls.expect("glFoo", "glFoo 1 2");
+    calls.returned("glFoo", &7_i32);
+    calls.wrote("glFoo", 1, &[3_i32, 4]);
+    calls.wrote_bytes("glFoo", 2, b"a");
+    calls.answered("glFoo", true);
+    assert_eq!(calls.handles_wrote(3), ["h1", "h2"]);
+    assert_eq!((calls.checked, calls.given_back, calls.failures.len()), (1, 4, 0), "{:?}", calls.failures);
+    calls.returned("glFoo", &8_i32);
+    calls.wrote("glFoo", 1, &[3_i32, 5]);
+    calls.wrote_bytes("glFoo", 2, b"b");
+    calls.answered("glFoo", false);
+    assert_eq!(calls.failures.len(), 4, "{:?}", calls.failures);
+    let appended = |text: &str| {
+        let before = std::fs::read_to_string(&log).expect("the log read");
+        std::fs::write(&log, before + text).expect("the log written");
+    };
+    appended("glFenceSync 37143 0\n  returned h9\nglBar h9\n  returned 'abc'\n");
+    calls.expect("glBar", "glBar FENCE");
+    calls.returned_text("glBar", Some(b"abc"));
+    assert_eq!(calls.failures.len(), 4, "{:?}", calls.failures);
+    calls.returned_text("glBar", None);
+    calls.expect("glBar", "glBar h9");
+    assert_eq!(calls.failures.len(), 6, "{:?}", calls.failures);
+    appended("eglMake\n  returned h3\n");
+    calls.expect("eglMake", "eglMake");
+    assert_eq!(calls.returned_handle("eglMake", true), "h3");
+    calls.returned_handle("eglMake", false);
+    assert_eq!(calls.failures.len(), 7, "{:?}", calls.failures);
+    calls.not_reached("glBaz");
+    appended("glBaz 1\n");
+    calls.not_reached("glBaz");
+    assert_eq!(calls.failures.len(), 8, "{:?}", calls.failures);
+    assert_eq!(calls.checked, 6);
+}
+
 #[test]
 fn every_argument_reaches_the_library() {
     if !own_process::started_for("every_argument_reaches_the_library") {

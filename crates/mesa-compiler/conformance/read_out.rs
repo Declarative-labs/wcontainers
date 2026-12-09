@@ -806,14 +806,15 @@ mod helpers_tests {
     }
 
     /// Every DescriptorSet decoration made the set (OpDecorate %id DescriptorSet n: four words, its last the set), and
-    /// nothing else: a Binding decoration and another instruction as they were; the header's five words skipped.
+    /// nothing else: another instruction holding 34, and a Binding decoration, as they were; the header's five words
+    /// skipped, and each instruction by its word count.
     #[test]
     fn descriptor_sets_are_moved() {
         let decorate = (4 << 16) | 71;
-        let words: [u32; 15] = [0x0723_0203, 0x0001_0000, 0, 9, 0, decorate, 5, 34, 0, decorate, 5, 33, 1, (2 << 16) | 17, 34];
+        let words: [u32; 15] = [0x0723_0203, 0x0001_0000, 0, 9, 0, (2 << 16) | 17, 34, decorate, 5, 34, 0, decorate, 5, 33, 1];
         let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
         let mut expected = words.to_vec();
-        expected[8] = 6;
+        expected[10] = 6;
         assert_eq!(in_set(&bytes, 6), expected);
     }
 }
