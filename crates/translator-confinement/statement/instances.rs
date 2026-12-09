@@ -86,6 +86,18 @@ pub proof fn lemma_looks_at_is_the_two_words(p: Piece, i: int)
 {
 }
 
+/// THE PROCESS WAY'S FLOOR ENTRIES ARE ITS 256 ENTRIES, at every address: each one of process_compose.rs
+/// `process_entry`, from entry 1 (way.rs `PROCESS_ENTRIES`) to entry 256, the end of its page.
+pub proof fn lemma_process_entries_are_the_floors(pc: u64)
+    ensures
+        super::process::is_process_entry(pc) == exists|code: int| 1 <= code <= 256 && pc == #[trigger] super::process_compose::process_entry(code),
+{
+    if super::process::is_process_entry(pc) {
+        let code = (pc as int - 0x2000_0000_0000int) / 16;
+        assert(pc == super::process_compose::process_entry(code));
+    }
+}
+
 /// A byte from the first slot table's first byte to the last one's end.
 pub open spec fn a_slot_table_byte(address: int) -> bool {
     PROCESS_SLOTS as int <= address && address < 2 * PROCESS_SLOTS + SLOT_TABLE_BYTES
