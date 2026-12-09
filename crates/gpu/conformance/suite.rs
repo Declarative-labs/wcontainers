@@ -3787,10 +3787,13 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
 }
 
 /// The occlusion counter counts each query on a counting target of its own targets' size and sample
-/// count, and each draw with its own alpha to coverage. One counter: a quad over 37 by 21 pixels of a
-/// single-sampled 40 by 24 target, then over 17 by 9 pixels of a single-sampled 20 by 12 one, then
-/// over 37 by 21 pixels of a four-sample 40 by 24 one, each counted alone (37 x 21, 17 x 9, and
-/// 37 x 21 x 4 samples). Then, on the four-sample target, a draw whose counting program writes alpha
+/// count, and each draw with its own alpha to coverage. One counter: a quad over 37 by 9 pixels of a
+/// single-sampled 40 by 12 target, over 17 by 21 pixels of a single-sampled 20 by 24 one, then over
+/// 37 by 21 pixels of a four-sample 40 by 24 one and of a single-sampled 40 by 24 one (each as wide
+/// as one earlier target and as high as the other, so a counting target of the earlier ones, or a
+/// single-sampled one of them to resolve into, holds too few of its pixels), then over 17 by 9 pixels
+/// of a single-sampled 20 by 12 one, each counted alone (37 x 9, 17 x 21, 37 x 21 x 4 samples,
+/// 37 x 21, and 17 x 9). Then, on the four-sample target, a draw whose counting program writes alpha
 /// 0 with alpha to coverage, which covers no sample (Direct3D 11 and Vulkan: alpha 0 gives an empty
 /// coverage mask), counts 0, and the same draw without it counts every sample.
 pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut b: B) {
@@ -3835,9 +3838,11 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
     // (target width, height, samples, counted width, height, counting program, alpha to coverage,
     // count)
     let cases = [
+        (40, 12, 1, 37, 9, &counting, false, 37 * 9),
+        (20, 24, 1, 17, 21, &counting, false, 17 * 21),
+        (40, 24, 4, 37, 21, &counting, false, 37 * 21 * 4),
         (40, 24, 1, 37, 21, &counting, false, 37 * 21),
         (20, 12, 1, 17, 9, &counting, false, 17 * 9),
-        (40, 24, 4, 37, 21, &counting, false, 37 * 21 * 4),
         (40, 24, 4, 37, 21, &transparent, true, 0),
         (40, 24, 4, 37, 21, &transparent, false, 37 * 21 * 4),
     ];
@@ -3916,6 +3921,141 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
         passes.close(&mut b).expect("close");
     }
     ok(&mut b);
+}
+
+/// The occlusion counter counts draws that write depth on a copy of each pass's own depth target. One
+/// counter over depth targets each differing from the one before in one of width, height, format and
+/// sample count (20 by 24, 40 by 24, 40 by 12 and 40 by 24 of `depth32float` with one sample, then
+/// `depth16unorm` with one sample, four, and one), each cleared to depth 0.5. Each query holds two
+/// draws of a quad at depth 0.25 over all but three columns and rows, testing less and writing depth:
+/// the first passes everywhere, the second nowhere (the first wrote 0.25), so each counts the quad's
+/// pixels times the samples.
+pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_target<B: Gpu>(
+    mut b: B,
+) {
+    const COUNTED: &str = "
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.25, 1.0);
+    }
+    @fragment fn fs() -> @location(0) vec4<f32> {
+        return vec4<f32>(0.5);
+    }
+    @fragment fn counting() -> @location(0) vec4<f32> {
+        return vec4<f32>(1.0);
+    }
+    ";
+    let color = Format::Rgba8Unorm;
+    let p = program(&mut b, COUNTED, "vs", "fs");
+    let counting = program(&mut b, COUNTED, "vs", "counting");
+    let vb = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, Some(CompareFn::Less), true);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let (d32, d16) = (Format::Depth32Float, Format::Depth16Unorm);
+    let cases = [
+        (20, 24, d32, 1),
+        (40, 24, d32, 1),
+        (40, 12, d32, 1),
+        (40, 24, d32, 1),
+        (40, 24, d16, 1),
+        (40, 24, d16, 4),
+        (40, 24, d16, 1),
+    ];
+    for (width, height, format, samples) in cases {
+        needs(&b, format, FormatUse::DEPTH_STENCIL);
+        let make = |b: &mut B, format, usage| {
+            b.create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width,
+                height,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples,
+                usage,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture")
+        };
+        let target = |b: &mut B, format, usage| {
+            let texture = make(b, format, usage);
+            Target {
+                view: view(b, &texture, format),
+                texture,
+                format,
+                mip: 0,
+                layer: 0,
+                depth_slice: 0,
+                width,
+                height,
+                samples,
+            }
+        };
+        let mut colors: [Option<ColorTarget<B>>; MAX_COLOR_TARGETS] = Default::default();
+        colors[0] = Some(ColorTarget {
+            target: target(&mut b, color, TextureUsage::RENDER),
+            resolve: None,
+        });
+        let depth = target(&mut b, format, TextureUsage::RENDER | TextureUsage::COPY_SRC);
+        passes
+            .set_targets(
+                &mut b,
+                PassTargets {
+                    colors,
+                    depth: Some(depth),
+                    empty: None,
+                },
+            )
+            .expect("set_targets");
+        passes
+            .clear_depth_stencil(&mut b, Some(0.5f32.to_bits()), None)
+            .expect("clear_depth_stencil");
+        let (w, h) = (width - 3, height - 3);
+        let vp = [Viewport {
+            width: (w as f32).to_bits(),
+            height: (h as f32).to_bits(),
+            ..viewport(width, height)[0]
+        }];
+        counter.begin(&mut b, &mut passes).expect("begin");
+        let c = call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        );
+        let facts = CountedDraw {
+            counting: &counting,
+            alpha_to_coverage: false,
+            writes_depth_stencil: true,
+            instances_step_by_one: true,
+        };
+        for _ in 0..2 {
+            counter.draw(&mut b, &mut passes, &c, &facts).expect("draw");
+            passes.before_draw(&mut b, &[]).expect("before_draw");
+            b.draw(&c);
+        }
+        let count = counter.end(&mut b, &mut passes).expect("end");
+        assert_eq!(
+            count,
+            u64::from(w * h * samples),
+            "{width} by {height} {format:?}, {samples} samples"
+        );
+        passes.close(&mut b).expect("close");
+        ok(&mut b);
+    }
 }
 
 // Suite tests of what fronts route through the base: fill modes, values passed between programs
@@ -13388,6 +13528,146 @@ pub fn a_pass_on_a_3d_slice_changes_that_slice_alone<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// The pass tracker fits each colour or resolve target that differs from the depth target in width
+/// alone or in height alone, through a temporary of the depth target's size, format and sample
+/// count, which it pools and takes again only for its own size, format and sample count. One tracker
+/// over eight passes, each a depth target and a colour target (with a resolve target where it has
+/// four samples) cleared to zero, then a red quad over their common area: 4 by 8 and 8 by 4 colour
+/// targets beside an 8 by 8 depth target; 4 by 4 ones beside 8 by 4 and 4 by 8 depth targets (a
+/// free temporary of the 8 by 8 one differing in height alone, then in width alone); a 4 by 8 `r8unorm`
+/// one (one differing in format alone); a four-sample 4 by 8 one resolving into a 4 by 8 target beside
+/// a four-sample depth target (one differing in samples alone); and four-sample 8 by 8 ones resolving
+/// into 8 by 4 and 4 by 8 targets. The target read (the resolve target where there is one) is the
+/// common area in each, and every texel of it is red.
+pub fn the_pass_tracker_fits_each_target_differing_in_one_dimension<B: Gpu>(mut b: B) {
+    const RED: &str = "
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs() -> @location(0) vec4<f32> {
+        return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+    }
+    ";
+    let depth = Format::Depth32Float;
+    needs(&b, depth, FormatUse::DEPTH_STENCIL);
+    let p = program(&mut b, RED, "vs", "fs");
+    let vb = vertex_buffer(&mut b, &QUAD);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let mut passes = PassTracker::default();
+    let (rgba, r8) = (Format::Rgba8Unorm, Format::R8Unorm);
+    // (depth width, height, samples; colour width, height, format; resolve width and height)
+    let cases = [
+        (8, 8, 1, 4, 8, rgba, None),
+        (8, 8, 1, 8, 4, rgba, None),
+        (8, 4, 1, 4, 4, rgba, None),
+        (4, 8, 1, 4, 4, rgba, None),
+        (8, 8, 1, 4, 8, r8, None),
+        (8, 8, 4, 4, 8, rgba, Some((4, 8))),
+        (8, 8, 4, 8, 8, rgba, Some((8, 4))),
+        (8, 8, 4, 8, 8, rgba, Some((4, 8))),
+    ];
+    for (dw, dh, samples, cw, ch, format, resolve) in cases {
+        needs(&b, format, FormatUse::RENDER | FormatUse::COPY_OUT);
+        let target = |b: &mut B, (width, height), format, samples| {
+            let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+            let texture = b
+                .create_texture(&TextureDesc {
+                    dimension: TextureDimension::D2,
+                    format,
+                    width,
+                    height,
+                    depth_or_layers: 1,
+                    mip_levels: 1,
+                    samples,
+                    usage,
+                    cube: false,
+                    reinterpret: false,
+                })
+                .expect("create_texture");
+            Target {
+                view: view(b, &texture, format),
+                texture,
+                format,
+                mip: 0,
+                layer: 0,
+                depth_slice: 0,
+                width,
+                height,
+                samples,
+            }
+        };
+        let colour = target(&mut b, (cw, ch), format, samples);
+        let resolved = resolve.map(|size| target(&mut b, size, format, 1));
+        let read_from = resolved.as_ref().unwrap_or(&colour);
+        let (read_texture_of, rw, rh) = (
+            read_from.texture.clone(),
+            read_from.width,
+            read_from.height,
+        );
+        let common = (
+            dw.min(cw).min(resolve.map_or(cw, |r| r.0)),
+            dh.min(ch).min(resolve.map_or(ch, |r| r.1)),
+        );
+        let mut colors: [Option<ColorTarget<B>>; MAX_COLOR_TARGETS] = Default::default();
+        colors[0] = Some(ColorTarget {
+            target: colour,
+            resolve: resolved,
+        });
+        let d = target(&mut b, (dw, dh), depth, samples);
+        passes
+            .set_targets(
+                &mut b,
+                PassTargets {
+                    colors,
+                    depth: Some(d),
+                    empty: None,
+                },
+            )
+            .expect("set_targets");
+        passes.clear_color(&mut b, 0, [0; 4]).expect("clear_color");
+        passes
+            .clear_depth_stencil(&mut b, Some(1.0f32.to_bits()), None)
+            .expect("clear_depth_stencil");
+        let vp = viewport(common.0, common.1);
+        passes.before_draw(&mut b, &[]).expect("before_draw");
+        b.draw(&call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        ));
+        passes.close(&mut b).expect("close");
+        let what = format!(
+            "depth {dw} by {dh}, {samples} samples; colour {cw} by {ch} {format:?}; resolve {resolve:?}"
+        );
+        ok(&mut b);
+        let texel: &[u8] = if format == r8 { &[255] } else { &[255, 0, 0, 255] };
+        assert_eq!(
+            read_texture(
+                &mut b,
+                region(&read_texture_of, 0, 0, 0, 0),
+                extent(rw, rh, 1),
+                texel.len()
+            ),
+            texel.repeat((rw * rh) as usize),
+            "{what}"
+        );
+    }
+    ok(&mut b);
+}
+
 /// With `STENCIL_PER_FACE`, each face takes its own stencil reference, read mask and write mask. On
 /// a 4 by 4 target cleared to stencil 0, front faces (counter-clockwise) over the left half and back
 /// faces over the right half replace the stencil with references 0x35 and 0x39 through write masks
@@ -16509,6 +16789,11 @@ macro_rules! tests {
         }
 
         #[test]
+        fn the_pass_tracker_fits_each_target_differing_in_one_dimension() {
+            $crate::the_pass_tracker_fits_each_target_differing_in_one_dimension($value);
+        }
+
+        #[test]
         fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice() {
             $crate::the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice($value);
         }
@@ -16526,6 +16811,11 @@ macro_rules! tests {
         #[test]
         fn the_occlusion_counter_counts_every_sample_that_passes() {
             $crate::the_occlusion_counter_counts_every_sample_that_passes($value);
+        }
+
+        #[test]
+        fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_target() {
+            $crate::the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_target($value);
         }
 
         #[test]
