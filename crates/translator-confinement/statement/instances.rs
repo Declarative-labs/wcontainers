@@ -7,6 +7,9 @@ use super::*;
 use super::access::registers;
 use super::compose::in_slot_tables;
 use super::met::calls;
+use super::met_access::mark_agrees;
+use super::access_model::{lemma_field, register_at};
+use wcontainers_processor_architecture_arm64::operand::{OperandAccess, RegisterWidth};
 
 verus! {
 
@@ -93,6 +96,26 @@ pub proof fn lemma_in_slot_tables_is_the_tables()
         !in_slot_tables(PROCESS_SLOTS as int - 8, 8),
         !in_slot_tables(2 * PROCESS_SLOTS as int + SLOT_TABLE_BYTES as int, 8),
 {
+}
+
+/// A MARK IS CHECKED BOTH WAYS, register by register: x1 marked Written agrees with a step that writes x1 and not with
+/// one that writes nothing; x1 marked Read agrees with a step that keeps it and not with one that changes it.
+pub proof fn lemma_mark_agrees_both_ways(m: Machine, changed: Machine)
+    requires
+        m.x.len() == 31,
+        changed == (Machine { x: m.x.update(1, (m.x[1] ^ 1u64) as u64), ..m }),
+    ensures
+        mark_agrees(register_at(0, RegisterWidth::Bits64, OperandAccess::Written), 1u32, m, changed, set![1int]),
+        !mark_agrees(register_at(0, RegisterWidth::Bits64, OperandAccess::Written), 1u32, m, changed, Set::<int>::empty()),
+        mark_agrees(register_at(0, RegisterWidth::Bits64, OperandAccess::Read), 1u32, m, m, Set::<int>::empty()),
+        !mark_agrees(register_at(0, RegisterWidth::Bits64, OperandAccess::Read), 1u32, m, changed, Set::<int>::empty()),
+{
+    vstd::bits::lemma_low_bits_mask_values();
+    assert((1u64 >> 0u64) & 0x1fu64 == 1u64) by (bit_vector);
+    lemma_field(1u32, 0, 5, 0x1f, 1);
+    let v = m.x[1];
+    assert(v ^ 1u64 != v) by (bit_vector);
+    assert(changed.x[1] != m.x[1]);
 }
 
 } // verus!
