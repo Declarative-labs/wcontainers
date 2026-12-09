@@ -347,8 +347,7 @@ impl Reservation {
         Ok(())
     }
 
-    /// Returns a new reservation of `capacity` bytes and this one's guard, its first `opened` bytes opened, holding this
-    /// one's first `copied` bytes, which are no more than `opened`.
+    /// Returns a reservation of `capacity` bytes and this one's guard, its first `opened` open, holding this one's `copied`.
     fn moved(&self, copied: usize, opened: usize, capacity: usize) -> Result<Reservation, Errno> {
         let moved = Reservation::new(capacity, self.guard)?;
         moved.open(opened)?;
@@ -465,7 +464,6 @@ unsafe impl LinearMemory for OwnMemory {
             new_size <= self.maximum.unwrap_or(usize::MAX),
             GROWN_PAST_MAXIMUM
         );
-        // A refused growth changes nothing: a move replaces the reservation only once the new one is open and copied.
         if new_size > self.reservation.length {
             self.reservation = self
                 .reservation

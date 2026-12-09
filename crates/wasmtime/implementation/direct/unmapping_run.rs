@@ -11,9 +11,7 @@ use wcontainers_wasmtime_direct::DirectWasmtime;
 mod own_memory;
 mod process_map;
 
-use own_memory::{
-    WEBASSEMBLY_PAGE_BYTES, guarded_engine, instantiate, own_memory_module,
-};
+use own_memory::{WEBASSEMBLY_PAGE_BYTES, guarded_engine, instantiate, own_memory_module};
 
 use process_map::{MAPS, PRIVATE_NOTHING, addresses, alone, permissions};
 
