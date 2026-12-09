@@ -8,7 +8,48 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-08, run 73: every refusal the kernel may give, and each way to go on wrongly (newest)
+## X2, 2026-12-09, run 74: every argument of every fallback, and a refused move that changes nothing (newest)
+
+His main `12a735520` ("removed redundant spec clauses", after `6d9cb0d73`, the channel's `read_into`) merged
+(`943a2b1ae`); no conflict. 117 owner files, 0 differ (MEASURED, `owner_files.sh`). Nothing here calls `read_into` or
+the removed clauses. No executor milestone started: X3 and X4 wait on scheduling.
+
+Check 73 found X03 (a move whose reservation is refused falls back to a quarter of the guard) and X11 (the old
+reservation opened whole before a move) surviving. The method is fixed, not only the two (evidence/run74/calls74.txt):
+- Every call the kernel may refuse, at each caller, gets one plant per argument a wrong retry could make smaller (guard:
+  none, half, quarter, one host page less; length: half, one host page less, the old length, the minimum, the size
+  asked; bytes opened: none, half, one host page less, the size before) and per state set before the call.
+- `resource_limit` now leaves every limit exactly one host page short of the step it refuses, and every memory there
+  has a guard of 64 WebAssembly pages, so each smaller fallback fits where the right code is refused.
+- After every refused growth the test states that the size, the first byte and the memory's place are unchanged and
+  that a load of the byte just past the size traps (`MemoryOutOfBounds`); the load's static offset of one page lets
+  wasmtime leave that byte to the closed pages, which is where X11 showed.
+
+Product change: the new tests found that a move whose new reservation was refused the size asked, after the copy, had
+already replaced the old reservation (the memory moved on a refused growth). `Reservation::moved` now opens the size
+asked in the new reservation before it copies, and the old one is replaced only when that worked; a growth in place
+opens in its own branch.
+
+Plants (MEASURED at `cf4f60ce`, fresh clone, jobs `xw74-g1d`, `xw74-g2d`, `xw74-oldd`; unplanted first and last in
+each: direct 0, executor 0, 188 passed, 0 failed): 80 plants, 75 caught, 5 survive, 0 not applied. X03, X11 caught.
+- G11 (a move's reservation falls back to half the capacity) and G13 (to the old length): equivalent. The capacity is
+  `max(new_size, min(2 * length, maximum))` and a move happens only when `new_size > length`, so half of it, and the old
+  length, are below the size asked; `open` refuses that with `EINVAL`, the new reservation is dropped and the old memory
+  is untouched.
+- G33 (a refused file mapping retried with half the length): equivalent; `EACCES` and `EPERM` come from the
+  descriptor's mode and seals, never from the length (mmap(2), fcntl(2)).
+- F02 and F03: as in run 73 (equivalent; unreachable).
+- Thirteen earlier plants whose code changed shape were carried to the new code as `ported_plants.py` (PR01, PR02,
+  PX09, PD05, PM18, PQ07, PR06, PD01, PR07, PF10, PD04, PR11), all caught; R10 is the same cell as G28.
+
+Bar at `cf4f60ce` (MEASURED, job `xw74-bar3`, fresh clone): META 0, FMT 0 for 4 packages, CHECK 0 for 5, CLIPPY 0,
+DIRECT 0, SUITE 0. Direct crate 17, 17, 11, 10 (1 ignored), 1, 2, 14 passed, 0 failed; pointer 19; executor 1, 23, 11,
+9, 1, 26, 5, 4, 14, 22 passed, 0 failed. `resource_limit` alone 20 of 20 (`xw74-g1d`). cargo-mutants 27.1.0 over
+`direct/implementation.rs`: 88 mutants, 79 caught, 0 missed, 0 timed out, 9 unviable (`xw74-mudd`); over the test files
+this run changed it finds 0 mutants (it does not mutate test targets; `xw74-mutests`), so the plants above test them.
+Linter pairs: 55, the same as run 73.
+
+## X2, 2026-12-08, run 73: every refusal the kernel may give, and each way to go on wrongly
 
 His main `4705e179e` ("tightened specs") merged (`33535391d`), then `aba7d373f` (the kernel core constructor,
 `8a752d42f`); no conflict. 117 owner files, 0 differ (MEASURED, `owner_files.sh`, at the end). Nothing here
