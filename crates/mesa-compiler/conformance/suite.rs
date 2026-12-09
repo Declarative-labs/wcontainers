@@ -1815,8 +1815,8 @@ mod walks_tests {
     use std::ffi::CStr;
     use wcontainers_mesa_compiler::{Flat, GlslProgram, MesaCompiler, NearestSampler, PreparedForm, SlotRange, SpirvCommonForm, Squares, TextureSwizzle, VariantForm, VariantSettings};
 
-    /// A compiler that makes every shader it is asked for (each the name of what made it) but no flat form, and logs each
-    /// call with the arguments the walks pick.
+    /// A compiler that makes every shader it is asked for (each the name of what made it) and an empty flat form, and
+    /// logs each call with the arguments the walks pick.
     struct Logged(RefCell<Vec<String>>);
 
     impl Logged {
@@ -1896,7 +1896,7 @@ mod walks_tests {
 
         fn spirv_common_flatten(&self, taken: String) -> Option<Flat> {
             self.log(format!("spirv_common_flatten {taken}"));
-            None
+            Some(crate::reference::build::flat(Vec::new(), Vec::new(), Vec::new()))
         }
 
         fn glsl_to_nir(&self, sources: [Option<&CStr>; STAGES]) -> Result<GlslProgram<String, String, String, String, String, String>, Vec<u8>> {
@@ -1983,7 +1983,7 @@ mod walks_tests {
 
         fn variant_flatten(&self, taken: String, points_in: u32) -> Option<Flat> {
             self.log(format!("variant_flatten {taken} points {points_in}"));
-            None
+            Some(crate::reference::build::flat(Vec::new(), Vec::new(), Vec::new()))
         }
     }
 
@@ -1995,7 +1995,7 @@ mod walks_tests {
 
     /// The SPIR-V walk with every first answer: read with alpha to one, its key taken, the common form (set 0, a
     /// range of 64 slots), then dropped before its flat form; with every second: no alpha to one, no key, set 1 and
-    /// 16 slots, then flattened. The calls kept are those that made something (no flat form is made).
+    /// 16 slots, then flattened. The calls kept are those that made something.
     #[test]
     fn the_spirv_walk_is_the_picked_calls() {
         let compiler = Logged::new();
@@ -2013,7 +2013,7 @@ mod walks_tests {
                 "spirv_common_flatten common read",
             ]
         );
-        assert_eq!(calls.0, ["spirv_read", "spirv_shader_key", "spirv_to_common_form"].into_iter().collect());
+        assert_eq!(calls.0, ["spirv_read", "spirv_shader_key", "spirv_to_common_form", "spirv_common_flatten"].into_iter().collect());
     }
 
     /// The GLSL walk of a program of a vertex stage, with every first answer: compiled, the stage prepared, its
@@ -2079,7 +2079,7 @@ mod walks_tests {
         let compiler = Logged::new();
         let form = VariantForm { shader: Some("v".to_string()), result: 7, key: vec![1, 2], bindings: Vec::new() };
         let made = crate::right::made(&compiler, form);
-        assert_eq!((made.result, made.key, made.bindings.len(), made.flat.is_none()), (7, vec![1, 2], 0, true));
+        assert_eq!((made.result, made.key, made.bindings.len(), made.flat.is_some()), (7, vec![1, 2], 0, true));
         assert_eq!(compiler.0.into_inner(), ["variant_flatten v points 0"]);
         let none = Logged::new();
         let _ = crate::right::made(&none, VariantForm::<String> { shader: None, result: 3, key: Vec::new(), bindings: Vec::new() });
@@ -2118,6 +2118,27 @@ mod walks_tests {
         let modules = super::modules();
         assert_eq!(modules.iter().map(|(stage, _)| *stage).collect::<Vec<_>>(), [super::VERTEX, super::FRAGMENT, super::COMPUTE]);
         assert!(modules.iter().all(|(_, words)| words.first() == Some(&0x0723_0203)));
+    }
+
+    /// The hostile caller's judge: a compiler that makes everything passes; one whose made programs have no key fails,
+    /// naming the method.
+    #[test]
+    fn every_method_is_called_judges_what_was_made() {
+        super::every_method_is_called(Logged::new());
+        let refused = std::panic::catch_unwind(|| super::every_method_is_called(crate::lies::Lying::telling(Logged::new(), crate::lies::Lie::MadeKeyNone)));
+        let message = refused.err().and_then(|payload| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+        assert!(message.contains("against every method") && message.contains("\"made_key\""), "{message}");
+    }
+
+    /// The fuzzing over a compiler that makes everything: every method makes something and every choice is given every
+    /// answer in 4000 walks of seed 1, so its judge passes; over one whose made programs have no key, it fails.
+    #[test]
+    fn the_fuzzing_judges_what_was_made() {
+        let (made, picks) = super::fuzz(&Logged::new(), super::FUZZ_SEED, super::FUZZ_WALKS);
+        assert_eq!(made.0, super::METHODS.into_iter().collect(), "every method made something");
+        assert_eq!(picks.unreached(), Vec::<String>::new());
+        let refused = std::panic::catch_unwind(|| super::fuzz_from_the_environment(crate::lies::Lying::telling(Logged::new(), crate::lies::Lie::MadeKeyNone)));
+        assert!(refused.is_err(), "no made program's key fails the fuzzing");
     }
 
     /// The number a variable names, else the default; a value naming no number is refused.
