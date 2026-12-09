@@ -16979,13 +16979,13 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// Draws [`CONSTANT`] over a 2 by 2 `rgba8unorm` target cleared to black, runs `between`, then
+/// Draws [`CONSTANT`] over a 3 by 3 `rgba8unorm` target cleared to black, runs `between`, then
 /// makes the same draw call again over the target cleared to black: each draw writes the program's
 /// colour, (0.25, 0.85, 0.55, 1.0) rounded ([`ROUNDED_BYTES`]), at every texel, whatever `between`
 /// did. A back end that carries out `between` by draws with programs of its own (WebGL 2's depth
 /// and stencil writes and read backs) still draws the second call with the guest's program.
 fn the_same_draw_after<B: Gpu>(b: &mut B, what: &str, between: impl FnOnce(&mut B)) {
-    const N: u32 = 2;
+    const N: u32 = 3;
     let (t, v) = rgba8_target(b, N);
     let quad = vertex_buffer(b, &QUAD);
     let p = program(b, CONSTANT, "vs", "fs");
