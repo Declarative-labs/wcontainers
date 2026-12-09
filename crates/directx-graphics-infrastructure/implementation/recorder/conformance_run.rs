@@ -43,3 +43,17 @@ fn every_answer_holds_known_values() {
         "an answer of one number is not the first known value"
     );
 }
+
+/// Checks that IDXGISurface1::GetDC, called on the recorder's surface directly, answers the first known value: its only
+/// draw, from a new source (recorder.rs `KnownValues`).
+#[test]
+fn get_dc_answers_the_first_known_value() {
+    let surface = wcontainers_directx_graphics_infrastructure_recorder::RecordedSurface::<
+        wcontainers_directx_graphics_infrastructure_recorder::Recorder,
+    >::new();
+    let answer = wcontainers_directx_graphics_infrastructure::Surface1::get_dc(&surface, true);
+    assert_eq!(
+        answer,
+        Ok(wcontainers_component_object_model::structures::Hdc(1))
+    );
+}

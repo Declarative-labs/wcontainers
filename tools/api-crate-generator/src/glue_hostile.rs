@@ -3206,7 +3206,12 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
         }
         // The recorder's answers hold its known values (src/glue_record.rs `KnownValues`), checked over every answer the
         // suite notes.
-        let known = if implementation == "recorder" { RECORDER_KNOWN_ANSWERS.replace("@SUITE@", &suite_crate).replace("@VALUE@", &value) } else { String::new() };
+        let mut known = if implementation == "recorder" { RECORDER_KNOWN_ANSWERS.replace("@SUITE@", &suite_crate).replace("@VALUE@", &value) } else { String::new() };
+        // A method of the recorder's that no glue carries, held to its documented answer by a call of its own (src/api.rs
+        // `RECORDER_DIRECT_ANSWERS`).
+        for (_, test) in crate::api::RECORDER_DIRECT_ANSWERS.iter().filter(|(folder, _)| implementation == "recorder" && *folder == spec.folder) {
+            known.push_str(test);
+        }
         std::fs::write(place.join("conformance_run.rs"), format!("//! {}\n//!\n//! The conformance suite of {}, run on this implementation.\n\n{suite_crate}::tests!({value});\n{known}", crate::emit::HEADER, spec.folder)).map_err(|error| error.to_string())?;
         let mut test = "\n[[test]]\nname = \"conformance_run\"\npath = \"conformance_run.rs\"\n".to_string();
         // Every kind's answers to QueryInterface, on the recorder's types (src/glue_write.rs `interface_answers`).
