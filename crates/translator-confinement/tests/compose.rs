@@ -4131,17 +4131,94 @@ fn census_exit(words: &[u32]) -> bool {
         && words[3] == 0xd61f_02e0
 }
 
+/// An exit to a guest instruction's slot (copy.rs `exit_slot(a, guest + 4)` for any guest in reach, `in_reach`: the
+/// slot table, slot 0's for displaced code, then four bytes per guest byte, of an address from 4 up to 2^32), as the
+/// exit's moves build it.
+fn census_exit_to_slot(words: &[u32], displaced: bool) -> bool {
+    let table = (1u64 << 46) + if displaced { 0 } else { (u64::from(SLOT) << 33) * 4 };
+    let built = words.iter().take(3).enumerate().fold(0u64, |v, (k, w)| v | (u64::from((w >> 5) & 0xffff) << (16 * k)));
+    census_exit(words) && built >= table && (built - table) % 4 == 0 && (4..1 << 32).contains(&((built - table) / 4))
+}
+
+/// The exits to a slot by Arm's MOVZ and MOVK encodings (C6.2.239, C6.2.238: sf 1, opc, hw, imm16, Rd 23): the next
+/// instruction's in the window of slot 3 (2^46 + 3 * 2^33 * 4 + (0x40_1000 + 4) * 4 = 0x4018_0100_4010) and in slot 0's
+/// table (0x4000_0100_4010), and a branch target's (0x4018_0000_0010, guest 4); not a slot of guest 0 (the table's
+/// first byte, 0x4018_0000_0000), one between two slots (0x4018_0100_4012), nor the window's slot in slot 0's table.
+#[test]
+fn census_exit_to_slot_is_the_slot() {
+    assert!(census_exit_to_slot(&[0xd288_0217, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0], false));
+    assert!(census_exit_to_slot(&[0xd288_0217, 0xf2a0_2017, 0xf2c8_0017, 0xd61f_02e0], true));
+    assert!(census_exit_to_slot(&[0xd280_0217, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0], false));
+    assert!(!census_exit_to_slot(&[0xd280_0017, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0], false));
+    assert!(!census_exit_to_slot(&[0xd288_0257, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0], false));
+    assert!(!census_exit_to_slot(&[0xd288_0217, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0], true));
+}
+
+/// A frame load or store (arm_frame.rs `is_frame_access_word`; Arm ARM, LDR and STR (immediate, unsigned offset), 64
+/// bits: 11 111 0 01 0x imm12 Rn Rt): through x28, its 8 bytes in the frame's 256, a load not into x28.
+fn census_frame_access(w: u32) -> bool {
+    (w & 0xffc0_0000 == 0xf900_0000 || w & 0xffc0_0000 == 0xf940_0000)
+        && (w >> 5) & 31 == 28
+        && (w >> 10) & 0xfff < 32
+        && (w & 0xffc0_0000 != 0xf940_0000 || w & 31 != 28)
+}
+
+/// The frame access words by their documented encodings: `str x29, [x28, #144]` (0xf9004b9d), `ldr x15, [x28, #128]`
+/// (0xf940438f) and `ldr x23, [x28, #248]` (the look, 0xf9407f97) are; a load into x28 (`ldr x28, [x28]`, 0xf940039c),
+/// one past the frame (`ldr x1, [x28, #256]`, 0xf9408381), one through x27 (`ldr x1, [x27]`, 0xf9400361) and a 32-bit
+/// load (`ldr w1, [x28]`, 0xb9400381) are not; a store of x28 (`str x28, [x28, #8]`, 0xf900079c) is.
+#[test]
+fn census_frame_access_is_the_encodings() {
+    for w in [0xf900_4b9d, 0xf940_438f, 0xf940_7f97, 0xf900_079c] {
+        assert!(census_frame_access(w), "{w:#x}");
+    }
+    for w in [0xf940_039c, 0xf940_8381, 0xf940_0361, 0xb940_0381] {
+        assert!(!census_frame_access(w), "{w:#x}");
+    }
+}
+
+/// A piece of arm_frame.rs `frame_pieces_are_confined_under_arm`'s shape: integer row words that do not write x28
+/// (Rd<4:0>) and frame loads and stores, then an exit to a guest instruction's slot.
+fn census_frame_piece(table: &[(u32, u32, u8)], words: &[u32], displaced: bool) -> bool {
+    let Some(body) = words.len().checked_sub(4) else {
+        return false;
+    };
+    census_exit_to_slot(&words[body..], displaced)
+        && words[..body].iter().all(|&w| (census_kind_of(table, w) == Some(0) && w & 31 != 28) || census_frame_access(w))
+}
+
+/// Frame pieces by Arm's encodings: withheld.rs's pin `stand_in_add_x15` (`str x29, [x28, #144]`, `ldr x15, [x28,
+/// #128]`, `add x0, x15, x1`, `str x15, [x28, #128]`, `ldr x29, [x28, #144]`, the exit to the next slot), an exit
+/// alone, and `add x0, x1, x2` (0x8b020020) then the exit are; `add x28, x28, #1` (0x9100079c, Rd 28) then the exit,
+/// `b .+4` (0x14000001) then the exit, a frame load then the moves of an exit without its `br`, and the stand-in piece
+/// with its exit to slot 0's table (displaced) are not.
+#[test]
+fn census_frame_piece_is_the_theorems_shape() {
+    let table = census_rows();
+    let exit = [0xd288_0217, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0];
+    let stand_in = [0xf900_4b9d, 0xf940_438f, 0x8b01_01e0, 0xf900_438f, 0xf940_4b9d, exit[0], exit[1], exit[2], exit[3]];
+    assert!(census_frame_piece(&table, &stand_in, false));
+    assert!(!census_frame_piece(&table, &stand_in, true));
+    assert!(census_frame_piece(&table, &exit, false));
+    assert!(census_frame_piece(&table, &[0x8b02_0020, exit[0], exit[1], exit[2], exit[3]], false));
+    assert!(!census_frame_piece(&table, &[0x9100_079c, exit[0], exit[1], exit[2], exit[3]], false));
+    assert!(!census_frame_piece(&table, &[0x1400_0001, exit[0], exit[1], exit[2], exit[3]], false));
+    assert!(!census_frame_piece(&table, &[0xf940_438f, exit[0], exit[1], exit[2]], false));
+}
+
 /// THE SHARE OF EMITTED PIECES CONFINED UNDER ARM'S MODEL WITH NO HYPOTHESIS ON WHAT THEIR WORDS DO. Over every form,
 /// 64 drawn words, both ways, look-ahead none, a piece counts where a theorem proves it confined under `arm_step`:
-/// arm_branch.rs `branch_call_pieces_are_confined_under_arm` (every block a `b` whose word is B with the block's offset,
-/// a floor call, or an exit) or arm_step.rs `copied_register_only_is_confined_under_arm` (an integer row's word, Rd not
-/// x28, then the exit). Every host word is also classed by the rows. Slow: run with `--ignored` in release.
+/// arm_frame.rs `frame_pieces_are_confined_under_arm` (integer row words not writing x28 and frame loads and stores,
+/// then an exit: [`census_frame_piece`]; arm_step.rs `copied_register_only_is_confined_under_arm` proves the pieces of
+/// one integer word among them) or arm_branch.rs `branch_call_pieces_are_confined_under_arm` (every block a `b` whose
+/// word is B with the block's offset, a floor call, or an exit). Every host word is also classed by the rows. Slow: run
+/// with `--ignored` in release.
 #[test]
 #[ignore]
 fn census_confined_with_no_hypothesis() {
     let table = census_rows();
     let mut rng = fastrand::Rng::with_seed(0x2545_f491_4f6c_dd1d);
-    let (mut pieces, mut undescribed, mut branch_call, mut copied, mut host) = (0u64, 0u64, 0u64, 0u64, [0u64; 4]);
+    let (mut pieces, mut undescribed, mut branch_call, mut frame, mut host) = (0u64, 0u64, 0u64, 0u64, [0u64; 4]);
     for form in forms::all() {
         for _ in 0..64 {
             let word = form.word(rng.u32(..));
@@ -4153,8 +4230,8 @@ fn census_confined_with_no_hypothesis() {
                 for &w in &words {
                     host[census_kind_of(&table, w).map_or(3, usize::from)] += 1;
                 }
-                if words.len() == 5 && census_kind_of(&table, words[0]) == Some(0) && words[0] & 31 != 28 && census_exit(&words[1..]) {
-                    copied += 1;
+                if census_frame_piece(&table, &words, displaced) {
+                    frame += 1;
                     continue;
                 }
                 let Ok(descs) = describe(&words, displaced) else {
@@ -4172,12 +4249,15 @@ fn census_confined_with_no_hypothesis() {
         }
     }
     println!("census: pieces {pieces} undescribed {undescribed}");
-    println!("census: copied register-only pieces {copied}; branch, call and exit pieces {branch_call}; confined with no hypothesis {} of {pieces}", copied + branch_call);
+    println!(
+        "census: frame pieces {frame}; branch, call and exit pieces {branch_call}; confined with no hypothesis {} of {pieces}",
+        frame + branch_call
+    );
     println!("census: host words integer row {}, branch row {}, load or store row {}, in no row {}", host[0], host[1], host[2], host[3]);
     assert_eq!(pieces, 566_912);
-    assert_eq!(copied, 9_251);
-    assert_eq!(branch_call, 424_112);
-    assert_eq!(copied + branch_call, 433_363);
+    assert_eq!(frame, 15_013);
+    assert_eq!(branch_call, 424_048);
+    assert_eq!(frame + branch_call, 439_061);
     assert_eq!(undescribed, 1);
     assert_eq!(host, [2_225_692, 1_651_341, 1_132_793, 200_197]);
 }

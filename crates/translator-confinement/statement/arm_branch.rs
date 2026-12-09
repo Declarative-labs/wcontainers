@@ -500,6 +500,37 @@ pub open spec fn is_bound_branch_call_or_exit(instructions: Seq<u32>, d: Desc) -
     }
 }
 
+/// THE CENSUS'S BLOCKS ARE BOUND, as tests/compose.rs `census_confined_with_no_hypothesis` checks them: a `b` (C6.2.26:
+/// 000101 imm26) whose block's offset is its imm26 sign extended, times 4 (`census_b`), every floor call and every exit.
+pub proof fn lemma_census_blocks_are_bound(instructions: Seq<u32>, d: Desc)
+    requires
+        match d {
+            Desc::Branch { j, by, .. } => {
+                let imm = (instructions[j] & 0x03ff_ffffu32) as int;
+                &&& instructions[j] & 0xfc00_0000u32 == 0x1400_0000u32
+                &&& by == (if imm >= 0x200_0000 { imm - 0x400_0000 } else { imm }) * 4
+            },
+            Desc::Call { .. } => true,
+            Desc::Exit { .. } => true,
+            _ => false,
+        },
+    ensures
+        is_bound_branch_call_or_exit(instructions, d),
+{
+    match d {
+        Desc::Branch { j, .. } => {
+            let w = instructions[j];
+            vstd::bits::lemma_low_bits_mask_values();
+            assert(((w as u64) >> 0u64) & 0x3ff_ffffu64 == (w & 0x03ff_ffffu32) as u64) by (bit_vector);
+            super::access_model::lemma_field(w, 0, 26, 0x3ff_ffff, (w & 0x03ff_ffffu32) as u64);
+            assert(pow2(25) == 0x200_0000 && pow2(26) == 0x400_0000) by {
+                vstd::arithmetic::power2::lemma2_to64();
+            }
+        },
+        _ => {},
+    }
+}
+
 /// A PIECE OF BRANCHES, FLOOR CALLS AND EXITS IS CONFINED UNDER ARM'S MODEL, WITH NO HYPOTHESIS ON WHAT ITS WORDS DO:
 /// every described piece whose blocks are `b`s, floor calls and exits, on every chip that has B, STR (immediate,
 /// unsigned offset, 64 bits) and decides it, MOVZ, MOVK, BR and BLR, whatever the memory.

@@ -14,7 +14,8 @@
 //! TBNZ, BR, BLR and RET), and left unstated for every other word;
 //! [`arm_complete`] proves the list holds every word of the model's integer decode but those it names. Under it the
 //! piece of every copied word of those integer classes is confined with no hypothesis on `step`
-//! ([`arm_step::copied_register_only_is_confined_under_arm`]). The [`process`] module states the host-process way's counterparts,
+//! ([`arm_step::copied_register_only_is_confined_under_arm`]), and so is every piece of such words and of the frame's
+//! own loads and stores, then an exit ([`arm_frame::frame_pieces_are_confined_under_arm`]). The [`process`] module states the host-process way's counterparts,
 //! and [`process_compose`] proves them for every piece its blocks describe; [`process_looks`] proves its interrupt bound
 //! inside a piece.
 //!
@@ -477,6 +478,8 @@ mod arm_access_frame;
 mod arm_complete;
 #[cfg(verus_keep_ghost)]
 mod arm_branch;
+#[cfg(verus_keep_ghost)]
+mod arm_frame;
 #[cfg(verus_keep_ghost)]
 mod witnesses;
 #[cfg(verus_keep_ghost)]

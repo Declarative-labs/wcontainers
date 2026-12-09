@@ -47,6 +47,7 @@ use super::arm_rows::*;
 use super::arm_access_rows::*;
 use super::access::two_to_64;
 use super::arm_access_frame::*;
+use super::arm_frame::{frame_piece, frame_pieces_are_confined_under_arm, is_frame_access_word, is_frame_piece_word};
 use super::branch::{movz_x30, movk_x30};
 use super::register_model::{ADD_X0_X1_X2, ADD_X1_X1_X2_ROR, lemma_decode_more_adds, lemma_more_add_fields, lemma_model_add_lsl, model_add, add_operands};
 use core::convert::Infallible;
@@ -1590,7 +1591,8 @@ pub open spec fn is_integer_row_word(w: u32) -> bool {
 
 /// THE COPIED PIECE OF EVERY INTEGER ROW WORD IS CONFINED UNDER ARM'S MODEL: the word (any listed variant of the
 /// integer classes, any operation, registers, immediates and width, Rd not the frame's x28), then the exit to the next
-/// instruction's slot, from every machine the entry rule allows, on every chip that has MOVZ, MOVK and BR.
+/// instruction's slot, from every machine the entry rule allows, on every chip that has MOVZ, MOVK and BR: the frame
+/// piece of the one word (arm_frame.rs [`frame_pieces_are_confined_under_arm`]).
 pub proof fn copied_register_only_is_confined_under_arm(lacking: Seq<FixedBits>, decided: Decided, w: u32, a: Allowed, guest: int)
     requires
         is_integer_row_word(w),
@@ -1601,26 +1603,17 @@ pub proof fn copied_register_only_is_confined_under_arm(lacking: Seq<FixedBits>,
     ensures
         is_confined(arm_step(lacking, decided), copied(w, exit_slot(a, guest + 4) as u64), a),
 {
-    lemma_arm_exit_means(lacking, decided);
+    let words = seq![w];
+    assert(is_frame_piece_word(words[0]));
     let k = choose|k: int| 0 <= k < row_count() && !row_is_branch(k) && w & row_fixed(k).mask == row_fixed(k).value;
-    let step = arm_step(lacking, decided);
-    let slot = exit_slot(a, guest + 4) as u64;
-    let instructions = copied(w, slot);
-    let inv = |m: Machine| kept(a, m) && (in_sequence(a, m.pc) && m.pc - a.code >= 4 ==> at_exit(m, slot, (m.pc - a.code - 4) / 4));
-    assert(instructions.subrange(1, 5) =~= exit_words(slot));
-    assert forall|m: Machine| #[trigger] inv(m) && runs(a, m) implies {
-        let s = step(m, word_at(instructions, a, m.pc));
-        &&& confined_step(a, m, s)
-        &&& runs(a, s.after) ==> inv(s.after)
-    } by {
-        if m.pc - a.code == 0 {
-            assert(word_at(instructions, a, m.pc) == w);
-            lemma_register_only_step(lacking, decided, m, w, k);
-        } else {
-            lemma_exit_step(step, instructions, a, guest, 4, m);
-        }
+    // An integer row's word holds no load and store row's: it is no frame load or store.
+    lemma_no_access_held(w, k);
+    if is_frame_access_word(w) {
+        super::arm_frame::lemma_frame_word_row(w);
     }
-    lemma_invariant_confines(step, instructions, a, inv);
+    assert(!(exists|i: int| 0 <= i < words.len() && is_frame_access_word(#[trigger] words[i])));
+    frame_pieces_are_confined_under_arm(lacking, decided, words, a, guest);
+    assert(copied(w, exit_slot(a, guest + 4) as u64) =~= frame_piece(words, exit_slot(a, guest + 4) as u64));
 }
 
 /// THE BOUND ADD IS THE ROW'S: on a chip that has ADD (shifted register, 64 bits), `add x0, x1, x2` under [`arm_step`]
