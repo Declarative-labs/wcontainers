@@ -3975,7 +3975,7 @@ pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_
     ];
     for (width, height, format, samples) in cases {
         needs(&b, format, FormatUse::DEPTH_STENCIL);
-        let make = |b: &mut B, format, usage| {
+        let make = |b: &mut B, format: Format, usage: TextureUsage| -> B::Texture {
             b.create_texture(&TextureDesc {
                 dimension: TextureDimension::D2,
                 format,
@@ -3990,7 +3990,7 @@ pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_
             })
             .expect("create_texture")
         };
-        let target = |b: &mut B, format, usage| {
+        let target = |b: &mut B, format: Format, usage: TextureUsage| -> Target<B> {
             let texture = make(b, format, usage);
             Target {
                 view: view(b, &texture, format),
@@ -13874,6 +13874,40 @@ pub fn a_pass_on_a_3d_slice_changes_that_slice_alone<B: Gpu>(mut b: B) {
 /// into 8 by 4 and 4 by 8 targets. The target read (the resolve target where there is one) is the
 /// common area in each, and every texel of it is red.
 pub fn the_pass_tracker_fits_each_target_differing_in_one_dimension<B: Gpu>(mut b: B) {
+    /// A 2D colour or depth target of one level and layer.
+    fn target<B: Gpu>(
+        b: &mut B,
+        (width, height): (u32, u32),
+        format: Format,
+        samples: u32,
+    ) -> Target<B> {
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+        let texture = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width,
+                height,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples,
+                usage,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        Target {
+            view: view(b, &texture, format),
+            texture,
+            format,
+            mip: 0,
+            layer: 0,
+            depth_slice: 0,
+            width,
+            height,
+            samples,
+        }
+    }
     const RED: &str = "
     @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
         return vec4<f32>(p, 0.5, 1.0);
@@ -13909,34 +13943,6 @@ pub fn the_pass_tracker_fits_each_target_differing_in_one_dimension<B: Gpu>(mut 
     ];
     for (dw, dh, samples, cw, ch, format, resolve) in cases {
         needs(&b, format, FormatUse::RENDER | FormatUse::COPY_OUT);
-        let target = |b: &mut B, (width, height), format, samples| {
-            let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-            let texture = b
-                .create_texture(&TextureDesc {
-                    dimension: TextureDimension::D2,
-                    format,
-                    width,
-                    height,
-                    depth_or_layers: 1,
-                    mip_levels: 1,
-                    samples,
-                    usage,
-                    cube: false,
-                    reinterpret: false,
-                })
-                .expect("create_texture");
-            Target {
-                view: view(b, &texture, format),
-                texture,
-                format,
-                mip: 0,
-                layer: 0,
-                depth_slice: 0,
-                width,
-                height,
-                samples,
-            }
-        };
         let colour = target(&mut b, (cw, ch), format, samples);
         let resolved = resolve.map(|size| target(&mut b, size, format, 1));
         let read_from = resolved.as_ref().unwrap_or(&colour);
