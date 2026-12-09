@@ -4137,7 +4137,7 @@ fn census_exit(words: &[u32]) -> bool {
 fn census_exit_to_slot(words: &[u32], displaced: bool) -> bool {
     let table = (1u64 << 46) + if displaced { 0 } else { (u64::from(SLOT) << 33) * 4 };
     let built = words.iter().take(3).enumerate().fold(0u64, |v, (k, w)| v | (u64::from((w >> 5) & 0xffff) << (16 * k)));
-    census_exit(words) && built >= table && (built - table) % 4 == 0 && (4..1 << 32).contains(&((built - table) / 4))
+    census_exit(words) && built >= table && (built - table).is_multiple_of(4) && (4..1 << 32).contains(&((built - table) / 4))
 }
 
 /// The exits to a slot by Arm's MOVZ and MOVK encodings (C6.2.239, C6.2.238: sf 1, opc, hw, imm16, Rd 23): the next
