@@ -84,8 +84,7 @@ pub trait CapabilityTable<
             old(self).ensures_on_change(final(self)),
             created matches Err((_, returned)) ==> returned == config,
             match created {
-                Ok(_) => !old(self).state().contains_key(identifier)
-                    && final(self).state().contains_key(identifier) && final(self).state().remove(
+                Ok(_) => final(self).state().contains_key(identifier) && final(self).state().remove(
                     identifier,
                 ) == old(self).state() && config.describes(final(self).state().index(identifier)),
                 Err((CreateError::IdentifierTaken, _)) => old(self).state().contains_key(identifier)
