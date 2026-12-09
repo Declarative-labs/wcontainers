@@ -1003,6 +1003,51 @@ fn names(named: &[Vec<u8>], wanted: &str) -> bool {
     named.iter().any(|named| named.as_slice() == wanted.as_bytes() || named.as_slice() == webgl.as_bytes())
 }
 
+/// An OpenGL ES extension's name less "GL_" and its vendor ("GL_EXT_clip_cull_distance" is "clip_cull_distance"): the
+/// part two vendors' forms of one extension share.
+#[cfg(test)]
+fn extension_suffix(name: &str) -> &str {
+    let bare = name.trim_start_matches("GL_");
+    bare.split_once('_').map_or(bare, |(_, rest)| rest)
+}
+
+/// WEBGL_NAMES is the WebGL implementation's own table where this suite needs it (crates/gpu-webgl/src/platform.rs
+/// `EXTENSIONS`, written apart from this suite against the WebGL extension registry): each entry pairs an extension this
+/// suite asks for (a "GL_" name in its own text) with the WebGL name that table gives an extension of the same name
+/// less its vendor, and every extension of that table this suite asks for whose WebGL name is not its own less "GL_"
+/// is an entry, once.
+#[cfg(test)]
+#[test]
+fn webgl_names_are_the_webgl_tables() {
+    // (This suite's own text but WEBGL_NAMES itself.)
+    let whole = include_str!("suite.rs");
+    let start = whole.find("const WEBGL_NAMES").expect("WEBGL_NAMES");
+    let end = start + whole[start..].find("];").expect("WEBGL_NAMES's end");
+    let suite = format!("{}{}", &whole[..start], &whole[end..]);
+    let asked: std::collections::BTreeSet<&str> = suite.split('"').filter(|text| text.starts_with("GL_") && text.len() > 3 && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')).collect();
+    let asked_suffixes: std::collections::BTreeSet<&str> = asked.iter().map(|name| extension_suffix(name)).collect();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gpu-webgl/src/platform.rs");
+    let platform = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error} (the WebGL implementation's table this test holds WEBGL_NAMES to)", path.display()));
+    let table = &platform[platform.find("const EXTENSIONS").expect("the WebGL table")..];
+    let table = &table[..table.find("];").expect("the WebGL table's end")];
+    // The table's entries of two quoted names, (WebGL name, OpenGL ES name): each entry the text from a "(" to its ")"
+    // (an entry naming a constant has fewer quoted names, and is not one of them).
+    let mut pairs: Vec<(&str, &str)> = Vec::new();
+    for entry in table.split('(').skip(1).map(|rest| rest.split(')').next().unwrap_or_default()) {
+        let quoted: Vec<&str> = entry.split('"').skip(1).step_by(2).collect();
+        if let [webgl, gl] = quoted[..]
+            && gl.starts_with("GL_")
+        {
+            pairs.push((webgl, gl));
+        }
+    }
+    let needed: std::collections::BTreeSet<(&str, &str)> = pairs.iter().filter(|(webgl, gl)| *webgl != gl.trim_start_matches("GL_") && asked_suffixes.contains(extension_suffix(gl))).map(|(webgl, gl)| (extension_suffix(gl), *webgl)).collect();
+    let listed: std::collections::BTreeSet<(&str, &str)> = WEBGL_NAMES.iter().map(|(gl, webgl)| (extension_suffix(gl), *webgl)).collect();
+    assert!(WEBGL_NAMES.iter().all(|(gl, _)| asked.contains(gl)), "every name of WEBGL_NAMES is one this suite asks for");
+    assert_eq!(listed, needed, "WEBGL_NAMES against the WebGL table's names of the extensions this suite asks for");
+    assert_eq!(listed.len(), WEBGL_NAMES.len(), "an extension listed twice in WEBGL_NAMES");
+}
+
 /// The front face's stencil reference value.
 const FRONT_REFERENCE: i32 = 3;
 /// The back face's stencil reference value.
