@@ -117,21 +117,18 @@ pub fn bytes_inside(length: u64, offset: u64, wanted: usize) -> (inside: (u64, u
     (at, (length - at).min(wanted as u64) as usize)
 }
 
-/// No bytes: a length, or a remainder, of none.
-pub const NO_BYTES: u64 = 0;
-
 /// Returns whether `bytes` is a whole number of pages of `page` bytes; with pages of no bytes, only no bytes is.
 pub fn whole_pages(bytes: u64, page: u64) -> (whole: bool)
     ensures
-        whole <==> if page == NO_BYTES {
-            bytes == NO_BYTES
+        whole <==> if page == u64::MIN {
+            bytes == u64::MIN
         } else {
-            bytes % page == NO_BYTES
+            bytes % page == u64::MIN
         },
 {
     match bytes.checked_rem(page) {
-        Some(left) => left == NO_BYTES,
-        None => bytes == NO_BYTES,
+        Some(left) => left == u64::MIN,
+        None => bytes == u64::MIN,
     }
 }
 
