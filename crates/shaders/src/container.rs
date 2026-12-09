@@ -736,6 +736,56 @@ mod tests {
     use super::*;
     use alloc::vec::Vec;
 
+    /// Every tag one byte away from `tag`: each byte in turn raised by one.
+    fn one_byte_from(tag: Tag) -> impl Iterator<Item = Tag> {
+        (0..tag.len()).map(move |i| {
+            let mut t = tag;
+            t[i] = t[i].wrapping_add(1);
+            t
+        })
+    }
+
+    /// The code chunk's tags are exactly `SHEX` and `SHDR` (DXBC's shader model 5 and 4 programs), and
+    /// the signature chunks' exactly `ISGN` and `ISG1` (inputs) and `OSGN`, `OSG5` and `OSG1` (outputs):
+    /// a tag one byte away from any of them is neither, unless it is another of them.
+    #[test]
+    fn chunks_are_told_apart_by_every_byte_of_their_tag() {
+        let programs = [*b"SHEX", *b"SHDR"];
+        let signatures = [
+            (*b"ISGN", true),
+            (*b"ISG1", true),
+            (*b"OSGN", false),
+            (*b"OSG5", false),
+            (*b"OSG1", false),
+        ];
+        for tag in programs {
+            assert!(is_program(tag));
+            for other in one_byte_from(tag) {
+                assert_eq!(is_program(other), programs.contains(&other), "{other:?}");
+            }
+        }
+        // A signature header of one element whose fields lie past the chunk's end: read as a
+        // signature it gives that one item (`Err`), as any other chunk nothing.
+        let mut header = 1u32.to_le_bytes().to_vec();
+        header.extend(8u32.to_le_bytes());
+        for (tag, input) in signatures {
+            assert_eq!(signature_direction(tag), Some(input));
+            assert_eq!(signature_elements(&header, tag).count(), 1, "{tag:?}");
+            for other in one_byte_from(tag) {
+                let known = signatures.iter().find(|(t, _)| *t == other).map(|(_, i)| *i);
+                assert_eq!(signature_direction(other), known, "{other:?}");
+                let items = usize::from(known.is_some());
+                assert_eq!(signature_elements(&header, other).count(), items, "{other:?}");
+            }
+        }
+        // A container's chunks are found by every byte of their tag.
+        let c = container(*b"SHEX", &[1, 2, 3, 4]);
+        assert_eq!(chunks(&c, *b"SHEX").count(), 1);
+        for other in one_byte_from(*b"SHEX") {
+            assert_eq!(chunks(&c, other).count(), 0, "{other:?}");
+        }
+    }
+
     /// A container of one chunk tagged `tag` holding `contents`.
     fn container(tag: Tag, contents: &[u8]) -> Vec<u8> {
         let mut c = MAGIC.to_vec();
