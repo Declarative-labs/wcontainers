@@ -2889,3 +2889,29 @@ Measured on ARM64 from fresh clones (logs in wcontainers-scratch/graphics-api-cr
   missed; khronos mod.rs and write.rs (with gallium_glue.rs before its last change) 749, 1 missed (the condition now
   dropped). Every plant list of the run caught in full.
 - Not started: the Gallium conformance suite's piece 2 and the generated per-pointer hostile C caller.
+
+## Run 50 (2026-12-09): check 49's five weak tests and their siblings; every helper tested for fixed inputs (logs in wcontainers-scratch/graphics-api-crates/r50/)
+
+- His main is still 12a735520 (fetched at the start and the end); nothing to merge.
+- One runner of a test alone in its own process, with a time limit and its process group ended at it: the generator's
+  `templates/own_process.rs`, now also written into the Mesa conformance crate (`conformance/own_process.rs`), so the
+  Mesa suite's tests have the limit too (WCONTAINERS_TEST_SECONDS, default 600). A process is told it was started for
+  its test by the runner's own variable (`started_for`), and `held` fails the asking test. The guard against a test's
+  process starting another is tested with another test's name as well as its own; the hang test requires the end
+  within one second after the limit, and not before it.
+- The Mesa fuzz's picks come from a sequence of numbers (SplitMix64 of the seed, or numbers given by a test), and each
+  named choice must be made among the count of answers CHOICES gives it; the walks are a table of kinds (half from
+  changed SPIR-V, an eighth from a module as it is, an eighth from changed GLSL, a quarter from a program as it is).
+- Every helper that makes a suite's inputs or judges its results has a test of its own for fixed inputs: the Mesa
+  picks, changers, walks (over a compiler that logs its calls), judges, runners, the flat form's evaluator (every
+  operation and every instruction kind it takes, its step limit at its exact edge) and the read-out helpers; the
+  OpenGL ES pickers and the arguments test's log judges; Gallium's runners and plain helpers; the generator's scripts.
+- The OpenGL ES fuzz's argument picker gave only a third of each list's values (its multiplier is divisible by
+  three); it now mixes the seed (SplitMix64's output function), and a test requires every value of a list of up to
+  twelve to be picked.
+- check-khronos.sh ends with status 1 when any step failed (as check-output.sh does); tests/scripts.rs breaks each step.
+- Five new lies (swizzles dropped, bindings at the draw's set, a value past the count, a source past the count, floats
+  narrowed), each refused by its suite function; flat_layout_right's 32-bit check now covers the stage programs' types.
+- Measured at pushed commits, fresh clones, ARM64: see the run's report (counts per test binary, plants, mutants).
+- Not started: the Gallium conformance suite's piece 2 (the helper bar is not met in Gallium's served tests: their
+  case-specific makers and judges have no direct test yet).
