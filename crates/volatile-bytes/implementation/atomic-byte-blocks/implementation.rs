@@ -1,6 +1,9 @@
 //! The memory each logical core allocates from on the host: blocks of atomic bytes it takes for itself, never handing a byte out
 //! twice. Its bytes and its memories have private fields, so no code outside this crate can make bytes, and a core's memory is the
 //! only holder of its blocks.
+//!
+//! Each view holds the bytes of its own allocation and no others, so plain code that breaks a bound an interface requires stops at
+//! the end of its allocation and never reaches another allocation, in the same block or in any other.
 // VERUS: no code outside the interface files can prove that a read byte was held or make an allocation log, so this crate is
 // plain Rust that Verus takes on trust through the traits it implements; it holds nothing else.
 #![no_std]
@@ -16,17 +19,20 @@ use wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_counted::{BareBytes, HostCoreMemory};
 
-/// A range of one block of atomic bytes that a core's memory took for itself.
+/// A range of the bytes of one allocation that a core's memory made.
+///
+/// `allocation` is all the bytes of that allocation and nothing more: where they start and how many there are is the allocation's
+/// identity at run time, the same for every view of it and different for every other allocation that holds a byte.
 #[derive(Clone, Copy)]
 pub struct StaticBytes {
-    memory: &'static [AtomicU8],
+    allocation: &'static [AtomicU8],
     start: usize,
     length: usize,
 }
 
 impl StaticBytes {
-    /// Returns the bytes from `offset` for `length` bytes; a range past the end of these bytes stops the program, so plain code
-    /// that breaks the bounds an interface requires never reaches the bytes of another allocation in the same block.
+    /// Returns the bytes from `offset` for `length` bytes; a range past the end of these bytes stops the program, and indexing the
+    /// allocation's own bytes stops one past its end.
     fn range(&self, offset: u64, length: usize) -> &'static [AtomicU8] {
         let start = usize::try_from(offset)
             .ok()
@@ -36,17 +42,23 @@ impl StaticBytes {
                     .is_some_and(|end| end <= self.length)
             })
             .expect("the bytes lie inside the view");
-        &self.memory[self.start + start..self.start + start + length]
+        &self.allocation[self.start + start..self.start + start + length]
     }
 
     /// Returns these bytes from `offset` for `length` bytes, which the range check keeps inside these.
     fn within(&self, offset: u64, length: usize) -> StaticBytes {
         self.range(offset, length);
         StaticBytes {
-            memory: self.memory,
+            allocation: self.allocation,
             start: self.start + offset as usize,
             length,
         }
+    }
+
+    /// Whether the other bytes are of the same allocation: the same first byte and the same length.
+    fn same_allocation(&self, other: &StaticBytes) -> bool {
+        self.allocation.as_ptr() == other.allocation.as_ptr()
+            && self.allocation.len() == other.allocation.len()
     }
 }
 
@@ -77,8 +89,8 @@ impl VolatileBytesMut for StaticBytes {
         let store = |(byte, copied): (&AtomicU8, &AtomicU8)| {
             byte.store(copied.load(Ordering::SeqCst), Ordering::SeqCst)
         };
-        // Two views of one block may overlap: a copy toward the end goes from the last byte, so each source byte is read before
-        // the copy writes over it.
+        // Two views of one allocation may overlap: a copy toward the end goes from the last byte, so each source byte is read
+        // before the copy writes over it.
         if into.as_ptr() <= from.as_ptr() {
             pairs.for_each(store);
         } else {
@@ -103,7 +115,7 @@ impl BareBytes for StaticBytes {
         // The front's range check stops an offset past these bytes' end, so the rest's length cannot wrap.
         let front = self.within(u64::MIN, kept);
         let rest = StaticBytes {
-            memory: self.memory,
+            allocation: self.allocation,
             start: self.start + kept,
             length: self.length - kept,
         };
@@ -112,10 +124,11 @@ impl BareBytes for StaticBytes {
     }
 
     fn unsplit_bare(&mut self, rest: Self) {
-        // The rest is taken back only when it is these bytes' own neighbour in the same block, or the program stops here.
+        // The rest is taken back only when it is of the same allocation and starts right after these bytes, or the program stops
+        // here. Both lie inside that allocation, so their lengths add up to no more than its own.
         assert!(
-            core::ptr::eq(self.memory, rest.memory) && rest.start == self.start + self.length,
-            "the rest lies right after these bytes"
+            self.same_allocation(&rest) && rest.start == self.start + self.length,
+            "the rest lies right after these bytes in the same allocation"
         );
         self.length += rest.length;
     }
@@ -173,12 +186,12 @@ impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
             self.next = 0;
         }
         // Before the first block, the only allocation that fits is one of no bytes, which takes them from no block.
-        let memory = self.chunks.last().copied().unwrap_or_default();
-        let start = self.next;
+        let block = self.chunks.last().copied().unwrap_or_default();
+        let allocation = &block[self.next..self.next + length];
         self.next += length;
         Some(StaticBytes {
-            memory,
-            start,
+            allocation,
+            start: 0,
             length,
         })
     }
