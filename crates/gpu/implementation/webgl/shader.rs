@@ -2516,12 +2516,18 @@ mod tests {
             @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
                 return textureSample(t, a, p.xy) + textureSample(t, b, p.xy) + textureSample(u, a, p.xy);
             }";
-        let module = ShaderModule::from_wgsl(split, "fs", ShaderStage::Fragment).expect("validates");
+        let module =
+            ShaderModule::from_wgsl(split, "fs", ShaderStage::Fragment).expect("validates");
         let (_, own) = split_samplers(&module).expect("rewrites").expect("splits");
         assert_eq!(own, [((0, 1_048_577), (0, 2))]);
         let plain = |last: u32, depths: usize| {
             let declared: String = (0..depths)
-                .map(|i| format!("@group(0) @binding({}) var t{i}: texture_depth_2d;\n", 32 + i))
+                .map(|i| {
+                    format!(
+                        "@group(0) @binding({}) var t{i}: texture_depth_2d;\n",
+                        32 + i
+                    )
+                })
                 .collect();
             let read: String = (0..depths)
                 .map(|i| format!(" + textureSampleCompare(t{i}, c, p.xy, 0.5) + textureLoad(t{i}, vec2<i32>(p.xy), 0)"))
