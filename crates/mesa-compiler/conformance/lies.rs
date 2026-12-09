@@ -40,6 +40,14 @@ pub enum Lie {
     SizedTurned,
     /// `flat_layout_right`: every image of a flat form readable where writable and writable where readable.
     ImageAccessSwapped,
+    /// `compiles_and_reads_back`: every draw's variant answered as not made, though made.
+    VariantUnmade,
+    /// `refuses_what_is_not_a_program`: a program refused without the compiler's message.
+    LogEmptied,
+    /// `every_method_is_called` and `fuzz_from_the_environment`: no made program's key.
+    MadeKeyNone,
+    /// `every_argument_tells`: a draw's variant made for set 0, whatever set is asked for.
+    SetIgnored,
 }
 
 /// `inner`, with every answer `lie` names changed.
@@ -63,6 +71,9 @@ impl<M: MesaCompiler> Lying<M> {
             settings.transform.flip_y = false;
             settings.key_transform.flip_y = false;
         }
+        if self.is(Lie::SetIgnored) {
+            settings.set = 0;
+        }
         settings
     }
 
@@ -71,6 +82,9 @@ impl<M: MesaCompiler> Lying<M> {
     }
 
     fn form<V>(&self, mut form: VariantForm<V>) -> VariantForm<V> {
+        if self.is(Lie::VariantUnmade) {
+            form.result = u32::MAX;
+        }
         for binding in &mut form.bindings {
             if self.is(Lie::BindingsMoved) {
                 binding.new_binding = u32::MAX;
@@ -183,7 +197,7 @@ impl<M: MesaCompiler> MesaCompiler for Lying<M> {
     }
 
     fn glsl_to_nir(&self, sources: [Option<&core::ffi::CStr>; 6]) -> Result<GlslProgram<Self::ReceivedVertex, Self::ReceivedFragment, Self::ReceivedCompute, Self::ReceivedGeometry, Self::ReceivedTessControl, Self::ReceivedTessEvaluation>, Vec<u8>> {
-        let mut program = self.inner.glsl_to_nir(sources)?;
+        let mut program = self.inner.glsl_to_nir(sources).map_err(|log| if self.is(Lie::LogEmptied) { Vec::new() } else { log })?;
         if self.is(Lie::NamesMoved) {
             program.names.iter_mut().flatten().for_each(|name| name.at = u32::MAX);
         }
@@ -251,7 +265,7 @@ impl<M: MesaCompiler> MesaCompiler for Lying<M> {
     }
 
     fn made_key(&self, shader: &Self::Made) -> Option<Vec<u8>> {
-        self.inner.made_key(shader)
+        self.inner.made_key(shader).filter(|_| !self.is(Lie::MadeKeyNone))
     }
 
     fn made_named_layer_location(&self, shader: &Self::Made) -> u32 {

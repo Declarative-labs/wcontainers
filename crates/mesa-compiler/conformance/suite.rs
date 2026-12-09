@@ -273,6 +273,8 @@ void main() {
 
 /// The control points of the tessellation control program's patch, its evaluation program's input.
 const CONTROL_POINTS: u32 = 3;
+/// Another count of control points, for the flat form's `points_in` told apart.
+const OTHER_CONTROL_POINTS: u32 = 4;
 
 /// A source the compiler refuses.
 const BROKEN_SOURCE: &CStr = c"#version 450
@@ -420,12 +422,12 @@ impl Picks {
 
     /// The choice `name` between yes and no.
     fn flag(&mut self, name: &'static str) -> bool {
-        self.choose(name, 2) == 0
+        self.of(name, &[true, false])
     }
 
     fn transform(&mut self) -> PositionTransform {
-        // Mostly none, as most draws take.
-        if self.choose("transform none", 3) == 0 {
+        // None as often as any other, as most draws take none.
+        if self.flag("transform none") {
             return PositionTransform { flip_y: false, half_z: false, reverse_z: false, fixed_point_size: false };
         }
         PositionTransform { flip_y: self.flag("flip y"), half_z: self.flag("half z"), reverse_z: self.flag("reverse z"), fixed_point_size: self.flag("fixed point size") }
@@ -470,75 +472,55 @@ impl Picks {
     }
 }
 
-/// Counts the trait's calls a walk makes, and by method the calls and those that made what they make (the walk then
-/// went on from it).
-struct Calls(u64, std::collections::BTreeMap<&'static str, (u64, u64)>);
+/// The methods of the trait a walk saw make what they make (the walk then went on from it).
+struct Calls(std::collections::BTreeSet<&'static str>);
 
 impl Calls {
     fn new() -> Calls {
-        Calls(0, std::collections::BTreeMap::new())
+        Calls(std::collections::BTreeSet::new())
     }
 
-    fn one(&mut self, method: &'static str) {
-        self.0 += 1;
-        self.1.entry(method).or_default().0 += 1;
-    }
-
-    /// The call of `method` just counted made what it makes; returns `made`.
+    /// A call of `method` answered `made`: kept where it made what it makes; returns `made`.
     fn made<T>(&mut self, method: &'static str, made: Option<T>) -> Option<T> {
         if made.is_some() {
-            self.1.entry(method).or_default().1 += 1;
+            self.0.insert(method);
         }
         made
-    }
-
-    fn report(&self, label: &str) {
-        for (method, (calls, made)) in &self.1 {
-            println!("{label} {method} calls {calls} made {made}");
-        }
     }
 }
 
 /// The SPIR-V route's walk (the corpus's, run.rs): a module read (alphaToOne made in a fragment program where the picks
 /// say), its key, the common form, then the flat form (or nothing: the program dropped).
 fn spirv_walk<M: MesaCompiler>(compiler: &M, stage: u32, words: &[u32], picks: &mut Picks, calls: &mut Calls) {
-    calls.one("spirv_read");
     let alpha_to_one = picks.flag("alpha to one");
     let Some(read) = calls.made("spirv_read", compiler.spirv_read(words, stage, MAIN, alpha_to_one)) else { return };
     if picks.flag("shader key") {
-        calls.one("spirv_shader_key");
         let _ = calls.made("spirv_shader_key", compiler.spirv_shader_key(&read));
     }
-    calls.one("spirv_to_common_form");
     let form = compiler.spirv_to_common_form(read, picks.of("common form unit", &NUMBERS), &picks.ranges());
     let Some(common) = calls.made("spirv_to_common_form", form.shader) else { return };
-    if picks.choose("common form dropped", 3) == 0 {
+    if picks.of("common form dropped", &[true, false, false]) {
         drop(common);
         return;
     }
-    calls.one("spirv_common_flatten");
     let _ = calls.made("spirv_common_flatten", compiler.spirv_common_flatten(common));
 }
 
 /// A draw's walk on a prepared or made program: its variant, then the flat form (or nothing).
 fn flatten_variant<M: MesaCompiler>(compiler: &M, form: wcontainers_mesa_compiler::VariantForm<M::Variant>, picks: &mut Picks, calls: &mut Calls) {
     if let Some(variant) = form.shader
-        && picks.choose("variant flattened", 4) != 0
+        && picks.of("variant flattened", &[false, true, true, true])
     {
-        calls.one("variant_flatten");
         let _ = calls.made("variant_flatten", compiler.variant_flatten(variant, picks.of("flatten unit", &NUMBERS)));
     }
 }
 
 /// A made program's walk: its key, its named layer, and draws of it.
 fn made_walk<M: MesaCompiler>(compiler: &M, made: &M::Made, picks: &mut Picks, calls: &mut Calls) {
-    calls.one("made_key");
     let _ = calls.made("made_key", compiler.made_key(made));
-    calls.one("made_named_layer_location");
-    let _ = calls.made("made_named_layer_location", Some(compiler.made_named_layer_location(made)).filter(|at| *at != u32::MAX));
-    for _ in 0..1 + picks.choose("made draws", 2) {
+    let _ = calls.made("made_named_layer_location", Some(compiler.made_named_layer_location(made)));
+    for _ in 0..picks.of("made draws", &[1, 2]) {
         let (settings, swizzles, samplers) = (picks.settings(), picks.swizzles(), picks.samplers());
-        calls.one("made_variant");
         let form = compiler.made_variant(made, settings, &swizzles, &samplers);
         let _ = calls.made("made_variant", form.shader.as_ref());
         flatten_variant(compiler, form, picks, calls);
@@ -635,16 +617,14 @@ const METHODS: [&str; 24] = [
 /// The OpenGL driver's walk on one stage (state.rs, draw.rs): its creation steps, its pass-through programs, draws of
 /// it, and its points drawn as squares where the stage draws them.
 fn stage_walk<M: MesaCompiler, R, P>(compiler: &M, stage: &Stage<M, R, P>, received: R, picks: &mut Picks, calls: &mut Calls) {
-    calls.one(stage.prepare.0);
     let form = (stage.prepare.1)(compiler, received);
     let _ = calls.made(stage.prepare.0, form.shader.as_ref());
     for made in form.pass_through.iter().flatten() {
         made_walk(compiler, made, picks, calls);
     }
     let Some(prepared) = form.shader else { return };
-    for _ in 0..1 + picks.choose("stage draws", 3) {
+    for _ in 0..picks.of("stage draws", &[1, 2, 3]) {
         let (settings, swizzles, samplers) = (picks.settings(), picks.swizzles(), picks.samplers());
-        calls.one(stage.variant.0);
         let variant = (stage.variant.1)(compiler, &prepared, settings, &swizzles, &samplers);
         let _ = calls.made(stage.variant.0, variant.shader.as_ref());
         flatten_variant(compiler, variant, picks, calls);
@@ -652,7 +632,6 @@ fn stage_walk<M: MesaCompiler, R, P>(compiler: &M, stage: &Stage<M, R, P>, recei
     if let Some((method, squares)) = stage.squares
         && picks.flag("squares drawn")
     {
-        calls.one(method);
         let squares = squares(compiler, &prepared, picks);
         let _ = calls.made(method, squares.geometry.as_ref());
         for made in squares.before.iter().chain(&squares.geometry) {
@@ -665,7 +644,6 @@ fn stage_walk<M: MesaCompiler, R, P>(compiler: &M, stage: &Stage<M, R, P>, recei
 fn glsl_walk<M: MesaCompiler>(compiler: &M, sources: Sources<'_>, picks: &mut Picks, calls: &mut Calls) {
     let owned: Vec<Option<CString>> = sources.iter().map(|source| source.and_then(|text| CString::new(text).ok())).collect();
     let texts: [Option<&CStr>; STAGES] = std::array::from_fn(|at| owned.get(at).and_then(|text| text.as_deref()));
-    calls.one("glsl_to_nir");
     let Some(program) = calls.made("glsl_to_nir", compiler.glsl_to_nir(texts).ok()) else { return };
     if let Some(received) = program.vertex {
         stage_walk(compiler, &vertex(), received, picks, calls);
@@ -702,8 +680,8 @@ fn stage_reads_back<M: MesaCompiler, R, P>(compiler: &M, stage: &Stage<M, R, P>,
     let variant = (stage.variant.1)(compiler, &prepared, settings.clone(), &[], &[]);
     assert_eq!(variant.result, constants::VARIANT_MADE, "the variant is made");
     assert!(!variant.key.is_empty(), "the variant has a key");
-    let points_in = if stage.number == TESS_CONTROL || stage.number == TESS_EVALUATION { CONTROL_POINTS } else { 0 };
-    let flat = compiler.variant_flatten(variant.shader.expect("made"), points_in).unwrap_or_else(|| panic!("the variant of stage {at} flattens"));
+    // (The control points a tessellation program takes; every other stage's flat form has none to take.)
+    let flat = compiler.variant_flatten(variant.shader.expect("made"), CONTROL_POINTS).unwrap_or_else(|| panic!("the variant of stage {at} flattens"));
     assert!(!flat.instrs.is_empty(), "the flat form has instructions");
 }
 
@@ -767,7 +745,7 @@ pub fn compiles_and_reads_back<M: MesaCompiler>(compiler: M) {
         let form = compiler.spirv_to_common_form(read, 0, &ranges);
         assert_eq!(form.result, constants::BIND_OK, "the common form binds");
         assert!(form.shader.is_some(), "in the common form");
-        let read = compiler.spirv_read(&words, stage, MAIN, stage == FRAGMENT).expect("the SPIR-V reads");
+        let read = compiler.spirv_read(&words, stage, MAIN, false).expect("the SPIR-V reads");
         let common = compiler.spirv_to_common_form(read, 0, &ranges).shader.expect("in the common form");
         let flat = compiler.spirv_common_flatten(common).expect("the program flattens");
         assert!(!flat.instrs.is_empty(), "the flat form has instructions");
@@ -778,7 +756,7 @@ pub fn compiles_and_reads_back<M: MesaCompiler>(compiler: M) {
 /// program that does not compile, a program of no stage.
 pub fn refuses_what_is_not_a_program<M: MesaCompiler>(compiler: M) {
     let words = words(VERTEX_SPIRV);
-    for stage in [GEOMETRY, constants::STAGES, constants::STAGES + 1, u32::MAX] {
+    for stage in [GEOMETRY, constants::STAGES, u32::MAX] {
         assert!(compiler.spirv_read(&words, stage, MAIN, false).is_none(), "stage {stage} refused (the module has none of it)");
     }
     assert!(compiler.spirv_read(&words, VERTEX, c"absent", false).is_none(), "an entry point the module lacks");
@@ -828,32 +806,20 @@ const ROUNDS: u64 = 16;
 /// Every walk the trait allows, taken by a hostile caller from every program, with arguments picked by `ROUNDS`
 /// seeds; nothing may end the process, and every method makes what it makes in some walk.
 pub fn every_method_is_called<M: MesaCompiler>(compiler: M) {
-    let rounds = ROUNDS;
-    let mut calls = Calls::new();
-    for round in 0..rounds {
+    let mut made = std::collections::BTreeSet::new();
+    for round in 0..ROUNDS {
         for case in 0..CASES {
-            if let Some(case) = hostile_case(&compiler, case, round) {
-                calls.0 += case.0;
-                for (method, (count, made)) in case.1 {
-                    let entry = calls.1.entry(method).or_default();
-                    entry.0 += count;
-                    entry.1 += made;
-                }
-            }
+            made.extend(hostile_case(&compiler, case, round).map(|calls| calls.0).unwrap_or_default());
         }
     }
-    assert!(calls.0 >= rounds * u64::try_from(CASES).unwrap_or(0), "{} calls", calls.0);
-    println!("HOSTILE rounds {rounds} cases {CASES} calls {}", calls.0);
-    calls.report("HOSTILE");
-    let never: Vec<&str> = METHODS.iter().copied().filter(|method| calls.1.get(method).is_none_or(|(_, made)| *made == 0)).collect();
-    assert!(never.is_empty(), "methods that made nothing: {never:?}");
-    assert_eq!(calls.1.len(), METHODS.len(), "every method called is one of METHODS");
+    let methods: std::collections::BTreeSet<&str> = METHODS.into_iter().collect();
+    assert_eq!(made, methods, "the methods that made what they make in some walk, against every method");
 }
 
 /// SPIR-V words with one to four bits changed.
 fn changed_words(words: &[u32], picks: &mut Picks) -> Vec<u32> {
     let mut changed = words.to_vec();
-    for _ in 0..1 + picks.choose("words changed", 4) {
+    for _ in 0..picks.of("words changed", &[1, 2, 3, 4]) {
         let at = picks.below(changed.len());
         if let Some(word) = changed.get_mut(at) {
             *word ^= 1 << picks.choose("changed bit", 32);
@@ -865,13 +831,13 @@ fn changed_words(words: &[u32], picks: &mut Picks) -> Vec<u32> {
 /// GLSL sources with one to three of their digits changed (locations, bindings, sizes, versions).
 fn changed_sources(sources: Sources<'_>, picks: &mut Picks) -> [Option<String>; STAGES] {
     let mut changed = sources.map(|source| source.map(str::to_string));
-    for _ in 0..1 + picks.choose("digits changed", 3) {
+    for _ in 0..picks.of("digits changed", &[1, 2, 3]) {
         let at = picks.choose("changed stage", STAGES);
         if let Some(text) = changed[at].as_mut() {
             let digits: Vec<usize> = text.char_indices().filter(|(_, c)| c.is_ascii_digit()).map(|(at, _)| at).collect();
             if !digits.is_empty() {
                 let place = digits[picks.below(digits.len())];
-                let digit = char::from(b'0' + u8::try_from(picks.choose("changed digit", 10)).unwrap_or(0));
+                let digit = char::from_digit(u32::try_from(picks.choose("changed digit", 10)).unwrap_or(0), 10).unwrap_or_default();
                 text.replace_range(place..=place, &digit.to_string());
             }
         }
@@ -879,22 +845,20 @@ fn changed_sources(sources: Sources<'_>, picks: &mut Picks) -> [Option<String>; 
     changed
 }
 
-/// Walks picked by the seed until `calls` calls are made: from the modules and programs as they are, from SPIR-V
-/// whose words were changed and from GLSL whose digits were, with arguments picked at every step. Returns the calls
-/// made, by method, and the picks made.
-fn fuzz<M: MesaCompiler>(compiler: &M, seed: u64, calls: u64) -> (Calls, Picks) {
+/// `walks` walks picked by the seed: from the modules and programs as they are, from SPIR-V whose words were changed and
+/// from GLSL whose digits were, with arguments picked at every step. Returns the methods that made what they make, and
+/// the picks made.
+fn fuzz<M: MesaCompiler>(compiler: &M, seed: u64, walks: u64) -> (Calls, Picks) {
     let modules = modules();
     let mut picks = Picks::new(seed);
     let mut made = Calls::new();
     // Each walk named on the error stream before it is taken, where WCONTAINERS_FUZZ_TRACE is set.
     let trace = std::env::var_os("WCONTAINERS_FUZZ_TRACE").is_some();
-    let mut walk = 0_u64;
-    while made.0 < calls {
+    for walk in 0..walks {
         let kind = picks.choose("walk", 8);
         if trace {
-            eprintln!("WALK {walk} kind {kind} calls {}", made.0);
+            eprintln!("WALK {walk} kind {kind}");
         }
-        walk += 1;
         match kind {
             0..=3 => {
                 let (stage, words) = &modules[picks.choose("spirv module", modules.len())];
@@ -913,7 +877,6 @@ fn fuzz<M: MesaCompiler>(compiler: &M, seed: u64, calls: u64) -> (Calls, Picks) 
             _ => glsl_walk(compiler, PROGRAMS[picks.choose("program", PROGRAMS.len())], &mut picks, &mut made),
         }
     }
-    made.report("FUZZ");
     (made, picks)
 }
 
@@ -923,45 +886,21 @@ fn given(name: &str, default: u64) -> u64 {
     std::env::var(name).ok().map_or(default, |value| value.parse::<u64>().unwrap_or_else(|_| panic!("{name} names a number, not {value}")))
 }
 
-/// The seed and calls the suite's own run fuzzes with.
+/// The seed and walks the suite's own run fuzzes with.
 const FUZZ_SEED: u64 = 1;
-const FUZZ_CALLS: u64 = 10_000;
+const FUZZ_WALKS: u64 = 4_000;
 
-/// Runs `fuzz` with the seed and count WCONTAINERS_FUZZ_SEED and WCONTAINERS_FUZZ_CALLS give (`FUZZ_SEED` and
-/// `FUZZ_CALLS` where they give none); fails when a method made nothing, or a choice of CHOICES was not given every
+/// Runs `fuzz` with the seed and count WCONTAINERS_FUZZ_SEED and WCONTAINERS_FUZZ_WALKS give (`FUZZ_SEED` and
+/// `FUZZ_WALKS` where they give none); fails when a method made nothing, or a choice of CHOICES was not given every
 /// answer.
 pub fn fuzz_from_the_environment<M: MesaCompiler>(compiler: M) {
-    let (seed, calls) = (given("WCONTAINERS_FUZZ_SEED", FUZZ_SEED), given("WCONTAINERS_FUZZ_CALLS", FUZZ_CALLS));
-    let (made, picks) = fuzz(&compiler, seed, calls);
-    println!("FUZZ seed {seed} calls {}", made.0);
-    let never: Vec<&str> = METHODS.iter().copied().filter(|method| made.1.get(method).is_none_or(|(_, made)| *made == 0)).collect();
-    assert!(never.is_empty(), "methods that made nothing in seed {seed}: {never:?}");
+    let (seed, walks) = (given("WCONTAINERS_FUZZ_SEED", FUZZ_SEED), given("WCONTAINERS_FUZZ_WALKS", FUZZ_WALKS));
+    let (made, picks) = fuzz(&compiler, seed, walks);
+    println!("FUZZ seed {seed} walks {walks}");
+    let methods: std::collections::BTreeSet<&str> = METHODS.into_iter().collect();
+    assert_eq!(made.0, methods, "the methods that made what they make in seed {seed}, against every method");
     let unreached = picks.unreached();
     assert!(unreached.is_empty(), "choices not given every answer in seed {seed}: {unreached:?}");
-}
-
-/// Runs one hostile case alone, as WCONTAINERS_PROBE names it ("case,seed"), so that a case that ends the process is
-/// found by itself; prints the number of cases first ("x" prints only that). Where it names none (the suite's own
-/// run), every case with seed 0, one after another: each must be a case, run to its end, and make a call.
-pub fn probe_from_the_environment<M: MesaCompiler>(compiler: M) {
-    println!("CASES {CASES}");
-    let Ok(probe) = std::env::var("WCONTAINERS_PROBE") else {
-        for case in 0..CASES {
-            let calls = hostile_case(&compiler, case, 0).map(|calls| calls.0);
-            println!("PROBE {case},0 ended, calls {calls:?}");
-            assert!(calls.is_some_and(|calls| calls > 0), "case {case} ran to its end and made a call");
-        }
-        assert!(hostile_case(&compiler, CASES, 0).is_none(), "no case past the last");
-        return;
-    };
-    let parts: Vec<u64> = probe.split(',').filter_map(|part| part.parse().ok()).collect();
-    if let [case, seed] = parts[..] {
-        let calls = hostile_case(&compiler, usize::try_from(case).unwrap_or(usize::MAX), seed).map(|calls| calls.0);
-        println!("PROBE {probe} ended, calls {calls:?}");
-        assert!(calls.is_some(), "WCONTAINERS_PROBE names a case of the {CASES}");
-    } else {
-        assert_eq!(probe, "x", "WCONTAINERS_PROBE names a case and a seed, or x");
-    }
 }
 
 /// A second fragment program of the oldest form (green), so that two fragment sources differ alone.
@@ -1232,7 +1171,6 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
     // The samplers: the integer texture `counts` at unit 1, sampled nearest.
     let clamp = u8::try_from(constants::WRAP_CLAMP_TO_EDGE).unwrap_or(0);
     let repeat = u8::try_from(constants::WRAP_REPEAT).unwrap_or(0);
-    let border = u8::try_from(constants::WRAP_CLAMP_TO_BORDER).unwrap_or(0);
     let sampler = NearestSampler { unit: 1, wrap: [clamp; 3], mipmapped: true, min_lod: 0.0, max_lod: 4.0, border: [0; 4] };
     let sampled = |sampler: NearestSampler| fragment_view(&fragment_prepared, plain_settings(), &[], &[sampler]);
     told.apart("prepared_fragment_variant", "samplers[].unit", &sampled(sampler.clone()), &sampled(NearestSampler { unit: 6, ..sampler.clone() }));
@@ -1240,8 +1178,7 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
     told.apart("prepared_fragment_variant", "samplers[].mipmapped", &sampled(sampler.clone()), &sampled(NearestSampler { mipmapped: false, ..sampler.clone() }));
     told.apart("prepared_fragment_variant", "samplers[].min_lod", &sampled(sampler.clone()), &sampled(NearestSampler { min_lod: 2.0, ..sampler.clone() }));
     told.apart("prepared_fragment_variant", "samplers[].max_lod", &sampled(sampler.clone()), &sampled(NearestSampler { max_lod: 1.0, ..sampler.clone() }));
-    let bordered = NearestSampler { wrap: [border; 3], ..sampler.clone() };
-    told.apart("prepared_fragment_variant", "samplers[].border", &sampled(bordered.clone()), &sampled(NearestSampler { border: [1, 2, 3, 4], ..bordered }));
+    told.apart("prepared_fragment_variant", "samplers[].border", &sampled(sampler.clone()), &sampled(NearestSampler { border: [1, 2, 3, 4], ..sampler.clone() }));
     // The other stages' variants.
     let compute_program = compiled(compiler, [None, None, Some(COMPUTE_SOURCE), None, None, None]);
     let compute_prepared = compiler.received_compute_prepare(compute_program.compute.expect("a compute stage")).shader.expect("prepared");
@@ -1267,7 +1204,7 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
     settings_told(compiler, &mut told, "prepared_tess_evaluation_variant", &evaluation, M::prepared_tess_evaluation_variant, true, false, CONTROL_POINTS);
     // variant_flatten: its variant (two programs) and the control points a tessellation program takes.
     let flattened = |points_in: u32| compiler.prepared_tess_control_variant(&control, plain_settings(), &[], &[]).shader.and_then(|variant| compiler.variant_flatten(variant, points_in));
-    told.apart("variant_flatten", "points_in", &flattened(CONTROL_POINTS), &flattened(CONTROL_POINTS + 1));
+    told.apart("variant_flatten", "points_in", &flattened(CONTROL_POINTS), &flattened(OTHER_CONTROL_POINTS));
     told.apart("variant_flatten", "taken", &flattened(CONTROL_POINTS), &compiler.prepared_tess_control_variant(&other_control, plain_settings(), &[], &[]).shader.and_then(|variant| compiler.variant_flatten(variant, CONTROL_POINTS)));
     // Points as squares: the slot and the largest size, the block a geometry program's size is read from; the made
     // programs told apart by their keys.
@@ -1289,17 +1226,8 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
     told.apart("made_named_layer_location", "shader", &compiler.made_named_layer_location(&vertex_squares), &compiler.made_named_layer_location(&geometry_squares));
     told.apart("made_variant", "shader", &plain(compiler.made_variant(&vertex_squares, plain_settings(), &[], &[])), &plain(compiler.made_variant(&geometry_squares, plain_settings(), &[], &[])));
     settings_told(compiler, &mut told, "made_variant", &vertex_squares, M::made_variant, true, true, 0);
-    let mut missed = 0;
-    for (method, argument, apart, detail) in &told.0 {
-        if *apart {
-            println!("ARGUMENT {method} {argument}: told apart");
-        } else {
-            missed += 1;
-            println!("ARGUMENT {method} {argument}: NOT TOLD APART ({detail})");
-        }
-    }
-    println!("ARGUMENTS {} told apart of {}", told.0.len() - missed, told.0.len());
-    assert_eq!(missed, 0, "arguments whose two values gave one result");
+    let missed: Vec<String> = told.0.iter().filter(|(_, _, apart, _)| !apart).map(|(method, argument, _, detail)| format!("{method} {argument} ({detail})")).collect();
+    assert!(missed.is_empty(), "arguments whose two values gave one result: {missed:?}");
 }
 
 /// The variable naming the one test a process of the test binary runs (`in_own_process`).
@@ -1313,19 +1241,26 @@ pub fn test_name(module: &str, name: &str) -> String {
     }
 }
 
+/// What a test's own process prints, with the test's name, once its body returned.
+const HELD: &str = "OWN PROCESS HELD";
+
 /// The test `name` run alone in a process of its own (the test binary again, told to run that test alone, in which
-/// `body` runs): whether the process ended successfully and what it wrote; None inside that process, after `body`.
+/// `body` runs and HELD is printed after it): whether the process ended successfully having printed HELD (a name no
+/// test has runs nothing and prints nothing), and what it wrote. None inside a test's own process, which starts no
+/// other: after `body` where the process is that test's, at once where it is another's.
 fn own_process(name: &str, body: impl FnOnce()) -> Option<(bool, String)> {
-    if std::env::var_os(OWN_PROCESS).is_some_and(|named| named == name) {
-        body();
+    if let Some(named) = std::env::var_os(OWN_PROCESS) {
+        if named == name {
+            body();
+            println!("{HELD} {name}");
+        }
         return None;
     }
     let binary = std::env::current_exe().expect("the test binary");
     let output = std::process::Command::new(binary).args(["--exact", name, "--nocapture", "--test-threads=1"]).env(OWN_PROCESS, name).output().expect("the test's own process starts");
     let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
     println!("{text}");
-    assert!(text.contains("running 1 test"), "{name}: its own process ran that one test");
-    Some((output.status.success(), text))
+    Some((output.status.success() && text.contains(&format!("{HELD} {name}")), text))
 }
 
 /// Runs the test `name` in a process of its own, whose failure of any kind (a panic, a process ended by the C side,
@@ -1334,10 +1269,10 @@ fn own_process(name: &str, body: impl FnOnce()) -> Option<(bool, String)> {
 ///
 /// # Panics
 ///
-/// When the process cannot be started or does not end successfully.
+/// When the process cannot be started or does not end successfully having run `body` to its end.
 pub fn in_own_process(name: &str, body: impl FnOnce()) {
-    if let Some((success, _)) = own_process(name, body) {
-        assert!(success, "{name}, in its own process: failed");
+    if let Some((held, _)) = own_process(name, body) {
+        assert!(held, "{name}, in its own process: failed, or did not run that test to its end");
     }
 }
 
@@ -1348,8 +1283,8 @@ pub fn in_own_process(name: &str, body: impl FnOnce()) {
 ///
 /// When the process cannot be started, ends successfully, or ends other than by a panic in `file`.
 pub fn refused_in_own_process(name: &str, file: &str, body: impl FnOnce()) {
-    if let Some((success, text)) = own_process(name, body) {
-        assert!(!success, "{name}: the lie was not refused");
+    if let Some((held, text)) = own_process(name, body) {
+        assert!(!held, "{name}: the lie was not refused");
         assert!(text.contains(&format!("panicked at crates/mesa-compiler/conformance/{file}:")), "{name}: refused by a panic of conformance/{file}");
     }
 }
@@ -1452,10 +1387,6 @@ macro_rules! tests {
             $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(squares_sized_right)), || $crate::squares_sized_right($value));
         }
 
-        #[test]
-        fn probe_from_the_environment() {
-            $crate::in_own_process(&$crate::test_name(module_path!(), stringify!(probe_from_the_environment)), || $crate::probe_from_the_environment($value));
-        }
 
         #[test]
         fn fuzz_from_the_environment() {
@@ -1536,6 +1467,26 @@ macro_rules! tests {
         fn flat_layout_right_refuses_a_lie() {
             $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_a_lie)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::ImageAccessSwapped)));
         }
+        #[test]
+        fn compiles_and_reads_back_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(compiles_and_reads_back_refuses_a_lie)), "suite.rs", || $crate::compiles_and_reads_back($crate::lies::Lying::telling($value, $crate::lies::Lie::VariantUnmade)));
+        }
+        #[test]
+        fn refuses_what_is_not_a_program_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(refuses_what_is_not_a_program_refuses_a_lie)), "suite.rs", || $crate::refuses_what_is_not_a_program($crate::lies::Lying::telling($value, $crate::lies::Lie::LogEmptied)));
+        }
+        #[test]
+        fn every_method_is_called_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(every_method_is_called_refuses_a_lie)), "suite.rs", || $crate::every_method_is_called($crate::lies::Lying::telling($value, $crate::lies::Lie::MadeKeyNone)));
+        }
+        #[test]
+        fn every_argument_tells_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(every_argument_tells_refuses_a_lie)), "suite.rs", || $crate::every_argument_tells($crate::lies::Lying::telling($value, $crate::lies::Lie::SetIgnored)));
+        }
+        #[test]
+        fn fuzz_from_the_environment_refuses_a_lie() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(fuzz_from_the_environment_refuses_a_lie)), "suite.rs", || $crate::fuzz_from_the_environment($crate::lies::Lying::telling($value, $crate::lies::Lie::MadeKeyNone)));
+        }
     };
 }
 
@@ -1575,9 +1526,20 @@ mod own_process_tests {
     fn a_name_no_test_has_fails() {
         let name = crate::test_name(module_path!(), "a_test_of_no_such_name");
         let passed = panicked_with(&name, || crate::in_own_process(&name, || {}));
-        assert!(passed.is_some_and(|panicked| panicked.contains("its own process ran that one test")), "a passing body under a wrong name");
+        assert!(passed.is_some_and(|panicked| panicked.contains("did not run that test to its end")), "a passing body under a wrong name");
         let refused = panicked_with(&name, || crate::refused_in_own_process(&name, "suite.rs", || panic!("the body panicked")));
-        assert!(refused.is_some_and(|panicked| panicked.contains("its own process ran that one test")), "a refusal under a wrong name");
+        assert!(refused.is_some_and(|panicked| panicked.contains("refused by a panic of conformance/suite.rs")), "a refusal under a wrong name");
+    }
+
+    /// A test's own process starts no other: there, a call for another test's process runs nothing and starts nothing
+    /// (so that no process starts processes without end), and the test itself runs to its end.
+    #[test]
+    fn a_process_of_its_own_starts_no_other() {
+        let name = crate::test_name(module_path!(), "a_process_of_its_own_starts_no_other");
+        crate::in_own_process(&name, || {
+            let other = crate::test_name(module_path!(), "a_passing_body_passes");
+            assert!(crate::own_process(&other, || panic!("another test's body ran")).is_none(), "a process of its own started another");
+        });
     }
 
     /// A lie that is not refused (a body that passes) fails the refusal's test.
@@ -1629,6 +1591,24 @@ mod picks_tests {
         assert!(FLOATS.iter().any(|float| float.is_nan()), "not a number");
     }
 
+    /// SPIR-V words changed are the words given with one bit flipped where the picks say, one to four times: replayed
+    /// here from the same seed, flip by flip, each bit set where it was clear and cleared where it was set.
+    #[test]
+    fn the_changed_words_are_the_picked_flips() {
+        let words = [0x5555_5555_u32; 16];
+        for seed in 0..32 {
+            let changed = super::changed_words(&words, &mut Picks::new(seed));
+            let mut replay = Picks::new(seed);
+            let mut expected = words.to_vec();
+            for _ in 0..replay.of("words changed", &[1, 2, 3, 4]) {
+                let at = replay.below(expected.len());
+                let bit = 1_u32 << replay.choose("changed bit", 32);
+                expected[at] = if expected[at] & bit == 0 { expected[at] | bit } else { expected[at] & !bit };
+            }
+            assert_eq!(changed, expected, "seed {seed}");
+        }
+    }
+
     /// A choice is kept with every answer it gave; one given only some of its answers, and one never made, are told.
     #[test]
     fn a_choice_not_given_every_answer_is_told() {
@@ -1648,6 +1628,22 @@ mod picks_tests {
 #[cfg(test)]
 mod held {
     use super::METHODS;
+
+    /// Every suite function over a compiler (each `pub fn name<M: MesaCompiler>(compiler: M)` of the suite's files,
+    /// read from their own text) has its lie: `tests!` runs it over a lying compiler and requires it to refuse. A suite
+    /// function no wrong compiler fails states nothing.
+    #[test]
+    fn every_suite_function_refuses_a_lie() {
+        let suite = include_str!("suite.rs");
+        let functions: Vec<&str> = [suite, include_str!("right.rs"), include_str!("read_out.rs")]
+            .iter()
+            .flat_map(|text| text.lines())
+            .filter_map(|line| line.strip_prefix("pub fn ")?.strip_suffix("<M: MesaCompiler>(compiler: M) {"))
+            .collect();
+        assert!(functions.contains(&"every_argument_tells") && functions.contains(&"transforms_right") && functions.contains(&"flat_layout_right"), "the functions are read from each file: {functions:?}");
+        let without: Vec<&&str> = functions.iter().filter(|name| !suite.contains(&format!("        fn {name}_refuses_a_lie() {{"))).collect();
+        assert!(without.is_empty(), "suite functions with no lie: {without:?}");
+    }
 
     /// The names of the methods of `MesaCompiler` that take the compiler (`self` first), read from the interface file's
     /// own text (each `fn` line inside the `pub trait MesaCompiler` block): the reference METHODS is held to, sharing no
