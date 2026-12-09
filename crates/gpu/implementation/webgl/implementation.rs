@@ -1318,7 +1318,6 @@ fn probe_bias<O: OpenGlEs>(
         v.polygon_offset = Some((0.0, units, 0.0));
         v.offset = (0.0, units, 0.0);
         own_draw(gpu);
-        gpu.applied.program = 0;
         fetch(gpu, Fetch::Depth2D, &depth, 0, [0; 3], 0, out_fb, (1, 1)).map_err(error)?;
         let mut word = [0u8; 4];
         read_texture_now(
@@ -2471,7 +2470,6 @@ fn bind_source<O: OpenGlEs>(gpu: &mut Gl<O>, src: &TextureRef, mip: u32) -> Resu
 fn own_draw_into<O: OpenGlEs>(gpu: &mut Gl<O>, target: u32, rect: [i32; 4]) {
     gpu.gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, target);
     gpu.applied.draw_framebuffer = Some(target);
-    gpu.applied.program = 0;
     open_writes(gpu);
     state::plain(&gpu.gl, &mut gpu.values, rect);
     own_draw(gpu);
@@ -2482,7 +2480,6 @@ fn own_draw_into<O: OpenGlEs>(gpu: &mut Gl<O>, target: u32, rect: [i32; 4]) {
 fn own_depth_draw_into<O: OpenGlEs>(gpu: &mut Gl<O>, target: u32, rect: [i32; 4]) {
     gpu.gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, target);
     gpu.applied.draw_framebuffer = Some(target);
-    gpu.applied.program = 0;
     open_writes(gpu);
     state::plain(&gpu.gl, &mut gpu.values, rect);
     let (gl, v) = (&gpu.gl, &mut gpu.values);
@@ -2508,7 +2505,6 @@ fn own_depth_draw_into<O: OpenGlEs>(gpu: &mut Gl<O>, target: u32, rect: [i32; 4]
 fn own_equal_draw_into<O: OpenGlEs>(gpu: &mut Gl<O>, target: u32, rect: [i32; 4]) {
     gpu.gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, target);
     gpu.applied.draw_framebuffer = Some(target);
-    gpu.applied.program = 0;
     open_writes(gpu);
     state::plain(&gpu.gl, &mut gpu.values, rect);
     let (gl, v) = (&gpu.gl, &mut gpu.values);
@@ -2604,7 +2600,6 @@ fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &TextureRef, dst: &Region,
         let fb = texture_framebuffer(gpu, &dst.texture, dst.mip, read_layer(dst, i));
         gpu.gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, fb);
         gpu.applied.draw_framebuffer = Some(fb);
-        gpu.applied.program = 0;
         open_writes(gpu);
         state::plain(&gpu.gl, &mut gpu.values, rect);
         let program = gpu.stencil_write[k].as_ref().expect("built above");
@@ -2631,10 +2626,13 @@ fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &TextureRef, dst: &Region,
     }
 }
 
-/// Draws the back end's full-screen triangle (GL's lower-left window origin is the only one used).
+/// Draws the back end's full-screen triangle (GL's lower-left window origin is the only one used)
+/// with the program in use, one of the back end's own: no program is kept as in use after it, so
+/// the next guest draw puts its own in use, whatever route drew.
 fn own_draw<O: OpenGlEs>(gpu: &mut Gl<O>) {
     values_agree(gpu);
     gpu.gl.draw_arrays(gles::TRIANGLES, 0, 3);
+    gpu.applied.program = 0;
 }
 
 /// In unit tests, checks that the GL values the back end keeps as GL's are what GL holds
@@ -2732,7 +2730,6 @@ fn stencil_bits<O: OpenGlEs>(
     gpu.gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, fb);
     gpu.gl.use_program(gpu.bits_program.unwrap_or(0));
     gpu.applied.draw_framebuffer = Some(fb);
-    gpu.applied.program = 0;
     open_writes(gpu);
     state::plain(&gpu.gl, &mut gpu.values, [0, 0, w as i32, h as i32]);
     let (gl, v) = (&gpu.gl, &mut gpu.values);
