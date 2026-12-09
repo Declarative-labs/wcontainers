@@ -761,7 +761,8 @@ each_named_at_a_guest_draw! {
 
 // A value GL holds under two names (a face's, a channel's, a factor's), each wrong alone: the check
 // reads each name, so the second draw of `fires` fails, naming the value, whichever one alone is
-// not what the back end keeps.
+// not what the back end keeps. That draw blends nothing, so the back end keeps GL's first equation
+// (FUNC_ADD for both) and factors (ONE, ZERO, ONE, ZERO); each change below differs in one of them.
 each_named_at_a_guest_draw! {
     a_draw_names_a_front_stencil_read_mask_gl_does_not_hold: "stencil read mask",
         |b| b.gl.stencil_func_separate(gles::FRONT, gles::ALWAYS, 0x5a, 0x0f);
@@ -783,20 +784,18 @@ each_named_at_a_guest_draw! {
         |b| b.gl.stencil_op_separate(gles::BACK, gles::KEEP, gles::INVERT, gles::KEEP);
     a_draw_names_a_back_stencil_pass_operation_gl_does_not_hold: "stencil operations",
         |b| b.gl.stencil_op_separate(gles::BACK, gles::KEEP, gles::KEEP, gles::INVERT);
-    a_draw_names_a_colour_blend_equation_gl_does_not_hold: "blend equation", |b| {
-        let [_, alpha] = b.values.targets[0].equation;
-        b.gl.blend_equation_separate(other_equation(b.values.targets[0].equation[0]), alpha);
-    };
-    a_draw_names_an_alpha_blend_equation_gl_does_not_hold: "blend equation", |b| {
-        let [colour, _] = b.values.targets[0].equation;
-        b.gl.blend_equation_separate(colour, other_equation(b.values.targets[0].equation[1]));
-    };
-    a_draw_names_a_colour_source_factor_gl_does_not_hold: "blend factors", |b| other_factor(b, 0);
+    a_draw_names_a_colour_blend_equation_gl_does_not_hold: "blend equation",
+        |b| b.gl.blend_equation_separate(gles::MAX, gles::FUNC_ADD);
+    a_draw_names_an_alpha_blend_equation_gl_does_not_hold: "blend equation",
+        |b| b.gl.blend_equation_separate(gles::FUNC_ADD, gles::MAX);
+    a_draw_names_a_colour_source_factor_gl_does_not_hold: "blend factors",
+        |b| b.gl.blend_func_separate(gles::SRC_ALPHA, gles::ZERO, gles::ONE, gles::ZERO);
     a_draw_names_a_colour_destination_factor_gl_does_not_hold: "blend factors",
-        |b| other_factor(b, 1);
-    a_draw_names_an_alpha_source_factor_gl_does_not_hold: "blend factors", |b| other_factor(b, 2);
+        |b| b.gl.blend_func_separate(gles::ONE, gles::SRC_ALPHA, gles::ONE, gles::ZERO);
+    a_draw_names_an_alpha_source_factor_gl_does_not_hold: "blend factors",
+        |b| b.gl.blend_func_separate(gles::ONE, gles::ZERO, gles::SRC_ALPHA, gles::ZERO);
     a_draw_names_an_alpha_destination_factor_gl_does_not_hold: "blend factors",
-        |b| other_factor(b, 3);
+        |b| b.gl.blend_func_separate(gles::ONE, gles::ZERO, gles::ONE, gles::SRC_ALPHA);
     a_draw_names_an_offset_factor_gl_does_not_hold: "offset",
         |b| b.gl.polygon_offset(b.values.offset.0 + 1.0, b.values.offset.1);
     a_draw_names_offset_units_gl_do_not_hold: "offset",
@@ -854,27 +853,6 @@ fn each_name_of_a_value_gl_holds_under_several_names_is_read() {
             .collect();
         assert_eq!(named, [name], "GL name {pname:#x}: {got:?}");
     }
-}
-
-/// A blend equation other than `equation`.
-fn other_equation(equation: u32) -> u32 {
-    if equation == gles::MAX {
-        gles::MIN
-    } else {
-        gles::MAX
-    }
-}
-
-/// Sets the blend factors the back end keeps but for factor `k` (colour source, colour destination,
-/// alpha source, alpha destination), which becomes another.
-fn other_factor(b: &Gl<wcontainers_opengl_es_direct::OpenGlEsContext>, k: usize) {
-    let mut f = b.values.targets[0].func;
-    f[k] = if f[k] == gles::SRC_ALPHA {
-        gles::DST_ALPHA
-    } else {
-        gles::SRC_ALPHA
-    };
-    b.gl.blend_func_separate(f[0], f[1], f[2], f[3]);
 }
 
 fn device() -> Gl<wcontainers_opengl_es_direct::OpenGlEsContext> {
