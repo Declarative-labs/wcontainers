@@ -759,9 +759,9 @@ each_named_at_a_guest_draw! {
         |b| b.gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, 0);
 }
 
-/// A value GL holds under two names (a face's, a channel's, a factor's), each wrong alone: the check
-/// reads each name, so the second draw of [`fires`] fails, naming the value, whichever one alone is
-/// not what the back end keeps.
+// A value GL holds under two names (a face's, a channel's, a factor's), each wrong alone: the check
+// reads each name, so the second draw of `fires` fails, naming the value, whichever one alone is
+// not what the back end keeps.
 each_named_at_a_guest_draw! {
     a_draw_names_a_front_stencil_read_mask_gl_does_not_hold: "stencil read mask",
         |b| b.gl.stencil_func_separate(gles::FRONT, gles::ALWAYS, 0x5a, 0x0f);
@@ -815,7 +815,10 @@ each_named_at_a_guest_draw! {
 #[test]
 fn each_name_of_a_value_gl_holds_under_several_names_is_read() {
     let b = crate::kept::recorded();
-    assert_eq!(differences(&b.gl, &b.values, &b.extensions), Vec::<String>::new());
+    assert_eq!(
+        differences(&b.gl, &b.values, &b.extensions),
+        Vec::<String>::new()
+    );
     let names = [
         (gles::BLEND_EQUATION_RGB, "blend equation"),
         (gles::BLEND_EQUATION_ALPHA, "blend equation"),
@@ -840,7 +843,9 @@ fn each_name_of_a_value_gl_holds_under_several_names_is_read() {
     ];
     for (pname, name) in names {
         let held = platform::integer(&b.gl.inner, pname);
-        b.gl.answers.borrow_mut().insert(pname, held.wrapping_add(1));
+        b.gl.answers
+            .borrow_mut()
+            .insert(pname, held.wrapping_add(1));
         let got = differences(&b.gl, &b.values, &b.extensions);
         b.gl.answers.borrow_mut().clear();
         let named: Vec<&str> = got
