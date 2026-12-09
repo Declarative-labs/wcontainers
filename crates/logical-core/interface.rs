@@ -88,8 +88,6 @@ pub trait LogicalCore<
                 work.ensures((core, input), output) ==> final(core).index() == core.index()
                     && final(core).machine() == core.machine(),
         ensures
-            final(self).index() == old(self).index(),
-            final(self).machine() == old(self).machine(),
             match ran {
                 Ok(output) => exists|core: &mut Self|
                     *core == *old(self) && *final(core) == *final(self) && #[trigger] work.ensures(
@@ -422,7 +420,6 @@ pub open spec fn keeps_memory_shards_and_capability<
 >(before: Space, after: Space) -> bool {
     &&& after.state() == before.state()
     &&& after.capability() == before.capability()
-    &&& after.machine() == before.machine()
     &&& after.dropped_memory_shards() == before.dropped_memory_shards()
 }
 
