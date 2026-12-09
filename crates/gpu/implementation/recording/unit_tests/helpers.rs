@@ -2292,6 +2292,51 @@ fn the_occlusion_counter_counts_halves_from_the_depth_they_began_with() {
     k.healthy();
 }
 
+/// The counter copies each depth target into a copy of the target's own sample count, and keeps
+/// the copy for halves in a texture of that count too: with an `r16float` count (bound 2048,
+/// `r32float` not blendable), counts on a 2 by 2 depth target of four samples, then of one, then of
+/// four again (and the other way round), each of a quad at 0.5 drawn `instances` times writing depth
+/// with `LessEqual` over 1.0, so every instance passes at every sample: 600 instances on four
+/// samples (9,600) and 1,100 on one (4,400), each at the bound or past it, so each keeps its copy.
+#[test]
+fn the_occlusion_counter_copies_depth_into_textures_of_each_targets_sample_count() {
+    for counts in [[4, 1, 4], [1, 4, 1]] {
+        let mut k = Kit::on(with_caps(|c| {
+            c.formats.uses[Format::R32Float as usize].remove(FormatUse::BLEND);
+        }));
+        let mut passes = PassTracker::default();
+        let mut counter = OcclusionCounter::default();
+        let p = k.program("color");
+        let counting = k.program("counting");
+        let writes = k.depth(Some(CompareFn::LessEqual), true);
+        let near = k.params(0, [1.0; 4], 0.5);
+        for samples in counts {
+            let instances = if samples == 4 { 600 } else { 1100 };
+            let targets = depth_targets_of(&mut k, 2, 1.0, samples);
+            passes.set_targets(&mut k.r, targets).unwrap();
+            counter.begin(&mut k.r, &mut passes).unwrap();
+            counted_draw(
+                &mut k,
+                &mut passes,
+                &mut counter,
+                (&p, &counting),
+                (&writes, true),
+                &near,
+                2.0,
+                (None, 4, instances),
+            )
+            .unwrap();
+            assert_eq!(
+                counter.end(&mut k.r, &mut passes).unwrap(),
+                u64::from(instances * 4 * samples),
+                "{samples} samples after {counts:?}"
+            );
+            passes.close(&mut k.r).unwrap();
+        }
+        k.healthy();
+    }
+}
+
 /// On four samples a pixel reaches the bound at 512 fragments a sample, so the depth the whole began
 /// with is kept from there: 600 instances of a quad at 0.5 writing depth with `LessEqual` over 1.0
 /// (all 16 samples pass, 9,600), then a quad at 0.3 writing it with `Less` (16).

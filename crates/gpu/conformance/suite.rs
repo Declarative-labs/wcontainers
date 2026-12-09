@@ -3957,8 +3957,9 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
 
 /// The occlusion counter counts draws that write depth on a copy of each pass's own depth target. One
 /// counter over depth targets each differing from the one before in one of width, height and
-/// format (20 by 24, 40 by 24, 40 by 12 and 40 by 24 of `depth32float`, then 40 by 24 of
-/// `depth16unorm`), one sample each (WebGL 2 copies no multisampled depth), each cleared to depth
+/// format (20 by 24, 40 by 24, 40 by 12 and 40 by 24 of `depth32float`, then 40 by 24, 40 by 12, 20
+/// by 12 and 20 by 24 of `depth16unorm`: each of width and height grows after the other changed),
+/// one sample each (WebGL 2 copies no multisampled depth), each cleared to depth
 /// 0.5. Each query holds two draws of 1,100 instances of a quad at depth 0.25 over all but three
 /// columns and rows, testing less and writing depth: the first instance passes everywhere, every
 /// later one nowhere (the first wrote 0.25), so each counts the quad's pixels.
@@ -4002,6 +4003,9 @@ pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_
         (40, 12, d32, 1),
         (40, 24, d32, 1),
         (40, 24, d16, 1),
+        (40, 12, d16, 1),
+        (20, 12, d16, 1),
+        (20, 24, d16, 1),
     ];
     for (width, height, format, samples) in cases {
         needs(&b, format, FormatUse::DEPTH_STENCIL);
@@ -10500,7 +10504,11 @@ pub fn a_24_bit_depth_level_and_a_texel_off_its_origin_copy_out_as_written<B: Gp
     for (origin, below) in [(0xff_fffe, 0xff_ffff), (0xff_ffff, 0xff_fffe)] {
         let moved = [origin, 0x00_0001, below, 0x00_0001];
         let one = depth_words_out(&mut b, &t, 1, 2, &moved, (0, 1), (1, 1));
-        assert_eq!(low(one), [below], "level 1, the texel at (0, 1) below {origin:#x}");
+        assert_eq!(
+            low(one),
+            [below],
+            "level 1, the texel at (0, 1) below {origin:#x}"
+        );
     }
     let layered = texture(
         &mut b,
