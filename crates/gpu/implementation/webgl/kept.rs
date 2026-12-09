@@ -11,8 +11,14 @@ use crate::{
     VertexLayout, calls, platform,
 };
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, caps::*, draw::*, format::*,
-    resource::*, shader::*, state::*,
+    Gpu, MAX_BINDING_SETS, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS,
+    caps::*,
+    draw::*,
+    error::{DeviceStatus, LossReason},
+    format::*,
+    resource::*,
+    shader::*,
+    state::*,
 };
 use wcontainers_opengl_es::OpenGlEs;
 use wcontainers_opengl_es::constants as gles;
@@ -786,4 +792,207 @@ fn a_draw_after_a_depth_read_of_the_same_level_sets_no_level_range() {
     assert_eq!(count(&drawn, &base_level), 0, "{drawn:?}");
     let got = texel(&mut b, &target, 0, false, 4);
     assert!(got[0] == 127 || got[0] == 128, "{got:?}");
+}
+
+/// A 4 by 4 `rgba8unorm` texture of three levels whose level 0 is a red and black checkerboard, its
+/// levels 1 and 2 generated, and a program loading texel (0, 0) at `level` of the view bound at set 0,
+/// binding 32. Each generated level averages: half red (127.5 of 255, so 127 or 128).
+struct Levels {
+    texture: Texture,
+    desc: TextureDesc,
+    target: Texture,
+    target_view: TextureView,
+    program: Program,
+    blocks: (Blend, DepthStencil, Raster),
+    layout: VertexLayout,
+    vertices: Buffer,
+}
+
+fn levels(b: &mut Gl<Direct>, level: u32) -> Levels {
+    let source = format!(
+        "
+@group(0) @binding(32) var t: texture_2d<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(p, 0.5, 1.0);
+}}
+@fragment fn fs() -> @location(0) vec4<f32> {{
+    return textureLoad(t, vec2<i32>(0, 0), {level});
+}}
+"
+    );
+    let f = Format::Rgba8Unorm;
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: f,
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+        mip_levels: 3,
+        samples: 1,
+        usage: TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    };
+    let texture = b.create_texture(&desc).expect("create_texture");
+    let checkerboard: Vec<u8> = (0..16)
+        .flat_map(|i| [if (i % 4 + i / 4) % 2 == 0 { 255 } else { 0 }, 0, 0, 255])
+        .collect();
+    b.write_texture(
+        &TextureRegion {
+            texture: &texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil: false,
+        },
+        Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+        },
+        &checkerboard,
+        16,
+        4,
+        WriteMode::Discard,
+    );
+    b.generate_mips(&texture, &desc, f, 0..3, 0..1)
+        .expect("generate_mips");
+    let target = self::texture(b, f, 1, 1, 1, TextureUsage::RENDER | TextureUsage::COPY_SRC);
+    let target_view = view(b, &target, f, (0, 1));
+    let vs = shader(b, &source, "vs", ShaderStage::Vertex);
+    let fs = shader(b, &source, "fs", ShaderStage::Fragment);
+    let program = program(b, &vs, &fs);
+    let blocks = blocks(b);
+    let layout = positions(b, 8);
+    let vertices = buffer(b, &floats(&COVERING), BufferUsage::VERTEX);
+    Levels {
+        texture,
+        desc,
+        target,
+        target_view,
+        program,
+        blocks,
+        layout,
+        vertices,
+    }
+}
+
+/// Draws texel (0, 0) of `set`'s view at the level `l`'s program loads into the target and reads it.
+fn load(b: &mut Gl<Direct>, l: &Levels, set: &BindingSet) -> Vec<u8> {
+    b.begin_pass(&colour_pass(&l.target_view, None));
+    draw(
+        b,
+        &Draw {
+            program: &l.program,
+            blocks: &l.blocks,
+            layout: &l.layout,
+            vertices: &l.vertices,
+            set: Some(set),
+            size: 1,
+        },
+    );
+    b.end_pass();
+    texel(b, &l.target, 0, false, 4)
+}
+
+fn set_of(b: &mut Gl<Direct>, view: &TextureView) -> BindingSet {
+    b.create_binding_set(&[BindingEntry {
+        binding: 32,
+        stages: StageSet::FRAGMENT,
+        resource: BindingResource::Texture(view),
+    }])
+    .expect("create_binding_set")
+}
+
+fn half_red(got: &[u8]) {
+    assert!(got[0] == 127 || got[0] == 128, "{got:?}");
+    assert_eq!(got[1..], [0, 0, 255], "{got:?}");
+}
+
+/// A view of levels 1 and 2, drawn, then its texture's levels generated again (which sets their own
+/// level range on it), then drawn again: the second draw sets the view's base level back, so both
+/// load level 1.
+#[test]
+fn a_view_drawn_again_after_its_levels_are_generated_takes_its_own_base_level() {
+    let mut b = device();
+    let l = levels(&mut b, 0);
+    let upper = view(&mut b, &l.texture, Format::Rgba8Unorm, (1, 2));
+    let set = set_of(&mut b, &upper);
+    half_red(&load(&mut b, &l, &set));
+    b.generate_mips(&l.texture, &l.desc, Format::Rgba8Unorm, 0..3, 0..1)
+        .expect("generate_mips");
+    half_red(&load(&mut b, &l, &set));
+}
+
+/// A view of all three levels loading level 2, drawn, then levels 1 alone generated again (which
+/// sets the range 0 to 1 on the texture), then drawn again: the second draw sets the view's last
+/// level back, so both load level 2.
+#[test]
+fn a_view_drawn_again_after_fewer_levels_are_generated_takes_its_own_last_level() {
+    let mut b = device();
+    let l = levels(&mut b, 2);
+    let whole = view(&mut b, &l.texture, Format::Rgba8Unorm, (0, 3));
+    let set = set_of(&mut b, &whole);
+    half_red(&load(&mut b, &l, &set));
+    b.generate_mips(&l.texture, &l.desc, Format::Rgba8Unorm, 0..2, 0..1)
+        .expect("generate_mips");
+    half_red(&load(&mut b, &l, &set));
+}
+
+/// A copy from a multisampled texture is whole and into one of its own sample count: a copy into a
+/// texture of another sample count, or of another width, loses the device, naming the rule.
+#[test]
+fn a_multisampled_copy_into_another_count_or_width_is_refused() {
+    for (samples, width) in [(1, 4), (4, 8)] {
+        let mut b = device();
+        let f = Format::Rgba8Unorm;
+        let src = texture(
+            &mut b,
+            f,
+            4,
+            1,
+            4,
+            TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        );
+        let dst = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: f,
+                width,
+                height: 4,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples,
+                usage: TextureUsage::RENDER | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let at = |texture| TextureRegion {
+            texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil: false,
+        };
+        b.copy_texture(
+            &at(&src),
+            &at(&dst),
+            Extent {
+                width: 4,
+                height: 4,
+                depth_or_layers: 1,
+            },
+        );
+        assert_eq!(
+            b.status(),
+            DeviceStatus::Lost(LossReason::Error),
+            "{samples} samples, {width} wide"
+        );
+        assert_eq!(
+            b.last_log(),
+            "webgl: invalid: a copy of a multisampled texture other than whole into one of its sample count",
+            "{samples} samples, {width} wide"
+        );
+    }
 }

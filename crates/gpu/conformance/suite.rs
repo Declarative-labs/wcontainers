@@ -10453,7 +10453,8 @@ fn depth_words_out<B: Gpu>(
 /// The 24-bit depth words a device may sample alike (2^24 - 2 and 2^24 - 1 both sample to 1.0 where
 /// sampling multiplies by the reciprocal of 2^24 - 1 and rounds), written at level 1 of a
 /// `Depth24Plus` texture, copy out as written: the whole level, and a one-texel rectangle off its
-/// origin, each word in the low 24 bits (`DEPTH24_UNORM` promises the stored word). Then level 1 of
+/// origin in x, in y, and in both, each word in the low 24 bits (`DEPTH24_UNORM` promises the stored
+/// word). Then level 1 of
 /// a texture of three layers, each layer written with those words in another order (at (1, 1):
 /// 2^24 - 2, 2^24 - 1, 2^24 - 2), copies the texel at (1, 1) of the three layers out in one copy,
 /// each layer's own word.
@@ -10480,6 +10481,9 @@ pub fn a_24_bit_depth_level_and_a_texel_off_its_origin_copy_out_as_written<B: Gp
     assert_eq!(low(one), [0xff_fffe], "level 1, the texel at (1, 1)");
     let one = depth_words_out(&mut b, &t, 1, 2, &words, (1, 0), (1, 1));
     assert_eq!(low(one), [0xff_ffff], "level 1, the texel at (1, 0)");
+    let moved = [0x00_0001, 0xff_fffe, 0xff_ffff, 0x00_0001];
+    let one = depth_words_out(&mut b, &t, 1, 2, &moved, (0, 1), (1, 1));
+    assert_eq!(low(one), [0xff_ffff], "level 1, the texel at (0, 1)");
     let layered = texture(
         &mut b,
         format,
