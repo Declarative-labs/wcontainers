@@ -16,7 +16,7 @@
 use super::*;
 use super::model::*;
 use super::access::two_to_64;
-use super::arm_access_frame::kept_outside;
+use super::arm_access_frame::{kept_outside, same_on};
 use wcontainers_processor_architecture::{Assignment, apply_all};
 use core::convert::Infallible;
 #[cfg(verus_keep_ghost)]
@@ -615,7 +615,8 @@ pub open spec fn access_changes(
 }
 
 /// THE MODEL'S ACCESS, AS THE MEANINGS SAY IT ([`access_facts`]), and the model writes no byte of the window's memory
-/// outside the bytes the access touches (from the location, its address with the top byte left out).
+/// outside the bytes the access touches (from the location, its address with the top byte left out); it reads none
+/// there either ([`lemma_access_reads_window`]).
 pub proof fn lemma_access(
     lo: int,
     hi: int,
@@ -665,6 +666,52 @@ pub proof fn lemma_access(
     } else {
         lemma_access_atomic(lo, hi, m, word, operands, op, registers, vector, n, indexing, offset);
     }
+}
+
+/// THE WINDOW'S ACCESS READS NO BYTE OUTSIDE THE ONES IT TOUCHES: in every memory holding the window's bytes and
+/// permissions there (from the location, its address with the top byte left out), the model's step of the access and
+/// the bytes it writes are the window's.
+pub proof fn lemma_access_reads_window(
+    lo: int,
+    hi: int,
+    m: Machine,
+    word: u32,
+    operands: Seq<Operand>,
+    op: LoadStoreOperation,
+    registers: Seq<(u32, RegisterWidth)>,
+    vector: bool,
+    n: u32,
+    indexing: Indexing,
+    offset: int,
+    other: spec_fn(u64) -> (u8, PagePermission),
+)
+    requires
+        access_shape(m, word, operands, op, registers, vector, n, indexing, offset),
+        same_on(
+            seq![(branch_address(start_of(m, n, indexing, offset) as u64) as int, total_of(op, registers) as nat)],
+            window_memory(lo, hi),
+            other,
+        ),
+    ensures
+        access_step(other, processor_at(m), m, word, operands, op) == access_step(window_memory(lo, hi), processor_at(m), m, word, operands, op),
+        access_changes(other, processor_at(m), word, operands, op) == access_changes(window_memory(lo, hi), processor_at(m), word, operands, op),
+{
+    lemma_accessed(lo, hi, m, word, operands, op, registers, vector, n, indexing, offset);
+    let p = processor_at(m);
+    let window = window_memory(lo, hi);
+    let back = indexing != Indexing::Offset;
+    assert(1 <= total_of(op, registers) <= 32) by {
+        let k = registers.len() as int;
+        assert(1 <= op.bytes * k <= 32) by (nonlinear_arith)
+            requires
+                1 <= op.bytes <= 16,
+                1 <= k <= 2;
+    }
+    super::arm_access_frame::lemma_accessed_frame(p, window, other, registers, vector, Some((n, indexing)), offset, back, false,
+        op, no_choices());
+    let e1 = accessed_outcome(register_view(p), p.program_counter, window, registers, vector, Some((n, indexing)), offset as u64, back, false, op, no_choices());
+    let e2 = accessed_outcome(register_view(p), p.program_counter, other, registers, vector, Some((n, indexing)), offset as u64, back, false, op, no_choices());
+    assert(e1 == e2);
 }
 
 /// [`lemma_access`] for a load.

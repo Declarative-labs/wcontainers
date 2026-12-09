@@ -8,12 +8,12 @@
 //! row by row, the fixed bits, patterns and operands the proofs read are the model's own.
 //!
 //! WHAT IS WRITTEN HERE AND CHECKED AGAINST THE MODEL: the machine holds no memory, so the bytes a load or store
-//! touches are read off the model's addressing (arm_access_frame.rs [`footprint`], through [`touched`]), and the step
-//! takes them only where the model's own step is proven to write no other byte and to read no other byte
-//! ([`stays_in`]); elsewhere it touches all memory ([`model_touched`]). arm_access_frame.rs proves every load, store and
-//! prefetch of the model stays in its footprint ([`lemma_access_stays_in`]). Likewise the machine's unlisted registers
-//! are its own only where the model's step is proven to keep them ([`keeps_unlisted`]); a step that changes one leaves
-//! them changed. An integer or branch row's step leaves memory as it was and reads none ([`row_meaning`]).
+//! touches are read off the model's addressing (arm_access_frame.rs [`footprint`], through [`touched`]), and the
+//! model's own step of every load and store row's word is proven to write no other byte and to read no other byte
+//! ([`stays_in`], [`lemma_access_stays_in`]; what that means is [`lemma_access_ignores_outside`]). The machine's
+//! unlisted registers are its own only where the model's step keeps them ([`keeps_unlisted`]); a step that changes one
+//! leaves them changed ([`lemma_stepped_from_reads_the_model`]). An integer or branch row's step leaves memory as it
+//! was and reads none ([`row_meaning`]).
 //!
 //! WHAT IT COVERS: the integer encoding classes of Arm's index (add/subtract, logical, move wide, bitfield, extract,
 //! with carry, RMIF and SETF, conditional compare and select, data processing of one, two and three sources: every
@@ -105,6 +105,21 @@ pub open spec fn keeps_unlisted(p: Processor<Infallible>, q: Processor<Infallibl
     &&& q.first_fault_register == p.first_fault_register
 }
 
+/// [`keeps_unlisted`] COUNTS EACH UNLISTED REGISTER: a processor kept as it was keeps them, and one with only its PSTATE
+/// controls, only its predicate registers or only its first fault register changed does not.
+pub proof fn lemma_keeps_unlisted_counts_each(p: Processor<Infallible>, controls: u64, predicates: [u16; 16], fault: u16)
+    requires
+        controls != p.process_state_controls,
+        predicates != p.predicate_registers,
+        fault != p.first_fault_register,
+    ensures
+        keeps_unlisted(p, p),
+        !keeps_unlisted(p, Processor { process_state_controls: controls, ..p }),
+        !keeps_unlisted(p, Processor { predicate_registers: predicates, ..p }),
+        !keeps_unlisted(p, Processor { first_fault_register: fault, ..p }),
+{
+}
+
 /// The machine's step read off the model's processor after it: x0 to x30, the stack pointer, the program counter, the
 /// run ended by an exception (or already ended), a system call where the exception is SVC, and the unlisted registers
 /// kept where the model kept them, with the bytes it touches.
@@ -126,6 +141,24 @@ pub open spec fn stepped_from(m: Machine, q: Processor<Infallible>, accesses: Se
 /// kept them (`confined_step` asks that it did), so a value they never equal stands for every change.
 pub open spec fn changed_unlisted(u: (u64, Seq<u16>, u16)) -> (u64, Seq<u16>, u16) {
     (u.0, u.1.push(0), u.2)
+}
+
+/// [`stepped_from`] TAKES THE SYSTEM CALL AND THE UNLISTED REGISTERS FROM THE MODEL'S PROCESSOR AFTER THE STEP: a
+/// processor that raised SVC makes the step a system call, one that raised UNDEFINED or none does not; a processor
+/// that kept the unlisted registers leaves the machine's as they were, and one whose PSTATE controls changed does not.
+pub proof fn lemma_stepped_from_reads_the_model(m: Machine, accesses: Seq<(int, nat)>, immediate: u16, controls: u64)
+    requires
+        controls != processor_at(m).process_state_controls,
+    ensures
+        stepped_from(m, Processor { exception: Some(Exception::SupervisorCall { immediate }), ..processor_at(m) }, accesses).system_call,
+        !stepped_from(m, Processor { exception: Some(Exception::UndefinedInstruction), ..processor_at(m) }, accesses).system_call,
+        !stepped_from(m, Processor { exception: None, ..processor_at(m) }, accesses).system_call,
+        stepped_from(m, processor_at(m), accesses).after.unlisted == m.unlisted,
+        stepped_from(m, Processor { process_state_controls: controls, ..processor_at(m) }, accesses).after.unlisted != m.unlisted,
+{
+    let changed = Processor { process_state_controls: controls, ..processor_at(m) };
+    assert(!keeps_unlisted(processor_at(m), changed));
+    assert(changed_unlisted(m.unlisted).1.len() != m.unlisted.1.len());
 }
 
 /// Whether the model's step of the word, on a chip that lacks the encodings of `lacking` and decides the open cases of
@@ -171,7 +204,7 @@ pub open spec fn access_operation(a: int) -> LoadStoreOperation {
 
 /// THE BYTES A LOAD OR STORE ROW'S WORD REACHES, read off the model's addressing (arm_access_frame.rs [`footprint`]):
 /// from the location its address names, the operation's bytes times the registers it moves; none for any other word.
-/// The step takes them only where the model's own step is proven to stay in them ([`model_touched`]).
+/// The model's own step stays in them ([`lemma_access_stays_in`]).
 pub open spec fn touched(p: Processor<Infallible>, w: u32) -> Seq<(int, nat)> {
     match held_access(w) {
         Some(a) => footprint(p, w, access_operands(a), access_operation(a)),
@@ -191,32 +224,16 @@ pub open spec fn stays_in(lacking: Seq<FixedBits>, decided: Decided, p: Processo
             && same_on(ranges, one, other) ==> q1 == q2 && same_on(ranges, a1, a2)
 }
 
-/// Every byte of memory.
-pub open spec fn all_memory() -> Seq<(int, nat)> {
-    seq![(0int, two_to_64() as nat)]
-}
-
-/// THE BYTES THE MODEL'S STEP OF THE WORD TOUCHES: for a load and store row's word, [`touched`] where the model's step
-/// stays in it ([`stays_in`]), and all memory where it does not; none for any other word (an integer or branch row's
-/// step leaves memory as it was and reads none, [`row_meaning`]; no other word has a step).
-pub open spec fn model_touched(lacking: Seq<FixedBits>, decided: Decided, p: Processor<Infallible>, w: u32) -> Seq<(int, nat)> {
-    if held_access(w) is None {
-        Seq::empty()
-    } else if stays_in(lacking, decided, p, w, touched(p, w)) {
-        touched(p, w)
-    } else {
-        all_memory()
-    }
-}
-
 /// ARM'S MODEL AS ONE STEP on a chip that lacks the encodings of `lacking` and decides the loads' and stores' open
 /// cases as `decided`: the model's step ([`listed_step`]) from the processor at the machine, in some memory (the
-/// machine holds none: a proof about this step holds whatever the memory), touching [`model_touched`]; unstated (any)
-/// where the list gives the word no instruction or the chip leaves a load or store undecided.
+/// machine holds none: a proof about this step holds whatever the memory), touching [`touched`], which the model's
+/// step of every load and store row's word stays in ([`lemma_access_stays_in`]; an integer or branch row's step leaves
+/// memory as it was and reads none, [`row_meaning`]); unstated (any) where the list gives the word no instruction or
+/// the chip leaves a load or store undecided.
 pub open spec fn arm_step(lacking: Seq<FixedBits>, decided: Decided) -> spec_fn(Machine, u32) -> Stepped {
     |m: Machine, w: u32| {
         let t = choose|t: (Processor<Infallible>, GuestMemory, GuestMemory)| listed_step(lacking, decided, processor_at(m), t.1, w, t.0, t.2);
-        stepped_from(m, t.0, model_touched(lacking, decided, processor_at(m), w))
+        stepped_from(m, t.0, touched(processor_at(m), w))
     }
 }
 
@@ -626,8 +643,8 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, decided: Decided, m:
     assert(listed_step(lacking, decided, p, t.1, w, t.0, t.2));
     assert(row_applied(lacking, k, p, w, t.0));
     lemma_row_applied_unique(lacking, k, p, w, t.0);
-    assert(model_touched(lacking, decided, p, w) == Seq::<(int, nat)>::empty());
-    assert(stepped_from(m, t.0, model_touched(lacking, decided, p, w)).after.x =~= stepped_from(m, q, Seq::empty()).after.x);
+    assert(touched(p, w) == Seq::<(int, nat)>::empty());
+    assert(stepped_from(m, t.0, touched(p, w)).after.x =~= stepped_from(m, q, Seq::empty()).after.x);
 }
 
 /// A word holding an integer or branch row's fixed bits holds no load and store row's.
@@ -959,9 +976,10 @@ pub proof fn lemma_access_same(
     }
 }
 
-/// THE READ FRAME AT WORK: the model's step of a load and store row's word, from a memory and from the same memory with
-/// one byte outside [`touched`] changed (its byte, its permission or both), ends in the same processor. Proven from
-/// [`stays_in`] alone: a model whose load read a byte past the ones it names fails here.
+/// THE FRAME AT WORK: the model's step of a load and store row's word, from a memory and from the same memory with one
+/// byte outside [`touched`] changed (its byte, its permission or both), ends in the same processor, and the memory after
+/// it is the first step's with that same byte changed. Proven from [`stays_in`] alone: a model whose load read a byte
+/// past the ones it names, or whose store wrote one, fails here.
 pub proof fn lemma_access_ignores_outside(
     lacking: Seq<FixedBits>,
     decided: Decided,
@@ -984,13 +1002,26 @@ pub proof fn lemma_access_ignores_outside(
         listed_step(lacking, decided, p, changed_at(one, address, value), w, q2, a2),
     ensures
         q1 == q2,
+        a2 == changed_at(a1, address, value),
 {
     lemma_access_stays_in(lacking, decided, p, w, a);
+    let r = touched(p, w);
+    let other = changed_at(one, address, value);
     if one(address) != value {
-        lemma_one_byte_changed(touched(p, w), one, address, value);
+        lemma_one_byte_changed(r, one, address, value);
     } else {
-        assert(changed_at(one, address, value) =~= one);
+        assert(other =~= one);
     }
+    assert(same_on(r, one, other));
+    assert(kept_outside(r, one, a1));
+    assert(kept_outside(r, other, a2));
+    assert(same_on(r, a1, a2));
+    assert forall|x: u64| #[trigger] a2(x) == changed_at(a1, address, value)(x) by {
+        if in_ranges(r, x) {
+        } else {
+        }
+    }
+    assert(a2 =~= changed_at(a1, address, value));
 }
 
 /// THE MODEL'S STEP OF A LOAD AND STORE ROW'S WORD STAYS IN THE BYTES IT TOUCHES: [`stays_in`] holds of [`touched`],
@@ -1001,7 +1032,6 @@ pub proof fn lemma_access_stays_in(lacking: Seq<FixedBits>, decided: Decided, p:
         w & access_fixed(a).mask == access_fixed(a).value,
     ensures
         stays_in(lacking, decided, p, w, touched(p, w)),
-        model_touched(lacking, decided, p, w) == touched(p, w),
 {
     let r = touched(p, w);
     assert forall|memory: GuestMemory, q: Processor<Infallible>, after: GuestMemory|
@@ -1014,7 +1044,6 @@ pub proof fn lemma_access_stays_in(lacking: Seq<FixedBits>, decided: Decided, p:
             && same_on(r, one, other) implies q1 == q2 && same_on(r, a1, a2) by {
         lemma_access_same(lacking, decided, p, w, a, one, q1, a1, other, q2, a2);
     }
-    lemma_held_access(w, a);
 }
 
 /// The row's step is one processor: [`row_after`].

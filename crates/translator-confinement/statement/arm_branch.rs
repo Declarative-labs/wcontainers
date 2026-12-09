@@ -376,13 +376,11 @@ proof fn lemma_arm_floor_store_at(lacking: Seq<FixedBits>, decided: Decided, m: 
         assert(q.general_purpose_registers@ == p.general_purpose_registers@);
         lemma_next_pc(m.pc);
     }
-    // The bytes it touches: the model's step stays in its footprint, the 8 bytes from x28 + 88, an address with no
-    // top byte.
-    lemma_access_stays_in(lacking, decided, p, w, a);
+    // The bytes it touches: its footprint, the 8 bytes from x28 + 88, an address with no top byte.
     lemma_access_step(lacking, decided, p, w, a, t.1, t.0, t.2);
     super::access_model::lemma_untagged(((m.x[28] + 88) % two_to_64()) as u64);
     assert(touched(p, w) == seq![((m.x[28] + 88) % two_to_64(), 8nat)]);
-    let s = stepped_from(m, q, model_touched(lacking, decided, p, w));
+    let s = stepped_from(m, q, touched(p, w));
     assert(s.after.x =~= m.x);
     assert(arm_step(lacking, decided)(m, w) == s);
 }

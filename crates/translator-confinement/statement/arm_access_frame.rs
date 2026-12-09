@@ -5,9 +5,8 @@
 //! bytes from the location the model's `accessed_outcome` takes (the address with its top byte left out, as TBI
 //! does), as many as the access moves.
 //!
-//! arm_step.rs reads the bytes a load and store row touches from [`footprint`] only where the model's own step is
-//! proven to stay in them (arm_step.rs `stays_in`, `model_touched`): a model that reached another byte would make the
-//! step touch all memory.
+//! arm_step.rs reads the bytes a load and store row touches from [`footprint`], and proves the model's own step stays
+//! in them (arm_step.rs `stays_in`, `lemma_access_stays_in`): a model that reached another byte fails there.
 
 use super::*;
 use super::access::two_to_64;
