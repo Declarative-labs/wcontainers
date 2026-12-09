@@ -837,6 +837,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn own_memory_reserving_past_its_maximum_grows_only_up_to_its_maximum() {
+        let page = wasm_page();
+        let reserved = host_length();
+        let mut made = HostMemories::default()
+            .new_memory(one_page(), page, Some(page), Some(reserved), page)
+            .expect("a memory of its own");
+        for past in [page + 1, reserved] {
+            assert!(
+                made.grow_to(past).is_err(),
+                "a growth to {past:#x}, past the maximum and inside the reservation"
+            );
+        }
+        assert_eq!(made.byte_size(), page, "the size after a refused growth");
+    }
+
     /// Checks rows of a maximum, a growth from one page reserved, and the capacity after (none: refused); it moves only past the page.
     #[test]
     fn own_memory_moves_past_its_reservation_to_twice_its_length_inside_its_maximum() {
