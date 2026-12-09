@@ -1160,6 +1160,8 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
     if matches_any_pattern(encoding.reserved, word) {
         raise(processor, Exception::UndefinedInstruction);
         proof {
+            // The relation takes a lacked encoding before an unallocated value.
+            assert(!lacks(chip.lacking@, encoding.fixed_bits));
             assert(receives(hook, *mutation_hook, unchanged));
         }
         return true;
