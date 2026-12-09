@@ -3806,3 +3806,26 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   are state caches whose skip only saves a GL call), Chrome for the 74 not yet run there; the 29 plants that did not
   build; the float blit probe on a host whose blits lose bits; k20; x86.
 
+
+## The fiftieth run (2026-12-09): the held-values check tested per value, the kept bindings, the recorded calls
+
+- A correction of run 49's report: it said the held-values check had "a should_panic test for each hook". Only the
+  hook in `open_writes` had one. Now (webgl held.rs): one test per kept value, each through a guest draw where
+  exactly that value is set behind the back end's back, on a target with eight stencil bits, naming that value
+  alone; a should_panic test through the back end's own draw. The check's plants: 61 run at cb2ed4556, 55 CAUGHT
+  (C01, C02 and C05 among them). The 3 held survivors are checks of ANGLE-only values (line offset, polygon mode,
+  provoking vertex), reached by nothing on Mesa. The depth clamp stays unread: Mesa names GL_EXT_depth_clamp but
+  answers glGetBooleanv(GL_DEPTH_CLAMP_EXT) with GL_INVALID_ENUM (MEASURED), and the OpenGL ES trait has no
+  glIsEnabled.
+- The 10 cache-write survivors (webgl kept.rs): next-object tests for the program (K84) and the vertex layout (K92);
+  call counts (calls::Recorded now keeps a log) for the program's link (K83), the uniform block range (K89, K90),
+  the empty pass and resolve framebuffers (K75, K82), a fetch's level range (K104); a view drawn again after its
+  levels are generated (K106). At bd586530e: 9 CAUGHT. K108 (stencil mode) SURVIVED: Mesa reads depth whatever the
+  mode, and the read routes measured make no mode switch; open.
+- calls.rs: a generated test calls each of its 157 methods once with values no other argument shares, on a context
+  keeping its arguments. The plant generator now reads signatures over several lines (763 plants, 323 before).
+  Run: 453 CAUGHT, 0 SURVIVED; about 310 not run (stopped for time).
+- Term survivors at bd586530e (webgl, 20): 3 CAUGHT (per-face stencil operations, uniform blocks at one binding of two
+  sets, a flat value beside a linear one). Shared (4) and the r46 list (69 of 110 run, 6 CAUGHT) are open.
+- Suites at bd586530e, fresh clone, ARM64 (MEASURED): webgl 661, GLES direct 18, recording 747, lavapipe 469 with the
+  known 3 failed and 4 ignored, shaders 163 and 5 ignored, converters 14; clippy, fmt and wasm32 exit 0.
