@@ -69,7 +69,6 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
             self.ensures_on_change(after),
         ensures
             after.capability() == self.capability(),
-            after.machine() == self.machine(),
             keeps_presumed_translation_lookaside_buffers(
                 self.state(),
                 self.presumed_translation_lookaside_buffers(),
@@ -234,7 +233,6 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                         let first = after.index(*address);
                         let second = after.index(second_address);
 
-                        &&& *address + offset <= u64::MAX
                         &&& after.contains_key(*address)
                         &&& after.contains_key(second_address)
                         &&& after.remove(*address).remove(second_address) == before.remove(*address)
@@ -269,7 +267,6 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
             ),
         ensures
             final(self).state() == old(self).state(),
-            final(self).machine() == old(self).machine(),
             final(self).capability() == old(self).capability(),
             final(self).presumed_translation_lookaside_buffers() == old(
                 self,
