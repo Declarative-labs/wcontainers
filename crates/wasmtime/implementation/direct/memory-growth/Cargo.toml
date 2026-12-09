@@ -1,0 +1,21 @@
+[package]
+name = "wcontainers-wasmtime-direct-memory-growth"
+description = "The rule by which a memory wasmtime asked for grows in place, moves, or is refused, proven."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "memory_growth.rs"
+
+[dependencies]
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

@@ -19,6 +19,7 @@ use wcontainers_executor::TrapHandler;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 use wcontainers_wasmtime::{Errno, Wasmtime};
+use wcontainers_wasmtime_direct_memory_growth::{MemoryGrowth, memory_growth};
 
 /// This process's wasmtime: host memories from its own mappings, and the trap handler kept for this thread.
 #[derive(Clone, Default)]
@@ -460,19 +461,20 @@ unsafe impl LinearMemory for OwnMemory {
     }
 
     fn grow_to(&mut self, new_size: usize) -> wasmtime::Result<()> {
-        wasmtime::ensure!(
-            new_size <= self.maximum.unwrap_or(usize::MAX),
-            GROWN_PAST_MAXIMUM
-        );
-        if new_size > self.reservation.length {
-            self.reservation = self
-                .reservation
-                .moved(self.size, new_size, self.moved_capacity(new_size))
-                .map_err(|error| wasmtime::Error::msg(format!("moving a memory: {error}")))?;
-        } else {
-            self.reservation
-                .open(new_size)
-                .map_err(|error| wasmtime::Error::msg(format!("opening a memory: {error}")))?;
+        let growth = memory_growth(self.reservation.length, self.maximum, new_size)
+            .ok_or_else(|| wasmtime::Error::msg(GROWN_PAST_MAXIMUM))?;
+        match growth {
+            MemoryGrowth::Moved { capacity } => {
+                self.reservation = self
+                    .reservation
+                    .moved(self.size, new_size, capacity)
+                    .map_err(|error| wasmtime::Error::msg(format!("moving a memory: {error}")))?;
+            }
+            MemoryGrowth::InPlace => {
+                self.reservation
+                    .open(new_size)
+                    .map_err(|error| wasmtime::Error::msg(format!("opening a memory: {error}")))?;
+            }
         }
         self.size = new_size;
         Ok(())
@@ -480,15 +482,6 @@ unsafe impl LinearMemory for OwnMemory {
 
     fn as_ptr(&self) -> *mut u8 {
         self.reservation.base()
-    }
-}
-
-impl OwnMemory {
-    /// Returns twice the length inside the maximum, or `new_size` when more, so all moves copy less than twice the final size.
-    fn moved_capacity(&self, new_size: usize) -> usize {
-        let length = self.reservation.length;
-        let doubled = length.saturating_add(length);
-        new_size.max(doubled.min(self.maximum.unwrap_or(usize::MAX)))
     }
 }
 
