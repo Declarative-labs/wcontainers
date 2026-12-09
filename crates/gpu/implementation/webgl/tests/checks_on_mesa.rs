@@ -611,3 +611,13 @@ fn states_needing_a_feature_are_judged_with_their_extensions_unused() {
     );
     wcontainers_gpu_conformance::states_needing_a_feature_are_made_exactly_when_it_is_reported(b);
 }
+
+/// The occlusion counter's draws writing depth, counted on a device without EXT_float_blend: into a
+/// 16-bit float counting target, keeping the depth copy of each target to count halves from, as
+/// browsers without the extension count.
+#[test]
+fn occlusion_counts_of_depth_writing_draws_without_float_blending() {
+    wcontainers_gpu_conformance::the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_target(
+        host::make_without(&["EXT_float_blend"]),
+    );
+}

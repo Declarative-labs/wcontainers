@@ -3927,9 +3927,9 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
 /// counter over depth targets each differing from the one before in one of width, height, format and
 /// sample count (20 by 24, 40 by 24, 40 by 12 and 40 by 24 of `depth32float` with one sample, then
 /// `depth16unorm` with one sample, four, and one), each cleared to depth 0.5. Each query holds two
-/// draws of a quad at depth 0.25 over all but three columns and rows, testing less and writing depth:
-/// the first passes everywhere, the second nowhere (the first wrote 0.25), so each counts the quad's
-/// pixels times the samples.
+/// draws of 1,100 instances of a quad at depth 0.25 over all but three columns and rows, testing less
+/// and writing depth: the first instance passes everywhere, every later one nowhere (the first wrote
+/// 0.25), so each counts the quad's pixels times the samples.
 pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_target<B: Gpu>(
     mut b: B,
 ) {
@@ -3956,6 +3956,11 @@ pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_
         buffer: &vb,
         offset: 0,
     })];
+    // Each draw is 1,100 instances of the quad, all in one place (only the first passes the depth
+    // test): 4,400 primitives a query, at least the 2,048 a pixel of a 16-bit float counting target
+    // (a device without 32-bit float blending) sums exactly, so there the copy is kept to count
+    // halves from.
+    const INSTANCES: u32 = 1100;
     let mut passes = PassTracker::default();
     let mut counter = OcclusionCounter::default();
     let (d32, d16) = (Format::Depth32Float, Format::Depth16Unorm);
@@ -4034,7 +4039,12 @@ pub fn the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_
             &streams,
             &vp,
             Topology::TriangleStrip,
-            vertices(0, 4),
+            DrawRange::Vertices {
+                first: 0,
+                count: 4,
+                first_instance: 0,
+                instances: INSTANCES,
+            },
         );
         let facts = CountedDraw {
             counting: &counting,
