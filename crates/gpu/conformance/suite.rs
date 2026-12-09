@@ -17056,9 +17056,9 @@ pub fn a_draw_after_a_depth_write_takes_its_own_program<B: Gpu>(mut b: B) {
 }
 
 /// A draw after a write of stencil texels takes its own program: [`the_same_draw_after`] a write of
-/// the `stencil8` values 0, 255, 0x5a and 0xa5.
+/// the stencil values 0, 255, 0x5a and 0xa5 into a `depth24plus-stencil8` texture.
 pub fn a_draw_after_a_stencil_write_takes_its_own_program<B: Gpu>(mut b: B) {
-    let s = depth_or_stencil_texture(&mut b, Format::Stencil8);
+    let s = depth_or_stencil_texture(&mut b, Format::Depth24PlusStencil8);
     the_same_draw_after(&mut b, "a stencil write", |b| {
         b.write_texture(
             &TextureRegion {
@@ -17097,12 +17097,14 @@ pub fn a_draw_after_a_depth_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
 }
 
 /// A draw after a read back of stencil takes its own program: [`the_same_draw_after`] a write of
-/// the `stencil8` values 0, 255, 0x5a and 0xa5 and their read back, which gives those values.
+/// the stencil values 0, 255, 0x5a and 0xa5 into a `depth24plus-stencil8` texture and their read
+/// back, which gives those values.
 pub fn a_draw_after_a_stencil_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
-    if !b.caps().formats.uses[Format::Stencil8 as usize].contains(FormatUse::COPY_OUT) {
+    let format = Format::Depth24PlusStencil8;
+    if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
         return;
     }
-    let s = depth_or_stencil_texture(&mut b, Format::Stencil8);
+    let s = depth_or_stencil_texture(&mut b, format);
     the_same_draw_after(&mut b, "a stencil read back", |b| {
         let values = [0, 255, 0x5a, 0xa5];
         let at = TextureRegion {
