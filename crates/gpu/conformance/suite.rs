@@ -16968,6 +16968,178 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Draws [`CONSTANT`] over a 2 by 2 `rgba8unorm` target cleared to black, runs `between`, then
+/// makes the same draw call again over the target cleared to black: each draw writes the program's
+/// colour, (0.25, 0.85, 0.55, 1.0) rounded ([`ROUNDED_BYTES`]), at every texel, whatever `between`
+/// did. A back end that carries out `between` by draws with programs of its own (WebGL 2's depth
+/// and stencil writes and read backs) still draws the second call with the guest's program.
+fn the_same_draw_after<B: Gpu>(b: &mut B, what: &str, between: impl FnOnce(&mut B)) {
+    const N: u32 = 2;
+    let (t, v) = rgba8_target(b, N);
+    let quad = vertex_buffer(b, &QUAD);
+    let p = program(b, CONSTANT, "vs", "fs");
+    let bl = blend(b, opaque());
+    let ds = depth_test(b, None, false);
+    let rs = raster(b, CullMode::None);
+    let vl = positions(b);
+    let vp = viewport(N, N);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let want = ROUNDED_BYTES.repeat((N * N) as usize);
+    let black = LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0]));
+    let mut between = Some(between);
+    for round in ["before", "after"] {
+        pass_of(
+            b,
+            &color_pass::<B>(&v, black),
+            &[call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            )],
+        );
+        let got = read_texture(b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        assert_eq!(got, want, "the draw {round} {what}");
+        if let Some(between) = between.take() {
+            between(b);
+        }
+    }
+    ok(b);
+}
+
+/// A 2 by 2 texture of the depth or stencil `format` that can be written and read back.
+fn depth_or_stencil_texture<B: Gpu>(b: &mut B, format: Format) -> B::Texture {
+    needs(b, format, FormatUse::DEPTH_STENCIL);
+    texture(
+        b,
+        format,
+        (2, 2),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+    )
+}
+
+/// The 2 by 2 `depth16unorm` words 0, 65535, 21845 and 43690 as bytes.
+fn depth16_words() -> Vec<u8> {
+    [0u16, 65535, 21845, 43690]
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect()
+}
+
+/// A draw after a write of depth texels takes its own program: [`the_same_draw_after`] a write of
+/// four `depth16unorm` words.
+pub fn a_draw_after_a_depth_write_takes_its_own_program<B: Gpu>(mut b: B) {
+    let d = depth_or_stencil_texture(&mut b, Format::Depth16Unorm);
+    the_same_draw_after(&mut b, "a depth write", |b| {
+        b.write_texture(
+            &region(&d, 0, 0, 0, 0),
+            extent(2, 2, 1),
+            &depth16_words(),
+            4,
+            2,
+            WriteMode::Ordered,
+        );
+    });
+}
+
+/// A draw after a write of stencil texels takes its own program: [`the_same_draw_after`] a write of
+/// the `stencil8` values 0, 255, 0x5a and 0xa5.
+pub fn a_draw_after_a_stencil_write_takes_its_own_program<B: Gpu>(mut b: B) {
+    let s = depth_or_stencil_texture(&mut b, Format::Stencil8);
+    the_same_draw_after(&mut b, "a stencil write", |b| {
+        b.write_texture(
+            &TextureRegion {
+                stencil: true,
+                ..region(&s, 0, 0, 0, 0)
+            },
+            extent(2, 2, 1),
+            &[0, 255, 0x5a, 0xa5],
+            2,
+            2,
+            WriteMode::Ordered,
+        );
+    });
+}
+
+/// A draw after a read back of depth takes its own program: [`the_same_draw_after`] a write of four
+/// `depth16unorm` words and their read back, which gives those words.
+pub fn a_draw_after_a_depth_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
+    if !b.caps().formats.uses[Format::Depth16Unorm as usize].contains(FormatUse::COPY_OUT) {
+        return;
+    }
+    let d = depth_or_stencil_texture(&mut b, Format::Depth16Unorm);
+    the_same_draw_after(&mut b, "a depth read back", |b| {
+        let words = depth16_words();
+        b.write_texture(
+            &region(&d, 0, 0, 0, 0),
+            extent(2, 2, 1),
+            &words,
+            4,
+            2,
+            WriteMode::Ordered,
+        );
+        let got = read_texture(b, region(&d, 0, 0, 0, 0), extent(2, 2, 1), 2);
+        assert_eq!(got, words, "the depth read back");
+    });
+}
+
+/// A draw after a read back of stencil takes its own program: [`the_same_draw_after`] a write of
+/// the `stencil8` values 0, 255, 0x5a and 0xa5 and their read back, which gives those values.
+pub fn a_draw_after_a_stencil_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
+    if !b.caps().formats.uses[Format::Stencil8 as usize].contains(FormatUse::COPY_OUT) {
+        return;
+    }
+    let s = depth_or_stencil_texture(&mut b, Format::Stencil8);
+    the_same_draw_after(&mut b, "a stencil read back", |b| {
+        let values = [0, 255, 0x5a, 0xa5];
+        let at = TextureRegion {
+            stencil: true,
+            ..region(&s, 0, 0, 0, 0)
+        };
+        b.write_texture(&at, extent(2, 2, 1), &values, 2, 2, WriteMode::Ordered);
+        let got = read_texture(b, at, extent(2, 2, 1), 1);
+        assert_eq!(got, values, "the stencil read back");
+    });
+}
+
+/// A draw after a read back of 24-bit depth takes its own program: [`the_same_draw_after`] a write
+/// of the `depth24plus` words 0, 0xffffff, 0 and 0xffffff and their read back, which gives depths
+/// 0, 1, 0 and 1 (each stored exactly, as unorm or as a float).
+pub fn a_draw_after_a_24_bit_depth_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
+    let format = Format::Depth24Plus;
+    if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
+        return;
+    }
+    let d = depth_or_stencil_texture(&mut b, format);
+    the_same_draw_after(&mut b, "a 24-bit depth read back", |b| {
+        let words: Vec<u8> = [0u32, 0xff_ffff, 0, 0xff_ffff]
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect();
+        b.write_texture(
+            &region(&d, 0, 0, 0, 0),
+            extent(2, 2, 1),
+            &words,
+            8,
+            2,
+            WriteMode::Ordered,
+        );
+        let got = read_texture(b, region(&d, 0, 0, 0, 0), extent(2, 2, 1), 4);
+        let depths: Vec<f64> = got.chunks(4).map(|t| decode_depth(format, t)).collect();
+        assert_eq!(depths, [0.0, 1.0, 0.0, 1.0], "the 24-bit depth read back");
+    });
+}
+
 /// Copies four-sample texels of alpha 0 after a draw with alpha to coverage, and states the copy.
 pub fn a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before<B: Gpu>(mut b: B) {
     // A copy takes no alpha to coverage from the draw before it. Two 4 by 4 four-sample `rgba8unorm`
@@ -17893,6 +18065,31 @@ macro_rules! tests {
         #[test]
         fn a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before() {
             $crate::a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before($value);
+        }
+
+        #[test]
+        fn a_draw_after_a_depth_write_takes_its_own_program() {
+            $crate::a_draw_after_a_depth_write_takes_its_own_program($value);
+        }
+
+        #[test]
+        fn a_draw_after_a_stencil_write_takes_its_own_program() {
+            $crate::a_draw_after_a_stencil_write_takes_its_own_program($value);
+        }
+
+        #[test]
+        fn a_draw_after_a_depth_read_back_takes_its_own_program() {
+            $crate::a_draw_after_a_depth_read_back_takes_its_own_program($value);
+        }
+
+        #[test]
+        fn a_draw_after_a_stencil_read_back_takes_its_own_program() {
+            $crate::a_draw_after_a_stencil_read_back_takes_its_own_program($value);
+        }
+
+        #[test]
+        fn a_draw_after_a_24_bit_depth_read_back_takes_its_own_program() {
+            $crate::a_draw_after_a_24_bit_depth_read_back_takes_its_own_program($value);
         }
 
         $crate::tests!(@StandaloneGpu $standalone_gpu ($value) $(($standalone_gpu_value))?);

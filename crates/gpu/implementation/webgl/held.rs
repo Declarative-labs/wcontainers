@@ -759,6 +759,119 @@ each_named_at_a_guest_draw! {
         |b| b.gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, 0);
 }
 
+/// A value GL holds under two names (a face's, a channel's, a factor's), each wrong alone: the check
+/// reads each name, so the second draw of [`fires`] fails, naming the value, whichever one alone is
+/// not what the back end keeps.
+each_named_at_a_guest_draw! {
+    a_draw_names_a_front_stencil_read_mask_gl_does_not_hold: "stencil read mask",
+        |b| b.gl.stencil_func_separate(gles::FRONT, gles::ALWAYS, 0x5a, 0x0f);
+    a_draw_names_a_back_stencil_read_mask_gl_does_not_hold: "stencil read mask",
+        |b| b.gl.stencil_func_separate(gles::BACK, gles::ALWAYS, 0x5a, 0x0f);
+    a_draw_names_a_front_stencil_reference_gl_does_not_hold: "stencil reference",
+        |b| b.gl.stencil_func_separate(gles::FRONT, gles::ALWAYS, 0x5b, 0xff);
+    a_draw_names_a_back_stencil_reference_gl_does_not_hold: "stencil reference",
+        |b| b.gl.stencil_func_separate(gles::BACK, gles::ALWAYS, 0x5b, 0xff);
+    a_draw_names_a_front_stencil_compare_gl_does_not_hold: "stencil compare",
+        |b| b.gl.stencil_func_separate(gles::FRONT, gles::NOTEQUAL, 0x5a, 0xff);
+    a_draw_names_a_front_stencil_fail_operation_gl_does_not_hold: "stencil operations",
+        |b| b.gl.stencil_op_separate(gles::FRONT, gles::INVERT, gles::KEEP, gles::KEEP);
+    a_draw_names_a_front_stencil_depth_fail_operation_gl_does_not_hold: "stencil operations",
+        |b| b.gl.stencil_op_separate(gles::FRONT, gles::KEEP, gles::INVERT, gles::KEEP);
+    a_draw_names_a_front_stencil_pass_operation_gl_does_not_hold: "stencil operations",
+        |b| b.gl.stencil_op_separate(gles::FRONT, gles::KEEP, gles::KEEP, gles::INVERT);
+    a_draw_names_a_back_stencil_depth_fail_operation_gl_does_not_hold: "stencil operations",
+        |b| b.gl.stencil_op_separate(gles::BACK, gles::KEEP, gles::INVERT, gles::KEEP);
+    a_draw_names_a_back_stencil_pass_operation_gl_does_not_hold: "stencil operations",
+        |b| b.gl.stencil_op_separate(gles::BACK, gles::KEEP, gles::KEEP, gles::INVERT);
+    a_draw_names_a_colour_blend_equation_gl_does_not_hold: "blend equation", |b| {
+        let [_, alpha] = b.values.targets[0].equation;
+        b.gl.blend_equation_separate(other_equation(b.values.targets[0].equation[0]), alpha);
+    };
+    a_draw_names_an_alpha_blend_equation_gl_does_not_hold: "blend equation", |b| {
+        let [colour, _] = b.values.targets[0].equation;
+        b.gl.blend_equation_separate(colour, other_equation(b.values.targets[0].equation[1]));
+    };
+    a_draw_names_a_colour_source_factor_gl_does_not_hold: "blend factors", |b| other_factor(b, 0);
+    a_draw_names_a_colour_destination_factor_gl_does_not_hold: "blend factors",
+        |b| other_factor(b, 1);
+    a_draw_names_an_alpha_source_factor_gl_does_not_hold: "blend factors", |b| other_factor(b, 2);
+    a_draw_names_an_alpha_destination_factor_gl_does_not_hold: "blend factors",
+        |b| other_factor(b, 3);
+    a_draw_names_an_offset_factor_gl_does_not_hold: "offset",
+        |b| b.gl.polygon_offset(b.values.offset.0 + 1.0, b.values.offset.1);
+    a_draw_names_offset_units_gl_do_not_hold: "offset",
+        |b| b.gl.polygon_offset(b.values.offset.0, b.values.offset.1 + 1.0);
+    a_draw_names_a_near_depth_gl_does_not_hold: "depth range",
+        |b| b.gl.depth_rangef(0.25, b.values.depth_range[1]);
+    a_draw_names_a_far_depth_gl_does_not_hold: "depth range",
+        |b| b.gl.depth_rangef(b.values.depth_range[0], 0.75);
+}
+
+/// Each GL name the check reads one of several values from (a face's, a channel's, a factor's): where GL
+/// answers that name alone otherwise than the back end keeps, the check names the value, and only it. The
+/// context answers for the name ([`calls::Recorded::answers`]), which stands for what no call of the OpenGL
+/// ES crate's trait can do: it has no glStencilMaskSeparate, so GL's front and back write masks can differ
+/// only here. GL's answer for the name, plus one (wrapping), is the other value.
+#[test]
+fn each_name_of_a_value_gl_holds_under_several_names_is_read() {
+    let b = crate::kept::recorded();
+    assert_eq!(differences(&b.gl, &b.values, &b.extensions), Vec::<String>::new());
+    let names = [
+        (gles::BLEND_EQUATION_RGB, "blend equation"),
+        (gles::BLEND_EQUATION_ALPHA, "blend equation"),
+        (gles::BLEND_SRC_RGB, "blend factors"),
+        (gles::BLEND_DST_RGB, "blend factors"),
+        (gles::BLEND_SRC_ALPHA, "blend factors"),
+        (gles::BLEND_DST_ALPHA, "blend factors"),
+        (gles::STENCIL_FUNC, "stencil compare"),
+        (gles::STENCIL_BACK_FUNC, "stencil compare"),
+        (gles::STENCIL_REF, "stencil reference"),
+        (gles::STENCIL_BACK_REF, "stencil reference"),
+        (gles::STENCIL_VALUE_MASK, "stencil read mask"),
+        (gles::STENCIL_BACK_VALUE_MASK, "stencil read mask"),
+        (gles::STENCIL_FAIL, "stencil operations"),
+        (gles::STENCIL_PASS_DEPTH_FAIL, "stencil operations"),
+        (gles::STENCIL_PASS_DEPTH_PASS, "stencil operations"),
+        (gles::STENCIL_BACK_FAIL, "stencil operations"),
+        (gles::STENCIL_BACK_PASS_DEPTH_FAIL, "stencil operations"),
+        (gles::STENCIL_BACK_PASS_DEPTH_PASS, "stencil operations"),
+        (gles::STENCIL_WRITEMASK, "stencil write mask"),
+        (gles::STENCIL_BACK_WRITEMASK, "stencil write mask"),
+    ];
+    for (pname, name) in names {
+        let held = platform::integer(&b.gl.inner, pname);
+        b.gl.answers.borrow_mut().insert(pname, held.wrapping_add(1));
+        let got = differences(&b.gl, &b.values, &b.extensions);
+        b.gl.answers.borrow_mut().clear();
+        let named: Vec<&str> = got
+            .iter()
+            .map(|d| d.split(": kept").next().unwrap_or(""))
+            .collect();
+        assert_eq!(named, [name], "GL name {pname:#x}: {got:?}");
+    }
+}
+
+/// A blend equation other than `equation`.
+fn other_equation(equation: u32) -> u32 {
+    if equation == gles::MAX {
+        gles::MIN
+    } else {
+        gles::MAX
+    }
+}
+
+/// Sets the blend factors the back end keeps but for factor `k` (colour source, colour destination,
+/// alpha source, alpha destination), which becomes another.
+fn other_factor(b: &Gl<wcontainers_opengl_es_direct::OpenGlEsContext>, k: usize) {
+    let mut f = b.values.targets[0].func;
+    f[k] = if f[k] == gles::SRC_ALPHA {
+        gles::DST_ALPHA
+    } else {
+        gles::SRC_ALPHA
+    };
+    b.gl.blend_func_separate(f[0], f[1], f[2], f[3]);
+}
+
 fn device() -> Gl<wcontainers_opengl_es_direct::OpenGlEsContext> {
     use crate::{GlConfig, StandaloneGpu};
     <Gl<wcontainers_opengl_es_direct::OpenGlEsContext> as StandaloneGpu>::new(GlConfig {

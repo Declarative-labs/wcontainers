@@ -26,6 +26,9 @@ pub(crate) struct Recorded<O> {
     pub(crate) redundant: RefCell<Vec<String>>,
     /// While Some, every call made, as `name(arguments)`, in order (for tests counting calls).
     pub(crate) log: RefCell<Option<Vec<String>>>,
+    /// GL names whose first integer `get_integerv` answers in place of the wrapped context's answer
+    /// (for tests of what reads GL's values, standing for a value no call of the trait can set).
+    pub(crate) answers: RefCell<BTreeMap<u32, i32>>,
 }
 
 impl<O> Recorded<O> {
@@ -35,6 +38,7 @@ impl<O> Recorded<O> {
             state: RefCell::new(BTreeMap::new()),
             redundant: RefCell::new(Vec::new()),
             log: RefCell::new(None),
+            answers: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -853,7 +857,11 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn get_integerv(&self, pname: u32, data: &mut [i32]) {
         self.note("get_integerv", vec![format!("{pname:?}")]);
-        self.inner.get_integerv(pname, data)
+        self.inner.get_integerv(pname, data);
+        let answers = self.answers.borrow();
+        if let (Some(answer), Some(first)) = (answers.get(&pname), data.first_mut()) {
+            *first = *answer;
+        }
     }
 
     fn get_internalformativ(

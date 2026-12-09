@@ -35,7 +35,7 @@ fn device() -> Gl<Direct> {
 }
 
 /// A device whose context records its calls ([`calls::Recorded`]).
-fn recorded() -> Gl<calls::Recorded<Direct>> {
+pub(crate) fn recorded() -> Gl<calls::Recorded<Direct>> {
     let library = platform::library(None).expect("the system's EGL library");
     let (gl, held) = platform::context::<_, Direct>(library).expect("an OpenGL ES 3.0 context");
     let mut b = Gl::new(
