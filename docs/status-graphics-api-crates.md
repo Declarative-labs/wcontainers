@@ -2822,3 +2822,38 @@ Measured on ARM64 from fresh clones (logs in wcontainers-scratch/graphics-api-cr
   and one seed fewer does not do); MIXED_VIEW (pass the member to wc_caller_mixed_view so its number reaches C); the
   OpenGL ES WEBGL_NAMES (reached only by the browser run). Not started: the Gallium conformance suite and the generated
   per-pointer hostile C caller.
+
+## Run 48 (2026-12-09): his main 12a735520 merged; check 47's blocking items and their siblings
+
+- His main 12a735520 ("removed redundant spec clauses") is merged (448ecf947). Nothing of this track implements or
+  calls what it changed (address-space, capability-table, logical-core); every owner file is byte-identical to his main.
+- Pairs are held as pairs. Mesa: IMAGE_FORMATS is held entry by entry to the flat form's own names (constants.rs's
+  text) by the GLSL 4.50 table of format qualifiers (§4.4.6.2: channels, bits, kind by suffix; r11f_g11f_b10f the one
+  packed float), the qualifier rule stated by hand in a test; `declared_kinds_right` compares each image's (binding,
+  format, sampled scalar) with its own qualifier's, so a bridge that swaps two formats both ways fails. The same kind of
+  weakness, found by the lies below: the images' (readable, writable) are held by binding, and the fragment inputs'
+  interpolation is read from two programs (the interpolated values each of components of its own, then the others), so
+  no two inputs can trade qualifiers unseen.
+- The plant writer (scratch r48/tools/list-plants.py) has a SWAP mode: for every table of tuples a test trusts, each
+  field after the first exchanged between two entries differing in both. Run on IMAGE_FORMATS, BUILT_INTRINSICS,
+  SLOT_CALLS, PROGRAM_CALLS, COPIES, FLAT_FILLED, flat.rs's SIZES and LEFT_OUT, CASES_WRITTEN, EXPORTS_WRITTEN and
+  WEBGL_NAMES: every one caught.
+- Every suite function of the Mesa compiler refuses a lie: `conformance/lies.rs`'s `Lying<M>` wraps any implementation
+  and tells one fixed wrong answer per suite function (15); the suite's `tests!` requires each function to fail on its
+  lie with a panic of its own file, and runs the whole suite again over the wrapper telling no lie (it passes, so each
+  refusal is for its lie alone). The own-process runners are held by tests of their own.
+- The level pick at one half: `nearest` has no branch there any more (ceil(lod + 0.5) - 1 is 0 or less up to one half,
+  so the branch stated nothing); cases at exactly 0.5 and 1.5 state the edges.
+- Gallium: RESOURCE_CHECKS and CAPS_CHECKS (read only for failure messages) are gone from the generator; the C check's
+  number is the message. FLAT_FILLED is held to exactly the cases caller.c's `wc_caller_flat_filled` answers (a seed
+  past the seeds is no case); caller.c's `wc_caller_caps_filled` refuses a seed past CAPS_SEEDS and the test asks it;
+  `wc_caller_mixed_view` takes the member, so MIXED_VIEW reaches C.
+- OpenGL ES: WEBGL_NAMES is held to the WebGL implementation's own table (crates/gpu-webgl/src/platform.rs
+  `EXTENSIONS`): each entry an extension this suite asks for, paired with that table's WebGL name for an extension of
+  the same name less its vendor, and every such extension of that table an entry, once.
+- The Gallium conformance suite's first piece: flat.c copies every plain structure Mesa passes back into Mesa's form
+  (`_to`, 16 new functions, the calling glue's way); `wc_caller_flat_filled` copies each filled case back and compares
+  it with the structure filled, byte for byte, for every structure and seed.
+- cargo-mutants now runs each mutant in its own build folder (`env -u CARGO_TARGET_DIR`): with the rented machine's
+  shared build folder and `--jobs 4`, mutants were tested against another mutant's binary, so earlier counts (run 47's
+  and check 47's) are not to be trusted.
