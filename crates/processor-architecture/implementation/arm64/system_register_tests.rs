@@ -1,19 +1,44 @@
-//! MRS through the step relation, against the register index written out here, sharing no code with the decode it
-//! tests: https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers
+//! MRS through the step relation and MSR (register), on every mix of a chip's choices, against the register index
+//! written out here, sharing no code with the decode it tests: https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers
 
 use alloc::vec::Vec;
 use core::convert::Infallible;
 
 use wcontainers_processor_architecture::MemoryDelta;
 
-use super::{
-    NEOVERSE_V2_SYSTEM_REGISTERS, OTHER_SYSTEM_REGISTERS, PRESENTED_SYSTEM_REGISTERS,
-    SystemRegisterChoices, simulate_system_register_move,
-};
+use super::{SystemRegisterChoices, simulate_system_register_move, to_undecided_registers};
+use crate::encoding::FixedBits;
 use crate::exception::{AccessDirection, SystemAccess};
-use crate::{Arm64, Exception, Instruction, Nzcv, Processor, User, ZERO_PROCESSOR};
+use crate::step::{ChipChoices, step_word};
+use crate::{
+    Arm64, Exception, Instruction, LoadStoreChoices, Nzcv, Processor, User, ZERO_PROCESSOR,
+};
 
-/// What an MRS of a listed register reads at EL0 as Linux configures EL1.
+/// A feature without which a register is absent, so that an MRS or MSR of it is undefined: the register index's
+/// "This register is present only when FEAT_... is implemented".
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Feature {
+    /// [FEAT_SSBS](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SSBS--Speculative-Store-Bypass-Safe): SSBS.
+    Ssbs,
+    /// [FEAT_DIT](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DIT--Data-Independent-Timing): DIT.
+    Dit,
+    /// [FEAT_MTE](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/TCO--Tag-Check-Override): TCO.
+    Mte,
+    /// [FEAT_RNG](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/RNDR--Random-Number): RNDR and RNDRRS.
+    Rng,
+}
+
+/// Whether a chip with these choices has the feature: the field whose documentation names it.
+fn has(choices: SystemRegisterChoices, feature: Feature) -> bool {
+    match feature {
+        Feature::Ssbs => choices.speculative_store_bypass_safe,
+        Feature::Dit => choices.data_independent_timing,
+        Feature::Mte => choices.memory_tagging,
+        Feature::Rng => choices.random_number_registers,
+    }
+}
+
+/// What an MRS of a listed register reads at EL0 as Linux configures EL1, where the chip has the register.
 #[derive(Clone, Copy, Debug)]
 enum E {
     Nzcv,
@@ -26,6 +51,8 @@ enum E {
     CacheType,
     ZeroBlockSize,
     ReadOnlyThreadId,
+    /// A random number, not decided; a write is undefined.
+    RandomNumber,
     /// Reads zero, and a write changes nothing: the debug communication channel with no debugger.
     Zero,
     /// Reads zero; a write is undefined.
@@ -37,57 +64,98 @@ enum E {
     Undefined,
 }
 
-/// Each register EL0 reaches or EL1 traps there, by name and (op0, op1, CRn, CRm, op2).
-const REFERENCE: [(&str, (u32, u32, u32, u32, u32), E); 48] = [
-    ("NZCV", (3, 3, 4, 2, 0), E::Nzcv),
-    ("DAIF", (3, 3, 4, 2, 1), E::Trapped),
-    ("DIT", (3, 3, 4, 2, 5), E::Dit),
-    ("SSBS", (3, 3, 4, 2, 6), E::Ssbs),
-    ("TCO", (3, 3, 4, 2, 7), E::Tco),
-    ("FPCR", (3, 3, 4, 4, 0), E::Fpcr),
-    ("FPSR", (3, 3, 4, 4, 1), E::Fpsr),
-    ("TPIDR_EL0", (3, 3, 13, 0, 2), E::Tpidr),
-    ("TPIDRRO_EL0", (3, 3, 13, 0, 3), E::ReadOnlyThreadId),
-    ("SCXTNUM_EL0", (3, 3, 13, 0, 7), E::Trapped),
-    ("CTR_EL0", (3, 3, 0, 0, 1), E::CacheType),
-    ("DCZID_EL0", (3, 3, 0, 0, 7), E::ZeroBlockSize),
-    ("MDCCSR_EL0", (2, 3, 0, 1, 0), E::ReadOnlyZero),
-    ("DBGDTR_EL0", (2, 3, 0, 4, 0), E::Zero),
-    ("DBGDTRRX_EL0", (2, 3, 0, 5, 0), E::Zero),
-    ("CNTFRQ_EL0", (3, 3, 14, 0, 0), E::ReadTrapped),
-    ("CNTPCT_EL0", (3, 3, 14, 0, 1), E::ReadTrapped),
-    ("CNTVCT_EL0", (3, 3, 14, 0, 2), E::ReadTrapped),
-    ("CNTP_TVAL_EL0", (3, 3, 14, 2, 0), E::Trapped),
-    ("CNTP_CTL_EL0", (3, 3, 14, 2, 1), E::Trapped),
-    ("CNTP_CVAL_EL0", (3, 3, 14, 2, 2), E::Trapped),
-    ("CNTV_TVAL_EL0", (3, 3, 14, 3, 0), E::Trapped),
-    ("CNTV_CTL_EL0", (3, 3, 14, 3, 1), E::Trapped),
-    ("CNTV_CVAL_EL0", (3, 3, 14, 3, 2), E::Trapped),
-    ("AMCR_EL0", (3, 3, 13, 2, 0), E::ReadTrapped),
-    ("AMCFGR_EL0", (3, 3, 13, 2, 1), E::ReadTrapped),
-    ("AMCGCR_EL0", (3, 3, 13, 2, 2), E::ReadTrapped),
-    ("AMCNTENCLR0_EL0", (3, 3, 13, 2, 4), E::ReadTrapped),
-    ("AMCNTENSET0_EL0", (3, 3, 13, 2, 5), E::ReadTrapped),
-    ("AMCNTENCLR1_EL0", (3, 3, 13, 3, 0), E::ReadTrapped),
-    ("AMCNTENSET1_EL0", (3, 3, 13, 3, 1), E::ReadTrapped),
-    ("AMEVCNTR00_EL0", (3, 3, 13, 4, 0), E::ReadTrapped),
-    ("AMEVCNTR01_EL0", (3, 3, 13, 4, 1), E::ReadTrapped),
-    ("AMEVCNTR02_EL0", (3, 3, 13, 4, 2), E::ReadTrapped),
-    ("AMEVCNTR03_EL0", (3, 3, 13, 4, 3), E::ReadTrapped),
-    ("AMEVTYPER00_EL0", (3, 3, 13, 6, 0), E::ReadTrapped),
-    ("AMEVTYPER01_EL0", (3, 3, 13, 6, 1), E::ReadTrapped),
-    ("AMEVTYPER02_EL0", (3, 3, 13, 6, 2), E::ReadTrapped),
-    ("AMEVTYPER03_EL0", (3, 3, 13, 6, 3), E::ReadTrapped),
-    ("AMEVCNTR10_EL0", (3, 3, 13, 12, 0), E::ReadTrapped),
-    ("AMEVCNTR11_EL0", (3, 3, 13, 12, 1), E::ReadTrapped),
-    ("AMEVCNTR12_EL0", (3, 3, 13, 12, 2), E::ReadTrapped),
-    ("AMEVTYPER10_EL0", (3, 3, 13, 14, 0), E::ReadTrapped),
-    ("AMEVTYPER11_EL0", (3, 3, 13, 14, 1), E::ReadTrapped),
-    ("AMEVTYPER12_EL0", (3, 3, 13, 14, 2), E::ReadTrapped),
-    ("MIDR_EL1", (3, 0, 0, 0, 0), E::ReadTrapped),
-    ("SCTLR_EL1", (3, 0, 1, 0, 0), E::Undefined),
-    ("SVCR", (3, 3, 4, 2, 2), E::Undefined),
+/// Each register EL0 reaches or EL1 traps there, by name and (op0, op1, CRn, CRm, op2), with the feature the register
+/// index says it is present only with, among those a chip's choices name.
+const REFERENCE: [(&str, (u32, u32, u32, u32, u32), E, Option<Feature>); 50] = [
+    ("NZCV", (3, 3, 4, 2, 0), E::Nzcv, None),
+    ("DAIF", (3, 3, 4, 2, 1), E::Trapped, None),
+    ("DIT", (3, 3, 4, 2, 5), E::Dit, Some(Feature::Dit)),
+    ("SSBS", (3, 3, 4, 2, 6), E::Ssbs, Some(Feature::Ssbs)),
+    ("TCO", (3, 3, 4, 2, 7), E::Tco, Some(Feature::Mte)),
+    ("FPCR", (3, 3, 4, 4, 0), E::Fpcr, None),
+    ("FPSR", (3, 3, 4, 4, 1), E::Fpsr, None),
+    ("TPIDR_EL0", (3, 3, 13, 0, 2), E::Tpidr, None),
+    ("TPIDRRO_EL0", (3, 3, 13, 0, 3), E::ReadOnlyThreadId, None),
+    ("SCXTNUM_EL0", (3, 3, 13, 0, 7), E::Trapped, None),
+    ("CTR_EL0", (3, 3, 0, 0, 1), E::CacheType, None),
+    ("DCZID_EL0", (3, 3, 0, 0, 7), E::ZeroBlockSize, None),
+    ("RNDR", (3, 3, 2, 4, 0), E::RandomNumber, Some(Feature::Rng)),
+    (
+        "RNDRRS",
+        (3, 3, 2, 4, 1),
+        E::RandomNumber,
+        Some(Feature::Rng),
+    ),
+    ("MDCCSR_EL0", (2, 3, 0, 1, 0), E::ReadOnlyZero, None),
+    ("DBGDTR_EL0", (2, 3, 0, 4, 0), E::Zero, None),
+    ("DBGDTRRX_EL0", (2, 3, 0, 5, 0), E::Zero, None),
+    ("CNTFRQ_EL0", (3, 3, 14, 0, 0), E::ReadTrapped, None),
+    ("CNTPCT_EL0", (3, 3, 14, 0, 1), E::ReadTrapped, None),
+    ("CNTVCT_EL0", (3, 3, 14, 0, 2), E::ReadTrapped, None),
+    ("CNTP_TVAL_EL0", (3, 3, 14, 2, 0), E::Trapped, None),
+    ("CNTP_CTL_EL0", (3, 3, 14, 2, 1), E::Trapped, None),
+    ("CNTP_CVAL_EL0", (3, 3, 14, 2, 2), E::Trapped, None),
+    ("CNTV_TVAL_EL0", (3, 3, 14, 3, 0), E::Trapped, None),
+    ("CNTV_CTL_EL0", (3, 3, 14, 3, 1), E::Trapped, None),
+    ("CNTV_CVAL_EL0", (3, 3, 14, 3, 2), E::Trapped, None),
+    ("AMCR_EL0", (3, 3, 13, 2, 0), E::ReadTrapped, None),
+    ("AMCFGR_EL0", (3, 3, 13, 2, 1), E::ReadTrapped, None),
+    ("AMCGCR_EL0", (3, 3, 13, 2, 2), E::ReadTrapped, None),
+    ("AMCNTENCLR0_EL0", (3, 3, 13, 2, 4), E::ReadTrapped, None),
+    ("AMCNTENSET0_EL0", (3, 3, 13, 2, 5), E::ReadTrapped, None),
+    ("AMCNTENCLR1_EL0", (3, 3, 13, 3, 0), E::ReadTrapped, None),
+    ("AMCNTENSET1_EL0", (3, 3, 13, 3, 1), E::ReadTrapped, None),
+    ("AMEVCNTR00_EL0", (3, 3, 13, 4, 0), E::ReadTrapped, None),
+    ("AMEVCNTR01_EL0", (3, 3, 13, 4, 1), E::ReadTrapped, None),
+    ("AMEVCNTR02_EL0", (3, 3, 13, 4, 2), E::ReadTrapped, None),
+    ("AMEVCNTR03_EL0", (3, 3, 13, 4, 3), E::ReadTrapped, None),
+    ("AMEVTYPER00_EL0", (3, 3, 13, 6, 0), E::ReadTrapped, None),
+    ("AMEVTYPER01_EL0", (3, 3, 13, 6, 1), E::ReadTrapped, None),
+    ("AMEVTYPER02_EL0", (3, 3, 13, 6, 2), E::ReadTrapped, None),
+    ("AMEVTYPER03_EL0", (3, 3, 13, 6, 3), E::ReadTrapped, None),
+    ("AMEVCNTR10_EL0", (3, 3, 13, 12, 0), E::ReadTrapped, None),
+    ("AMEVCNTR11_EL0", (3, 3, 13, 12, 1), E::ReadTrapped, None),
+    ("AMEVCNTR12_EL0", (3, 3, 13, 12, 2), E::ReadTrapped, None),
+    ("AMEVTYPER10_EL0", (3, 3, 13, 14, 0), E::ReadTrapped, None),
+    ("AMEVTYPER11_EL0", (3, 3, 13, 14, 1), E::ReadTrapped, None),
+    ("AMEVTYPER12_EL0", (3, 3, 13, 14, 2), E::ReadTrapped, None),
+    ("MIDR_EL1", (3, 0, 0, 0, 0), E::ReadTrapped, None),
+    ("SCTLR_EL1", (3, 0, 1, 0, 0), E::Undefined, None),
+    ("SVCR", (3, 3, 4, 2, 2), E::Undefined, None),
 ];
+
+/// The choices a chip's features and fields can take, one bit of the index each: the 32 chips hold every mix of them.
+const CHIPS: u32 = 1 << 5;
+
+/// The chip of the index: each feature, and whether MRS and MSR reach PSTATE.TCO, set by one bit of the index; each
+/// value a register reads or a write keeps different from every other field's, and from chip to chip. Every field is
+/// named, so a field added to the choices is not built until it is set here too.
+fn chip(index: u32) -> SystemRegisterChoices {
+    let bit = |place: u32| (index >> place) & 1 == 1;
+    SystemRegisterChoices {
+        cache_type: 0x0C00_0000 | u64::from(index),
+        zero_block_size: 0x0D00_0000 | u64::from(index),
+        read_only_thread_id: 0x0E00_0000 | u64::from(index),
+        floating_point_control_bits: 0x0F0F_0F0F_0F0F_0F0F_u64.rotate_left(index),
+        floating_point_status_bits: 0x3333_3333_3333_3333_u64.rotate_left(index),
+        random_number_registers: bit(0),
+        tag_check_override: bit(1),
+        speculative_store_bypass_safe: bit(2),
+        data_independent_timing: bit(3),
+        memory_tagging: bit(4),
+    }
+}
+
+/// The register a 15-bit field names: op0 two more than its bit 14, op1 bits 13:11, CRn 10:7, CRm 6:3, op2 2:0.
+fn named(field: u32) -> (u32, u32, u32, u32, u32) {
+    (
+        2 + (field >> 14),
+        (field >> 11) & 7,
+        (field >> 7) & 0xF,
+        (field >> 3) & 0xF,
+        field & 7,
+    )
+}
 
 /// The MRS word that reads the register into Rt: 1101 0101 0011<31:20>, o0<19> (op0 - 2), op1<18:16>, CRn<15:12>,
 /// CRm<11:8>, op2<7:5>, Rt<4:0>.
@@ -99,6 +167,29 @@ fn mrs(named: (u32, u32, u32, u32, u32), rt: u32) -> u32 {
         | (named.3 << 8)
         | (named.4 << 5)
         | rt
+}
+
+/// MRS's fixed bits, 1101 0101 0011<31:20>, and MSR (register)'s, 1101 0101 0001<31:20>.
+const MRS: FixedBits = FixedBits {
+    mask: 0xFFF0_0000,
+    value: 0xD530_0000,
+};
+const MSR_REGISTER: FixedBits = FixedBits {
+    mask: 0xFFF0_0000,
+    value: 0xD510_0000,
+};
+
+/// The listed register, its expectation and whether the chip has it; none for a register the table leaves out.
+fn listed(named: (u32, u32, u32, u32, u32), choices: SystemRegisterChoices) -> Option<(E, bool)> {
+    REFERENCE
+        .iter()
+        .find(|(_, listed, _, _)| *listed == named)
+        .map(|(_, _, expectation, feature)| {
+            (
+                *expectation,
+                feature.is_none_or(|feature| has(choices, feature)),
+            )
+        })
 }
 
 /// What the read gives: the value written to Rt, the exception, or none where it is not decided (a random number).
@@ -118,29 +209,18 @@ fn expected(
         rt: rt as u8,
         direction: AccessDirection::Read,
     })));
-    let control = |has: bool, bit: u32| {
-        if has {
-            Some(Ok(start.process_state_controls & (1 << bit)))
-        } else {
-            undefined
-        }
-    };
-    let Some((_, _, expectation)) = REFERENCE.iter().find(|(_, listed, _)| *listed == named) else {
-        // RNDR and RNDRRS: FEAT_RNG's random numbers, undefined without it.
-        if named == (3, 3, 2, 4, 0) || named == (3, 3, 2, 4, 1) {
-            return if choices.random_number_registers {
-                None
-            } else {
-                undefined
-            };
-        }
+    let Some((expectation, present)) = listed(named, choices) else {
         // FEAT_IDST: EL1 traps a read of the ID registers' space, op0 3, op1 0, 1 or 3, CRn 0, CRm 0 to 7.
         if named.0 == 3 && [0, 1, 3].contains(&named.1) && named.2 == 0 && named.3 < 8 {
             return trapped;
         }
         return undefined;
     };
+    if !present {
+        return undefined;
+    }
     let flags = start.condition_flags;
+    let controls = start.process_state_controls;
     match expectation {
         E::Nzcv => Some(Ok((u64::from(flags.negative) << 31)
             | (u64::from(flags.zero) << 30)
@@ -149,26 +229,27 @@ fn expected(
         E::Fpcr => Some(Ok(start.floating_point_control)),
         E::Fpsr => Some(Ok(start.floating_point_status)),
         E::Tpidr => Some(Ok(start.software_thread_id)),
-        E::Ssbs => control(choices.speculative_store_bypass_safe, 12),
-        E::Dit => control(choices.data_independent_timing, 24),
-        // Where the chip has FEAT_MTE but MRS does not reach PSTATE.TCO, it reads zero.
-        E::Tco if choices.memory_tagging && !choices.tag_check_override => Some(Ok(0)),
-        E::Tco => control(choices.memory_tagging, 25),
+        E::Ssbs => Some(Ok(controls & (1 << 12))),
+        E::Dit => Some(Ok(controls & (1 << 24))),
+        // Where MRS does not reach PSTATE.TCO, it reads zero.
+        E::Tco => Some(Ok(if choices.tag_check_override {
+            controls & (1 << 25)
+        } else {
+            0
+        })),
         E::CacheType => Some(Ok(choices.cache_type)),
         E::ZeroBlockSize => Some(Ok(choices.zero_block_size)),
         E::ReadOnlyThreadId => Some(Ok(choices.read_only_thread_id)),
+        E::RandomNumber => None,
         E::Zero | E::ReadOnlyZero => Some(Ok(0)),
         E::Trapped | E::ReadTrapped => trapped,
         E::Undefined => undefined,
     }
 }
 
-/// Every MRS word, into X0, X7 and XZR, on each chip's choices, from a processor whose NZCV, FPCR, FPSR, TPIDR_EL0 and
-/// PSTATE controls each hold a value of its own: the relation states the step the reference gives, completing with the
-/// value written to Rt (none to XZR) and the next instruction, or raising the exception; none for a random number on a
-/// chip that has them.
-#[test]
-fn every_system_register_read_steps_as_the_register_index_says() {
+/// A processor whose NZCV, FPCR, FPSR, TPIDR_EL0, PSTATE controls and general-purpose registers each hold a value of
+/// its own.
+fn telling_processor() -> Processor<()> {
     let mut start = ZERO_PROCESSOR;
     for (index, register) in start.general_purpose_registers.iter_mut().enumerate() {
         *register = 0x0123_4567_89AB_CDEF_u64.rotate_left(7 * index as u32);
@@ -184,87 +265,181 @@ fn every_system_register_read_steps_as_the_register_index_says() {
     start.floating_point_status = 0x0000_0000_0800_0011;
     start.software_thread_id = 0x7766_5544_3322_1100;
     start.process_state_controls = u64::MAX;
+    start
+}
+
+/// Steps the MRS word on the chip, giving whether the relation states a step and the processor after it.
+fn step_mrs(chip: &ChipChoices<'_>, start: &Processor<()>, word: u32) -> (bool, Processor<()>) {
     let memory: &[MemoryDelta<'static, Arm64<User>>] = &[];
-    // Encodings by what the reference gives on the first chip: listed, random number, trapped ID register, undefined.
-    let (mut listed, mut random, mut identification, mut undefined) = (0, 0, 0, 0);
-    let mut not_stated = 0;
+    let mut processor = start.clone();
+    let stepped = step_word(
+        chip,
+        &mut processor,
+        memory,
+        word,
+        &[Instruction::<Infallible>::Mrs],
+        &mut Vec::new(),
+    );
+    (stepped, processor)
+}
+
+/// Every MRS word, into X0, X7 and XZR, on each of the 32 chips that mix every choice: the relation states the step
+/// the reference gives, completing with the value written to Rt (none to XZR) and the next instruction, or raising the
+/// exception, undefined where the chip lacks the feature the register index names for the register; none for a random
+/// number on a chip that has them, whose register and NZCV are left undecided. A register the model states and the
+/// table leaves out, a feature gating the wrong register, and a choice read for another all fail here.
+#[test]
+fn every_system_register_read_steps_as_the_register_index_says_on_every_mix_of_choices() {
+    let start = telling_processor();
+    // Encodings by what the reference gives: listed, trapped ID register, undefined.
+    let (mut listed_registers, mut identification, mut undefined) = (0, 0, 0);
+    let (mut not_stated, mut absent) = (0, 0);
     for field in 0..1_u32 << 15 {
-        let named = (
-            2 + (field >> 14),
-            (field >> 11) & 7,
-            (field >> 7) & 0xF,
-            (field >> 3) & 0xF,
-            field & 7,
-        );
-        if REFERENCE.iter().any(|(_, listed, _)| *listed == named) {
-            listed += 1;
-        } else if named == (3, 3, 2, 4, 0) || named == (3, 3, 2, 4, 1) {
-            random += 1;
+        let named = named(field);
+        if listed(named, chip(0)).is_some() {
+            listed_registers += 1;
         } else if matches!(
-            expected(named, 0, OTHER_SYSTEM_REGISTERS, &start),
+            expected(named, 0, chip(0), &start),
             Some(Err(Exception::SystemAccessTrapped(_)))
         ) {
             identification += 1;
         } else {
             undefined += 1;
         }
-        for choices in [
-            NEOVERSE_V2_SYSTEM_REGISTERS,
-            OTHER_SYSTEM_REGISTERS,
-            PRESENTED_SYSTEM_REGISTERS,
-        ] {
+        for index in 0..CHIPS {
+            let choices = chip(index);
+            absent += usize::from(listed(named, choices).is_some_and(|(_, present)| !present));
             for rt in [0, 7, 31] {
                 let word = mrs(named, rt);
-                let mut processor = start.clone();
-                let stepped = crate::step::step_word(
-                    &crate::step::ChipChoices {
+                let (stepped, processor) = step_mrs(
+                    &ChipChoices {
                         lacking: &[],
                         decided: &[],
                         system: Some(choices),
                     },
-                    &mut processor,
-                    memory,
+                    &start,
                     word,
-                    &[Instruction::<Infallible>::Mrs],
-                    &mut Vec::new(),
                 );
                 let mut after = start.clone();
-                match expected(named, rt, choices, &start) {
+                let read = expected(named, rt, choices, &start);
+                match read {
                     None => {
                         not_stated += 1;
-                        assert!(!stepped, "{word:#010x}");
+                        assert!(!stepped, "{word:#010x} {choices:?}");
                     }
                     Some(Ok(value)) => {
                         if rt < 31 {
                             after.general_purpose_registers[rt as usize] = value;
                         }
                         after.program_counter += 4;
-                        assert!(stepped, "{word:#010x}");
+                        assert!(stepped, "{word:#010x} {choices:?}");
                     }
                     Some(Err(exception)) => {
                         after.exception = Some(exception);
-                        assert!(stepped, "{word:#010x}");
+                        assert!(stepped, "{word:#010x} {choices:?}");
                     }
                 }
                 assert_eq!(processor, after, "{word:#010x} {choices:?}");
+                // Only an MRS the relation leaves undecided leaves its register and NZCV undecided.
+                assert_eq!(
+                    to_undecided_registers(word, AccessDirection::Read, choices),
+                    read.is_none().then_some((rt, true)),
+                    "{word:#010x} {choices:?}"
+                );
             }
         }
     }
     assert_eq!(
-        (listed, random, identification, undefined),
-        (48, 2, 189, 32768 - 48 - 2 - 189)
+        (listed_registers, identification, undefined),
+        (50, 189, 32768 - 50 - 189)
     );
-    // RNDR and RNDRRS, into three registers, on the one chip of the three that has them.
-    assert_eq!(not_stated, 2 * 3);
+    // RNDR and RNDRRS, into three registers, on the 16 chips with FEAT_RNG.
+    assert_eq!(not_stated, 2 * 3 * 16);
+    // SSBS, DIT, TCO, RNDR and RNDRRS, each absent on the 16 chips without its feature.
+    assert_eq!(absent, 5 * 16);
 }
 
-/// Every MSR (register) word, from X3 and from XZR, on each chip's choices: the step the register index gives, from a
-/// processor whose PSTATE controls differ from the value written at SSBS<12>, DIT<24> and TCO<25>: NZCV takes the
-/// value's bits 31 to 28; FPCR and FPSR the bits the chip holds; TPIDR_EL0 the whole value; a PSTATE control its own
-/// bit, where the chip has it (undefined where not), TCO only where MSR reaches it; a write of the debug channel nothing;
-/// EL1 traps a trapped register; every other write is undefined.
+/// The other choices a chip makes change no MRS: without system register choices the relation states no MRS; a chip
+/// that lacks MRS's encoding has every MRS undefined; and one that lacks another encoding and decides a load or store
+/// on MRS's own fixed bits steps every MRS as with neither.
 #[test]
-fn every_system_register_write_does_what_the_register_index_says() {
+fn every_mrs_steps_as_the_chip_s_other_choices_say() {
+    let start = telling_processor();
+    let undecided_load_store = LoadStoreChoices {
+        misaligned_stack_pointer: None,
+        across_fault: None,
+        load_into_base: None,
+        store_of_base: None,
+        load_pair_into_one_register: None,
+        failed_store_exclusive: None,
+        store_exclusive_overlap: None,
+        misaligned_exclusive: None,
+        misaligned_ordered_or_atomic: None,
+        fault_address_tag: None,
+        reservation_granule_bytes: None,
+    };
+    let mut raised = start.clone();
+    raised.exception = Some(Exception::UndefinedInstruction);
+    for field in 0..1_u32 << 15 {
+        let word = mrs(named(field), 7);
+        let choices = chip(field % CHIPS);
+        assert_eq!(
+            step_mrs(
+                &ChipChoices {
+                    lacking: &[],
+                    decided: &[],
+                    system: None,
+                },
+                &start,
+                word,
+            ),
+            (false, start.clone()),
+            "{word:#010x}"
+        );
+        assert_eq!(
+            step_mrs(
+                &ChipChoices {
+                    lacking: &[MRS],
+                    decided: &[],
+                    system: Some(choices),
+                },
+                &start,
+                word,
+            ),
+            (true, raised.clone()),
+            "{word:#010x}"
+        );
+        assert_eq!(
+            step_mrs(
+                &ChipChoices {
+                    lacking: &[MSR_REGISTER],
+                    decided: &[(MRS, undecided_load_store)],
+                    system: Some(choices),
+                },
+                &start,
+                word,
+            ),
+            step_mrs(
+                &ChipChoices {
+                    lacking: &[],
+                    decided: &[],
+                    system: Some(choices),
+                },
+                &start,
+                word,
+            ),
+            "{word:#010x}"
+        );
+    }
+}
+
+/// Every MSR (register) word, from X3 and from XZR, on each of the 32 chips that mix every choice: the step the
+/// register index gives, from a processor whose PSTATE controls differ from the value written at SSBS<12>, DIT<24> and
+/// TCO<25>: undefined where the chip lacks the register's feature; else NZCV takes the value's bits 31 to 28; FPCR and
+/// FPSR the bits the chip holds; TPIDR_EL0 the whole value; a PSTATE control its own bit, TCO only where MSR reaches
+/// it; a write of the debug channel nothing; EL1 traps a trapped register; every other write is undefined.
+#[test]
+fn every_system_register_write_does_what_the_register_index_says_on_every_mix_of_choices() {
     let mut start = ZERO_PROCESSOR;
     start.general_purpose_registers[3] = 0x8765_4321_A200_1000;
     start.condition_flags = Nzcv {
@@ -279,18 +454,9 @@ fn every_system_register_write_does_what_the_register_index_says() {
     start.process_state_controls = 0x0000_0000_0100_0000;
     let mut written = 0;
     for field in 0..1_u32 << 15 {
-        let named = (
-            2 + (field >> 14),
-            (field >> 11) & 7,
-            (field >> 7) & 0xF,
-            (field >> 3) & 0xF,
-            field & 7,
-        );
-        for choices in [
-            NEOVERSE_V2_SYSTEM_REGISTERS,
-            OTHER_SYSTEM_REGISTERS,
-            PRESENTED_SYSTEM_REGISTERS,
-        ] {
+        let named = named(field);
+        for index in 0..CHIPS {
+            let choices = chip(index);
             for rt in [3, 31] {
                 let value = if rt == 31 {
                     0
@@ -301,21 +467,14 @@ fn every_system_register_write_does_what_the_register_index_says() {
                 let word = mrs(named, rt) & !(1 << 21);
                 let mut after = start.clone();
                 let undefined = Err(Exception::UndefinedInstruction);
-                let control = |after: &mut Processor<()>, has: bool, bit: u32| {
-                    if has {
-                        after.process_state_controls =
-                            (after.process_state_controls & !(1 << bit)) | (value & (1 << bit));
-                        Ok(())
-                    } else {
-                        undefined
-                    }
+                let control = |after: &mut Processor<()>, bit: u32| {
+                    after.process_state_controls =
+                        (after.process_state_controls & !(1 << bit)) | (value & (1 << bit));
+                    Ok(())
                 };
-                let listed = REFERENCE
-                    .iter()
-                    .find(|(_, listed, _)| *listed == named)
-                    .map(|(_, _, expectation)| *expectation);
-                let outcome = match listed {
-                    Some(E::Nzcv) => {
+                let outcome = match listed(named, choices) {
+                    Some((_, false)) => undefined,
+                    Some((E::Nzcv, true)) => {
                         after.condition_flags = Nzcv {
                             negative: value & (1 << 31) != 0,
                             zero: value & (1 << 30) != 0,
@@ -324,24 +483,24 @@ fn every_system_register_write_does_what_the_register_index_says() {
                         };
                         Ok(())
                     }
-                    Some(E::Fpcr) => {
+                    Some((E::Fpcr, true)) => {
                         after.floating_point_control = value & choices.floating_point_control_bits;
                         Ok(())
                     }
-                    Some(E::Fpsr) => {
+                    Some((E::Fpsr, true)) => {
                         after.floating_point_status = value & choices.floating_point_status_bits;
                         Ok(())
                     }
-                    Some(E::Tpidr) => {
+                    Some((E::Tpidr, true)) => {
                         after.software_thread_id = value;
                         Ok(())
                     }
-                    Some(E::Ssbs) => control(&mut after, choices.speculative_store_bypass_safe, 12),
-                    Some(E::Dit) => control(&mut after, choices.data_independent_timing, 24),
-                    Some(E::Tco) if choices.memory_tagging && !choices.tag_check_override => Ok(()),
-                    Some(E::Tco) => control(&mut after, choices.memory_tagging, 25),
-                    Some(E::Zero) => Ok(()),
-                    Some(E::Trapped) => Err(Exception::SystemAccessTrapped(SystemAccess {
+                    Some((E::Ssbs, true)) => control(&mut after, 12),
+                    Some((E::Dit, true)) => control(&mut after, 24),
+                    Some((E::Tco, true)) if !choices.tag_check_override => Ok(()),
+                    Some((E::Tco, true)) => control(&mut after, 25),
+                    Some((E::Zero, true)) => Ok(()),
+                    Some((E::Trapped, true)) => Err(Exception::SystemAccessTrapped(SystemAccess {
                         op0: named.0 as u8,
                         op1: named.1 as u8,
                         crn: named.2 as u8,
@@ -365,11 +524,16 @@ fn every_system_register_write_does_what_the_register_index_says() {
                     (outcome, after),
                     "{word:#010x} {choices:?}"
                 );
+                // A write leaves nothing undecided.
+                assert_eq!(
+                    to_undecided_registers(word, AccessDirection::Write, choices),
+                    None
+                );
             }
         }
     }
-    // The writes that change the processor: NZCV, FPCR, FPSR and TPIDR_EL0, from X3 and from XZR, on each of the
-    // three chips (24); SSBS from X3 and DIT from X3 and from XZR on the Neoverse V2, the one that has them (3); TCO
-    // from X3 on the other chip, the one whose MSR reaches it (1).
-    assert_eq!(written, 4 * 2 * 3 + 3 + 1);
+    // The writes that change the processor: NZCV, FPCR, FPSR and TPIDR_EL0, from X3 and from XZR, on each of the 32
+    // chips; SSBS from X3 (which sets it) on the 16 chips with FEAT_SSBS; DIT from X3 and from XZR (which clear it) on
+    // the 16 with FEAT_DIT; TCO from X3 on the 8 with FEAT_MTE whose MSR reaches it.
+    assert_eq!(written, 4 * 2 * 32 + 16 + 2 * 16 + 8);
 }
