@@ -1,4 +1,4 @@
-//! The cost of joining and leaving address spaces, as the moves of the core's joined capabilities and boards in their vectors.
+//! The cost of joining and leaving address spaces, as the moves of the core's joined capabilities in their vector.
 //!
 //! The core keeps them sorted, in the first places of a vector it makes again, twice as long and at least four places, only when
 //! every place is taken. A join moves each later entry one place on, and a leave moves each later entry one place back, as an
@@ -65,13 +65,13 @@ fn join(
 }
 
 #[test]
-fn joining_in_the_order_made_moves_no_entry_and_makes_each_vector_again_five_times() {
+fn joining_in_the_order_made_moves_no_entry_and_makes_the_vector_again_five_times() {
     let (mut core, mut spaces, table, _memory) = task();
     join(&mut core, &table, spaces.iter_mut().collect());
     assert_eq!(core.joins(), SPACES as u64);
-    // Four places, then 8, 16, 32 and 64, for each of the two vectors.
+    // Four places, then 8, 16, 32 and 64.
     assert_eq!(times_made_for(SPACES), 5);
-    assert_eq!(core.places_made(), 2 * 5);
+    assert_eq!(core.places_made(), 5);
     assert_eq!(core.moved_in_place(), 0);
 }
 
@@ -80,11 +80,11 @@ fn joining_in_the_other_order_moves_every_entry_already_joined_once_per_join() {
     let (mut core, mut spaces, table, _memory) = task();
     join(&mut core, &table, spaces.iter_mut().rev().collect());
     assert_eq!(core.joins(), SPACES as u64);
-    // The k-th join, counting from 0, adds at the front of k entries: 0 + 1 + ... + 63, in each of the two vectors.
+    // The k-th join, counting from 0, adds at the front of k entries: 0 + 1 + ... + 63.
     let moved: u64 = (0..SPACES as u64).sum();
     assert_eq!(moved, 2016);
-    assert_eq!(core.moved_in_place(), 2 * moved);
-    assert_eq!(core.places_made(), 2 * 5);
+    assert_eq!(core.moved_in_place(), moved);
+    assert_eq!(core.places_made(), 5);
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn leaving_from_the_front_moves_every_later_entry_and_from_the_back_moves_none()
         let missing = core.set_memory_capabilities(&empty, &mut handed);
         assert!(missing.is_empty());
         assert_eq!(core.leaves(), SPACES as u64);
-        // Leaving the first of k entries moves the k - 1 after it: 63 + 62 + ... + 0, in each of the two vectors.
+        // Leaving the first of k entries moves the k - 1 after it: 63 + 62 + ... + 0.
         let expected: u64 = if from_the_front {
             (0..SPACES as u64).sum()
         } else {
@@ -111,15 +111,15 @@ fn leaving_from_the_front_moves_every_later_entry_and_from_the_back_moves_none()
         };
         assert_eq!(
             core.moved_in_place() - before,
-            2 * expected,
+            expected,
             "from the front: {from_the_front}"
         );
         // A leave never makes a vector again.
-        assert_eq!(core.places_made(), 2 * 5);
+        assert_eq!(core.places_made(), 5);
         // Each address space joins again, at the end, with no entry moved and no vector made again.
         let before = core.moved_in_place();
         join(&mut core, &table, spaces.iter_mut().collect());
         assert_eq!(core.moved_in_place(), before);
-        assert_eq!(core.places_made(), 2 * 5);
+        assert_eq!(core.places_made(), 5);
     }
 }

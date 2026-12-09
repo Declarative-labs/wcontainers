@@ -4491,8 +4491,8 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
                 memory_capabilities: Ghost(*memory),
                 table: memory.copy(),
                 joined: Tracked(Map::tracked_empty()),
-                known: Slots::new(),
-                boards: Slots::new(),
+                known: Slots::empty(),
+                boards: Slots::empty(),
                 spaces: Ghost(spaces_of(number)),
                 memberships: Tracked(memberships),
             },
@@ -4904,15 +4904,16 @@ impl<V: CachedView + 'static> SoftwareLogicalCore<V> {
         self.fills
     }
 
-    /// Counts the times an entry moved one place in the core's vectors of joined capabilities and of their boards, to make room
-    /// for a join or to close the place of a leave.
+    /// Counts the times an entry moved one place in the core's vector of joined capabilities, to make room for a join or to close
+    /// the place of a leave; its vector of boards makes the same moves.
     pub fn moved_in_place(&self) -> u64 {
-        add_saturating(self.parts.known.moved(), self.parts.boards.moved())
+        self.parts.known.moved()
     }
 
-    /// Counts the times the core's vectors of joined capabilities and of their boards were made again, longer.
+    /// Counts the times the core's vector of joined capabilities was made again, longer; its vector of boards is made again with
+    /// it.
     pub fn places_made(&self) -> u64 {
-        add_saturating(self.parts.known.made(), self.parts.boards.made())
+        self.parts.known.made()
     }
 
     /// Counts the entries this core holds.

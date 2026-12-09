@@ -17,6 +17,8 @@ pub struct Slots<T> {
 }
 
 /// Puts the held item into a place and takes out what the place held, without a step that can unwind.
+// VERUS: vstd states that indexing a vector cannot unwind, and does not state it for a slice, so the vector itself is passed.
+#[allow(clippy::ptr_arg, reason = "Verus needs the vector form, as the note above says")]
 fn exchange<T>(places: &mut Vec<Option<T>>, place: usize, held: &mut Option<T>)
     requires
         place < old(places)@.len(),
@@ -29,6 +31,7 @@ fn exchange<T>(places: &mut Vec<Option<T>>, place: usize, held: &mut Option<T>)
 }
 
 /// Swaps what two places hold, without a step that can unwind.
+#[allow(clippy::ptr_arg, reason = "Verus needs the vector form, as the note on `exchange` says")]
 fn swap_places<T>(places: &mut Vec<Option<T>>, first: usize, second: usize)
     requires
         first < old(places)@.len(),
@@ -88,7 +91,7 @@ impl<T> Slots<T> {
     }
 
     /// No entries, and no places.
-    pub fn new() -> (made: Self)
+    pub fn empty() -> (made: Self)
         ensures
             made.is_well_formed(),
             made@ == Seq::<T>::empty(),
