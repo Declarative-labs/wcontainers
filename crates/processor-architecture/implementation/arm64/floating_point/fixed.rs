@@ -385,7 +385,7 @@ pub fn to_fixed(op: u64, precision: Precision, fbits: u32, unsigned: bool, round
                 Rounding::TiesToEven
             } else if crate::planted::is(324) && matches!(rounding, Rounding::TowardMinusInfinity) {
                 Rounding::TowardZero
-            } else if crate::planted::is(322) && matches!(rounding, Rounding::TiesToEven) {
+            } else if (crate::planted::is(322) || crate::planted::is(491)) && matches!(rounding, Rounding::TiesToEven) {
                 Rounding::TiesAway
             } else {
                 rounding
@@ -496,7 +496,10 @@ fn to_fixed_result<LevelSpecific>(
         lemma2_to64();
     }
     let fpcr = processor.floating_point_control;
-    let fbits = if fixed_point {
+    // The planted bug reads the scale field as the fraction bits.
+    let fbits = if fixed_point && crate::planted::is(87) {
+        SCALE.read(word)
+    } else if fixed_point {
         64 - SCALE.read(word)
     } else {
         0

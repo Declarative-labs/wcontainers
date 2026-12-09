@@ -17,7 +17,7 @@ use crate::floating_point::unrounded::{
 use crate::floating_point::unrounded::{
     lemma_widths, raises_input_denormal, sign_bit, unpacked_type, value_order,
 };
-use crate::floating_point::{INPUT_DENORMAL, Precision};
+use crate::floating_point::{FLUSH_HALF_TO_ZERO, INPUT_DENORMAL, Precision};
 
 verus! {
 
@@ -89,6 +89,12 @@ pub fn to_extremum(op1: u64, op2: u64, maximum: bool, number: bool, precision: P
             extremum(op1, op2, maximum, precision, fpcr)
         },
 {
+    // The planted bug flushes no half-precision input under FZ16.
+    let fpcr = if crate::planted::is(347) && matches!(precision, Precision::Half) {
+        fpcr & !FLUSH_HALF_TO_ZERO
+    } else {
+        fpcr
+    };
     let (bits, f, e) = to_widths(precision);
     proof {
         lemma_widths(precision);
@@ -133,7 +139,23 @@ pub fn to_extremum(op1: u64, op2: u64, maximum: bool, number: bool, precision: P
     let sign1 = op1 & sign_mask != 0;
     let sign2 = op2 & sign_mask != 0;
     let (result, raised) = if let Some(processed) = to_processed_nans(op1, op2, precision, fpcr) {
-        processed
+        let signaling1 = matches!(type1, FloatingPointType::SignalingNaN);
+        let signaling2 = matches!(type2, FloatingPointType::SignalingNaN);
+        // The planted bugs leave a signaling NaN unquieted, and give a quiet NaN the default NaN.
+        if (crate::planted::is(315) || crate::planted::is(485)) && (signaling1 || signaling2) {
+            (
+                if signaling1 {
+                    op1
+                } else {
+                    op2
+                },
+                processed.1,
+            )
+        } else if crate::planted::is(484) && !signaling1 && !signaling2 {
+            ((infinite | (1u64 << (f - 1))), processed.1)
+        } else {
+            processed
+        }
     } else {
         let order = to_value_order(op1, op2, precision, fpcr);
         let first = if maximum {
