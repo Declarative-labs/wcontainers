@@ -1337,7 +1337,7 @@ pub fn strips_take_flat_values_from_the_provoking_vertex<B: Gpu>(mut b: B) {
             b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
             draw(
                 &mut b,
-                &p,
+                p,
                 &bl,
                 &ds,
                 &rs,
