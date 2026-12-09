@@ -30,8 +30,8 @@ mod checks;
 
 use checks::{
     Change, Driven, NO_PLACE, Placement, answers_changed, changed, compare_limits,
-    compare_received, differing_answers, equals_its_clone, every_not_called_line,
-    failure_is_negative, limit_label, made, not_called_line, place_of, placement, received_line,
+    compare_received, equals_its_clone, every_not_called_line, failure_is_negative, limit_label,
+    made, place_of, placement, received_line,
 };
 pub use checks::{holds_a_zero, not_first_known_values};
 
@@ -309,11 +309,8 @@ impl Answers {
             .len()
     }
 
-    /// Notes a call that noted nothing since `noted` answers (skipped for want of an object, or panicked).
+    /// Notes what the implementation received during the call of `place`, when the drive reads its log of arguments.
     fn not_called_since(&self, noted: usize, place: &str) {
-        if let Some(line) = not_called_line(place, noted, self.len()) {
-            self.push(line);
-        }
         // What the implementation received during the call, every argument (`received_line`).
         if let Some((_, since, _)) = self.1 {
             let logged = since(self.2.load(std::sync::atomic::Ordering::SeqCst));
@@ -888,6 +885,77 @@ fn a_changed_line_of_the_limit_drive_is_reported(
     );
 }
 
+/// Asserts that the drive through both glues noted what the drive made directly did (`compare_received`): no line differs
+/// and as many lines were noted (`got` and `wanted` of them).
+fn assert_answers_hold(differing: &[String], got: usize, wanted: usize) {
+    assert_eq!(
+        differing,
+        &[] as &[String],
+        "answers or arguments differ through both glues"
+    );
+    assert_eq!(
+        got, wanted,
+        "through both glues, a different number of answers"
+    );
+}
+
+/// Checks that the comparison of every answer and argument reports each change of the lines `got` that the glues held:
+/// every answer line changed (`NO_PLACE` added) makes each such line differ, and nothing else; the last line dropped
+/// changes only the count of lines. Each fails the assertion.
+fn an_answer_changed_through_both_glues_is_reported(
+    got: &[String],
+    wanted: &[String],
+    refused: &[&str],
+    extra: &[(&str, &str)],
+) {
+    let changed: Vec<String> = got
+        .iter()
+        .map(|line| {
+            if line.contains(" -> ") {
+                format!("{line}{NO_PLACE}")
+            } else {
+                line.clone()
+            }
+        })
+        .collect();
+    let expected: Vec<String> = changed
+        .iter()
+        .zip(wanted)
+        .enumerate()
+        .filter(|(_, (line, _))| line.contains(" -> "))
+        .map(|(at, (line, wanted_line))| {
+            format!("{at}: through both glues {line}, directly {wanted_line}")
+        })
+        .collect();
+    let (differing, _) = compare_received(&changed, wanted, refused, extra);
+    println!(
+        "ANSWER CHANGE: {} answer lines changed, {} reported differing",
+        expected.len(),
+        differing.len()
+    );
+    assert!(!expected.is_empty(), "the drive noted no answer");
+    assert_eq!(
+        differing, expected,
+        "every answer changed, the lines reported differing"
+    );
+    assert!(
+        std::panic::catch_unwind(|| assert_answers_hold(&differing, changed.len(), wanted.len()))
+            .is_err(),
+        "every answer changed, the assertion passes"
+    );
+    let dropped = &got[..got.len().saturating_sub(1)];
+    let (differing, _) = compare_received(dropped, wanted, refused, extra);
+    assert_eq!(
+        differing,
+        Vec::<String>::new(),
+        "the last line dropped, the lines reported differing"
+    );
+    assert!(
+        std::panic::catch_unwind(|| assert_answers_hold(&differing, dropped.len(), wanted.len()))
+            .is_err(),
+        "the last line dropped, the assertion passes"
+    );
+}
 /// Asserts that no call is misplaced: each was logged under its own method (`Answers::misplaced_since`).
 fn assert_placed(misplaced: &[(String, String)]) {
     assert_eq!(
@@ -956,10 +1024,6 @@ pub const LIMITS_DRIVEN: usize = 0;
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
 const CALLS: usize = 4;
 
-/// The number of answers the suite notes and compares: each answer of a method both glues carry to the
-/// implementation, and the caller's bytes after each such method that writes them.
-const COMPARED: usize = 6;
-
 /// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
 /// them: no method panics, a failure is negative, an object handed out equals its clone.
 pub fn every_method_answers<A: direct3d_common::Direct3DCommon>(api: A) {
@@ -999,43 +1063,6 @@ pub fn every_answer_of<A: direct3d_common::Direct3DCommon>(api: A) -> Vec<String
     answers.every_lines()
 }
 
-/// Drives `api` and `reference` alike and compares every answer noted, field by field, in the order called: `api` is
-/// `reference` served and called through both glues, so each answer must be what the implementation gave.
-pub fn every_answer_equals_the_reference<
-    A: direct3d_common::Direct3DCommon,
-    R: direct3d_common::Direct3DCommon,
->(
-    api: A,
-    reference: R,
-) {
-    let got = answers_of(api);
-    let wanted = answers_of(reference);
-    println!(
-        "ANSWERS direct3d-common: the reference answered {} of {COMPARED}, through both glues {}",
-        wanted.len(),
-        got.len()
-    );
-    let differing = differing_answers(&got, &wanted);
-    for line in &differing {
-        println!("DIFFERS {line}");
-    }
-    assert_eq!(
-        differing,
-        Vec::<String>::new(),
-        "answers differ through both glues"
-    );
-    assert_eq!(
-        got.len(),
-        wanted.len(),
-        "through both glues, a different number of answers"
-    );
-    assert_eq!(
-        wanted.len(),
-        COMPARED,
-        "the reference answered a different number of answers than the suite notes"
-    );
-}
-
 /// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and
 /// `since`: the implementation's own log of the arguments it received).
 pub fn answers_received_of<A: direct3d_common::Direct3DCommon>(
@@ -1063,8 +1090,9 @@ fn drive_received<A: direct3d_common::Direct3DCommon>(
     (answers.lines(), misplaced, held)
 }
 
-/// As `every_answer_equals_the_reference`, and every argument the implementation received through both glues equals
-/// what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the
+/// Drives `api` and `reference` alike and compares, in the order called, every answer noted (field by field: `api` is
+/// `reference` served and called through both glues, so each answer must be what the implementation gave) and every
+/// argument the implementation received through both glues with what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the
 /// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite
 /// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs
 /// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and
@@ -1098,36 +1126,20 @@ pub fn every_answer_and_argument_equals_the_reference<
     for (label, logged) in &misplaced {
         println!("MISPLACED {label}: {logged}");
     }
-    assert_eq!(
-        differing,
-        Vec::<String>::new(),
-        "answers or arguments differ through both glues"
-    );
-    assert_eq!(
-        got.len(),
-        wanted.len(),
-        "through both glues, a different number of answers"
-    );
+    assert_answers_hold(&differing, got.len(), wanted.len());
+    an_answer_changed_through_both_glues_is_reported(&got, &wanted, refused, extra);
     assert_placed(&misplaced);
     a_misplaced_call_is_reported(reference, logged, since, calls);
 }
 
-/// Runs each suite function above as its own test on the value an implementation gives; given a reference, also
-/// compares every answer of the value with the reference's.
+/// Runs each suite function above as its own test on the value an implementation gives; given a reference and the
+/// implementation's logs, also compares every answer and argument of the value with the reference's.
 #[macro_export]
 macro_rules! tests {
     ($value:expr) => {
         #[test]
         fn every_method_answers() {
             $crate::every_method_answers($value);
-        }
-    };
-    ($value:expr, $reference:expr) => {
-        $crate::tests!($value);
-
-        #[test]
-        fn every_answer_equals_the_reference() {
-            $crate::every_answer_equals_the_reference($value, $reference);
         }
     };
     ($value:expr, $reference:expr, $logged:expr, $since:expr, $calls:expr, $refused:expr, $extra:expr, $lists:expr) => {

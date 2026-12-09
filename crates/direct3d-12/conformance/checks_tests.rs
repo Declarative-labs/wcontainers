@@ -413,18 +413,6 @@ fn a_call_of_neither_log_is_misplaced() {
 }
 
 #[test]
-fn only_lines_that_differ_are_differing_answers() {
-    assert_eq!(
-        differing_answers(&lines(&["a", "b", "c"]), &lines(&["a", "x", "c", "d"])),
-        vec!["answer 1: through both glues b, the implementation x".to_string()]
-    );
-    assert_eq!(
-        differing_answers(&lines(&["a"]), &lines(&["a"])),
-        Vec::<String>::new()
-    );
-}
-
-#[test]
 fn a_place_is_the_text_before_each_mark_of_a_line() {
     assert_eq!(answer_place("I::M -> Ok(1)"), "I::M");
     assert_eq!(answer_place("I::M wrote [1]"), "I::M");
@@ -724,15 +712,6 @@ impl Clone for CopiedOnClone {
 fn an_object_must_equal_its_clone() {
     assert!(equals_its_clone(5_u8));
     assert!(std::panic::catch_unwind(|| equals_its_clone(CopiedOnClone(5))).is_err());
-}
-
-#[test]
-fn a_compared_call_that_noted_nothing_is_noted_as_not_called() {
-    assert_eq!(
-        not_called_line(PLACE, 3, 3),
-        Some("I::M: not called, or panicked".to_string())
-    );
-    assert_eq!(not_called_line(PLACE, 3, 4), None);
 }
 
 #[test]

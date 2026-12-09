@@ -155,18 +155,6 @@ pub(crate) fn placement(
     }
 }
 
-/// Each place in the drive where the line through both glues differs from the line directly, with both lines.
-pub(crate) fn differing_answers(got: &[String], wanted: &[String]) -> Vec<String> {
-    got.iter()
-        .zip(wanted)
-        .enumerate()
-        .filter(|(_, (got, wanted))| got != wanted)
-        .map(|(at, (got, wanted))| {
-            format!("answer {at}: through both glues {got}, the implementation {wanted}")
-        })
-        .collect()
-}
-
 /// The method's place of a line the drive notes: the text before ` -> `, ` wrote `, ` on ` or `: ` (a line of a call
 /// not made, or of what the implementation received, names the kind too).
 pub(crate) fn answer_place(line: &str) -> &str {
@@ -342,11 +330,6 @@ pub(crate) fn failure_is_negative<T>(
 pub(crate) fn equals_its_clone<T: Clone + Eq>(object: T) -> bool {
     assert!(object.clone() == object, "an object differs from its clone");
     true
-}
-
-/// The line the drive notes for a compared call of `place` that noted no answer: `noted` answers before it, `now` after.
-pub(crate) fn not_called_line(place: &str, noted: usize, now: usize) -> Option<String> {
-    (now == noted).then(|| format!("{place}: not called, or panicked"))
 }
 
 /// The line noted among every call's answers for the call of `place`: that it panicked, or, when it noted no answer
