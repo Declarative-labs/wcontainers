@@ -818,9 +818,26 @@ pub proof fn whole_run_looks(
     }
 }
 
-/// WHAT THE BOUND GIVES: once the interrupter is used, at any step `u` of a whole run that keeps within `bound` steps
-/// of its last look, a step `n` the run goes on to with no look since `u` (no step into the slot table, whose re-entry
-/// looks, after `u`) is fewer than `bound` steps on.
+/// The executor looks at step `t` of a whole run: at its start, or where the step before went into the slot table and
+/// the executor entered again (statement.rs `whole_run`, `since_look`).
+pub open spec fn looked_at(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    t: nat,
+) -> bool {
+    t == 0 || {
+        let before = whole_run(step, pieces, reenter, k, start, (t - 1) as nat);
+        let p = pieces[before.0];
+        let after = step(before.1, word_at(p.instructions, p.a, before.1.pc)).after;
+        runs(p.a, before.1) && !after.ended && in_table(p.a, after.pc)
+    }
+}
+
+/// WHAT THE BOUND GIVES: in a whole run within `bound` steps of its looks, every step the run goes on to has a look of
+/// the executor among the last `bound` steps up to it: some step `t` with `n - bound < t <= n` at which it looked.
 pub proof fn lemma_looked_within(
     step: spec_fn(Machine, u32) -> Stepped,
     pieces: Seq<Piece>,
@@ -828,45 +845,82 @@ pub proof fn lemma_looked_within(
     k: int,
     start: Machine,
     bound: nat,
-    u: nat,
     n: nat,
 )
     requires
         looks_within(step, pieces, reenter, k, start, bound),
-        u <= n,
         runs(pieces[whole_run(step, pieces, reenter, k, start, n).0].a, whole_run(step, pieces, reenter, k, start, n).1),
-        forall|t: nat| u < t <= n ==> #[trigger] since_look(step, pieces, reenter, k, start, t) != 0,
     ensures
-        n - u < bound,
+        exists|t: nat| n - bound < t <= n && #[trigger] looked_at(step, pieces, reenter, k, start, t),
 {
-    lemma_since_look_counts(step, pieces, reenter, k, start, u, n);
+    lemma_last_look(step, pieces, reenter, k, start, n);
+    let t = (n - since_look(step, pieces, reenter, k, start, n)) as nat;
+    assert(looked_at(step, pieces, reenter, k, start, t));
 }
 
-/// With no look after step `u`, the steps since the last look at step `n` count every step after `u`.
-proof fn lemma_since_look_counts(
+/// The steps since the last look count back to a step the executor looked at.
+proof fn lemma_last_look(
     step: spec_fn(Machine, u32) -> Stepped,
     pieces: Seq<Piece>,
     reenter: spec_fn(u64, Machine) -> (int, Machine),
     k: int,
     start: Machine,
-    u: nat,
     n: nat,
 )
-    requires
-        u <= n,
-        forall|t: nat| u < t <= n ==> #[trigger] since_look(step, pieces, reenter, k, start, t) != 0,
     ensures
-        since_look(step, pieces, reenter, k, start, n) >= n - u,
-    decreases n - u,
+        since_look(step, pieces, reenter, k, start, n) <= n,
+        looked_at(step, pieces, reenter, k, start, (n - since_look(step, pieces, reenter, k, start, n)) as nat),
+    decreases n,
 {
-    if u < n {
-        lemma_since_look_counts(step, pieces, reenter, k, start, u, (n - 1) as nat);
-        assert(since_look(step, pieces, reenter, k, start, n) != 0);
+    if n > 0 {
+        lemma_last_look(step, pieces, reenter, k, start, (n - 1) as nat);
     }
 }
 
-/// WHAT THE GUEST BOUND GIVES, at every step: a whole run within it that goes on after any number of steps has begun
-/// at most `bound` guest instructions since its last look.
+/// The guest instructions a whole run begins at the steps after `t` up to `n`, counted where no look is made at them:
+/// a step that stays in its piece onto a word where an execution of a guest instruction begins.
+pub open spec fn begun_between(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    t: nat,
+    n: nat,
+) -> nat
+    decreases n,
+{
+    if n <= t {
+        0
+    } else {
+        let before = whole_run(step, pieces, reenter, k, start, (n - 1) as nat);
+        let p = pieces[before.0];
+        let after = step(before.1, word_at(p.instructions, p.a, before.1.pc)).after;
+        begun_between(step, pieces, reenter, k, start, t, (n - 1) as nat)
+            + if runs(p.a, before.1) && runs(p.a, after) && begins_at(p, (after.pc as int - p.a.code) / 4) { 1nat } else { 0nat }
+    }
+}
+
+/// A look in the guest instructions at step `t`: the executor's ([`looked_at`]), or a step onto a look in the code.
+pub open spec fn guest_looked_at(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    t: nat,
+) -> bool {
+    looked_at(step, pieces, reenter, k, start, t) || (t > 0 && {
+        let before = whole_run(step, pieces, reenter, k, start, (t - 1) as nat);
+        let p = pieces[before.0];
+        let after = step(before.1, word_at(p.instructions, p.a, before.1.pc)).after;
+        runs(p.a, before.1) && runs(p.a, after) && looks_at(p, (after.pc as int - p.a.code) / 4)
+    })
+}
+
+/// WHAT THE GUEST BOUND GIVES: in a whole run within `bound` guest instructions of its looks, at every step it goes on
+/// to there is an earlier step `t` with a look after which it has begun fewer than `bound` more guest instructions
+/// (the one begun at the look is the first of the `bound`), and no look after it.
 pub proof fn lemma_guest_looked_within(
     step: spec_fn(Machine, u32) -> Stepped,
     pieces: Seq<Piece>,
@@ -874,14 +928,53 @@ pub proof fn lemma_guest_looked_within(
     k: int,
     start: Machine,
     bound: nat,
-    t: nat,
+    n: nat,
 )
     requires
         guest_looks_within(step, pieces, reenter, k, start, bound),
-        runs(pieces[whole_run(step, pieces, reenter, k, start, t).0].a, whole_run(step, pieces, reenter, k, start, t).1),
+        runs(pieces[whole_run(step, pieces, reenter, k, start, n).0].a, whole_run(step, pieces, reenter, k, start, n).1),
     ensures
-        guest_since_look(step, pieces, reenter, k, start, t) <= bound,
+        exists|t: nat| t <= n && #[trigger] guest_looked_at(step, pieces, reenter, k, start, t)
+            && begun_between(step, pieces, reenter, k, start, t, n) < bound
+            && forall|u: nat| t < u <= n ==> !#[trigger] guest_looked_at(step, pieces, reenter, k, start, u),
 {
+    let t = lemma_last_guest_look(step, pieces, reenter, k, start, n);
+    assert(guest_since_look(step, pieces, reenter, k, start, n) <= bound);
+    assert(guest_looked_at(step, pieces, reenter, k, start, t));
+}
+
+/// The last look in the guest instructions up to step `n`, after which `guest_since_look` counts the one it begins
+/// and every one begun since.
+proof fn lemma_last_guest_look(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    n: nat,
+) -> (t: nat)
+    ensures
+        t <= n,
+        guest_looked_at(step, pieces, reenter, k, start, t),
+        guest_since_look(step, pieces, reenter, k, start, n) == 1 + begun_between(step, pieces, reenter, k, start, t, n),
+        forall|u: nat| t < u <= n ==> !#[trigger] guest_looked_at(step, pieces, reenter, k, start, u),
+    decreases n,
+{
+    if n == 0 {
+        0
+    } else if guest_looked_at(step, pieces, reenter, k, start, n) {
+        n
+    } else {
+        let t = lemma_last_guest_look(step, pieces, reenter, k, start, (n - 1) as nat);
+        assert(begun_between(step, pieces, reenter, k, start, t, n) == begun_between(step, pieces, reenter, k, start, t, (n - 1) as nat)
+            + if ({
+                let before = whole_run(step, pieces, reenter, k, start, (n - 1) as nat);
+                let p = pieces[before.0];
+                let after = step(before.1, word_at(p.instructions, p.a, before.1.pc)).after;
+                runs(p.a, before.1) && runs(p.a, after) && begins_at(p, (after.pc as int - p.a.code) / 4)
+            }) { 1nat } else { 0nat });
+        t
+    }
 }
 
 /// A BRANCH TO ITSELF IS A LOOP INSIDE ITS PIECE: a word that goes on to the next, whose next branches back to it,

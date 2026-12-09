@@ -361,6 +361,73 @@ pub proof fn process_guest_instructions_between_looks(step: spec_fn(Machine, u32
     }
 }
 
+/// A look at step `t` of a run of the piece: its entry, or a step onto a look in the code.
+pub open spec fn process_looked_at(step: spec_fn(Machine, u32) -> Stepped, p: Piece, start: Machine, t: nat) -> bool {
+    t == 0 || {
+        let before = run(step, p.instructions, p.a, start, (t - 1) as nat);
+        let after = step(before, word_at(p.instructions, p.a, before.pc)).after;
+        runs(p.a, before) && runs(p.a, after) && looks_at(p, (after.pc as int - p.a.code) / 4)
+    }
+}
+
+/// The guest instructions a run of the piece begins at the steps after `t` up to `n`: a step that stays in the piece
+/// onto a word where an execution of one begins.
+pub open spec fn process_begun_between(step: spec_fn(Machine, u32) -> Stepped, p: Piece, start: Machine, t: nat, n: nat) -> nat
+    decreases n,
+{
+    if n <= t {
+        0
+    } else {
+        let before = run(step, p.instructions, p.a, start, (n - 1) as nat);
+        let after = step(before, word_at(p.instructions, p.a, before.pc)).after;
+        process_begun_between(step, p, start, t, (n - 1) as nat)
+            + if runs(p.a, before) && runs(p.a, after) && begins_at(p, (after.pc as int - p.a.code) / 4) { 1nat } else { 0nat }
+    }
+}
+
+/// WHAT THE PROCESS WAY'S BOUND GIVES: in a run of the piece within `bound` guest instructions of its looks, at every
+/// step it goes on to there is an earlier step `t` with a look (its entry or a look in the code) after which it has
+/// begun fewer than `bound` more guest instructions, and no look after it.
+pub proof fn lemma_process_looked_within(step: spec_fn(Machine, u32) -> Stepped, p: Piece, bound: nat, start: Machine, n: nat)
+    requires
+        process_looks_within(step, p, bound),
+        entered_process(p.a, start),
+        runs(p.a, run(step, p.instructions, p.a, start, n)),
+    ensures
+        exists|t: nat| t <= n && #[trigger] process_looked_at(step, p, start, t)
+            && process_begun_between(step, p, start, t, n) < bound
+            && forall|u: nat| t < u <= n ==> !#[trigger] process_looked_at(step, p, start, u),
+{
+    let t = lemma_last_process_look(step, p, start, n);
+    assert(process_since_look(step, p, start, n) <= bound);
+    assert(process_looked_at(step, p, start, t));
+}
+
+/// The last look up to step `n`, after which `process_since_look` counts the one it begins and every one begun since.
+proof fn lemma_last_process_look(step: spec_fn(Machine, u32) -> Stepped, p: Piece, start: Machine, n: nat) -> (t: nat)
+    ensures
+        t <= n,
+        process_looked_at(step, p, start, t),
+        process_since_look(step, p, start, n) == 1 + process_begun_between(step, p, start, t, n),
+        forall|u: nat| t < u <= n ==> !#[trigger] process_looked_at(step, p, start, u),
+    decreases n,
+{
+    if n == 0 {
+        0
+    } else if process_looked_at(step, p, start, n) {
+        n
+    } else {
+        let t = lemma_last_process_look(step, p, start, (n - 1) as nat);
+        assert(process_begun_between(step, p, start, t, n) == process_begun_between(step, p, start, t, (n - 1) as nat)
+            + if ({
+                let before = run(step, p.instructions, p.a, start, (n - 1) as nat);
+                let after = step(before, word_at(p.instructions, p.a, before.pc)).after;
+                runs(p.a, before) && runs(p.a, after) && begins_at(p, (after.pc as int - p.a.code) / 4)
+            }) { 1nat } else { 0nat });
+        t
+    }
+}
+
 /// `b .`, which goes to itself; any other word ends the run.
 pub open spec fn self_branch_step(m: Machine, w: u32) -> Stepped {
     if w == 0x1400_0000u32 {
