@@ -1461,6 +1461,61 @@ macro_rules! tests {
 }
 
 #[cfg(test)]
+mod own_process_tests {
+    /// In the test `name`'s own process, `run` runs as it is; here, `run` runs and what it panicked with is returned (empty
+    /// where it did not panic).
+    fn panicked_with(name: &str, run: impl FnOnce() + std::panic::UnwindSafe) -> Option<String> {
+        if std::env::var_os(crate::OWN_PROCESS).is_some_and(|named| named == name) {
+            run();
+            return None;
+        }
+        Some(match std::panic::catch_unwind(run) {
+            Ok(()) => String::new(),
+            Err(payload) => payload.downcast_ref::<String>().cloned().or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_string())).unwrap_or_default(),
+        })
+    }
+
+    /// A body that passes in its own process: the test of that name passes.
+    #[test]
+    fn a_passing_body_passes() {
+        crate::in_own_process(&crate::test_name(module_path!(), "a_passing_body_passes"), || {});
+    }
+
+    /// A body that panics in its own process fails the test of that name.
+    #[test]
+    fn a_panicking_body_fails() {
+        let name = crate::test_name(module_path!(), "a_panicking_body_fails");
+        if let Some(panicked) = panicked_with(&name, || crate::in_own_process(&name, || panic!("the body panicked"))) {
+            assert!(panicked.contains("in its own process: failed"), "{panicked:?}");
+        }
+    }
+
+    /// A lie that is not refused (a body that passes) fails the refusal's test.
+    #[test]
+    fn a_lie_not_refused_fails() {
+        let name = crate::test_name(module_path!(), "a_lie_not_refused_fails");
+        if let Some(panicked) = panicked_with(&name, || crate::refused_in_own_process(&name, "suite.rs", || {})) {
+            assert!(panicked.contains("the lie was not refused"), "{panicked:?}");
+        }
+    }
+
+    /// A body that panics, but not in the file named, is not the refusal asked for.
+    #[test]
+    fn a_refusal_elsewhere_fails() {
+        let name = crate::test_name(module_path!(), "a_refusal_elsewhere_fails");
+        if let Some(panicked) = panicked_with(&name, || crate::refused_in_own_process(&name, "right.rs", || panic!("the body panicked"))) {
+            assert!(panicked.contains("refused by a panic of conformance/right.rs"), "{panicked:?}");
+        }
+    }
+
+    /// A body that panics in the file named is the refusal asked for.
+    #[test]
+    fn a_refusal_in_the_file_passes() {
+        crate::refused_in_own_process(&crate::test_name(module_path!(), "a_refusal_in_the_file_passes"), "suite.rs", || panic!("the body panicked"));
+    }
+}
+
+#[cfg(test)]
 mod held {
     use super::METHODS;
 
