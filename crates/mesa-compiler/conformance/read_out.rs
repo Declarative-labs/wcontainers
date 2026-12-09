@@ -53,6 +53,29 @@ void main() {
 }
 ";
 
+/// The fragment program reading only the interpolated values of `QUALIFIED_VERTEX_SOURCE` (each of components of its
+/// own, so that each is told apart by its components alone: Mesa's linker places a program pair's values itself).
+const INTERPOLATED_FRAGMENT_SOURCE: &str = "#version 450
+layout(location = 0) in vec4 plain;
+layout(location = 1) centroid in vec3 at_centroid;
+layout(location = 2) sample in vec2 at_sample;
+layout(location = 3) noperspective in float linear;
+layout(location = 0) out vec4 first;
+void main() {
+    first = plain + vec4(at_centroid, 1.0) + vec4(at_sample, 0.0, 1.0) + vec4(linear);
+}
+";
+
+/// The fragment program reading only the values of `QUALIFIED_VERTEX_SOURCE` that are not interpolated.
+const UNINTERPOLATED_FRAGMENT_SOURCE: &str = "#version 450
+layout(location = 4) flat in ivec4 whole;
+layout(location = 5) flat in uvec2 exact;
+layout(location = 0) out vec4 first;
+void main() {
+    first = vec4(whole) + vec4(exact, 0u, 0u);
+}
+";
+
 /// A vertex program before a tessellation pair.
 const PASSING_VERTEX_SOURCE: &str = "#version 450
 layout(location = 0) in vec4 at;
@@ -156,13 +179,18 @@ pub fn stage_values_right<M: MesaCompiler>(compiler: M) {
     let float = constants::SCALAR_FLOAT;
     let program = compiled(compiler, [Some(QUALIFIED_VERTEX_SOURCE), Some(QUALIFIED_FRAGMENT_SOURCE), None, None, None, None]);
     let fragment = flat_of!(compiler, program, fragment, received_fragment_prepare, prepared_fragment_variant, 0);
-    // (Each by its components: Mesa's linker packs the integer inputs into slots of floats, their bits kept.)
-    let mut inputs: Vec<(u32, (u32, u32, u32))> = generic(&fragment, constants::VAR_INPUT, |var| (var.interpolation, var.centroid, var.sample)).into_iter().map(|((_, components, _), qualifiers)| (components, qualifiers)).collect();
-    inputs.sort_unstable();
+    // (Each by its components: Mesa's linker packs the integer inputs into slots of floats, their bits kept; so the
+    // values interpolated, each of components of its own, are read apart from the others.)
     let (perspective, linear, flat) = (constants::INTERP_PERSPECTIVE, constants::INTERP_LINEAR, constants::INTERP_FLAT);
-    let mut expected = vec![(4, (perspective, 0, 0)), (3, (perspective, 1, 0)), (2, (perspective, 0, 1)), (1, (linear, 0, 0)), (4, (flat, 0, 0)), (2, (flat, 0, 0))];
-    expected.sort();
-    assert_eq!(inputs, expected, "the fragment inputs' (components, (interpolation, centroid, sample)): {}", declared(&fragment));
+    let qualifiers = |fragment_source: &str, expected: &[(u32, (u32, u32, u32))]| {
+        let program = compiled(compiler, [Some(QUALIFIED_VERTEX_SOURCE), Some(fragment_source), None, None, None, None]);
+        let fragment = flat_of!(compiler, program, fragment, received_fragment_prepare, prepared_fragment_variant, 0);
+        let mut inputs: Vec<(u32, (u32, u32, u32))> = generic(&fragment, constants::VAR_INPUT, |var| (var.interpolation, var.centroid, var.sample)).into_iter().map(|((_, components, _), qualifiers)| (components, qualifiers)).collect();
+        inputs.sort_unstable();
+        assert_eq!(inputs, expected, "the fragment inputs' (components, (interpolation, centroid, sample)): {}", declared(&fragment));
+    };
+    qualifiers(INTERPOLATED_FRAGMENT_SOURCE, &[(1, (linear, 0, 0)), (2, (perspective, 0, 1)), (3, (perspective, 1, 0)), (4, (perspective, 0, 0))]);
+    qualifiers(UNINTERPOLATED_FRAGMENT_SOURCE, &[(2, (flat, 0, 0)), (4, (flat, 0, 0))]);
     let sources: Vec<u32> = generic(&fragment, constants::VAR_OUTPUT, |var| var.blend_source).into_iter().map(|(_, source)| source).collect();
     assert_eq!(sources, [0], "the one output's blend source: {}", declared(&fragment));
     assert_stage_values_plain(&fragment, "the fragment program");
@@ -649,9 +677,10 @@ pub fn flat_layout_right<M: MesaCompiler>(compiler: M) {
     for ty in flat.types.iter().filter(|ty| (ty.kind == constants::TYPE_VECTOR || ty.kind == constants::TYPE_SCALAR) && ty.scalar != constants::SCALAR_BOOL) {
         assert_eq!((ty.bits, ty.columns), (32, 1), "a 32-bit vector or scalar's bits and columns: {ty:?}");
     }
-    let mut images: Vec<(u32, u32)> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_IMAGE).map(|var| (var.readable, var.writable)).collect();
+    // Each image by its binding: `read_only` at 0, `write_only` at 1, `both` at 2.
+    let mut images: Vec<(u32, u32, u32)> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_IMAGE).map(|var| (var.binding, var.readable, var.writable)).collect();
     images.sort_unstable();
-    assert_eq!(images, [(0, 1), (1, 0), (1, 1)], "the images' (readable, writable)");
+    assert_eq!(images, [(0, 1, 0), (1, 0, 1), (2, 1, 1)], "the images' (binding, readable, writable)");
     // A block: a struct of one field at offset 0, its words: a uniform block's read as vectors of four 32-bit words, 16
     // bytes each (bridge.c's WC_UNIFORM_VECTOR_WORDS, the step of a uniform array), a storage block's one word at a
     // time, 4 bytes each.
