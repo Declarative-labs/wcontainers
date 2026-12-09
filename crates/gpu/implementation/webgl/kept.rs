@@ -1020,38 +1020,25 @@ fn a_multisampled_copy_into_another_count_or_width_is_refused() {
     }
 }
 
-/// A program reading an `rgba8unorm` texture at set 0, binding 32 and level `level` of a
-/// `depth32float` view of both levels of a texture at binding 33, whose level 0 is cleared to depth
-/// 0.25 and level 1 to 0.75; the depth texture is declared and read first where `depth_first`, so one
-/// of the two orders puts it on a unit other than 0, whichever order the back end gives units in.
-/// Drawn, then the back end's own read of the depth texture at level `fetched` (which binds it on
-/// unit 0 and sets that level alone as its range), then drawn again: the depth texture's unit still
-/// holds the view, and the second draw sets its range back, so both draws read `level`'s depth (0.25
-/// as red 64, 0.75 as 191).
-fn second_unit_after_a_fetch(level: u32, fetched: u32, depth_first: bool) {
-    let declared = [
-        "@group(0) @binding(32) var other: texture_2d<f32>;",
-        "@group(0) @binding(33) var depth: texture_depth_2d;",
-    ];
-    let read = [
-        "let o = textureLoad(other, vec2<i32>(0, 0), 0).g;".to_string(),
-        format!("let d = textureLoad(depth, vec2<i32>(0, 0), {level});"),
-    ];
-    let (first, second) = if depth_first { (1, 0) } else { (0, 1) };
+/// A program reading an `rgba8unorm` texture at set 0, binding 32 (unit 0) and level `level` of a
+/// `depth32float` view of both levels of a texture at binding 33 (unit 1: units follow the GLSL
+/// names, and the depth texture is read through its float copy, bound past 33), whose level 0 is
+/// cleared to depth 0.25 and level 1 to 0.75. Drawn, then the back end's own read of the depth
+/// texture at level `fetched` (which sets that level alone as the texture's range on unit 0), then
+/// drawn again: unit 1 still holds the view, and the second draw sets its range back, so both draws
+/// read `level`'s depth (0.25 as red 64, 0.75 as 191).
+fn second_unit_after_a_fetch(level: u32, fetched: u32) {
     let source = format!(
         "
-{}
-{}
+@group(0) @binding(32) var other: texture_2d<f32>;
+@group(0) @binding(33) var depth: texture_depth_2d;
 @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {{
     return vec4<f32>(p, 0.5, 1.0);
 }}
 @fragment fn fs() -> @location(0) vec4<f32> {{
-    {}
-    {}
-    return vec4<f32>(d, o, 0.0, 1.0);
+    return vec4<f32>(textureLoad(depth, vec2<i32>(0, 0), {level}), textureLoad(other, vec2<i32>(0, 0), 0).g, 0.0, 1.0);
 }}
-",
-        declared[first], declared[second], read[first], read[second]
+"
     );
     let mut b = device();
     let f = Format::Depth32Float;
@@ -1134,18 +1121,15 @@ fn second_unit_after_a_fetch(level: u32, fetched: u32, depth_first: bool) {
     assert_eq!(drawn(&mut b), red, "the draw after the read");
 }
 
-/// [`second_unit_after_a_fetch`] with the read setting a range whose base differs from the view's,
-/// in both orders.
+/// [`second_unit_after_a_fetch`] with the read setting a range whose base differs from the view's.
 #[test]
 fn a_view_on_a_second_unit_takes_its_base_back_after_a_fetch_of_another_level() {
-    second_unit_after_a_fetch(0, 1, false);
-    second_unit_after_a_fetch(0, 1, true);
+    second_unit_after_a_fetch(0, 1);
 }
 
 /// [`second_unit_after_a_fetch`] with the read setting a range whose last level differs from the
-/// view's, in both orders.
+/// view's.
 #[test]
 fn a_view_on_a_second_unit_takes_its_last_level_back_after_a_fetch_of_its_base() {
-    second_unit_after_a_fetch(1, 0, false);
-    second_unit_after_a_fetch(1, 0, true);
+    second_unit_after_a_fetch(1, 0);
 }

@@ -860,8 +860,18 @@ fn gathers_by_samples(source: String) -> String {
 /// A module rewritten by [`split_samplers`], and each copy's slot with the slot it stands for.
 type Split = (ShaderModule, Vec<(Slot, Slot)>);
 
-/// The binding of the first copy [`split_samplers`] makes, past every binding a front gives.
-const COPY_BINDINGS: u32 = 1 << 20;
+/// The first binding number past every binding `m` declares, in any group, where the back end's own
+/// copies of variables are bound, so a copy's slot is no variable's of the module (None where a
+/// variable is bound at the last number).
+fn first_free_binding(m: &naga::Module) -> Result<u32, &'static str> {
+    let last = m
+        .global_variables
+        .iter()
+        .filter_map(|(_, v)| v.binding.as_ref().map(|b| b.binding))
+        .max();
+    last.map_or(Some(0), |b| b.checked_add(1))
+        .ok_or("webgl: a variable bound at the last binding number, past which no copy fits")
+}
 
 /// GLSL combines each texture with one sampler, and naga's writer refuses a texture sampled through
 /// two. Where a program does that, each texture read through a further sampler is read through a copy
@@ -916,6 +926,7 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
     if moves.is_empty() {
         return Ok(None);
     }
+    let first = first_free_binding(m)?;
     let mut out = m.clone();
     let mut copies: BTreeMap<(Var, Var), Var> = BTreeMap::new();
     let mut own = Vec::new();
@@ -929,7 +940,9 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
                 };
                 let at = naga::ResourceBinding {
                     group: binding.group,
-                    binding: COPY_BINDINGS + own.len() as u32,
+                    binding: first
+                        .checked_add(own.len() as u32)
+                        .ok_or("webgl: no binding number left for a copy")?,
                 };
                 own.push(((at.group, at.binding), (binding.group, binding.binding)));
                 let var = GlobalVariable {
@@ -965,9 +978,6 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
         own,
     )))
 }
-
-/// The binding of the first copy [`plain_depth_reads`] makes, past those of [`split_samplers`].
-const PLAIN_DEPTH_BINDINGS: u32 = COPY_BINDINGS << 1;
 
 /// GLSL declares a depth texture as a shadow sampler, which only compares: naga's writer refuses a
 /// load from one and samples it only with a reference. Where a program also reads a depth texture
@@ -1030,6 +1040,7 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
     if sites.is_empty() {
         return Ok(None);
     }
+    let first = first_free_binding(m)?;
     let mut out = m.clone();
     let mut copies: BTreeMap<Handle<GlobalVariable>, Handle<GlobalVariable>> = BTreeMap::new();
     let mut own = Vec::new();
@@ -1065,7 +1076,9 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
             .insert(Type { name: None, inner }, Span::UNDEFINED);
         let at = naga::ResourceBinding {
             group: binding.group,
-            binding: PLAIN_DEPTH_BINDINGS + own.len() as u32,
+            binding: first
+                .checked_add(own.len() as u32)
+                .ok_or("webgl: no binding number left for a copy")?,
         };
         own.push(((at.group, at.binding), (binding.group, binding.binding)));
         let copy = GlobalVariable {
@@ -2481,11 +2494,61 @@ mod tests {
         let (plain, own) = plain_depth_reads(&module)
             .expect("rewrites")
             .expect("reads plainly");
-        assert_eq!(own, [((0, PLAIN_DEPTH_BINDINGS), (0, 32))]);
+        assert_eq!(own, [((0, 33), (0, 32))]);
         let (glsl, _, _) = write_glsl(&plain, GlslSettings::default()).expect("writes");
         assert!(glsl.contains("sampler2DShadow"), "{glsl}");
         assert!(glsl.contains("texelFetch("), "{glsl}");
         assert_eq!(glsl.matches("_wc_plain_depth_").count(), 8, "{glsl}");
+    }
+
+    /// The back end's copies are bound past every binding the module declares, in any group: a
+    /// texture sampled through two samplers beside a texture at binding 2^20, and a depth texture
+    /// read plainly beside a texture at 2^21, take bindings 2^20 + 1 and 2^21 + 1. A module binding a
+    /// variable at the last number has no binding left for a copy, nor one whose first free number
+    /// serves one copy of two, and is refused.
+    #[test]
+    fn copies_are_bound_past_every_binding_of_the_module() {
+        let split = "
+            @group(0) @binding(0) var a: sampler;
+            @group(0) @binding(1) var b: sampler;
+            @group(0) @binding(2) var t: texture_2d<f32>;
+            @group(1) @binding(1048576) var u: texture_2d<f32>;
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                return textureSample(t, a, p.xy) + textureSample(t, b, p.xy) + textureSample(u, a, p.xy);
+            }";
+        let module = ShaderModule::from_wgsl(split, "fs", ShaderStage::Fragment).expect("validates");
+        let (_, own) = split_samplers(&module).expect("rewrites").expect("splits");
+        assert_eq!(own, [((0, 1_048_577), (0, 2))]);
+        let plain = |last: u32, depths: usize| {
+            let declared: String = (0..depths)
+                .map(|i| format!("@group(0) @binding({}) var t{i}: texture_depth_2d;\n", 32 + i))
+                .collect();
+            let read: String = (0..depths)
+                .map(|i| format!(" + textureSampleCompare(t{i}, c, p.xy, 0.5) + textureLoad(t{i}, vec2<i32>(p.xy), 0)"))
+                .collect();
+            let wgsl = format!(
+                "
+                @group(0) @binding(16) var s: sampler;
+                @group(0) @binding(17) var c: sampler_comparison;
+                {declared}
+                @group(1) @binding({last}) var u: texture_2d<f32>;
+                @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{
+                    return vec4<f32>(textureSample(u, s, p.xy).x{read});
+                }}"
+            );
+            let module =
+                ShaderModule::from_wgsl(&wgsl, "fs", ShaderStage::Fragment).expect("validates");
+            plain_depth_reads(&module).map(|p| p.expect("reads plainly").1)
+        };
+        assert_eq!(plain(2_097_152, 1), Ok(vec![((0, 2_097_153), (0, 32))]));
+        assert_eq!(
+            plain(u32::MAX, 1),
+            Err("webgl: a variable bound at the last binding number, past which no copy fits")
+        );
+        assert_eq!(
+            plain(u32::MAX - 1, 2),
+            Err("webgl: no binding number left for a copy")
+        );
     }
 
     /// Comparison gathers of a depth 2D array and a depth cube write as `textureGather` with the
