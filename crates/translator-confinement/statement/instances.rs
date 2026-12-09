@@ -76,6 +76,35 @@ pub proof fn lemma_slot_table_in_slot_tables(a: Allowed, instructions: Seq<u32>,
 {
 }
 
+/// A LOOK IN THE CODE IS EXACTLY ITS TWO WORDS WHERE THE PIECE MARKS ONE, at every word of every piece: `ldr x23, [x28,
+/// #248]` (LDR (immediate, unsigned offset, 64 bits): imm12 31, Rn 28, Rt 23: 0xf9407f97), then a `cbnz x23` (CBNZ: sf 1,
+/// op 1, Rt 23: 0xb5000017 under the mask 0xff00001f).
+pub proof fn lemma_looks_at_is_the_two_words(p: Piece, i: int)
+    ensures
+        looks_at(p, i) == (0 <= i < p.looks.len() && p.looks[i] && i + 1 < p.instructions.len() && p.instructions[i] == 0xf940_7f97u32
+            && p.instructions[i + 1] & 0xff00_001fu32 == 0xb500_0017u32),
+{
+}
+
+/// A byte from the first slot table's first byte to the last one's end.
+pub open spec fn a_slot_table_byte(address: int) -> bool {
+    PROCESS_SLOTS as int <= address && address < 2 * PROCESS_SLOTS + SLOT_TABLE_BYTES
+}
+
+/// AN ACCESS IS IN THE SLOT TABLES EXACTLY WHERE ONE OF ITS BYTES IS: for every first byte and every length of at least
+/// one, some byte from `first` is a slot table's.
+pub proof fn lemma_in_slot_tables_is_a_byte_in_them(first: int, bytes: nat)
+    requires
+        bytes >= 1,
+    ensures
+        in_slot_tables(first, bytes) == exists|i: int| 0 <= i < bytes && #[trigger] a_slot_table_byte(first + i),
+{
+    if in_slot_tables(first, bytes) {
+        let i = if first >= PROCESS_SLOTS as int { 0 } else { PROCESS_SLOTS as int - first };
+        assert(a_slot_table_byte(first + i));
+    }
+}
+
 /// THE ACCESS PIECES NAME EVERY REGISTER BUT THE RUN'S OWN: any of x0 to x30 as base, and any register as the one
 /// moved, but that a load writes neither the frame's register nor the window base's.
 pub proof fn lemma_registers_are_all_but_the_runs(n: u32, t: u32, store: bool)
