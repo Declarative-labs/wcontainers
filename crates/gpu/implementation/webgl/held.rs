@@ -286,3 +286,194 @@ pub(crate) fn differences(
     }
     wrong
 }
+
+/// The check names each value the back end keeps that GL does not hold, and only that one: on a device
+/// of the system's EGL library just made (whose kept values are GL's), each value changed alone is
+/// named. The stencil reference is named only where the bound draw framebuffer holds stencil bits, as
+/// GL reports the reference clamped to them; the values of extensions the device does not use are not
+/// asked for.
+#[test]
+fn each_kept_value_gl_does_not_hold_is_named() {
+    use crate::{GlConfig, StandaloneGpu};
+    type Direct = wcontainers_opengl_es_direct::OpenGlEsContext;
+    let b = <Gl<Direct> as StandaloneGpu>::new(GlConfig {
+        egl: None,
+        off: Vec::new(),
+    })
+    .expect("an OpenGL ES 3.0 context from the system's EGL library");
+    let ext = &b.extensions;
+    assert_eq!(differences(&b.gl, &b.values, ext), Vec::<String>::new());
+    let stencil_bits = platform::integer(&b.gl, gles::STENCIL_BITS);
+    type Change = fn(&mut GlValues);
+    let mut cases: Vec<(&str, Change)> = vec![
+        ("blend", |v| v.targets[0].on = !v.targets[0].on),
+        ("blend equation", |v| v.targets[0].equation[0] = gles::MAX),
+        ("blend equation", |v| v.targets[0].equation[1] = gles::MAX),
+        ("blend factors", |v| v.targets[0].func[0] = gles::SRC_ALPHA),
+        ("blend factors", |v| v.targets[0].func[1] = gles::SRC_ALPHA),
+        ("blend factors", |v| v.targets[0].func[2] = gles::SRC_ALPHA),
+        ("blend factors", |v| v.targets[0].func[3] = gles::SRC_ALPHA),
+        ("colour mask", |v| v.targets[0].mask[0] = !v.targets[0].mask[0]),
+        ("colour mask", |v| v.targets[0].mask[3] = !v.targets[0].mask[3]),
+        ("alpha to coverage", |v| v.alpha_to_coverage = !v.alpha_to_coverage),
+        ("depth test", |v| v.depth_test = !v.depth_test),
+        ("depth compare", |v| v.depth_func = gles::NOTEQUAL),
+        ("depth write", |v| v.depth_mask = !v.depth_mask),
+        ("stencil test", |v| v.stencil_test = !v.stencil_test),
+        ("stencil compare", |v| v.stencil_func.0[0] = gles::NOTEQUAL),
+        ("stencil compare", |v| v.stencil_func.0[1] = gles::NOTEQUAL),
+        ("stencil read mask", |v| v.stencil_func.2 = 0x0f),
+        ("stencil operations", |v| v.stencil_op[0][0] = gles::INVERT),
+        ("stencil operations", |v| v.stencil_op[0][2] = gles::INVERT),
+        ("stencil operations", |v| v.stencil_op[1][1] = gles::INVERT),
+        ("stencil write mask", |v| v.stencil_write_mask = 0x0f),
+        ("culling", |v| {
+            v.cull = match v.cull {
+                Some(_) => None,
+                None => Some(v.cull_face),
+            }
+        }),
+        ("culled face", |v| {
+            v.cull_face ^= 1;
+            v.cull = v.cull.map(|_| v.cull_face);
+        }),
+        ("front face", |v| v.front_face ^= 1),
+        ("offset", |v| v.offset.0 += 1.0),
+        ("offset", |v| v.offset.1 += 1.0),
+        ("offset on", |v| {
+            v.polygon_offset = match v.polygon_offset {
+                Some(_) => None,
+                None => Some(v.offset),
+            }
+        }),
+        ("scissor test", |v| v.scissor_test = !v.scissor_test),
+        ("depth range", |v| v.depth_range[0] = 0.25),
+        ("depth range", |v| v.depth_range[1] = 0.75),
+        ("scissor", |v| v.scissor = [1, 2, 3, 4]),
+        ("blend constant", |v| v.blend_color[0] = 0.5),
+        ("blend constant", |v| v.blend_color[3] = 0.5),
+    ];
+    if b.values.viewport != [i32::MIN; 4] {
+        cases.push(("viewport", |v| v.viewport[2] += 1));
+    }
+    if stencil_bits > 0 {
+        cases.push(("stencil reference", |v| v.stencil_func.1 ^= 1));
+    }
+    if ext.contains("EXT_polygon_offset_clamp") {
+        cases.push(("offset", |v| v.offset.2 += 1.0));
+    }
+    if ext.contains("WEBGL_polygon_mode") {
+        cases.push(("line offset", |v| v.line_offset = !v.line_offset));
+        cases.push(("lines", |v| v.fill_lines = !v.fill_lines));
+    }
+    if ext.contains("EXT_clip_control") {
+        cases.push(("clip depth", |v| {
+            v.clip_depth = if v.clip_depth == gles::ZERO_TO_ONE_EXT {
+                gles::NEGATIVE_ONE_TO_ONE_EXT
+            } else {
+                gles::ZERO_TO_ONE_EXT
+            }
+        }));
+    }
+    if ext.contains("WEBGL_provoking_vertex") {
+        cases.push(("provoking vertex", |v| v.provoking ^= 1));
+    }
+    for (name, change) in cases {
+        let mut v = b.values.clone();
+        change(&mut v);
+        let got = differences(&b.gl, &v, ext);
+        let named: Vec<&str> = got
+            .iter()
+            .map(|d| d.split(": kept").next().unwrap_or(""))
+            .collect();
+        assert_eq!(named, [name], "{got:?}");
+    }
+    // A reference GL cannot hold, past the stencil bits, is not named: GL reports it clamped.
+    if stencil_bits == 0 {
+        let mut v = b.values.clone();
+        v.stencil_func.1 ^= 1;
+        assert_eq!(differences(&b.gl, &v, ext), Vec::<String>::new());
+    }
+}
+
+/// A draw or read framebuffer kept as bound that GL does not hold fails the check.
+#[test]
+#[should_panic(expected = "the back end keeps GL values GL does not hold: [\"draw framebuffer: kept 4321")]
+fn a_draw_framebuffer_gl_does_not_hold_fails_the_check() {
+    let mut b = device();
+    b.applied.draw_framebuffer = Some(4321);
+    agree(&b);
+}
+
+/// The same for the read framebuffer.
+#[test]
+#[should_panic(expected = "the back end keeps GL values GL does not hold: [\"read framebuffer: kept 4321")]
+fn a_read_framebuffer_gl_does_not_hold_fails_the_check() {
+    let mut b = device();
+    b.applied.read_framebuffer = Some(4321);
+    agree(&b);
+}
+
+/// A kept value GL does not hold fails the check, and none fails it on a device just made.
+#[test]
+#[should_panic(expected = "the back end keeps GL values GL does not hold: [\"depth write: kept")]
+fn a_kept_value_gl_does_not_hold_fails_the_check() {
+    let mut b = device();
+    agree(&b);
+    b.values.depth_mask = !b.values.depth_mask;
+    agree(&b);
+}
+
+fn device() -> Gl<wcontainers_opengl_es_direct::OpenGlEsContext> {
+    use crate::{GlConfig, StandaloneGpu};
+    <Gl<wcontainers_opengl_es_direct::OpenGlEsContext> as StandaloneGpu>::new(GlConfig {
+        egl: None,
+        off: Vec::new(),
+    })
+    .expect("an OpenGL ES 3.0 context from the system's EGL library")
+}
+
+/// The back end's own work checks the values it keeps: a clear made while the kept blend constant
+/// is not GL's fails, though the clear itself sets no blend constant.
+#[test]
+#[should_panic(expected = "the back end keeps GL values GL does not hold: [\"blend constant: kept")]
+fn a_clear_after_a_kept_value_gl_does_not_hold_fails_the_check() {
+    use wcontainers_gpu::{ClearValue, Gpu, draw::*, format::*, resource::*};
+    let mut b = device();
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::RENDER,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let v = b
+        .create_view(
+            &t,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    b.values.blend_color = [0.25; 4];
+    let rect = ScissorRect {
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+    };
+    let _ = b.clear_rects(&v, Format::Rgba8Unorm, ClearValue::Color([0; 4]), &[rect]);
+}

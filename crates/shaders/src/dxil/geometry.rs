@@ -329,7 +329,10 @@ mod tests {
             (B::CullDistance, builtin::CULL_DISTANCE),
         ];
         let input = [(B::InvocationId, builtin::GS_INSTANCE_ID)];
-        let output = [(B::Layer, builtin::LAYER_INDEX), (B::ViewportIndex, builtin::VIEWPORT_INDEX)];
+        let output = [
+            (B::Layer, builtin::LAYER_INDEX),
+            (B::ViewportIndex, builtin::VIEWPORT_INDEX),
+        ];
         let mut taken = 0;
         // Every built-in SPIR-V numbers up to the vendor ones, and a few past them.
         for b in (0..64).chain(4400..4500).chain(5000..5400) {
@@ -338,7 +341,11 @@ mod tests {
                     Side::Input => &input,
                     Side::Output => &output,
                 };
-                let want = both.iter().chain(own).find(|(x, _)| *x as u32 == b).map(|(_, v)| *v);
+                let want = both
+                    .iter()
+                    .chain(own)
+                    .find(|(x, _)| *x as u32 == b)
+                    .map(|(_, v)| *v);
                 let got = builtin_of(b, side);
                 match want {
                     Some(v) => {
@@ -351,7 +358,8 @@ mod tests {
                             Side::Input => crate::refusal::GEOMETRY_INPUT,
                             Side::Output => crate::refusal::GEOMETRY_OUTPUT,
                         })),
-                        "{b} input {}", side == Side::Input
+                        "{b} input {}",
+                        side == Side::Input
                     ),
                 }
             }

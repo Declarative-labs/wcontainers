@@ -349,7 +349,11 @@ mod tests {
                         Side::Input => &input,
                         Side::Output => &[],
                     };
-                    let want = both.iter().chain(own).find(|(x, _)| *x as u32 == b).map(|(_, v)| *v);
+                    let want = both
+                        .iter()
+                        .chain(own)
+                        .find(|(x, _)| *x as u32 == b)
+                        .map(|(_, v)| *v);
                     let got = builtin_of(b, side, stage);
                     match want {
                         Some(v) => {
@@ -363,7 +367,8 @@ mod tests {
                                 (SourceStage::Hull, Side::Output) => crate::refusal::HULL_OUTPUT,
                                 _ => crate::refusal::DOMAIN_INPUT,
                             })),
-                            "{stage:?} {b} input {}", side == Side::Input
+                            "{stage:?} {b} input {}",
+                            side == Side::Input
                         ),
                     }
                 }
