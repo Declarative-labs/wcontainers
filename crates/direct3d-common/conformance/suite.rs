@@ -675,11 +675,10 @@ pub fn every_limit_holds_through_both_glues<
 ) {
     let report = limit_report(&api, reference(), logged, since, lists);
     println!(
-        "LIMITS direct3d-common: {} counts a glue limits driven through both glues ({} lines), {} not driven, {} of objects the suite cannot make; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
+        "LIMITS direct3d-common: {} counts a glue limits driven through both glues ({} lines), {} not driven; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
         LIMITS.len(),
         report.lengths.0,
         LIMITS_NOT_DRIVEN.len(),
-        report.not_made.len(),
         report.differing.len(),
         report.unreached.len(),
         report.wrong_past.len()
@@ -690,14 +689,6 @@ pub fn every_limit_holds_through_both_glues<
     for label in &report.unreached {
         println!("LIMIT UNREACHED {label}");
     }
-    for label in &report.not_made {
-        println!("LIMIT NOT MADE {label}");
-    }
-    assert_eq!(
-        report.not_made,
-        Vec::<String>::new(),
-        "a call of the limit drive was not made, for want of an object"
-    );
     assert_eq!(
         report.lengths.0, report.lengths.1,
         "through both glues, a different number of lines"
@@ -732,8 +723,6 @@ struct LimitReport {
     differing: Vec<String>,
     /// The label of each line in `differing` (`limit_label`), in the same order.
     differing_labels: Vec<String>,
-    /// The label of each call the drive could not make, for want of an object.
-    not_made: Vec<String>,
     /// The label of each call made at the limit that never reached the implementation through both glues.
     unreached: Vec<String>,
     /// Each call one past the limit that reached the implementation or answered otherwise than a glue's refusal.
@@ -785,11 +774,7 @@ fn limit_report<A: direct3d_common::Direct3DCommon, R: direct3d_common::Direct3D
                 .push(limit_line_label(got_line).to_string());
         }
     }
-    // Every call is made, at the limit and one past it (`every_limit_holds_through_both_glues` asserts that none is not).
-    report.not_made = limit_labels()
-        .into_iter()
-        .filter(|label| wanted.contains(&format!("{label}: not called, or panicked")))
-        .collect();
+    // A call not made, for want of an object, never reaches the implementation: it is reported unreached.
     report.unreached = LIMITS
         .iter()
         .filter(|(place, what, _, _)| {
@@ -1006,10 +991,6 @@ fn a_changed_argument_at_the_limit_is_reported<
             report.wrong_past.len()
         );
         assert!(!every.is_empty(), "the limit drive makes no call");
-        assert_eq!(
-            report.not_made, none,
-            "a call of the limit drive was not made"
-        );
         assert_eq!(
             &report.differing_labels, differing,
             "changed {at_limit:?} at the limit, the calls reported differing"

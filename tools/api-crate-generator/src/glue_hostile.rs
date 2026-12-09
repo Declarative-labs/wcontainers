@@ -2363,17 +2363,13 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
 /// The rest of `every_limit_holds_through_both_glues` after its report: what it found, then each finding asserted none.
 ///
 /// `@FOLDER@` is the API's folder.
-const LIMIT_ASSERTIONS: &str = r#"    println!("LIMITS @FOLDER@: {} counts a glue limits driven through both glues ({} lines), {} not driven, {} of objects the suite cannot make; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}", LIMITS.len(), report.lengths.0, LIMITS_NOT_DRIVEN.len(), report.not_made.len(), report.differing.len(), report.unreached.len(), report.wrong_past.len());
+const LIMIT_ASSERTIONS: &str = r#"    println!("LIMITS @FOLDER@: {} counts a glue limits driven through both glues ({} lines), {} not driven; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}", LIMITS.len(), report.lengths.0, LIMITS_NOT_DRIVEN.len(), report.differing.len(), report.unreached.len(), report.wrong_past.len());
     for line in report.differing.iter().chain(&report.wrong_past) {
         println!("LIMIT DIFFERS {line}");
     }
     for label in &report.unreached {
         println!("LIMIT UNREACHED {label}");
     }
-    for label in &report.not_made {
-        println!("LIMIT NOT MADE {label}");
-    }
-    assert_eq!(report.not_made, Vec::<String>::new(), "a call of the limit drive was not made, for want of an object");
     assert_eq!(report.lengths.0, report.lengths.1, "through both glues, a different number of lines");
     assert_eq!(report.differing, Vec::<String>::new(), "at the limit, an answer or an argument differs through both glues");
     assert_eq!(report.unreached, Vec::<String>::new(), "at the limit, a call never reached the implementation");
@@ -2397,8 +2393,6 @@ struct LimitReport {
     differing: Vec<String>,
     /// The label of each line in `differing` (`limit_label`), in the same order.
     differing_labels: Vec<String>,
-    /// The label of each call the drive could not make, for want of an object.
-    not_made: Vec<String>,
     /// The label of each call made at the limit that never reached the implementation through both glues.
     unreached: Vec<String>,
     /// Each call one past the limit that reached the implementation or answered otherwise than a glue's refusal.
@@ -2430,8 +2424,7 @@ fn limit_report<A: @TOP@, R: @TOP@>(api: impl Fn() -> A, reference: R, logged: f
             report.differing_labels.push(limit_line_label(got_line).to_string());
         }
     }
-    // Every call is made, at the limit and one past it (`every_limit_holds_through_both_glues` asserts that none is not).
-    report.not_made = limit_labels().into_iter().filter(|label| wanted.contains(&format!("{label}: not called, or panicked"))).collect();
+    // A call not made, for want of an object, never reaches the implementation: it is reported unreached.
     report.unreached = LIMITS.iter().filter(|(place, what, _, _)| { let label = limit_label(place, what); !got.iter().any(|line| line.starts_with(&format!("{label}: the implementation received [\"{place}("))) }).map(|(place, what, _, _)| limit_label(place, what)).collect();
     // Each call's own lines: what the implementation received under its label, and its answer the line before it.
     for (place, what, answer, asked_first) in &LIMITS {
@@ -2571,7 +2564,6 @@ fn a_changed_argument_at_the_limit_is_reported<A: @TOP@, R: @TOP@>(api: impl Fn(
         change_to(Change::Unchanged);
         println!("LIMIT CHANGE {at_limit:?} then {one_past:?}: {} calls, {} differing, {} unreached, {} wrong past the limit", every.len(), report.differing_labels.len(), report.unreached.len(), report.wrong_past.len());
         assert!(!every.is_empty(), "the limit drive makes no call");
-        assert_eq!(report.not_made, none, "a call of the limit drive was not made");
         assert_eq!(&report.differing_labels, differing, "changed {at_limit:?} at the limit, the calls reported differing");
         assert_eq!(&report.unreached, unreached, "changed {at_limit:?} at the limit, the calls reported unreached");
         assert_eq!(&report.wrong_past, wrong_past, "changed {one_past:?} past the limit, the calls reported wrong");
