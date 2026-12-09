@@ -301,6 +301,7 @@ shared!(
     each_draw_takes_each_field_of_each_face_of_its_own_stencil_block,
     each_draw_takes_each_field_of_its_own_blend,
     each_target_takes_each_field_of_its_own_blend,
+    a_depth_write_after_a_draw_in_a_narrowed_depth_range_lands_as_written,
     a_draw_after_stencil_texels_are_written_or_read_takes_its_own_stencil_state,
     each_draw_takes_each_field_of_its_own_depth_offset,
     copies_take_each_field_of_their_own_region,

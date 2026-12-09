@@ -12116,6 +12116,75 @@ pub fn blends_into_normalised_targets_clamp_the_fragment_first<B: Gpu>(mut b: B)
     ok(&mut b);
 }
 
+/// A write of depth texels after a draw whose depth range is narrowed at either end lands as written,
+/// whatever range the draw left: a quad drawn with the depth range 0.25 to 1, then 0 to 0.75, each
+/// followed by a write of the 16-bit depth words 0, 0x4000, 0x8000 and 0xffff into a 2 by 2
+/// `depth16unorm` texture, which reads back as those words.
+pub fn a_depth_write_after_a_draw_in_a_narrowed_depth_range_lands_as_written<B: Gpu>(mut b: B) {
+    let format = Format::Depth16Unorm;
+    needs(&b, format, FormatUse::DEPTH_STENCIL | FormatUse::COPY_OUT);
+    let n: u32 = 2;
+    let words: Vec<u8> = [0u16, 0x4000, 0x8000, 0xffff]
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect();
+    let (_, v) = rgba8_target(&mut b, n);
+    let p = program(&mut b, VALUED, "half", "red");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vb = vertex_buffer(&mut b, &column_quads(n, &[(0, n, 1.0, false)]));
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    for (min, max) in [(0.25f32, 1.0f32), (0.0, 0.75)] {
+        let vp = [Viewport {
+            min_depth: min.to_bits(),
+            max_depth: max.to_bits(),
+            ..viewport(n, n)[0]
+        }];
+        pass_of(
+            &mut b,
+            &color_pass::<B>(&v, LoadOp::Clear([0; 4])),
+            &[call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            )],
+        );
+        let t = texture(
+            &mut b,
+            format,
+            (n, n),
+            1,
+            1,
+            TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        );
+        b.write_texture(
+            &region(&t, 0, 0, 0, 0),
+            extent(n, n, 1),
+            &words,
+            2 * n,
+            n,
+            WriteMode::Ordered,
+        );
+        assert_eq!(
+            read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 2),
+            words,
+            "after a draw in the depth range {min} to {max}"
+        );
+        ok(&mut b);
+    }
+}
+
 /// With `INDEPENDENT_BLEND`, each colour target takes each field of its own blend. Two targets of
 /// one format, cleared to 128/255 in every channel, under a quad writing 64/255 to both. Target 0
 /// adds source and destination (factors one, one) in colour and alpha and writes every channel:
@@ -17531,6 +17600,11 @@ macro_rules! tests {
         #[test]
         fn blends_into_normalised_targets_clamp_the_fragment_first() {
             $crate::blends_into_normalised_targets_clamp_the_fragment_first($value);
+        }
+
+        #[test]
+        fn a_depth_write_after_a_draw_in_a_narrowed_depth_range_lands_as_written() {
+            $crate::a_depth_write_after_a_draw_in_a_narrowed_depth_range_lands_as_written($value);
         }
 
         #[test]

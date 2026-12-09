@@ -621,3 +621,81 @@ fn occlusion_counts_of_depth_writing_draws_without_float_blending() {
         host::make_without(&["EXT_float_blend"]),
     );
 }
+
+/// A draw reading one texture through two views whose mip ranges differ at either end loses the
+/// device, naming the two ranges (GL binds one mip range a texture, and the device has no
+/// `TEXTURE_VIEWS`); two views of the same range draw.
+#[test]
+fn a_draw_reading_one_texture_through_two_mip_ranges_loses_the_device() {
+    use kit::Kit;
+    use wcontainers_gpu::{
+        Gpu,
+        caps::Features,
+        draw::Topology,
+        error::{DeviceStatus, LossReason},
+        format::Format,
+        resource::*,
+        shader::*,
+    };
+    const TWO: &str = "
+@group(0) @binding(32) var a: texture_2d<f32>;
+@group(0) @binding(33) var c: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return textureLoad(a, vec2<i32>(0, 0), 0) + textureLoad(c, vec2<i32>(0, 0), 0);
+}
+";
+    // (the second view's first level and level count; whether the draw loses the device)
+    for (first, levels, lost) in [(0, 2, false), (1, 1, true), (0, 1, true)] {
+        let mut b = host::make();
+        assert!(!b.caps().features.contains(Features::TEXTURE_VIEWS));
+        let k = Kit::new(&mut b);
+        let program = kit::program(&mut b, TWO, "vs", "fs");
+        let f = Format::Rgba8Unorm;
+        let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+        let t = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 1], 2, usage, false);
+        let one = kit::view(&mut b, &t, f, ViewDimension::D2, 0, 2, 0, 1);
+        let other = kit::view(&mut b, &t, f, ViewDimension::D2, first, levels, 0, 1);
+        let set = b
+            .create_binding_set(&[
+                BindingEntry {
+                    binding: 32,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&one),
+                },
+                BindingEntry {
+                    binding: 33,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&other),
+                },
+            ])
+            .expect("create_binding_set");
+        let out_usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+        let out = kit::texture(&mut b, TextureDimension::D2, f, [1, 1, 1], 1, out_usage, false);
+        let out_view = kit::target(&mut b, &out, f, 0, 0);
+        let vp = [kit::viewport(0.0, 0.0, 1.0, 1.0)];
+        b.begin_pass(&kit::pass(&out_view, [0; 4], None));
+        b.draw(&kit::call(
+            &k,
+            &program,
+            Some(&set),
+            &vp,
+            Topology::TriangleList,
+            3,
+        ));
+        b.end_pass();
+        let what = format!("views of levels 0 to 1 and {first} to {}", first + levels - 1);
+        if lost {
+            assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{what}");
+            assert!(
+                b.last_log().contains("through two mip ranges"),
+                "{what}: {}",
+                b.last_log()
+            );
+        } else {
+            assert_eq!(b.status(), DeviceStatus::Ok, "{what}: {}", b.last_log());
+        }
+    }
+}
