@@ -227,6 +227,9 @@ const EXPECTED: &[&[&str]] = &[
 // RESOURCE FILLED
 // FLAT FILLED
 
+/// What caller.c's `wc_caller_flat_filled` answers for no such case (or too little room).
+const FLAT_NO_CASE: i32 = 1;
+
 /// The bytes the plain copies' test gives caller.c's `wc_caller_flat_filled` for one flat copy (past the largest).
 const FLAT_ROOM: usize = 4096;
 
@@ -248,7 +251,8 @@ fn read_flat<T: Copy>(bytes: &[u8]) -> T {
 /// every flag and narrow number one bit of its own number, so that any two fields differ in some seed), flat.c copies it
 /// and flat.rs makes its owned structure, which must be FLAT_FILLED's: a copy that takes one field from another shows.
 /// FLAT_FILLED holds exactly the cases caller.c answers, in order: each structure's seeds from 0 until caller.c answers
-/// no such case, the structures from 0 until one answers none.
+/// no such case, the structures from 0 until one answers none. And each copy back into Mesa's structure (flat.c's `_to`,
+/// the calling glue's way) gives the structure filled, byte for byte.
 #[test]
 fn every_plain_copy_keeps_each_field_s_own_value() {
     // (In a process of its own: a crash in C fails this test by its name.)
@@ -262,22 +266,22 @@ fn every_plain_copy_keeps_each_field_s_own_value() {
                 #[expect(unsafe_code, reason = "caller.c: wc_caller_flat_filled writes at most `room` bytes to `flat`, ours and live for the call")]
                 // SAFETY: `flat` holds FLAT_ROOM bytes, the room given.
                 let status = unsafe { wc_caller_flat_filled(which, seed, flat.as_mut_ptr(), FLAT_ROOM) };
-                if status != 0 {
+                if status == FLAT_NO_CASE {
                     break;
                 }
-                answered.push((which, seed, flat_filled_owned(which, &flat)));
+                answered.push((which, seed, status, flat_filled_owned(which, &flat)));
             }
             if answered.len() == before {
                 break;
             }
         }
-        let cases: Vec<(u32, u32)> = answered.iter().map(|(which, seed, _)| (*which, *seed)).collect();
+        let cases: Vec<(u32, u32)> = answered.iter().map(|(which, seed, _, _)| (*which, *seed)).collect();
         let listed: Vec<(u32, u32)> = FLAT_FILLED.iter().map(|(_, which, seed, _)| (*which, *seed)).collect();
         assert_eq!(listed, cases, "FLAT_FILLED's cases against the cases caller.c answers");
         let mut wrong = Vec::new();
-        for ((name, _, seed, expected), (_, _, owned)) in FLAT_FILLED.iter().zip(&answered) {
-            if owned.as_deref() != Some(*expected) {
-                wrong.push(format!("{name} seed {seed}: owned {owned:?}, expected {expected}"));
+        for ((name, _, seed, expected), (_, _, status, owned)) in FLAT_FILLED.iter().zip(&answered) {
+            if *status != 0 || owned.as_deref() != Some(*expected) {
+                wrong.push(format!("{name} seed {seed}: status {status} (2: the copy back differs), owned {owned:?}, expected {expected}"));
             }
         }
         assert!(!FLAT_FILLED.is_empty(), "the generator wrote cases");

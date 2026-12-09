@@ -629,7 +629,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
             flag_copies.push((format!("void {}_from(", c_flat(name)), flags));
             let _ = writeln!(functions, "void {}_from(const struct {name} *in, struct {} *out)\n{{\n    memset(out, 0, sizeof *out);\n{body}}}\n", c_flat(name), c_flat(name));
         }
-        if crate::gallium::FILLED.iter().any(|filled| filled.structure == name) {
+        if back_copied(name, header, &served) {
             let mut back = String::new();
             let mut flags = Vec::new();
             for field in &fields {
@@ -652,7 +652,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     }
     write(
         direct.join("flat.h"),
-        &format!("{HEADER_C}/* Mesa's structures as the glue copies them: no bit-field, no union, every object its address. */\n#ifndef WC_GALLIUM_FLAT_H\n#define WC_GALLIUM_FLAT_H\n\n#include <stddef.h>\n#include <stdint.h>\n\n{}\n/* The key C keeps beside Mesa's object of each counted kind (serve.c), by which a flat copy names it; 0 for none. */\n{}\n/* Each structure Mesa passes, flattened (flat.c). */\n{}\n#endif\n", writer.c_types, crate::gallium_serve::key_declarations(header), writer.done.iter().filter(|name| !name.contains('.')).map(|name| { let back = if crate::gallium::FILLED.iter().any(|filled| filled.structure == *name) { format!("void {}_to(const struct {} *in, struct {name} *out);\n", c_flat(name), c_flat(name)) } else { String::new() }; let from = if filled_or_held(name) || !served.contains(name.as_str()) { String::new() } else { format!("void {}_from(const struct {name} *in, struct {} *out);\n", c_flat(name), c_flat(name)) }; format!("struct {name};\n{from}{back}") }).collect::<String>()),
+        &format!("{HEADER_C}/* Mesa's structures as the glue copies them: no bit-field, no union, every object its address. */\n#ifndef WC_GALLIUM_FLAT_H\n#define WC_GALLIUM_FLAT_H\n\n#include <stddef.h>\n#include <stdint.h>\n\n{}\n/* The key C keeps beside Mesa's object of each counted kind (serve.c), by which a flat copy names it; 0 for none. */\n{}\n/* Each structure Mesa passes, flattened (flat.c). */\n{}\n#endif\n", writer.c_types, crate::gallium_serve::key_declarations(header), writer.done.iter().filter(|name| !name.contains('.')).map(|name| { let back = if back_copied(name, header, &served) { format!("void {}_to(const struct {} *in, struct {name} *out);\n", c_flat(name), c_flat(name)) } else { String::new() }; let from = if filled_or_held(name) || !served.contains(name.as_str()) { String::new() } else { format!("void {}_from(const struct {name} *in, struct {} *out);\n", c_flat(name), c_flat(name)) }; format!("struct {name};\n{from}{back}") }).collect::<String>()),
     )?;
     let flat_c = format!("{HEADER_C}/* Each structure Mesa passes, copied into its flat form; and each flat form's size, which the Rust side checks. */\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"util/u_transfer_helper.h\"\n#include \"util/blend.h\"\n#include \"compiler/shader_enums.h\"\n\n#include \"flat.h\"\n\n{prototypes}\nsize_t wc_flat_size(unsigned which);\nsize_t wc_flat_layout(unsigned which, unsigned what);\nint64_t wc_value(unsigned which);\n\n{functions}size_t wc_flat_size(unsigned which)\n{{\n    switch (which) {{\n{sizes}        default: return 0;\n    }}\n}}\n\n/* Field `which` of FIELDS in flat.rs: `what` 0 its offset in the flat form, 1 its size there, 2 its offset in Mesa's\n * structure (from the structure holding it, for a nested one), 3 its size there; a bit-field's Mesa offset and size are\n * WC_BIT_FIELD (no offsetof); a field not listed, WC_NO_FIELD. */\n#define WC_BIT_FIELD ((size_t)-1)\n#define WC_NO_FIELD ((size_t)-2)\nsize_t wc_flat_layout(unsigned which, unsigned what)\n{{\n    switch (which * 4 + what) {{\n{layout_cases}        default: return WC_NO_FIELD;\n    }}\n}}\n\n/* Value `which` of values() in flat.rs, as C computes it from Mesa's headers. */\nint64_t wc_value(unsigned which)\n{{\n    switch (which) {{\n{}        default: return INT64_MIN;\n    }}\n}}\n", crate::gallium_values::c_cases(values));
     write(direct.join("flat.c"), &flat_c)?;
@@ -700,6 +700,13 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     Ok(crate::plants::reported("gallium-caps", &caps) + &crate::plants::reported("gallium-flags", &flags) + &crate::plants::reported("gallium-cleanup", &cleanup) + &flat_report + &format!("GALLIUM GLUE: {} flat structures ({} with a flattening function), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), writer.done.iter().filter(|name| !name.contains('.')).count(), counted.join(" ")))
 }
 
+/// Whether flat.c copies a structure's flat form back into Mesa's (`_to`): one the driver fills (Mesa reads it from the
+/// implementation), and every plain one Mesa passes, whose copy back the plain copies' test holds to its copy from Mesa
+/// (the calling glue's way, an implementation's structure to Mesa's).
+fn back_copied(name: &str, header: &Header, served: &BTreeSet<&str>) -> bool {
+    crate::gallium::FILLED.iter().any(|filled| filled.structure == name) || (!filled_or_held(name) && served.contains(name) && plain(name, header))
+}
+
 /// Whether a structure's flat copy holds numbers, flags and colors alone, through structures held by value (no object,
 /// client memory or union): its copy and its owned structure need nothing but its own values.
 fn plain(name: &str, header: &Header) -> bool {
@@ -730,7 +737,7 @@ fn fuzz_fills(header: &Header, copied: &[&String]) -> Result<String, String> {
 /// by flat.rs); and the report's line. A structure `filled_seeded` cannot fill is named in the report as left out.
 fn flat_filled(header: &Header, copied: &[&String]) -> Result<(String, String, String), String> {
     let seeds = crate::gallium_interface::NARROW_SEEDS + 1;
-    let mut c = "/* Each plain structure Mesa passes (numbers and flags alone) filled for a seed of the generator's filled_seeded and\n * copied by its flat.c function into `flat`, `room` bytes of the test's (tests/served.rs's FLAT_FILLED says what each must\n * reach the trait as): 0, or 1 where `room` is short or no case is `which` and `seed` (a seed past the SEEDS seeds is\n * none). */\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room);\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room)\n{\n    if (seed >= SEEDS)\n        return 1;\n    switch (which * SEEDS + seed) {\n".replace("SEEDS", &seeds.to_string());
+    let mut c = "/* Each plain structure Mesa passes (numbers and flags alone) filled for a seed of the generator's filled_seeded and\n * copied by its flat.c function into `flat`, `room` bytes of the test's (tests/served.rs's FLAT_FILLED says what each must\n * reach the trait as), then copied back by its flat.c `_to` into a structure of Mesa's, which must equal the one filled:\n * 0, 2 where the copy back differs, or 1 where `room` is short or no case is `which` and `seed` (a seed past the SEEDS\n * seeds is none). */\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room);\nint wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room)\n{\n    if (seed >= SEEDS)\n        return 1;\n    switch (which * SEEDS + seed) {\n".replace("SEEDS", &seeds.to_string());
     let mut cases = String::from("/// Each case of caller.c's `wc_caller_flat_filled`: the structure, its number, the seed, and the owned structure it must\n/// reach the trait as (its Debug text), every field the value caller.c set.\nconst FLAT_FILLED: &[(&str, u32, u32, &str)] = &[\n");
     let mut owned = String::from("/// The owned structure flat.rs makes of case `which`'s flat copy in `bytes`, as its Debug text; none for no case.\nfn flat_filled_owned(which: u32, bytes: &[u8]) -> Option<String> {\n    use wcontainers_gallium_direct::flat;\n    let held = wcontainers_gallium_direct::held::Held::<Recording>::new();\n    match which {\n");
     let (mut which, mut left) = (0_u32, Vec::new());
@@ -748,7 +755,7 @@ fn flat_filled(header: &Header, copied: &[&String]) -> Result<(String, String, S
                 Ok((assignments, debug, _)) => {
                     let indented: String = assignments.lines().map(|line| format!("    {line}\n")).collect();
                     let flat = c_flat(name);
-                    let _ = writeln!(text, "    case {}: {{\n        struct {name} in;\n        struct {flat} out;\n        memset(&in, 0, sizeof in);\n{indented}        if (room < sizeof out)\n            return 1;\n        {flat}_from(&in, &out);\n        memcpy(flat, &out, sizeof out);\n        return 0;\n    }}", which * seeds + seed);
+                    let _ = writeln!(text, "    case {}: {{\n        struct {name} in;\n        struct {flat} out;\n        memset(&in, 0, sizeof in);\n{indented}        if (room < sizeof out)\n            return 1;\n        {flat}_from(&in, &out);\n        memcpy(flat, &out, sizeof out);\n        struct {name} back;\n        memset(&back, 0, sizeof back);\n        {flat}_to(&out, &back);\n        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;\n    }}", which * seeds + seed);
                     expected.push(if refuses(name, header) { format!("Some({debug})") } else { debug });
                 }
                 Err(problem) => {

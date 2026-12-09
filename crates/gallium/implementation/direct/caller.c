@@ -19601,8 +19601,9 @@ int wc_caller_copied(int which, int64_t *seen, uintptr_t room, uintptr_t *seen_c
 
 /* Each plain structure Mesa passes (numbers and flags alone) filled for a seed of the generator's filled_seeded and
  * copied by its flat.c function into `flat`, `room` bytes of the test's (tests/served.rs's FLAT_FILLED says what each must
- * reach the trait as): 0, or 1 where `room` is short or no case is `which` and `seed` (a seed past the 10 seeds is
- * none). */
+ * reach the trait as), then copied back by its flat.c `_to` into a structure of Mesa's, which must equal the one filled:
+ * 0, 2 where the copy back differs, or 1 where `room` is short or no case is `which` and `seed` (a seed past the 10
+ * seeds is none). */
 int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room);
 int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t room)
 {
@@ -19621,7 +19622,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 1: {
         struct pipe_blend_color in;
@@ -19635,7 +19639,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 2: {
         struct pipe_blend_color in;
@@ -19649,7 +19656,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 3: {
         struct pipe_blend_color in;
@@ -19663,7 +19673,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 4: {
         struct pipe_blend_color in;
@@ -19677,7 +19690,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 5: {
         struct pipe_blend_color in;
@@ -19691,7 +19707,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 6: {
         struct pipe_blend_color in;
@@ -19705,7 +19724,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 7: {
         struct pipe_blend_color in;
@@ -19719,7 +19741,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 8: {
         struct pipe_blend_color in;
@@ -19733,7 +19758,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 9: {
         struct pipe_blend_color in;
@@ -19747,7 +19775,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_color_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_color back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_color_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 10: {
         struct pipe_blend_state in;
@@ -19832,7 +19863,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 11: {
         struct pipe_blend_state in;
@@ -19917,7 +19951,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 12: {
         struct pipe_blend_state in;
@@ -20002,7 +20039,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 13: {
         struct pipe_blend_state in;
@@ -20087,7 +20127,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 14: {
         struct pipe_blend_state in;
@@ -20172,7 +20215,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 15: {
         struct pipe_blend_state in;
@@ -20257,7 +20303,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 16: {
         struct pipe_blend_state in;
@@ -20342,7 +20391,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 17: {
         struct pipe_blend_state in;
@@ -20427,7 +20479,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 18: {
         struct pipe_blend_state in;
@@ -20512,7 +20567,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 19: {
         struct pipe_blend_state in;
@@ -20597,7 +20655,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_blend_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_blend_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_blend_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 20: {
         struct pipe_box in;
@@ -20613,7 +20674,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 21: {
         struct pipe_box in;
@@ -20629,7 +20693,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 22: {
         struct pipe_box in;
@@ -20645,7 +20712,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 23: {
         struct pipe_box in;
@@ -20661,7 +20731,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 24: {
         struct pipe_box in;
@@ -20677,7 +20750,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 25: {
         struct pipe_box in;
@@ -20693,7 +20769,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 26: {
         struct pipe_box in;
@@ -20709,7 +20788,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 27: {
         struct pipe_box in;
@@ -20725,7 +20807,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 28: {
         struct pipe_box in;
@@ -20741,7 +20826,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 29: {
         struct pipe_box in;
@@ -20757,7 +20845,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_box_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_box back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_box_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 30: {
         struct pipe_clip_state in;
@@ -20799,7 +20890,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 31: {
         struct pipe_clip_state in;
@@ -20841,7 +20935,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 32: {
         struct pipe_clip_state in;
@@ -20883,7 +20980,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 33: {
         struct pipe_clip_state in;
@@ -20925,7 +21025,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 34: {
         struct pipe_clip_state in;
@@ -20967,7 +21070,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 35: {
         struct pipe_clip_state in;
@@ -21009,7 +21115,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 36: {
         struct pipe_clip_state in;
@@ -21051,7 +21160,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 37: {
         struct pipe_clip_state in;
@@ -21093,7 +21205,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 38: {
         struct pipe_clip_state in;
@@ -21135,7 +21250,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 39: {
         struct pipe_clip_state in;
@@ -21177,7 +21295,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_clip_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_clip_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_clip_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 40: {
         struct pipe_compute_state in;
@@ -21188,7 +21309,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 41: {
         struct pipe_compute_state in;
@@ -21199,7 +21323,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 42: {
         struct pipe_compute_state in;
@@ -21210,7 +21337,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 43: {
         struct pipe_compute_state in;
@@ -21221,7 +21351,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 44: {
         struct pipe_compute_state in;
@@ -21232,7 +21365,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 45: {
         struct pipe_compute_state in;
@@ -21243,7 +21379,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 46: {
         struct pipe_compute_state in;
@@ -21254,7 +21393,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 47: {
         struct pipe_compute_state in;
@@ -21265,7 +21407,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 48: {
         struct pipe_compute_state in;
@@ -21276,7 +21421,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 49: {
         struct pipe_compute_state in;
@@ -21287,7 +21435,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_compute_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_compute_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_compute_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 50: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21320,7 +21471,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 51: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21353,7 +21507,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 52: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21386,7 +21543,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 53: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21419,7 +21579,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 54: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21452,7 +21615,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 55: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21485,7 +21651,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 56: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21518,7 +21687,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 57: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21551,7 +21723,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 58: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21584,7 +21759,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 59: {
         struct pipe_depth_stencil_alpha_state in;
@@ -21617,7 +21795,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_depth_stencil_alpha_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_depth_stencil_alpha_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_depth_stencil_alpha_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 60: {
         struct pipe_draw_start_count_bias in;
@@ -21630,7 +21811,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 61: {
         struct pipe_draw_start_count_bias in;
@@ -21643,7 +21827,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 62: {
         struct pipe_draw_start_count_bias in;
@@ -21656,7 +21843,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 63: {
         struct pipe_draw_start_count_bias in;
@@ -21669,7 +21859,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 64: {
         struct pipe_draw_start_count_bias in;
@@ -21682,7 +21875,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 65: {
         struct pipe_draw_start_count_bias in;
@@ -21695,7 +21891,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 66: {
         struct pipe_draw_start_count_bias in;
@@ -21708,7 +21907,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 67: {
         struct pipe_draw_start_count_bias in;
@@ -21721,7 +21923,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 68: {
         struct pipe_draw_start_count_bias in;
@@ -21734,7 +21939,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 69: {
         struct pipe_draw_start_count_bias in;
@@ -21747,7 +21955,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_draw_start_count_bias_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_draw_start_count_bias back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_draw_start_count_bias_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 70: {
         struct pipe_poly_stipple in;
@@ -21789,7 +22000,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 71: {
         struct pipe_poly_stipple in;
@@ -21831,7 +22045,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 72: {
         struct pipe_poly_stipple in;
@@ -21873,7 +22090,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 73: {
         struct pipe_poly_stipple in;
@@ -21915,7 +22135,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 74: {
         struct pipe_poly_stipple in;
@@ -21957,7 +22180,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 75: {
         struct pipe_poly_stipple in;
@@ -21999,7 +22225,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 76: {
         struct pipe_poly_stipple in;
@@ -22041,7 +22270,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 77: {
         struct pipe_poly_stipple in;
@@ -22083,7 +22315,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 78: {
         struct pipe_poly_stipple in;
@@ -22125,7 +22360,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 79: {
         struct pipe_poly_stipple in;
@@ -22167,7 +22405,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_poly_stipple_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_poly_stipple back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_poly_stipple_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 80: {
         struct pipe_rasterizer_state in;
@@ -22231,7 +22472,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 81: {
         struct pipe_rasterizer_state in;
@@ -22295,7 +22539,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 82: {
         struct pipe_rasterizer_state in;
@@ -22359,7 +22606,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 83: {
         struct pipe_rasterizer_state in;
@@ -22423,7 +22673,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 84: {
         struct pipe_rasterizer_state in;
@@ -22487,7 +22740,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 85: {
         struct pipe_rasterizer_state in;
@@ -22551,7 +22807,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 86: {
         struct pipe_rasterizer_state in;
@@ -22615,7 +22874,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 87: {
         struct pipe_rasterizer_state in;
@@ -22679,7 +22941,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 88: {
         struct pipe_rasterizer_state in;
@@ -22743,7 +23008,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 89: {
         struct pipe_rasterizer_state in;
@@ -22807,7 +23075,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_rasterizer_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_rasterizer_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_rasterizer_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 90: {
         struct pipe_resource in;
@@ -22831,7 +23102,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 91: {
         struct pipe_resource in;
@@ -22855,7 +23129,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 92: {
         struct pipe_resource in;
@@ -22879,7 +23156,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 93: {
         struct pipe_resource in;
@@ -22903,7 +23183,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 94: {
         struct pipe_resource in;
@@ -22927,7 +23210,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 95: {
         struct pipe_resource in;
@@ -22951,7 +23237,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 96: {
         struct pipe_resource in;
@@ -22975,7 +23264,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 97: {
         struct pipe_resource in;
@@ -22999,7 +23291,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 98: {
         struct pipe_resource in;
@@ -23023,7 +23318,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 99: {
         struct pipe_resource in;
@@ -23047,7 +23345,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_resource_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_resource back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_resource_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 100: {
         struct pipe_sampler_state in;
@@ -23079,7 +23380,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 101: {
         struct pipe_sampler_state in;
@@ -23111,7 +23415,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 102: {
         struct pipe_sampler_state in;
@@ -23143,7 +23450,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 103: {
         struct pipe_sampler_state in;
@@ -23175,7 +23485,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 104: {
         struct pipe_sampler_state in;
@@ -23207,7 +23520,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 105: {
         struct pipe_sampler_state in;
@@ -23239,7 +23555,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 106: {
         struct pipe_sampler_state in;
@@ -23271,7 +23590,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 107: {
         struct pipe_sampler_state in;
@@ -23303,7 +23625,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 108: {
         struct pipe_sampler_state in;
@@ -23335,7 +23660,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 109: {
         struct pipe_sampler_state in;
@@ -23367,7 +23695,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_sampler_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_sampler_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_sampler_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 110: {
         struct pipe_scissor_state in;
@@ -23381,7 +23712,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 111: {
         struct pipe_scissor_state in;
@@ -23395,7 +23729,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 112: {
         struct pipe_scissor_state in;
@@ -23409,7 +23746,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 113: {
         struct pipe_scissor_state in;
@@ -23423,7 +23763,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 114: {
         struct pipe_scissor_state in;
@@ -23437,7 +23780,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 115: {
         struct pipe_scissor_state in;
@@ -23451,7 +23797,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 116: {
         struct pipe_scissor_state in;
@@ -23465,7 +23814,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 117: {
         struct pipe_scissor_state in;
@@ -23479,7 +23831,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 118: {
         struct pipe_scissor_state in;
@@ -23493,7 +23848,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 119: {
         struct pipe_scissor_state in;
@@ -23507,7 +23865,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_scissor_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_scissor_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_scissor_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 120: {
         struct pipe_shader_state in;
@@ -24291,7 +24652,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 121: {
         struct pipe_shader_state in;
@@ -25075,7 +25439,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 122: {
         struct pipe_shader_state in;
@@ -25859,7 +26226,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 123: {
         struct pipe_shader_state in;
@@ -26643,7 +27013,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 124: {
         struct pipe_shader_state in;
@@ -27427,7 +27800,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 125: {
         struct pipe_shader_state in;
@@ -28211,7 +28587,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 126: {
         struct pipe_shader_state in;
@@ -28995,7 +29374,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 127: {
         struct pipe_shader_state in;
@@ -29779,7 +30161,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 128: {
         struct pipe_shader_state in;
@@ -30563,7 +30948,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 129: {
         struct pipe_shader_state in;
@@ -31347,7 +31735,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_shader_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_shader_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_shader_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 130: {
         struct pipe_stencil_ref in;
@@ -31359,7 +31750,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 131: {
         struct pipe_stencil_ref in;
@@ -31371,7 +31765,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 132: {
         struct pipe_stencil_ref in;
@@ -31383,7 +31780,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 133: {
         struct pipe_stencil_ref in;
@@ -31395,7 +31795,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 134: {
         struct pipe_stencil_ref in;
@@ -31407,7 +31810,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 135: {
         struct pipe_stencil_ref in;
@@ -31419,7 +31825,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 136: {
         struct pipe_stencil_ref in;
@@ -31431,7 +31840,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 137: {
         struct pipe_stencil_ref in;
@@ -31443,7 +31855,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 138: {
         struct pipe_stencil_ref in;
@@ -31455,7 +31870,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 139: {
         struct pipe_stencil_ref in;
@@ -31467,7 +31885,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_stencil_ref back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_stencil_ref_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 140: {
         struct pipe_vertex_element in;
@@ -31483,7 +31904,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 141: {
         struct pipe_vertex_element in;
@@ -31499,7 +31923,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 142: {
         struct pipe_vertex_element in;
@@ -31515,7 +31942,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 143: {
         struct pipe_vertex_element in;
@@ -31531,7 +31961,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 144: {
         struct pipe_vertex_element in;
@@ -31547,7 +31980,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 145: {
         struct pipe_vertex_element in;
@@ -31563,7 +31999,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 146: {
         struct pipe_vertex_element in;
@@ -31579,7 +32018,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 147: {
         struct pipe_vertex_element in;
@@ -31595,7 +32037,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 148: {
         struct pipe_vertex_element in;
@@ -31611,7 +32056,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 149: {
         struct pipe_vertex_element in;
@@ -31627,7 +32075,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_vertex_element_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_vertex_element back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_vertex_element_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 150: {
         struct pipe_viewport_state in;
@@ -31647,7 +32098,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 151: {
         struct pipe_viewport_state in;
@@ -31667,7 +32121,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 152: {
         struct pipe_viewport_state in;
@@ -31687,7 +32144,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 153: {
         struct pipe_viewport_state in;
@@ -31707,7 +32167,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 154: {
         struct pipe_viewport_state in;
@@ -31727,7 +32190,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 155: {
         struct pipe_viewport_state in;
@@ -31747,7 +32213,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 156: {
         struct pipe_viewport_state in;
@@ -31767,7 +32236,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 157: {
         struct pipe_viewport_state in;
@@ -31787,7 +32259,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 158: {
         struct pipe_viewport_state in;
@@ -31807,7 +32282,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     case 159: {
         struct pipe_viewport_state in;
@@ -31827,7 +32305,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
             return 1;
         wc_flat_pipe_viewport_state_from(&in, &out);
         memcpy(flat, &out, sizeof out);
-        return 0;
+        struct pipe_viewport_state back;
+        memset(&back, 0, sizeof back);
+        wc_flat_pipe_viewport_state_to(&out, &back);
+        return memcmp(&in, &back, sizeof in) == 0 ? 0 : 2;
     }
     default:
         return 1;
