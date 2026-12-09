@@ -486,7 +486,12 @@ impl<B: Gpu> OcclusionCounter<B> {
         let usage = TextureUsage::RENDER
             .union(TextureUsage::COPY_SRC)
             .union(TextureUsage::SAMPLE);
-        let t = match self.targets.iter().position(|t| t.key == key) {
+        // Every counting target is of the device's one counting format, so the pool is looked up by
+        // size and sample count alone.
+        let same = |t: &PooledTexture<B>, samples: u32| {
+            (t.key.0, t.key.1, t.key.3) == (key.0, key.1, samples)
+        };
+        let t = match self.targets.iter().position(|t| same(t, key.3)) {
             Some(i) => i,
             None => {
                 self.targets.push(Self::pooled(b, key, usage)?);
@@ -494,11 +499,7 @@ impl<B: Gpu> OcclusionCounter<B> {
             }
         };
         // A single-sampled target of the size: `t` itself where the targets have one sample.
-        if !self
-            .targets
-            .iter()
-            .any(|t| t.key == (key.0, key.1, format, 1))
-        {
+        if !self.targets.iter().any(|t| same(t, 1)) {
             self.targets
                 .push(Self::pooled(b, (key.0, key.1, format, 1), usage)?);
         }
@@ -664,7 +665,7 @@ impl<B: Gpu> OcclusionCounter<B> {
             let single = self
                 .targets
                 .iter()
-                .find(|p| p.key == (key.0, key.1, format, 1))
+                .find(|p| same(p, 1))
                 .ok_or(GpuError::Invalid("no resolve target"))?;
             let at = |texture| TextureRegion {
                 texture,
