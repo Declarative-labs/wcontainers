@@ -1542,6 +1542,20 @@ mod own_process_tests {
         });
     }
 
+    /// A process that fails after its test's body returned (as one ending under LeakSanitizer does, its mark printed)
+    /// fails the test of that name.
+    #[test]
+    fn a_failure_after_the_body_fails() {
+        let name = crate::test_name(module_path!(), "a_failure_after_the_body_fails");
+        let run = || {
+            crate::in_own_process(&name, || {});
+            assert!(std::env::var_os(crate::OWN_PROCESS).is_none(), "the test's own process fails after its body");
+        };
+        if let Some(panicked) = panicked_with(&name, run) {
+            assert!(panicked.contains("in its own process: failed"), "{panicked:?}");
+        }
+    }
+
     /// A lie that is not refused (a body that passes) fails the refusal's test.
     #[test]
     fn a_lie_not_refused_fails() {
