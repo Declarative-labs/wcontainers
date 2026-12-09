@@ -1,6 +1,6 @@
 [package]
-name = "wcontainers-wasmtime-direct-memory-growth"
-description = "The rule by which a memory wasmtime asked for grows in place, moves, or is refused, proven."
+name = "wcontainers-wasmtime-direct-memory-bounds"
+description = "The bounds of the direct crate's memories, proven: how one grows, which host memory one fits, which bytes it takes."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish = false
 
 [lib]
-path = "memory_growth.rs"
+path = "memory_bounds.rs"
 
 [dependencies]
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }

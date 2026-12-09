@@ -19,7 +19,10 @@ use wcontainers_executor::TrapHandler;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 use wcontainers_wasmtime::{Errno, Wasmtime};
-use wcontainers_wasmtime_direct_memory_growth::{MemoryGrowth, memory_growth};
+use wcontainers_wasmtime_direct_memory_bounds::{
+    MemoryGrowth, bytes_inside, file_holds, fits_host_memory, memory_growth, offsets_inside,
+    own_memory_capacity, whole_pages,
+};
 
 /// This process's wasmtime: host memories from its own mappings, and the trap handler kept for this thread.
 #[derive(Clone, Default)]
@@ -136,8 +139,8 @@ impl Wasmtime for DirectWasmtime {
         guard: usize,
     ) -> Result<DirectHostMemory, Errno> {
         // mmap(2) refuses a length of no bytes with `EINVAL`.
-        let page = rustix::param::page_size();
-        if !length.is_multiple_of(page) || !guard.is_multiple_of(page) {
+        let page = rustix::param::page_size() as u64;
+        if !whole_pages(length as u64, page) || !whole_pages(guard as u64, page) {
             return Err(Errno::INVAL);
         }
         check_file(file, u64::MIN, length)?;
@@ -154,10 +157,7 @@ impl Wasmtime for DirectWasmtime {
         offset: u64,
     ) -> Result<(), Errno> {
         // mmap(2) refuses a start or offset that is not whole pages, or no bytes, with `EINVAL`, but rounds the end up.
-        if !addresses
-            .end
-            .is_multiple_of(rustix::param::page_size() as u64)
-        {
+        if !whole_pages(addresses.end, rustix::param::page_size() as u64) {
             return Err(Errno::INVAL);
         }
         let (start, length) = memory.0.range(addresses).ok_or(Errno::INVAL)?;
@@ -279,8 +279,7 @@ fn check_file(file: BorrowedFd<'_>, offset: u64, length: usize) -> Result<(), Er
         return Err(Errno::INVAL);
     }
     let size = u64::try_from(rustix::fs::fstat(file)?.st_size).map_err(|_| Errno::INVAL)?;
-    let end = offset.checked_add(length as u64).ok_or(Errno::INVAL)?;
-    if end > size {
+    if !file_holds(size, offset, length) {
         return Err(Errno::INVAL);
     }
     Ok(())
@@ -386,12 +385,7 @@ impl Reservation {
 
     /// Returns the start and the length of the offsets; none for offsets past the length or that end before they start.
     fn range(&self, offsets: Range<u64>) -> Option<(usize, usize)> {
-        let start = usize::try_from(offsets.start).ok()?;
-        let end = usize::try_from(offsets.end).ok()?;
-        if start > end || end > self.length {
-            return None;
-        }
-        Some((start, end - start))
+        offsets_inside(offsets.start, offsets.end, self.length)
     }
 
     /// Returns the bytes of a host memory at the offsets, which another party may change; none past its length.
@@ -509,7 +503,7 @@ unsafe impl MemoryCreator for HostMemories {
             if asked { next.take() } else { None }
         });
         let Some(Asked { reservation, .. }) = next else {
-            let capacity = reserved_size_in_bytes.unwrap_or_default().max(minimum);
+            let capacity = own_memory_capacity(minimum, reserved_size_in_bytes);
             let reservation = Reservation::new(capacity, guard_size_in_bytes)
                 .map_err(|error| format!("reserving a memory: {error}"))?;
             reservation
@@ -521,9 +515,13 @@ unsafe impl MemoryCreator for HostMemories {
                 maximum,
             }));
         };
-        let fits = maximum.unwrap_or(usize::MAX) <= reservation.length
-            && reserved_size_in_bytes.unwrap_or_default() <= reservation.length
-            && guard_size_in_bytes <= reservation.guard;
+        let fits = fits_host_memory(
+            maximum,
+            reserved_size_in_bytes,
+            guard_size_in_bytes,
+            reservation.length,
+            reservation.guard,
+        );
         if !fits {
             return Err(format!(
                 "a memory of {minimum} to {maximum:?} bytes, reserving {reserved_size_in_bytes:?} with a guard of \
@@ -538,12 +536,6 @@ unsafe impl MemoryCreator for HostMemories {
     }
 }
 
-/// Start and count of the `wanted` bytes from the offset inside `length` bytes.
-fn inside(length: u64, offset: u64, wanted: usize) -> (u64, usize) {
-    let at = offset.min(length);
-    (at, (length - at).min(wanted as u64) as usize)
-}
-
 impl VolatileBytes for DirectBytes {
     fn len(&self) -> u64 {
         self.bytes.len()
@@ -556,7 +548,7 @@ impl VolatileBytes for DirectBytes {
     }
 
     fn read_at(&self, offset: u64, into: &mut [u8]) {
-        let (at, count) = inside(self.len(), offset, into.len());
+        let (at, count) = bytes_inside(self.len(), offset, into.len());
         self.bytes.read_at(at, &mut into[..count]);
     }
 }
@@ -567,13 +559,13 @@ impl VolatileBytesMut for DirectBytes {
     }
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) {
-        let (at, count) = inside(self.len(), offset, bytes.len());
+        let (at, count) = bytes_inside(self.len(), offset, bytes.len());
         self.bytes.write_at(at, &bytes[..count]);
     }
 
     fn copy_from(&mut self, offset: u64, source: &DirectBytes, source_offset: u64, length: usize) {
-        let (at, count) = inside(self.len(), offset, length);
-        let (source_at, count) = inside(source.len(), source_offset, count);
+        let (at, count) = bytes_inside(self.len(), offset, length);
+        let (source_at, count) = bytes_inside(source.len(), source_offset, count);
         self.bytes.copy_from(at, &source.bytes, source_at, count);
     }
 }
