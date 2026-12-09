@@ -1834,9 +1834,9 @@ pub fn clear_rects_clear_each_rectangle_clipped_to_the_view<B: Gpu>(mut b: B) {
 }
 
 /// `clear_rects` clears each kind of colour format by its own value: `rgba8uint` with (7, 200, 0,
-/// 255), `rgba8sint` with (-5, 100, -128, 127), `r32float` with 1.5 and `rgba16float` with (0.5, -2,
-/// 1, 0.25), each into its rectangle (1, 0) of a 2 by 1 view cleared to zero, the texel beside it
-/// left.
+/// 255), `rgba8sint` with (-5, 100, -128, 127), and where the device draws into them, `r32float` with
+/// 1.5 and `rgba16float` with (0.5, -2, 1, 0.25), each into its rectangle (1, 0) of a 2 by 1 view
+/// cleared to zero, the texel beside it left.
 pub fn clear_rects_clear_each_kind_of_format_by_its_value<B: Gpu>(mut b: B) {
     let half = |v: f32| {
         // Binary16 of values that hold exactly: sign, exponent (bias 15), ten fraction bits.
@@ -1872,8 +1872,12 @@ pub fn clear_rects_clear_each_kind_of_format_by_its_value<B: Gpu>(mut b: B) {
         height: 1,
     }];
     for (format, words, bytes) in cases {
-        if !b.caps().formats.uses[format as usize].contains(FormatUse::RENDER | FormatUse::COPY_OUT)
-        {
+        let uses = FormatUse::RENDER | FormatUse::COPY_OUT;
+        // The two integer formats are drawn into and copied out on every back end (WebGL 2 and WebGPU
+        // core); the float ones only where the device says so.
+        if matches!(format, Format::Rgba8Uint | Format::Rgba8Sint) {
+            needs(&b, format, uses);
+        } else if !b.caps().formats.uses[format as usize].contains(uses) {
             continue;
         }
         let t = texture(
@@ -11287,7 +11291,9 @@ pub fn each_draw_takes_each_field_of_each_face_of_its_own_stencil_block<B: Gpu>(
 
 /// After a write of stencil texels, and after that write read back, a draw takes every field of its own
 /// stencil state: whatever state the back end's own work for the write or the read left behind.
-pub fn a_draw_after_stencil_texels_are_written_or_read_takes_its_own_stencil_state<B: Gpu>(mut b: B) {
+pub fn a_draw_after_stencil_texels_are_written_or_read_takes_its_own_stencil_state<B: Gpu>(
+    mut b: B,
+) {
     // Each case writes the stencil (0x00 or 0x81) of a 2 by 2 target, reads it back or not, then draws a
     // quad over it with one compare (always or equal), reference (0x00, 0x80 or 0xff) and read mask (0x80
     // or 0xff), replacing the stencil where the test passes, through write mask 0xff. So each case's draw

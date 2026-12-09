@@ -168,23 +168,32 @@ fn each_stage_takes_exactly_its_built_in_values() {
     assert_eq!(taken, 46 * 4 + 6 + 2);
 }
 
-/// A stage value's interpolation, by Direct3D's modifiers (`ir::interp`): `nointerpolation`, or any
-/// value that is not a float, is flat; otherwise `noperspective` makes it linear, and `centroid` or
-/// else `sample` moves where it is taken (a value with both, which fxc does not write, is centroid).
-fn interpolation_of(modes: u64, float: bool) -> Interpolation {
-    let [flat, centroid, sample, linear] = [1, 2, 4, 8].map(|bit| modes & bit != 0);
-    if flat || !float {
-        return Interpolation::Flat;
-    }
-    match (linear, centroid, sample) {
-        (false, false, false) => Interpolation::Perspective,
-        (true, false, false) => Interpolation::Linear,
-        (false, true, _) => Interpolation::PerspectiveCentroid,
-        (true, true, _) => Interpolation::LinearCentroid,
-        (false, false, true) => Interpolation::PerspectiveSample,
-        (true, false, true) => Interpolation::LinearSample,
-    }
-}
+/// A float stage value's interpolation for each of the sixteen sets of Direct3D's modifiers
+/// (`ir::interp` bits: flat 1, centroid 2, sample 4, no perspective 8), one row each: `nointerpolation`
+/// is flat; otherwise `noperspective` makes it linear, and `centroid` or else `sample` moves where it is
+/// taken (a value with both, which fxc does not write, is centroid). Any value that is not a float is
+/// flat whatever its modifiers.
+const FLOAT_INTERPOLATION: [Interpolation; 16] = {
+    use Interpolation::*;
+    [
+        Perspective,
+        Flat,
+        PerspectiveCentroid,
+        Flat,
+        PerspectiveSample,
+        Flat,
+        PerspectiveCentroid,
+        Flat,
+        Linear,
+        Flat,
+        LinearCentroid,
+        Flat,
+        LinearSample,
+        Flat,
+        LinearCentroid,
+        Flat,
+    ]
+};
 
 #[test]
 fn stage_values_take_their_interpolation_kind_and_place() {
@@ -219,7 +228,11 @@ fn stage_values_take_their_interpolation_kind_and_place() {
             let v = stage_value("TEXCOORD".into(), 2, &p, false);
             assert_eq!(
                 v.interpolation,
-                interpolation_of(modes, kind == ValueKind::Float),
+                if kind == ValueKind::Float {
+                    FLOAT_INTERPOLATION[modes as usize]
+                } else {
+                    Interpolation::Flat
+                },
                 "modes {modes} scalar {code}"
             );
             assert_eq!(v.scalar, kind);

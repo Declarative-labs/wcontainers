@@ -55,8 +55,8 @@ fn floats<const N: usize>(gl: &impl OpenGlEs, name: u32) -> [f32; N] {
 }
 
 /// Each value of `v` that GL does not hold, as `name: kept …, GL holds …`. Values of extensions the back
-/// end does not use are not asked for (GL would answer INVALID_ENUM); the viewport and scissor are
-/// skipped while unknown. Of the colour targets, GL reports target 0 alone (OpenGL ES has no indexed
+/// end does not use are not asked for (GL would answer INVALID_ENUM), nor the depth clamp; the viewport
+/// and scissor are skipped while unknown. Of the colour targets, GL reports target 0 alone (OpenGL ES has no indexed
 /// query of them).
 pub(crate) fn differences(
     gl: &impl OpenGlEs,
@@ -72,13 +72,20 @@ pub(crate) fn differences(
     let enabled = |cap| boolean(gl, cap);
     let int = |name| platform::integer(gl, name) as u32;
     let t = &v.targets[0];
-    check("blend", format!("{}", t.on), format!("{}", enabled(gles::BLEND)));
+    check(
+        "blend",
+        format!("{}", t.on),
+        format!("{}", enabled(gles::BLEND)),
+    );
     check(
         "blend equation",
         format!("{:?}", t.equation),
         format!(
             "{:?}",
-            [int(gles::BLEND_EQUATION_RGB), int(gles::BLEND_EQUATION_ALPHA)]
+            [
+                int(gles::BLEND_EQUATION_RGB),
+                int(gles::BLEND_EQUATION_ALPHA)
+            ]
         ),
     );
     check(
@@ -178,7 +185,10 @@ pub(crate) fn differences(
         format!("{:?}", [v.stencil_write_mask; 2]),
         format!(
             "{:?}",
-            [low(gles::STENCIL_WRITEMASK), low(gles::STENCIL_BACK_WRITEMASK)]
+            [
+                low(gles::STENCIL_WRITEMASK),
+                low(gles::STENCIL_BACK_WRITEMASK)
+            ]
         ),
     );
     let face = int(gles::CULL_FACE_MODE);
@@ -207,18 +217,11 @@ pub(crate) fn differences(
         floats::<1>(gl, gles::POLYGON_OFFSET_UNITS)[0],
         clamp,
     );
-    check(
-        "offset",
-        format!("{:?}", v.offset),
-        format!("{offset:?}"),
-    );
+    check("offset", format!("{:?}", v.offset), format!("{offset:?}"));
     check(
         "offset on",
         format!("{:?}", v.polygon_offset),
-        format!(
-            "{:?}",
-            enabled(gles::POLYGON_OFFSET_FILL).then_some(offset)
-        ),
+        format!("{:?}", enabled(gles::POLYGON_OFFSET_FILL).then_some(offset)),
     );
     if extensions.contains("WEBGL_polygon_mode") {
         check(
@@ -235,13 +238,8 @@ pub(crate) fn differences(
             ),
         );
     }
-    if extensions.contains("EXT_depth_clamp") {
-        check(
-            "depth clamp",
-            format!("{}", v.depth_clamp),
-            format!("{}", enabled(gles::DEPTH_CLAMP_EXT)),
-        );
-    }
+    // The depth clamp is not asked for: Mesa answers glGet of DEPTH_CLAMP_EXT with INVALID_ENUM, and the
+    // OpenGL ES crate's trait has no glIsEnabled.
     check(
         "scissor test",
         format!("{}", v.scissor_test),
