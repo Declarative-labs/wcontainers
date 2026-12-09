@@ -1135,8 +1135,9 @@ fn a_view_on_a_second_unit_takes_its_last_level_back_after_a_fetch_of_its_base()
     second_unit_after_a_fetch(1, 0);
 }
 
-/// A draw of every kind of state the back end keeps, made twice in one pass: a uniform block, a
-/// sampled texture with its sampler, immediates, blending, the depth and stencil tests with a
+/// A draw of every kind of state the back end keeps, made twice in one pass: a program reading its
+/// vertex and instance indices, a uniform block, a sampled texture with its sampler, immediates,
+/// blending, the depth and stencil tests with a
 /// reference, culling, a depth offset, the scissor, and an indexed draw of two instances from a
 /// base vertex of 1 and a first instance of 1 (the instance and vertex bases where the device lacks
 /// BASE_VERTEX_INSTANCE: 0). The second draw sets nothing: of its calls, every one but its draw
@@ -1150,11 +1151,17 @@ struct Imm { scale: f32 }
 @group(0) @binding(16) var s: sampler;
 @group(0) @binding(32) var t: texture_2d<f32>;
 var<immediate> k: Imm;
-@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
-    return vec4<f32>(p, 0.5, 1.0);
+struct Out { @builtin(position) at: vec4<f32>, @location(0) @interpolate(flat) n: u32 }
+@vertex fn vs(
+    @location(0) p: vec2<f32>,
+    @builtin(vertex_index) v: u32,
+    @builtin(instance_index) i: u32,
+) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0), v + i);
 }
-@fragment fn fs() -> @location(0) vec4<f32> {
-    return colour.value * k.scale + textureSampleLevel(t, s, vec2<f32>(0.5), 0.0);
+@fragment fn fs(@location(0) @interpolate(flat) n: u32) -> @location(0) vec4<f32> {
+    let c = colour.value * k.scale + textureSampleLevel(t, s, vec2<f32>(0.5), 0.0);
+    return select(c, vec4<f32>(1.0), n > 100u);
 }
 ";
     let mut b = recorded();
