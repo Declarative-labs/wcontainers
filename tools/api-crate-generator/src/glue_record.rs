@@ -81,8 +81,7 @@ fn literal_length(number: &str) -> Option<usize> {
     if rest.is_empty() || rest.starts_with('_') { digits.parse().ok() } else { None }
 }
 
-/// Returns the text an answer's line shows of a list whose count is `number`, each element's text drawn in order by
-/// `each`.
+/// Returns the text an answer's line shows of a list of `number` elements, each element's text drawn by `each`.
 ///
 /// None where the count is no literal (`literal_length`) or an element has no one text.
 fn list_text(number: &str, mut each: impl FnMut() -> Option<String>) -> Option<String> {
@@ -91,22 +90,26 @@ fn list_text(number: &str, mut each: impl FnMut() -> Option<String>) -> Option<S
     items.map(|items| format!("[{}]", items.join(", ")))
 }
 
-/// How many values a recorder's method draws from its source before its answer: one salt for each of the caller's bytes it
-/// fills (an input of `VolatileBytes`, given or not: recorder.rs `known_fill`) when its answer is known, else none.
+/// How many values a recorder's method draws from its source before its answer (each fill's salt).
+///
+/// One for each of the caller's bytes it fills (an input of `VolatileBytes`, given or not: recorder.rs `known_fill`)
+/// when its answer is known, else none.
 fn drawn_before(known: bool, inputs: &[(String, String)]) -> usize {
     if known { inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")).count() } else { 0 }
 }
 
-/// Returns the text an answer's line shows of a structure the recorder makes as `value`: `zero`, each field's default,
-/// where `value` is `Default` or zero literals; none where it is decoded from zero bytes (`::decode_`), as a decoder's
-/// value is not worked out here.
+/// Returns the text an answer's line shows of a structure the recorder makes as `value`.
+///
+/// `zero` (each field's default) where `value` is `Default` or zero literals; none where it is decoded from zero bytes
+/// (`::decode_`), as a decoder's value is not worked out here.
 fn made_structure_text(value: &str, zero: Option<String>) -> Option<String> {
     if value.contains("::decode_") { None } else { zero }
 }
 
-/// Returns a recorder's answer of a getter of a bound object whose result is `result`, `made` the call making the object
-/// (src/api.rs `Exception::BoundObject`), and the answer to note: of no one text, as it answers the object made by the
-/// API value that binds it when a test asked for one (`answer_bound`), else none (E_NOTIMPL, of a `Result`).
+/// Returns a recorder's answer to a getter of a bound object, and the answer to note: of no one text.
+///
+/// `result` is the getter's result, `made` the call making the object (src/api.rs `Exception::BoundObject`). It answers
+/// the object the API value that binds it made when a test asked for one (`answer_bound`), else none (E_NOTIMPL).
 fn bound_object_answer(result: &str, made: String) -> (String, Answer) {
     let answer = if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made };
     (answer, Answer::Unknown)

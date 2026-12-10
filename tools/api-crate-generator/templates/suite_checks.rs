@@ -131,9 +131,8 @@ static DRIVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Waits until no other drive of any suite runs in the process, and keeps it so until the guard is dropped.
 ///
-/// An implementation's logs are kept for the whole process, so that a drive reading them while another test's drive
-/// runs would take that drive's calls for its own; each drive holds this guard while its objects live (a suite's
-/// `Objects`).
+/// An implementation's logs outlive a drive, so each drive holds this guard while its objects live (a suite's
+/// `Objects`): no other test's calls reach the logs it reads.
 pub fn alone() -> std::sync::MutexGuard<'static, ()> {
     DRIVING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -392,11 +391,10 @@ pub fn held_answers(lines: &[String], places: &[(&str, &str)]) -> HeldReport {
     report
 }
 
-/// Returns each of `places` (methods of no result) that no line of `lines` answers, then each line answering one whose
-/// call the drive's check of the implementation's logs did not find placed (`placement`): not held (`held`: the label of
-/// every call it held), or misplaced (`misplaced`: the label of every call it found so, with what was logged).
+/// Returns each place of `places` that no line answers, then each line of one whose call was not placed (`placement`).
 ///
-/// A placed call logged its arguments under its own place and exactly one new call of it, during the call itself.
+/// `held`: the label of every call the drive's check of the implementation's logs held; `misplaced`: of each it found
+/// misplaced, with what was logged. A placed call logged its arguments under its own place, and one new call of it.
 pub fn not_logged(lines: &[String], places: &[&str], held: &[String], misplaced: &[(String, String)]) -> Vec<String> {
     let mut found = unreached(lines, places);
     for line in lines.iter().filter(|line| places.contains(&answer_place(line))) {

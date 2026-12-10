@@ -68191,9 +68191,10 @@ pub fn every_answer_of<A: direct3d_11::Direct3D11>(api: A) -> Vec<String> {
     answers.every_lines()
 }
 
-/// As `every_answer_of`, with the check of each call against the implementation's own logs (`logged`, `since` and `calls`:
-/// of the arguments it received, and of its calls by place): every call's answer, the label of every call the check
-/// held, and every call it found misplaced (`Answers::misplaced_since`).
+/// As `every_answer_of`, with each call checked against the implementation's own logs (`Answers::misplaced_since`).
+///
+/// `logged`, `since` and `calls` read its logs of arguments and of calls. Returns every call's answer, the label of each
+/// call the check held, and each call it found misplaced.
 pub fn every_answer_and_call_of<A: direct3d_11::Direct3D11>(
     api: A,
     logged: fn() -> usize,
