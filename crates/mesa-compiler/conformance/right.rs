@@ -118,7 +118,7 @@ pub(crate) fn settings() -> VariantSettings {
         single_sampled: false,
         samples: 4,
         set: 0,
-        ranges: [0, 1, 2, 3].map(|_| SlotRange { first: 0, slots: 64 }),
+        ranges: std::array::from_fn::<_, 4, _>(|_| SlotRange { first: 0, slots: 64 }),
     }
 }
 

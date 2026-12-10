@@ -477,7 +477,7 @@ impl Picks {
 
     fn ranges(&mut self) -> [SlotRange; 4] {
         let first = self.of("range first", &NUMBERS);
-        [0, 1, 2, 3].map(|_| SlotRange { first: if self.flag("range first zero") { 0 } else { first }, slots: self.of("range slots", &SLOTS) })
+        std::array::from_fn::<_, 4, _>(|_| SlotRange { first: if self.flag("range first zero") { 0 } else { first }, slots: self.of("range slots", &SLOTS) })
     }
 
     fn settings(&mut self) -> VariantSettings {
@@ -496,7 +496,7 @@ impl Picks {
 
     fn swizzles(&mut self) -> Vec<TextureSwizzle> {
         let length = if self.flag("swizzles none") { 0 } else { self.of("swizzles length", &LENGTHS) };
-        (0..length).map(|_| TextureSwizzle { unit: self.of("swizzle unit", &NUMBERS), swizzle: [0, 1, 2, 3].map(|_| self.of("swizzle byte", &BYTES)) }).collect()
+        (0..length).map(|_| TextureSwizzle { unit: self.of("swizzle unit", &NUMBERS), swizzle: std::array::from_fn::<_, 4, _>(|_| self.of("swizzle byte", &BYTES)) }).collect()
     }
 
     fn samplers(&mut self) -> Vec<NearestSampler> {
@@ -504,11 +504,11 @@ impl Picks {
         (0..length)
             .map(|_| NearestSampler {
                 unit: self.of("sampler unit", &NUMBERS),
-                wrap: [0, 1, 2].map(|_| self.of("sampler wrap", &BYTES)),
+                wrap: std::array::from_fn::<_, 3, _>(|_| self.of("sampler wrap", &BYTES)),
                 mipmapped: self.flag("sampler mipmapped"),
                 min_lod: self.of("sampler min lod", &FLOATS),
                 max_lod: self.of("sampler max lod", &FLOATS),
-                border: [0, 1, 2, 3].map(|_| self.of("sampler border", &NUMBERS)),
+                border: std::array::from_fn::<_, 4, _>(|_| self.of("sampler border", &NUMBERS)),
             })
             .collect()
     }
@@ -1072,7 +1072,7 @@ fn plain_settings() -> VariantSettings {
         single_sampled: false,
         samples: 4,
         set: 0,
-        ranges: [0, 1, 2, 3].map(|_| SlotRange { first: 0, slots: 64 }),
+        ranges: std::array::from_fn::<_, 4, _>(|_| SlotRange { first: 0, slots: 64 }),
     }
 }
 
@@ -1159,10 +1159,10 @@ fn settings_told<M: MesaCompiler, P>(
         other_set.set = 5;
         told.apart(method, "settings.set", &view(plain_settings()), &view(other_set));
         let mut moved = plain_settings();
-        moved.ranges = [0, 1, 2, 3].map(|_| SlotRange { first: 8, slots: 64 });
+        moved.ranges = std::array::from_fn::<_, 4, _>(|_| SlotRange { first: 8, slots: 64 });
         told.apart(method, "settings.ranges[].first", &view(plain_settings()), &view(moved));
         let mut narrow = plain_settings();
-        narrow.ranges = [0, 1, 2, 3].map(|_| SlotRange { first: 0, slots: 0 });
+        narrow.ranges = std::array::from_fn::<_, 4, _>(|_| SlotRange { first: 0, slots: 0 });
         told.apart(method, "settings.ranges[].slots", &view(plain_settings()).0, &view(narrow).0);
     }
 }
@@ -1185,7 +1185,7 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
     // spirv_shader_key: its shader, two shaders.
     told.apart("spirv_shader_key", "shader", &key_of(&vertex_words, VERTEX, false), &key_of(&compute_words, COMPUTE, false));
     // spirv_to_common_form and spirv_common_flatten.
-    let wide = [0, 1, 2, 3].map(|_| SlotRange { first: 0, slots: 64 });
+    let wide = std::array::from_fn::<_, 4, _>(|_| SlotRange { first: 0, slots: 64 });
     let common = |words: &[u32], stage: u32, set: u32, ranges: &[SlotRange; 4]| {
         let read = compiler.spirv_read(words, stage, MAIN, false).expect("the SPIR-V reads");
         let form = compiler.spirv_to_common_form(read, set, ranges);
@@ -1194,9 +1194,9 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
     };
     told.apart("spirv_to_common_form", "taken", &common(&vertex_words, VERTEX, 0, &wide), &common(&compute_words, COMPUTE, 0, &wide));
     told.apart("spirv_to_common_form", "set", &common(&vertex_words, VERTEX, 0, &wide), &common(&vertex_words, VERTEX, 5, &wide));
-    let moved = [0, 1, 2, 3].map(|_| SlotRange { first: 8, slots: 64 });
+    let moved = std::array::from_fn::<_, 4, _>(|_| SlotRange { first: 8, slots: 64 });
     told.apart("spirv_to_common_form", "ranges[].first", &common(&vertex_words, VERTEX, 0, &wide).1, &common(&vertex_words, VERTEX, 0, &moved).1);
-    let none = [0, 1, 2, 3].map(|_| SlotRange { first: 0, slots: 0 });
+    let none = std::array::from_fn::<_, 4, _>(|_| SlotRange { first: 0, slots: 0 });
     told.apart("spirv_to_common_form", "ranges[].slots", &common(&vertex_words, VERTEX, 0, &wide).0, &common(&vertex_words, VERTEX, 0, &none).0);
     told.apart("spirv_common_flatten", "taken", &common(&vertex_words, VERTEX, 0, &wide).2, &common(&fragment_words, FRAGMENT, 0, &wide).2);
     // glsl_to_nir: each stage's source, two sources of that stage alone different; the received program's key told
