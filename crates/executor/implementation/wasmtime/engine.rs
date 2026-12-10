@@ -46,11 +46,12 @@ const KEPT_TRANSLATIONS: usize = 1 << 16;
 /// The translator's progress count, which bounds a run by the slice of its configuration.
 pub(crate) const PROGRESS: ProgressCount = ProgressCount::Kept;
 
-/// What a translation is kept under: the hash of its code bytes, their length, the start and the look-ahead.
+/// What a translation is kept under: the hash of its code bytes, the start and the look-ahead.
+///
+/// The hash covers the bytes' length too: <https://github.com/BLAKE3-team/BLAKE3-specs/blob/master/blake3.pdf>
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct TranslationKey {
     hash: [u8; blake3::OUT_LEN],
-    length: usize,
     start: u64,
     look_ahead: LookAhead,
 }
@@ -119,7 +120,6 @@ impl Shared {
     ) -> Option<Arc<Translated>> {
         let key = TranslationKey {
             hash: *blake3::hash(code).as_bytes(),
-            length: code.len(),
             start,
             look_ahead,
         };
@@ -178,4 +178,55 @@ fn probe() -> <Arm64 as Guest>::Host {
         .get_typed_func::<(), i32>(&mut store, contract::PROBE)
         .expect("the probe's export");
     Arm64::host_from_probe(probe.call(&mut store, ()).expect("the probe runs"))
+}
+
+#[cfg(test)]
+mod tests {
+    use wcontainers_translator::LookAhead;
+
+    use super::Shared;
+
+    /// ADD X1, X1, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADD--immediate---Add-immediate-value->).
+    const ADD_ONE: u32 = 0x9100_0421;
+    /// SVC #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SVC--Supervisor-call->).
+    const SUPERVISOR_CALL: u32 = 0xD400_0001;
+    /// The bytes of an instruction.
+    const INSTRUCTION: usize = size_of::<u32>();
+
+    /// The same code translated from each of its instructions, at each look-ahead, has the pieces the translator gives.
+    ///
+    /// Look-ahead none gives a piece for every instruction the start reaches; a bounded one gives one piece, at the start
+    /// (the translator's `LookAhead`). Each instruction here reaches the next.
+    #[test]
+    fn code_translated_from_each_start_has_the_pieces_of_that_start() {
+        let shared = Shared::get();
+        let code: Vec<u8> = [ADD_ONE, ADD_ONE, SUPERVISOR_CALL]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect();
+        for look_ahead in [LookAhead::AT_RUN_TIME, LookAhead::None] {
+            for start in (0..code.len()).step_by(INSTRUCTION) {
+                let translated = shared
+                    .translate(&code, start as u64, look_ahead)
+                    .expect("the translator takes the code");
+                let mut pieces: Vec<u64> = translated
+                    .modules
+                    .iter()
+                    .flat_map(|(_, pieces)| pieces.iter().copied())
+                    .collect();
+                pieces.sort_unstable();
+                let expected: Vec<u64> = match look_ahead {
+                    LookAhead::None => (start..code.len())
+                        .step_by(INSTRUCTION)
+                        .map(|offset| offset as u64)
+                        .collect(),
+                    _ => vec![start as u64],
+                };
+                assert_eq!(
+                    pieces, expected,
+                    "the pieces from {start} at look-ahead {look_ahead:?}"
+                );
+            }
+        }
+    }
 }

@@ -114,17 +114,10 @@ impl WasmtimeExecutor {
     fn thread_for(&mut self, space: &Arc<Space>) -> &mut ThreadStore {
         self.threads
             .retain(|_, thread| thread.space.strong_count() > 0);
-        let key = Arc::as_ptr(space) as usize;
-        let current = self
-            .threads
-            .get(&key)
-            .is_some_and(|thread| std::ptr::eq(thread.space.as_ptr(), Arc::as_ptr(space)));
-        if !current {
-            self.threads.insert(key, ThreadStore::new(space));
-        }
+        // A store kept under the address is of this space: one of a space gone at that address was just dropped.
         self.threads
-            .get_mut(&key)
-            .expect("the store just made or kept")
+            .entry(Arc::as_ptr(space) as usize)
+            .or_insert_with(|| ThreadStore::new(space))
     }
 
     /// Drops this executor's store for the space.

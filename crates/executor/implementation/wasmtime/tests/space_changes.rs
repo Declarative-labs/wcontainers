@@ -27,6 +27,8 @@ const ADD_ONE: u32 = 0x9100_0421;
 const ADD_TWO: u32 = 0x9100_0821;
 /// LDR X1, [X0] (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate-->).
 const LOAD: u32 = 0xF940_0001;
+/// LDR X1, [X0, #8].
+const LOAD_NEXT_WORD: u32 = 0xF940_0401;
 /// STR W3, [X0] (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STR--immediate---Store-register--immediate-->).
 const STORE_WORD: u32 = 0xB900_0003;
 /// STP X29, X30, [SP, #-16]! (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STP--Store-pair-of-registers->).
@@ -37,6 +39,8 @@ const LOAD_PAIR: u32 = 0xA940_07E0;
 const ADD_SINGLES: u32 = 0x1E21_2802;
 /// DC CVAC, X0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/DC--Data-cache-operation--an-alias-of-SYS->).
 const CLEAN_CACHE: u32 = 0xD50B_7A20;
+/// ADD X0, X0, #1, LSL #12 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADD--immediate---Add-immediate-value->): one page on.
+const NEXT_PAGE: u32 = 0x9140_0400;
 /// SVC #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SVC--Supervisor-call->).
 const SUPERVISOR_CALL: u32 = 0xD400_0001;
 /// The bytes of address one window holds.
@@ -1072,4 +1076,199 @@ fn a_copy_of_more_bytes_than_one_read_takes_lands_every_word() {
             );
         }
     }
+}
+
+/// Lets each page a load faults at be read and retries it, up to `most` faults; the next ends the run, as a system call does.
+struct Granting<'table> {
+    table: &'table mut Table,
+    most: usize,
+    granted: Vec<u64>,
+    fault: Option<(u64, Access)>,
+    system_calls: usize,
+}
+
+impl TrapHandler for Granting<'_> {
+    fn handle_system_call(&mut self, _: SystemCallRequest) -> SystemCallResponse {
+        self.system_calls += 1;
+        SystemCallResponse::Terminate
+    }
+
+    fn handle_memory_fault(&mut self, address: u64, access: Access) -> MemoryFaultResponse {
+        if self.granted.len() == self.most {
+            self.fault = Some((address, access));
+            return MemoryFaultResponse::Terminate;
+        }
+        let page = address - address % PAGE_SIZE;
+        allow(self.table, page..page + PAGE_SIZE, Permissions::READ);
+        self.granted.push(page);
+        MemoryFaultResponse::Retry
+    }
+
+    fn handle_interrupt(&mut self) -> InterruptResponse {
+        InterruptResponse::Continue
+    }
+}
+
+/// Runs from the processor with the handler to the end, and returns the processor it ended with.
+fn run_granting(
+    executor: &mut WasmtimeExecutor,
+    memory: &Memory,
+    start: Processor<()>,
+    handler: &mut Granting<'_>,
+) -> Processor<()> {
+    let (execution, _interrupter) = executor.prepare_execution(start, memory);
+    let ExecutionStop::Terminated(processor) = execution.run(handler) else {
+        panic!("the executor waited");
+    };
+    processor
+}
+
+/// One instruction word retried alone at two addresses: each retry carries on after its own address.
+///
+/// A load retried after its fault runs alone, then the run goes on at the next instruction (Arm's rules: a fault
+/// taken and settled runs the instruction again).
+#[test]
+fn the_same_load_retried_at_two_addresses_carries_on_after_each() {
+    let mut executor = executor();
+    let (memory, mut table) = with_code(&executor, &[LOAD, NEXT_PAGE, LOAD]);
+    let data = LOWEST_ADDRESS + 4 * PAGE_SIZE;
+    fill(&memory, data..data + 3 * PAGE_SIZE, STORED);
+    let mut registers = ZERO_PROCESSOR.general_purpose_registers;
+    registers[0] = data;
+    let start = Processor {
+        program_counter: LOWEST_ADDRESS,
+        general_purpose_registers: registers,
+        ..ZERO_PROCESSOR
+    };
+    let mut handler = Granting {
+        table: &mut table,
+        most: 2,
+        granted: Vec::new(),
+        fault: None,
+        system_calls: usize::MIN,
+    };
+    let processor = run_granting(&mut executor, &memory, start, &mut handler);
+    assert_eq!(
+        handler.granted,
+        [data, data + PAGE_SIZE],
+        "the pages the two loads faulted at"
+    );
+    assert_eq!(handler.fault, None, "a third fault");
+    assert_eq!(
+        handler.system_calls, 1,
+        "the system call after the second load"
+    );
+    assert_eq!(
+        processor.general_purpose_registers[..2],
+        [data + PAGE_SIZE, filled(data + PAGE_SIZE, STORED)],
+        "X0 and X1 after the second load"
+    );
+}
+
+/// A load retried alone, then another load written at its address and retried there: the new one loads its own word.
+#[test]
+fn a_load_written_over_a_retried_load_retries_as_itself() {
+    let mut executor = executor();
+    let (memory, mut table) = with_code(&executor, &[LOAD]);
+    let data = LOWEST_ADDRESS + 4 * PAGE_SIZE;
+    fill(&memory, data..data + PAGE_SIZE, STORED);
+    let mut registers = ZERO_PROCESSOR.general_purpose_registers;
+    registers[0] = data;
+    let start = Processor {
+        program_counter: LOWEST_ADDRESS,
+        general_purpose_registers: registers,
+        ..ZERO_PROCESSOR
+    };
+    for (word, loaded) in [(LOAD, data), (LOAD_NEXT_WORD, data + WORD)] {
+        write_code(&memory, LOWEST_ADDRESS, &[word]);
+        allow(&mut table, data..data + PAGE_SIZE, Permissions::empty());
+        let mut handler = Granting {
+            table: &mut table,
+            most: 1,
+            granted: Vec::new(),
+            fault: None,
+            system_calls: usize::MIN,
+        };
+        let processor = run_granting(&mut executor, &memory, start.clone(), &mut handler);
+        assert_eq!(
+            handler.granted,
+            [data],
+            "the page the load {word:#x} faulted at"
+        );
+        assert_eq!(
+            handler.system_calls, 1,
+            "the system call after the load {word:#x}"
+        );
+        assert_eq!(
+            processor.general_purpose_registers[1],
+            filled(loaded, STORED),
+            "X1 after the load {word:#x}"
+        );
+    }
+}
+
+/// Two pages mapped together, one the other space's own and the next mapped there from a third: each shows its own.
+#[test]
+fn pages_mapped_together_from_two_spaces_show_each_its_own() {
+    let executor = executor();
+    let (memory, mut table) = executor.create_guest_memory().expect("a space");
+    let (other, mut other_table) = executor.create_guest_memory().expect("a space");
+    let (third, mut third_table) = executor.create_guest_memory().expect("a space");
+    // The same pages of window 0 in both: the other space's first and the third's second sit side by side in their
+    // files, as each space's window 0 is the first it places.
+    let from = LOWEST_ADDRESS + 8 * PAGE_SIZE;
+    writable(&mut other_table, from..from + 2 * PAGE_SIZE);
+    fill(&other, from..from + 2 * PAGE_SIZE, STORED);
+    writable(&mut third_table, from..from + 2 * PAGE_SIZE);
+    fill(&third, from..from + 2 * PAGE_SIZE, 2 * STORED);
+    map_page(
+        &mut other_table,
+        from + PAGE_SIZE,
+        &third_table,
+        from + PAGE_SIZE,
+    );
+    let at = 2 * WINDOW + 3 * PAGE_SIZE;
+    table
+        .map_from(at..at + 2 * PAGE_SIZE, &other_table, from)
+        .expect("a mapping");
+    for (page, shown) in [
+        (u64::MIN, filled(from, STORED)),
+        (1, filled(from + PAGE_SIZE, 2 * STORED)),
+    ] {
+        assert_eq!(
+            read_word(&memory, at + page * PAGE_SIZE),
+            shown,
+            "page {page}"
+        );
+    }
+}
+
+/// A page of this space mapped back into it at another address shows it there, and unmapped is its own and zero again.
+#[test]
+fn a_page_mapped_back_at_another_address_unmaps_to_its_own() {
+    let executor = executor();
+    let (memory, mut table) = executor.create_guest_memory().expect("a space");
+    let (_other, mut other_table) = executor.create_guest_memory().expect("a space");
+    let page = LOWEST_ADDRESS + 8 * PAGE_SIZE;
+    writable(&mut table, page..page + PAGE_SIZE);
+    fill(&memory, page..page + PAGE_SIZE, STORED);
+    let through = 2 * WINDOW + 5 * PAGE_SIZE;
+    map_page(&mut other_table, through, &table, page);
+    let back = page + 3 * PAGE_SIZE;
+    map_page(&mut table, back, &other_table, through);
+    assert_eq!(
+        read_word(&memory, back),
+        filled(page, STORED),
+        "the page shown back"
+    );
+    table
+        .unmap_from(back..back + PAGE_SIZE)
+        .expect("an unmapping");
+    assert_eq!(read_word(&memory, back), u64::MIN, "the page unmapped");
+    write(&memory, back, &u64::MAX.to_le_bytes());
+    assert_eq!(
+        read_word(&memory, page),
+        filled(page, STORED),
+        "the page mapped back"
+    );
 }
