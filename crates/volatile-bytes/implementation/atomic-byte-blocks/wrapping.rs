@@ -1,5 +1,7 @@
-//! A search, in the build the tests run (`cargo test --release`), where a sum past the largest number wraps instead of stopping:
-//! every call whose bytes do not end inside its view stops, and no byte of the block changes; every other call returns.
+//! A search, in the build the tests run (`cargo test --release`), where a sum past the largest number wraps instead of stopping,
+//! of every operation that checks its range: a read, a write, a copy, a slice, a split and taking bytes back stop when their bytes
+//! do not lie inside their view, and no byte of the block changes; every other call returns and gives the stated view; and making
+//! an allocation gives exactly the length asked, or none when no block can hold it.
 //!
 //! SEARCH EXHAUSTIVENESS FALLBACK: Kani 0.68 checks every `+` for overflow and stops the path there; no switch turns that off (a
 //! profile setting, RUSTFLAGS, KANIFLAGS, `[profile.dev] overflow-checks = false` and `--no-overflow-checks` all still stop,
@@ -40,7 +42,9 @@ fn any_place() -> impl Strategy<Value = (usize, usize)> {
 /// the block plus one, and a view of the bytes at the place in the first of them.
 fn view_at((start, length): (usize, usize)) -> (StaticCoreMemory, StaticBytes) {
     let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
-    let whole = memory.allocate(2 * ALLOCATION as u64).unwrap();
+    let whole = memory
+        .make(2 * ALLOCATION as u64, Ghost::assume_new())
+        .unwrap();
     assert_eq!(whole.allocation.len(), 2 * ALLOCATION);
     assert!(
         start + length <= ALLOCATION,
@@ -118,7 +122,53 @@ proptest! {
         let (memory, view) = view_at(place);
         let fits = inside(offset, length as u128, view.length);
         assert_stops_exactly_outside!(memory, fits, || {
-            view.slice_bare(offset, length);
+            let sliced = view.slice_bare(offset, length);
+            assert_eq!((sliced.start, sliced.length as u64), (view.start + offset as usize, length));
         });
+    }
+
+    #[test]
+    fn a_split_stops_exactly_when_its_offset_is_past_the_views_end(place in any_place(), offset in any_u64()) {
+        let (memory, mut view) = view_at(place);
+        let fits = inside(offset, 0, view.length);
+        assert_stops_exactly_outside!(memory, fits, || {
+            let rest = view.split_off_bare(offset);
+            assert_eq!((view.start, view.length as u64), (place.0, offset));
+            assert_eq!((rest.start as u64, rest.length as u64), (place.0 as u64 + offset, place.1 as u64 - offset));
+        });
+        if !fits {
+            assert_eq!((view.start, view.length), place);
+        }
+    }
+
+    #[test]
+    fn taking_back_stops_exactly_when_the_rest_is_not_right_after_the_view_in_its_allocation(
+        place in any_place(),
+        rest_place in any_place(),
+        rest_in_neighbour in any::<bool>(),
+    ) {
+        let (memory, mut view) = view_at(place);
+        let block = *memory.chunks.last().unwrap();
+        let rest = StaticBytes {
+            allocation: if rest_in_neighbour { &block[ALLOCATION..] } else { &block[..ALLOCATION] },
+            start: rest_place.0,
+            length: rest_place.1,
+        };
+        let fits = !rest_in_neighbour && rest_place.0 == place.0 + place.1;
+        assert_stops_exactly_outside!(memory, fits, || view.unsplit_bare(rest));
+        let length = if fits { place.1 + rest_place.1 } else { place.1 };
+        assert_eq!((view.start, view.length), (place.0, length));
+    }
+
+    #[test]
+    fn making_gives_the_length_asked_or_none_when_no_block_can_hold_it(
+        length in prop_oneof![(isize::MAX as u64 + 1)..=u64::MAX, 0..=8u64],
+    ) {
+        let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
+        let made = memory.make(length, Ghost::assume_new());
+        // A block holds at most `isize::MAX` bytes: https://doc.rust-lang.org/std/alloc/struct.Layout.html#method.array
+        let holds = length <= isize::MAX as u64;
+        assert_eq!(made.map(|bytes| (bytes.start, bytes.len())), holds.then_some((0, length)));
+        assert_eq!(memory.chunks.len(), usize::from(holds && length > 0));
     }
 }

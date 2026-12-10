@@ -164,9 +164,16 @@ impl StaticCoreMemory {
             })
             .collect()
     }
+}
 
-    /// Returns a view of all of a new allocation of `length` bytes, from the last block when they fit in it, else from a new one.
-    fn allocate(&mut self, length: u64) -> Option<StaticBytes> {
+impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
+    /// Returns a view of all of a new allocation of `length` bytes, from the last block when they fit in it, else from a new one;
+    /// none, with nothing taken, when the host cannot give a new block that large.
+    fn make(
+        &mut self,
+        length: u64,
+        _allocation: Ghost<FracGhost<MemoryAllocationIdentifier>>,
+    ) -> Option<StaticBytes> {
         let length = usize::try_from(length).ok()?;
         let room = self
             .chunks
@@ -176,8 +183,10 @@ impl StaticCoreMemory {
             // A new block at least as large as everything taken so far, so that a long run takes few blocks.
             let taken: usize = self.chunks.iter().map(|chunk| chunk.len()).sum();
             let size = length.max(taken);
-            let block: Box<[AtomicU8]> = (0..size).map(|_| AtomicU8::new(0)).collect();
-            self.chunks.push(Box::leak(block));
+            let mut block = Vec::new();
+            block.try_reserve_exact(size).ok()?;
+            block.resize_with(size, || AtomicU8::new(0));
+            self.chunks.push(Box::leak(block.into_boxed_slice()));
             self.next = 0;
         }
         // Before the first block, the only allocation that fits is one of no bytes, which takes them from no block.
@@ -189,16 +198,6 @@ impl StaticCoreMemory {
             start: 0,
             length,
         })
-    }
-}
-
-impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
-    fn make(
-        &mut self,
-        length: u64,
-        _allocation: Ghost<FracGhost<MemoryAllocationIdentifier>>,
-    ) -> Option<StaticBytes> {
-        self.allocate(length)
     }
 
     /// The bytes of an ended allocation are never handed out again, so ending one changes nothing at run time.
