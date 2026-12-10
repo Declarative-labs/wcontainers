@@ -2915,3 +2915,24 @@ Measured on ARM64 from fresh clones (logs in wcontainers-scratch/graphics-api-cr
 - Measured at pushed commits, fresh clones, ARM64: see the run's report (counts per test binary, plants, mutants).
 - Not started: the Gallium conformance suite's piece 2 (the helper bar is not met in Gallium's served tests: their
   case-specific makers and judges have no direct test yet).
+
+## Run 53 (2026-12-10): check 52's blocking items (logs in wcontainers-scratch/graphics-api-crates/r53/)
+
+- CORRECTION to run 52: its claim that the picker-to-call gap was "closed" was false. The test compiler `Logged`
+  logged only a few fields of what it was given, so a walk could pass a wrong field to a call unseen (the check's A1 to
+  A8). Fixed at the cause: `Logged` now writes every argument of every call whole, by its derived `Debug` (a new
+  field is in the text with no change). Six draws whose every field differs from each constant and each other field
+  of its type, and six common forms, are stated in full.
+- CORRECTION to run 52: it counted 368 term plants that did not build (Mesa 252, OpenGL ES 93, Gallium 23) as run.
+  From this run on, four numbers are given apart: built, run, caught, survived; and the plants no form of which
+  builds are named and counted apart, never as run. The generator now writes other forms where a first may not
+  compile, and the runner takes the first that compiles.
+- Argument plants (the check's rule: each field of each argument at each call of a walk replaced by a constant or by
+  another value the call was given): 2,235 built, run and caught, 0 survived. Pick-site plants: 298 of 298 caught.
+  Every picker of a compound value has a fixed-number test over every combination of its parts (every two parts
+  together where all is past a test's time: settings, samplers).
+- OpenGL ES: each extension command's row answers exactly where one of its extensions is named, and has its own lie
+  (it answers with its extensions hidden), refused by a panic naming that command; refusals are counted per context
+  (a lie counting only the first context is refused); the EGL judge takes every 1.x from 1.4.
+- Term plants left: 346 of 3,940 run, each with a class (r53/evidence/reasons.md); 13 have no reason.
+- Not started: the Gallium conformance suite's piece 2 (waits on the term-plant bar).
