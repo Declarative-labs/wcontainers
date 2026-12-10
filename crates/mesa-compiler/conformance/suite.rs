@@ -1356,6 +1356,24 @@ pub fn in_own_process(name: &str, body: impl FnOnce()) {
     own_process::held(name, &[], &mark, limit());
 }
 
+/// `refused_in_own_process`, where the panic of the suite's `file` must also say `message`: the lie refused by the one
+/// statement it breaks, not by another after it.
+pub fn refused_saying(name: &str, file: &str, message: &str, body: impl FnOnce()) {
+    let mark = format!("{HELD} {name}");
+    if own_process::started_for(name) {
+        body();
+        println!("{mark}");
+        return;
+    }
+    match own_process::held_alone(name, &[], &mark, limit()) {
+        Ok(_) => panic!("{name}: the lie was not refused"),
+        Err(problem) => assert!(
+            problem.contains(&format!("panicked at crates/mesa-compiler/conformance/{file}:")) && problem.contains(message),
+            "{name}: refused by a panic of conformance/{file} saying {message:?}: {problem}"
+        ),
+    }
+}
+
 /// Runs the test `name` in a process of its own, which must end by a panic of the suite's own file `file` (the suite
 /// function refusing a lie, not the process ending another way). In that process, `body` runs and HELD is printed after
 /// it.
@@ -1593,6 +1611,34 @@ macro_rules! tests {
         #[test]
         fn compiles_and_reads_back_refuses_pass_through_dropped() {
             $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(compiles_and_reads_back_refuses_pass_through_dropped)), "suite.rs", || $crate::compiles_and_reads_back($crate::lies::Lying::telling($value, $crate::lies::Lie::PassThroughDropped)));
+        }
+        #[test]
+        fn declared_kinds_right_refuses_textures_layered() {
+            $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(declared_kinds_right_refuses_textures_layered)), "right.rs", "no texture of layers", || $crate::declared_kinds_right($crate::lies::Lying::telling($value, $crate::lies::Lie::TexturesLayered)));
+        }
+        #[test]
+        fn declared_kinds_right_refuses_textures_compared() {
+            $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(declared_kinds_right_refuses_textures_compared)), "right.rs", "no texture compared", || $crate::declared_kinds_right($crate::lies::Lying::telling($value, $crate::lies::Lie::TexturesCompared)));
+        }
+        #[test]
+        fn stage_values_right_refuses_variables_patched() {
+            $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(stage_values_right_refuses_variables_patched)), "read_out.rs", "no patch value", || $crate::stage_values_right($crate::lies::Lying::telling($value, $crate::lies::Lie::VariablesPatched)));
+        }
+        #[test]
+        fn stage_values_right_refuses_variables_streamed() {
+            $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(stage_values_right_refuses_variables_streamed)), "read_out.rs", "no stream", || $crate::stage_values_right($crate::lies::Lying::telling($value, $crate::lies::Lie::VariablesStreamed)));
+        }
+        #[test]
+        fn stage_values_right_refuses_variables_blend_sourced() {
+            $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(stage_values_right_refuses_variables_blend_sourced)), "read_out.rs", "no blend source", || $crate::stage_values_right($crate::lies::Lying::telling($value, $crate::lies::Lie::VariablesBlendSourced)));
+        }
+        #[test]
+        fn binding_strides_right_refuses_common_set_moved() {
+            $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(binding_strides_right_refuses_common_set_moved)), "read_out.rs", "every binding at the set the program declares", || $crate::binding_strides_right($crate::lies::Lying::telling($value, $crate::lies::Lie::CommonSetMoved)));
+        }
+        #[test]
+        fn flat_layout_right_refuses_operations_narrowed() {
+            $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_operations_narrowed)), "read_out.rs", "every operation's value of 32 bits", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::OperationsNarrowed)));
         }
         #[test]
         fn fuzz_from_the_environment_refuses_a_lie() {
@@ -1851,14 +1897,13 @@ mod picks_tests {
     }
 
     /// The programs the walks pick from, by stage (vertex, fragment, compute, geometry, control, evaluation), as their
-    /// doc lists them.
-    #[test]
-    fn the_programs_are_their_sources() {
+    /// doc lists them: the reference the walks' tests hold the program picked to.
+    pub(super) fn stated_programs() -> [super::Sources<'static>; 7] {
         use super::{
             COMPUTE_SOURCE, CONTROL_SOURCE, EVALUATION_SOURCE, FRAGMENT_SOURCE, INTEGER_FRAGMENT_SOURCE, INTEGER_VERTEX_SOURCE, OLD_FRAGMENT_SOURCE, OLD_VERTEX_SOURCE, POINT_GEOMETRY_SOURCE,
-            POINT_VERTEX_SOURCE, PROGRAMS, SHADED_FRAGMENT_SOURCE, STORING_VERTEX_SOURCE, Sources, VERTEX_SOURCE,
+            POINT_VERTEX_SOURCE, SHADED_FRAGMENT_SOURCE, STORING_VERTEX_SOURCE, VERTEX_SOURCE,
         };
-        let expected: [Sources<'static>; 7] = [
+        [
             [Some(VERTEX_SOURCE), Some(FRAGMENT_SOURCE), None, None, None, None],
             [None, None, Some(COMPUTE_SOURCE), None, None, None],
             [Some(OLD_VERTEX_SOURCE), Some(OLD_FRAGMENT_SOURCE), None, None, None, None],
@@ -1866,18 +1911,148 @@ mod picks_tests {
             [Some(INTEGER_VERTEX_SOURCE), Some(INTEGER_FRAGMENT_SOURCE), None, None, None, None],
             [Some(POINT_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, Some(POINT_GEOMETRY_SOURCE), None, None],
             [Some(POINT_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, Some(CONTROL_SOURCE), Some(EVALUATION_SOURCE)],
-        ];
-        assert_eq!(PROGRAMS, expected);
+        ]
+    }
+
+    #[test]
+    fn the_programs_are_their_sources() {
+        assert_eq!(super::PROGRAMS, stated_programs());
+    }
+
+    /// The numbers the calls take, as NUMBERS' doc gives them (the reference the pickers' tests hold each value to).
+    const STATED_NUMBERS: [u32; 9] = [0, 1, 2, 4, 31, 32, 64, 1000, u32::MAX];
+    /// The sample counts, floats (as `Debug` writes them), bytes, lengths and slot counts, as their docs give them.
+    const STATED_SAMPLES: [u32; 8] = [0, 1, 2, 3, 4, 8, 16, u32::MAX];
+    const STATED_FLOATS: [&str; 7] = ["0.0", "1.0", "64.0", "-1.0", "3.4028235e38", "inf", "NaN"];
+    const STATED_BYTES: [u8; 7] = [0, 1, 3, 5, 6, 200, u8::MAX];
+    const STATED_LENGTHS: [usize; 5] = [0, 1, 4, 33, 300];
+    const STATED_SLOTS: [u32; 5] = [64, 16, 1, 0, u32::MAX];
+
+    /// Picks of exactly `numbers`, then of 0 for ever.
+    pub(super) fn then_zeros(numbers: Vec<u64>) -> Picks {
+        Picks::from_numbers(numbers.into_iter().chain(std::iter::repeat(0)))
+    }
+
+    /// A place below 64 bits.
+    fn at(place: usize) -> u64 {
+        u64::try_from(place).expect("a place of 64 bits")
+    }
+
+    /// The ranges pass on every first slot picked (each range's own zero flag no) and every count of slots picked.
+    #[test]
+    fn ranges_pass_every_first_slot_and_count() {
+        for (place, first) in STATED_NUMBERS.into_iter().enumerate() {
+            let mut picks = picks([at(place), 1, 0, 1, 0, 1, 0, 1, 0]);
+            assert_eq!(picks.ranges(), std::array::from_fn::<_, 4, _>(|_| SlotRange { first, slots: 64 }), "first slot {first}");
+            assert!(spent(&mut picks), "nine numbers taken");
+        }
+        for (place, slots) in STATED_SLOTS.into_iter().enumerate() {
+            let mut picks = picks([0, 0, at(place), 0, at(place), 0, at(place), 0, at(place)]);
+            assert_eq!(picks.ranges(), std::array::from_fn::<_, 4, _>(|_| SlotRange { first: 0, slots }), "slots {slots}");
+        }
+    }
+
+    /// A draw's settings pass on every fetch unit, sample count and set picked, and both answers of each flag.
+    #[test]
+    fn settings_pass_every_unit_count_and_set() {
+        for (place, unit) in STATED_NUMBERS.into_iter().enumerate() {
+            let (samples, set) = (place % STATED_SAMPLES.len(), (place + 4) % STATED_NUMBERS.len());
+            let mut numbers = vec![0, 0, at(place), at(place % 2), at((place + 1) % 2), at(samples), at(set)];
+            numbers.extend([0; 9]);
+            let made = picks_of(numbers).settings();
+            let flags = (made.fetch_multisampled, made.single_sampled);
+            assert_eq!((made.fetch_unit, flags, made.samples, made.set), (unit, (place % 2 == 0, place % 2 == 1), STATED_SAMPLES[samples], STATED_NUMBERS[set]));
+        }
+    }
+
+    /// Picks of exactly `numbers`.
+    fn picks_of(numbers: Vec<u64>) -> Picks {
+        Picks::from_numbers(numbers.into_iter())
+    }
+
+    /// Swizzles pass on every count picked, and every unit and byte picked.
+    #[test]
+    fn swizzles_pass_every_length_unit_and_byte() {
+        for (place, length) in STATED_LENGTHS.into_iter().enumerate() {
+            assert_eq!(then_zeros(vec![1, at(place)]).swizzles().len(), length);
+        }
+        for (place, unit) in STATED_NUMBERS.into_iter().enumerate() {
+            let bytes: [usize; 4] = std::array::from_fn(|byte| (place + byte) % STATED_BYTES.len());
+            let mut picks = picks_of([1, 1, at(place)].into_iter().chain(bytes.map(at)).collect());
+            assert_eq!(picks.swizzles(), [TextureSwizzle { unit, swizzle: bytes.map(|byte| STATED_BYTES[byte]) }]);
+            assert!(spent(&mut picks), "seven numbers taken");
+        }
+    }
+
+    /// Samplers pass on every count picked, and every unit, wrap, level and border word picked, and both answers of
+    /// mipmapped.
+    #[test]
+    fn samplers_pass_every_length_and_value() {
+        for (place, length) in STATED_LENGTHS.into_iter().enumerate() {
+            assert_eq!(then_zeros(vec![1, at(place)]).samplers().len(), length);
+        }
+        for (place, unit) in STATED_NUMBERS.into_iter().enumerate() {
+            let wraps: [usize; 3] = std::array::from_fn(|wrap| (place + wrap) % STATED_BYTES.len());
+            let (least, greatest) = (place % STATED_FLOATS.len(), (place + 3) % STATED_FLOATS.len());
+            let border: [usize; 4] = std::array::from_fn(|word| (place + word * 2) % STATED_NUMBERS.len());
+            let mut numbers = vec![1, 1, at(place)];
+            numbers.extend(wraps.map(at));
+            numbers.extend([at(place % 2), at(least), at(greatest)]);
+            numbers.extend(border.map(at));
+            let mut picks = picks_of(numbers);
+            let made = picks.samplers();
+            let stated = format!(
+                "[NearestSampler {{ unit: {}, wrap: {:?}, mipmapped: {}, min_lod: {}, max_lod: {}, border: {:?} }}]",
+                unit,
+                wraps.map(|wrap| STATED_BYTES[wrap]),
+                place % 2 == 0,
+                STATED_FLOATS[least],
+                STATED_FLOATS[greatest],
+                border.map(|word| STATED_NUMBERS[word])
+            );
+            assert_eq!(format!("{made:?}"), stated);
+            assert!(spent(&mut picks), "thirteen numbers taken");
+        }
+    }
+
+    /// A changed word has the bit picked changed, for each of the 32 bits.
+    #[test]
+    fn every_bit_picked_is_changed() {
+        for bit in 0..32_u32 {
+            let mut picks = picks([0, 0, u64::from(bit)]);
+            assert_eq!(super::changed_words(&[0], &mut picks), [1_u32 << bit], "bit {bit}");
+            assert!(spent(&mut picks), "three numbers taken");
+        }
+    }
+
+    /// A changed source has the digit picked written, for each of the ten digits, in the stage picked, for each of the
+    /// six stages.
+    #[test]
+    fn every_digit_and_stage_picked_is_changed() {
+        let digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+        for (place, digit) in digits.into_iter().enumerate() {
+            let mut sources = [None; STAGES];
+            sources[0] = Some("x5");
+            let changed = super::changed_sources(sources, &mut picks([0, 0, 0, at(place)]));
+            assert_eq!(changed[0].as_deref(), Some(format!("x{digit}").as_str()));
+        }
+        for stage in 0..STAGES {
+            let changed = super::changed_sources([Some("a1"); STAGES], &mut picks([0, at(stage), 0, 9]));
+            let expected: Vec<&str> = (0..STAGES).map(|other| if other == stage { "a9" } else { "a1" }).collect();
+            assert_eq!(changed.iter().map(|text| text.as_deref().unwrap_or_default()).collect::<Vec<_>>(), expected, "stage {stage}");
+        }
     }
 
     /// No transform where the first pick says none; else each of the four flags picked in turn.
     #[test]
     fn transforms_are_picked_flag_by_flag() {
         let none = PositionTransform { flip_y: false, half_z: false, reverse_z: false, fixed_point_size: false };
-        let mut picks = picks([0, 1, 0, 1, 0, 1]);
+        let mut picks = picks([0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0]);
         assert_eq!(picks.transform(), none);
         assert_eq!(picks.transform(), PositionTransform { flip_y: true, half_z: false, reverse_z: true, fixed_point_size: false });
-        assert!(spent(&mut picks), "one number, then five");
+        assert_eq!(picks.transform(), none, "each flag no");
+        assert_eq!(picks.transform(), PositionTransform { flip_y: true, half_z: true, reverse_z: true, fixed_point_size: true }, "each flag yes");
+        assert!(spent(&mut picks), "one number, then five, five and five");
     }
 
     /// The four ranges: one first slot picked for all (31), then each range's first slot zero or that one, and its
@@ -2332,10 +2507,94 @@ mod walks_tests {
         assert_eq!(first_of_one_walk(then_zeros([3, 1, 2, 20, 1, 20, 1, 21, 2])), read_line(super::FRAGMENT, &fragment));
     }
 
-    /// The fuzz's walk from a module as it is (pick 4): the module picked (2, the compute) read as it is.
+    /// The modules by place as `modules`' doc gives them: the vertex (stage 0), fragment (1) and compute (2) files' words,
+    /// read here from the files themselves.
+    fn stated_modules() -> [(u32, Vec<u32>); 3] {
+        let words = |bytes: &[u8]| bytes.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect::<Vec<u32>>();
+        [(0, words(include_bytes!("spirv/vertex.spv"))), (1, words(include_bytes!("spirv/fragment.spv"))), (2, words(include_bytes!("spirv/compute.spv")))]
+    }
+
+    /// The fuzz's walk from a module as it is (pick 4) reads each module picked as it is; the walk from changed SPIR-V
+    /// (each of picks 0 to 3) reads each module picked with the one bit picked (bit 0 of word 0) changed.
     #[test]
-    fn the_fuzz_reads_a_module_as_it_is() {
-        assert_eq!(first_of_one_walk(then_zeros([4, 2])), read_line(super::COMPUTE, &super::words(super::COMPUTE_SPIRV)));
+    fn the_fuzz_reads_every_module_picked() {
+        for (module, (stage, words)) in stated_modules().into_iter().enumerate() {
+            let module = u64::try_from(module).expect("a place of 64 bits");
+            assert_eq!(first_of_one_walk(then_zeros([4, module])), read_line(stage, &words), "module {module} as it is");
+            let mut changed = words.clone();
+            changed[0] ^= 1;
+            for walk in 0..4 {
+                assert_eq!(first_of_one_walk(then_zeros([walk, module, 0, 0, 0])), read_line(stage, &changed), "module {module} changed, walk {walk}");
+            }
+        }
+    }
+
+    /// A source with its first digit made 7.
+    fn first_digit_seven(text: &str) -> String {
+        let at = text.find(|c: char| c.is_ascii_digit()).expect("a digit");
+        format!("{}7{}", &text[..at], &text[at + 1..])
+    }
+
+    /// The fuzz's walks from a program as it is (picks 6 and 7) compile each program picked as it is; the walk from
+    /// changed GLSL (pick 5) compiles each program picked with one digit changed: the first digit of its first stage's
+    /// source made 7.
+    #[test]
+    fn the_fuzz_compiles_every_program_picked() {
+        for (program, sources) in super::picks_tests::stated_programs().into_iter().enumerate() {
+            let place = u64::try_from(program).expect("a place of 64 bits");
+            for walk in [6, 7] {
+                assert_eq!(first_of_one_walk(then_zeros([walk, place])), compiled_line(sources), "program {program}, walk {walk}");
+            }
+            let first = sources.iter().position(Option::is_some).expect("a stage");
+            let changed = first_digit_seven(sources[first].unwrap_or_default());
+            let mut expected: [Option<&str>; STAGES] = sources;
+            expected[first] = Some(changed.as_str());
+            let stage = u64::try_from(first).expect("a place of 64 bits");
+            assert_eq!(first_of_one_walk(then_zeros([5, place, 0, stage, 0, 7])), compiled_line(expected), "program {program} changed");
+        }
+    }
+
+    /// The common form takes every unit picked, a variant flattened every count of points picked, and each stage's
+    /// squares every place, largest size and block picked.
+    #[test]
+    fn the_walks_pass_every_unit_and_size_picked() {
+        use super::picks_tests::then_zeros as zeros_after;
+        let numbers = ["0", "1", "2", "4", "31", "32", "64", "1000", "4294967295"];
+        let floats = ["0", "1", "64", "-1", "340282350000000000000000000000000000000", "inf", "NaN"];
+        for (place, number) in numbers.into_iter().enumerate() {
+            let at = u64::try_from(place).expect("a place of 64 bits");
+            let compiler = Logged::new();
+            spirv_walk(&compiler, 0, &[7], &mut zeros_after(vec![1, 1, at, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]), &mut Calls::new());
+            assert!(compiler.0.borrow().contains(&format!("spirv_to_common_form read set {number} first slots 64")), "{:?}", compiler.0);
+            let form = VariantForm { shader: Some("v".to_string()), result: 0, key: Vec::new(), bindings: Vec::new() };
+            super::flatten_variant(&compiler, form, &mut zeros_after(vec![1, at]), &mut Calls::new());
+            assert_eq!(compiler.0.borrow().last(), Some(&format!("variant_flatten v points {number}")));
+            let (largest, block) = (place % floats.len(), (place + 4) % numbers.len());
+            let picked = || zeros_after(vec![at, u64::try_from(largest).expect("small"), u64::try_from(block).expect("small")]);
+            let prepared = "p".to_string();
+            let _ = (super::vertex::<Logged>().squares.expect("squares").1)(&compiler, &prepared, &mut picked());
+            let _ = (super::tess_evaluation::<Logged>().squares.expect("squares").1)(&compiler, &prepared, &mut picked());
+            let _ = (super::geometry::<Logged>().squares.expect("squares").1)(&compiler, &prepared, &mut picked());
+            let tail = format!("p at {number} largest {}", floats[largest]);
+            let expected = [
+                format!("prepared_vertex_points_as_squares {tail}"),
+                format!("prepared_tess_evaluation_points_as_squares {tail}"),
+                format!("prepared_geometry_points_as_squares block {} {tail}", numbers[block]),
+            ];
+            assert_eq!(compiler.0.borrow()[compiler.0.borrow().len() - 3..], expected);
+        }
+    }
+
+    /// With every third answer, a stage is drawn three times and its pass-through program once.
+    #[test]
+    fn a_stage_is_drawn_the_count_picked() {
+        let compiler = Logged::new();
+        let mut sources = [None; STAGES];
+        sources[0] = Some("v");
+        glsl_walk(&compiler, sources, &mut every(2), &mut Calls::new());
+        let log = compiler.0.into_inner();
+        let count = |start: &str| log.iter().filter(|line| line.starts_with(start)).count();
+        assert_eq!((count("prepared_vertex_variant"), count("made_variant pass through")), (3, 1), "{log:?}");
     }
 
     /// The fuzz's walk from changed GLSL (pick 5): the program picked compiled with the digits picked changed: in the
@@ -2354,13 +2613,6 @@ mod walks_tests {
         let last = super::PROGRAMS[6];
         let expected = compiled_line([last[0], last[1], None, None, last[4], Some(evaluation.as_str())]);
         assert_eq!(first_of_one_walk(then_zeros([5, 6, 0, 5, 2, 1])), expected);
-    }
-
-    /// The fuzz's walks from a program as it is (picks 6 and 7): the program picked (2, then 6) compiled as it is.
-    #[test]
-    fn the_fuzz_compiles_a_program_as_it_is() {
-        assert_eq!(first_of_one_walk(then_zeros([6, 2])), compiled_line(super::PROGRAMS[2]));
-        assert_eq!(first_of_one_walk(then_zeros([7, 6])), compiled_line(super::PROGRAMS[6]));
     }
 
     /// The fuzz takes as many walks as asked: three walks of picks of 0 each read one changed module.
