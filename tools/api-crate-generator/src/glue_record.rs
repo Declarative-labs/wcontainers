@@ -11,8 +11,10 @@ use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
 
-/// A method's answer as the recorder's body answers it, the form its documentation states (recorder.rs): what a
-/// recorder test holds the answers of the methods no comparison sees to (src/glue_hostile.rs `RECORDER_HELD_ANSWERS`).
+/// A method's answer as the recorder's body answers it, the form its documentation states (recorder.rs).
+///
+/// A recorder test holds the answers of the methods no comparison sees to it (src/glue_hostile.rs
+/// `RECORDER_HELD_ANSWERS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Answer {
     /// No result: nothing to hold.
@@ -742,8 +744,10 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Notes that the method at `place` of the implementation being written answers `answer` (on the last kind written: a
-    /// method the recorder answers otherwise on another kind fails the recorder's test of its answers).
+    /// Notes that the method at `place` of the implementation being written answers `answer`.
+    ///
+    /// The last kind written is noted: a method the recorder answers otherwise on another kind fails the recorder's test
+    /// of its answers.
     fn note_answer(&self, place: &str, answer: Answer) {
         self.recorded_answers.borrow_mut().insert(place.to_string(), answer);
     }

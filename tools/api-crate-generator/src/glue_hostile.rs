@@ -2530,9 +2530,11 @@ fn every_answer_holds_known_values() {
 
 /// The recorder's test of its answers to the methods the suite compares no answer of (src/glue_hostile.rs `compared`).
 ///
-/// `@SUITE@`, `@VALUE@` and `@CHECKS@` as for `RECORDER_KNOWN_ANSWERS`; `@CHECKS_OF_LISTS@` a `RECORDER_HELD_LIST` for each
-/// list of places that holds one: those a glue answers from its own record, those no glue carries, of the places the suite
-/// reaches, and a `RECORDER_NONE_MAKES` for those it reaches by nothing.
+/// `@SUITE@`, `@VALUE@` and `@CHECKS@` as for `RECORDER_KNOWN_ANSWERS`.
+///
+/// `@CHECKS_OF_LISTS@`: a `RECORDER_HELD_LIST` for each list of places that holds one (those a glue answers from its own
+/// record, those no glue carries, of the places the suite reaches), and a `RECORDER_NONE_MAKES` for those it reaches by
+/// nothing.
 const RECORDER_HELD_ANSWERS: &str = r#"
 /// Checks that every answer of a method the suite compares no answer of holds what the recorder documents (recorder.rs):
 /// success or E_NOTIMPL as the method's own answer is (`Answered`), and the values of a method a glue answers from its own
@@ -2548,8 +2550,10 @@ fn every_answer_not_compared_holds_the_recorders_values() {
 @CHECKS_OF_LISTS@}
 "#;
 
-/// The check of one list of places of `RECORDER_HELD_ANSWERS`: `@PLACES@` the places, each with the answer the recorder
-/// documents (src/glue_record.rs `Answer`; a method of no result, with no answer to hold, left out), held as `@HELD@` says.
+/// The check of one list of places of `RECORDER_HELD_ANSWERS`, held as `@HELD@` says.
+///
+/// `@PLACES@`: the places, each with the answer the recorder documents (src/glue_record.rs `Answer`; a method of no result,
+/// with no answer to hold, left out).
 const RECORDER_HELD_LIST: &str = r#"    let places: &[(&str, @CHECKS@::Answered)] = &[@PLACES@];
     let report = @CHECKS@::held_answers(&every, places, @CHECKS@::Held::@HELD@);
     println!("ANSWERS NOT COMPARED, @HELD@: {} methods, {} answers held, {} unreached, {} other", places.len(), report.answered, report.unreached.len(), report.other.len());
@@ -2557,8 +2561,9 @@ const RECORDER_HELD_LIST: &str = r#"    let places: &[(&str, @CHECKS@::Answered)
     assert_eq!(report.other, Vec::<String>::new(), "an answer not compared is not the recorder's documented answer");
 "#;
 
-/// The check of `RECORDER_HELD_ANSWERS` that `@NONE_MAKES@`, the places the suite reaches by nothing (called only on kinds it
-/// has no maker of), by their constants, are reached by nothing.
+/// The check of `RECORDER_HELD_ANSWERS` that the places of `@NONE_MAKES@` are reached by nothing.
+///
+/// `@NONE_MAKES@`: the places the suite reaches by nothing (called only on kinds it has no maker of), by their constants.
 const RECORDER_NONE_MAKES: &str = r#"    let none_makes: &[&str] = &[@NONE_MAKES@];
     println!("ANSWERS NOT COMPARED, reached by nothing: {} methods", none_makes.len());
     assert_eq!(@CHECKS@::unreached(&every, none_makes), none_makes.iter().map(|place| place.to_string()).collect::<Vec<String>>(), "a method of a kind the suite makes none of is reached");
@@ -3290,10 +3295,11 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     Ok(format!("SUITE {}: written; run by {}\n{answers}", spec.folder, if runs.is_empty() { "none".to_string() } else { runs.join(", ") }))
 }
 
-/// The places of the methods a suite compares no answer of (`Writer::not_compared`: each with whether a glue carries it
-/// and the kind it is called on, none for an export), split as a recorder's test holds them: those a glue answers from its
-/// own record, those no glue carries, of the places the suite reaches (a call of it on an export, or on a kind of
-/// `made_kinds`, those it has a maker of); and those it reaches by nothing.
+/// The places of the methods a suite compares no answer of, split as a recorder's test holds them.
+///
+/// From `Writer::not_compared` (each with whether a glue carries it and the kind it is called on, none for an export):
+/// those a glue answers from its own record and those no glue carries, of the places the suite reaches (a call of it on an
+/// export, or on a kind of `made_kinds`, those it has a maker of); and those it reaches by nothing.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct NotCompared {
     drawn: Vec<String>,
@@ -3320,9 +3326,10 @@ impl NotCompared {
     }
 }
 
-/// Writes into implementation `implementation` of API `api` (under `crate_folder`) its tests of the suite: its runs of
-/// `suite` (the suite's text; none when the API has no suite) directly and through both glues, the recorder's tests of
-/// its answers, and the recorder's answers to QueryInterface; and names each run in `runs`.
+/// Writes into implementation `implementation` of API `api` (under `crate_folder`) its tests, and names each run in `runs`.
+///
+/// They are its runs of `suite` (the suite's text; none when the API has no suite) directly and through both glues, the
+/// recorder's tests of its answers, and the recorder's answers to QueryInterface.
 fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implementation: &'static str, suite: Option<&str>, runs: &mut Vec<&'static str>) -> Result<(), String> {
     let spec = writer.g.apis[api];
     let suite_crate = format!("{}_conformance", package(spec).replace('-', "_"));

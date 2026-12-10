@@ -402,11 +402,11 @@ pub(super) struct Writer<'g, 'a> {
     suite_kind: std::cell::Cell<Option<usize>>,
     /// The kinds the conformance suite last written has a maker of (`made(` by a method that hands one out).
     pub(super) suite_made: RefCell<BTreeSet<usize>>,
-    /// While a recorder or the hostile implementation is written: each method's answer as its body answers it
-    /// (src/glue_record.rs `Answer`).
+    /// Each method's answer as the body being written answers it (src/glue_record.rs `Answer`).
     recorded_answers: RefCell<BTreeMap<String, record::Answer>>,
-    /// Each method's answer as the recorders' bodies answer it (`recorded_answers`, kept once a recorder is written):
-    /// every recorder answers a method alike, whichever API's recorder writes it (an object of one API's recorder answers
+    /// Each method's answer as the recorders' bodies answer it, kept from `recorded_answers` once a recorder is written.
+    ///
+    /// Every recorder answers a method alike, whichever API's recorder writes it (an object of one API's recorder answers
     /// another API's methods).
     recorders_answers: RefCell<BTreeMap<String, record::Answer>>,
 }

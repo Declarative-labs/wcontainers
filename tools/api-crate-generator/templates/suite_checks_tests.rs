@@ -603,6 +603,7 @@ fn an_answer_documented_to_succeed_is_ok_and_one_documented_to_fail_is_not_imple
         "I::M on K -> Ok(Hdc(2))",
         "I::M on K -> Ok(an object)",
         "I::M on K -> Ok(())",
+        "I::M on K 7 -> Ok(Hdc(1))",
         "J::N on K -> Err(HResult(-2147467263))",
         "J::N on K -> Err(0x80004001)",
         "J::N on K -> Ok(0)",
@@ -614,9 +615,9 @@ fn an_answer_documented_to_succeed_is_ok_and_one_documented_to_fail_is_not_imple
     assert_eq!(
         report,
         HeldReport {
-            answered: 12,
+            answered: 13,
             unreached: Vec::new(),
-            other: vec![lines[1].clone(), lines[2].clone(), lines[3].clone(), lines[8].clone(), lines[9].clone(), lines[10].clone(), lines[11].clone()]
+            other: vec![lines[1].clone(), lines[2].clone(), lines[3].clone(), lines[9].clone(), lines[10].clone(), lines[11].clone(), lines[12].clone()]
         }
     );
     // A success of zeros where the method fails, held as a made value.

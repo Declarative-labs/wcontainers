@@ -472,11 +472,12 @@ pub fn drawn_value(at: usize) -> usize {
 /// How the recorder answers a method the suite compares no answer of (recorder.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Held {
-    /// Its values drawn in order from a new source (`drawn_value`), a floating-point one as the value and a half, never a
-    /// type's default (no word of `DEFAULT_WORDS`): the recorder's answer to a method a glue answers from its own record.
+    /// Its values drawn in order from a new source: the recorder's answer to a method a glue answers from its own record.
+    ///
+    /// Each value is `drawn_value`'s, a floating-point one as the value and a half, never a type's default (no word of
+    /// `DEFAULT_WORDS`).
     Drawn,
-    /// Its type's made value: every number zero, no word of `KNOWN_WORDS`. The recorder's answer to a method no glue
-    /// carries.
+    /// Its type's made value, every number zero and no word of `KNOWN_WORDS`: the answer to a method no glue carries.
     Made,
 }
 
@@ -496,12 +497,13 @@ pub enum Answered {
 /// shows it: by the `HResult`'s `Debug`, or by its code.
 pub const NOT_IMPLEMENTED: [&str; 2] = ["Err(HResult(-2147467263))", "Err(0x80004001)"];
 
-/// The words of a type's default that an answer shows (no and none): a known value never holds one (recorder.rs
-/// `KnownValues`: true, and an optional value given).
-pub const DEFAULT_WORDS: [&str; 2] = ["false", "None"];
+/// The words of a type's default that an answer shows, no and none, which a known value never holds.
+///
+/// A known value is true, or an optional value given (recorder.rs `KnownValues`).
+pub const DEFAULT_WORDS: &[&str] = &["false", "None"];
 
-/// The words of a known value that an answer shows (yes and one given): a made value never holds one.
-pub const KNOWN_WORDS: [&str; 2] = ["true", "Some"];
+/// The words of a known value that an answer shows, yes and one given, which a made value never holds.
+pub const KNOWN_WORDS: &[&str] = &["true", "Some"];
 
 /// What `held_answers` found.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -529,7 +531,7 @@ pub fn unreached(lines: &[String], places: &[&str]) -> Vec<String> {
 
 /// Whether the values of `answer` are as `held` says.
 pub fn values_hold(answer: &str, held: Held) -> bool {
-    let has_word = |words: [&str; 2]| {
+    let has_word = |words: &[&str]| {
         answer
             .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
             .any(|word| words.contains(&word))
@@ -551,8 +553,9 @@ pub fn values_hold(answer: &str, held: Held) -> bool {
     }
 }
 
-/// Holds, of every call's answers (`every_answer_of`), each answer of a method of `places` as its `Answered` and `held`
-/// say: a failure is the recorder's `NOT_IMPLEMENTED`; a success is `Ok` and values as `held` says.
+/// Holds each answer of a method of `places`, of every call's answers (`every_answer_of`), as `Answered` and `held` say.
+///
+/// A failure is the recorder's `NOT_IMPLEMENTED`; a success is `Ok` and values as `held` says.
 pub fn held_answers(lines: &[String], places: &[(&str, Answered)], held: Held) -> HeldReport {
     let names: Vec<&str> = places.iter().map(|(place, _)| *place).collect();
     let mut report = HeldReport {
