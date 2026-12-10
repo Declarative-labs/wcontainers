@@ -19,6 +19,8 @@ mod held;
 mod host;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod kept;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod outcomes;
 mod platform;
 mod restart;
 mod shader;

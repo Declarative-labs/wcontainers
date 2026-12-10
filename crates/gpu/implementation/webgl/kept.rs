@@ -25,7 +25,7 @@ use wcontainers_opengl_es::constants as gles;
 
 type Direct = wcontainers_opengl_es_direct::OpenGlEsContext;
 
-fn device() -> Gl<Direct> {
+pub(crate) fn device() -> Gl<Direct> {
     use crate::{GlConfig, StandaloneGpu};
     <Gl<Direct> as StandaloneGpu>::new(GlConfig {
         egl: None,
@@ -50,7 +50,7 @@ pub(crate) fn recorded() -> Gl<calls::Recorded<Direct>> {
 }
 
 /// The calls `work` makes, as `name(arguments)`.
-fn calls_of(
+pub(crate) fn calls_of(
     b: &mut Gl<calls::Recorded<Direct>>,
     work: impl FnOnce(&mut Gl<calls::Recorded<Direct>>),
 ) -> Vec<String> {
@@ -59,11 +59,11 @@ fn calls_of(
     b.gl.log.borrow_mut().take().expect("the log")
 }
 
-fn count(calls: &[String], prefix: &str) -> usize {
+pub(crate) fn count(calls: &[String], prefix: &str) -> usize {
     calls.iter().filter(|c| c.starts_with(prefix)).count()
 }
 
-fn texture<O: OpenGlEs>(
+pub(crate) fn texture<O: OpenGlEs>(
     b: &mut Gl<O>,
     format: Format,
     size: u32,
@@ -86,7 +86,7 @@ fn texture<O: OpenGlEs>(
     .expect("create_texture")
 }
 
-fn view<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, format: Format, mips: (u32, u32)) -> TextureView {
+pub(crate) fn view<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, format: Format, mips: (u32, u32)) -> TextureView {
     b.create_view(
         t,
         &TextureViewDesc {
@@ -102,7 +102,7 @@ fn view<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, format: Format, mips: (u32, u32
     .expect("create_view")
 }
 
-fn shader<O: OpenGlEs>(b: &mut Gl<O>, source: &str, entry: &str, stage: ShaderStage) -> Shader {
+pub(crate) fn shader<O: OpenGlEs>(b: &mut Gl<O>, source: &str, entry: &str, stage: ShaderStage) -> Shader {
     use std::hash::{Hash, Hasher};
     let module = naga::front::wgsl::parse_str(source).expect("the program parses");
     // Immediates need their capability; the back end takes what its caps report.
@@ -125,7 +125,7 @@ fn shader<O: OpenGlEs>(b: &mut Gl<O>, source: &str, entry: &str, stage: ShaderSt
     .expect("create_shader")
 }
 
-fn program<O: OpenGlEs>(b: &mut Gl<O>, vertex: &Shader, fragment: &Shader) -> Program {
+pub(crate) fn program<O: OpenGlEs>(b: &mut Gl<O>, vertex: &Shader, fragment: &Shader) -> Program {
     b.create_program(&wcontainers_gpu::shader::Program::Render {
         vertex,
         fragment: Some(fragment),
@@ -134,7 +134,7 @@ fn program<O: OpenGlEs>(b: &mut Gl<O>, vertex: &Shader, fragment: &Shader) -> Pr
 }
 
 /// Blocks that write every channel and test nothing.
-fn blocks<O: OpenGlEs>(b: &mut Gl<O>) -> (Blend, DepthStencil, Raster) {
+pub(crate) fn blocks<O: OpenGlEs>(b: &mut Gl<O>) -> (Blend, DepthStencil, Raster) {
     let blend = b
         .create_blend(&BlendDesc {
             targets: [RenderTargetBlend {
@@ -181,7 +181,7 @@ fn blocks<O: OpenGlEs>(b: &mut Gl<O>) -> (Blend, DepthStencil, Raster) {
 }
 
 /// A layout of one stream of `vec2<f32>` positions at location 0, `stride` bytes apart.
-fn positions<O: OpenGlEs>(b: &mut Gl<O>, stride: u32) -> VertexLayout {
+pub(crate) fn positions<O: OpenGlEs>(b: &mut Gl<O>, stride: u32) -> VertexLayout {
     let mut desc = VertexLayoutDesc {
         streams: [None; MAX_VERTEX_STREAMS],
         attributes: [None; MAX_VERTEX_STREAMS],
@@ -199,7 +199,7 @@ fn positions<O: OpenGlEs>(b: &mut Gl<O>, stride: u32) -> VertexLayout {
     b.create_vertex_layout(&desc).expect("create_vertex_layout")
 }
 
-fn buffer<O: OpenGlEs>(b: &mut Gl<O>, bytes: &[u8], usage: BufferUsage) -> Buffer {
+pub(crate) fn buffer<O: OpenGlEs>(b: &mut Gl<O>, bytes: &[u8], usage: BufferUsage) -> Buffer {
     let buffer = b
         .create_buffer(&BufferDesc {
             size: bytes.len() as u64,
@@ -211,12 +211,12 @@ fn buffer<O: OpenGlEs>(b: &mut Gl<O>, bytes: &[u8], usage: BufferUsage) -> Buffe
     buffer
 }
 
-fn floats(v: &[f32]) -> Vec<u8> {
+pub(crate) fn floats(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
 /// The triangle covering the whole target.
-const COVERING: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+pub(crate) const COVERING: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
 
 struct Draw<'a> {
     program: &'a Program,
@@ -268,7 +268,7 @@ fn draw<O: OpenGlEs>(b: &mut Gl<O>, d: &Draw<'_>) {
     });
 }
 
-fn colour_pass<'a, O: OpenGlEs>(
+pub(crate) fn colour_pass<'a, O: OpenGlEs>(
     target: &'a TextureView,
     resolve: Option<&'a TextureView>,
 ) -> PassDesc<'a, Gl<O>> {
@@ -293,7 +293,7 @@ fn colour_pass<'a, O: OpenGlEs>(
 }
 
 /// Reads texel (0, 0) of level `mip` (its stencil byte with `stencil`).
-fn texel<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, mip: u32, stencil: bool, len: usize) -> Vec<u8> {
+pub(crate) fn texel<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, mip: u32, stencil: bool, len: usize) -> Vec<u8> {
     let rb = b
         .read_back(&ReadSource::Texture {
             region: TextureRegion {
@@ -317,7 +317,7 @@ fn texel<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, mip: u32, stencil: bool, len: 
     out
 }
 
-const POSITIONS: &str = "
+pub(crate) const POSITIONS: &str = "
 @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p, 0.5, 1.0);
 }

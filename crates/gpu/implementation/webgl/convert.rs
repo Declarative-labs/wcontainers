@@ -253,3 +253,76 @@ void main() {{
         target = if out.is_empty() { "gl_FragDepth" } else { "o" },
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each format's kind and the width of each of its four components, as the format is defined
+    /// (WebGPU's texture formats; `bgra8unorm` holds the same four 8-bit unorm components as
+    /// `rgba8unorm` in another order, and `rgba32*` four 32-bit ones). A buffer's 24-bit depth is a
+    /// 32-bit word; formats GL ES lacks have none.
+    #[test]
+    fn every_format_has_the_kind_and_widths_of_its_definition() {
+        use Format as F;
+        use Kind::*;
+        let four = |kind, width| Some((kind, [width; 4]));
+        let expected = [
+            (F::R8Unorm, four(Unorm, 8)),
+            (F::Rg8Unorm, four(Unorm, 8)),
+            (F::Rgba8Unorm, four(Unorm, 8)),
+            (F::Bgra8Unorm, four(Unorm, 8)),
+            (F::Rgba8UnormSrgb, four(Srgb, 8)),
+            (F::Bgra8UnormSrgb, four(Srgb, 8)),
+            (F::R8Snorm, four(Snorm, 8)),
+            (F::Rg8Snorm, four(Snorm, 8)),
+            (F::Rgba8Snorm, four(Snorm, 8)),
+            (F::R8Uint, four(Uint, 8)),
+            (F::Rg8Uint, four(Uint, 8)),
+            (F::Rgba8Uint, four(Uint, 8)),
+            (F::R8Sint, four(Sint, 8)),
+            (F::Rg8Sint, four(Sint, 8)),
+            (F::Rgba8Sint, four(Sint, 8)),
+            (F::R16Uint, four(Uint, 16)),
+            (F::Rg16Uint, four(Uint, 16)),
+            (F::Rgba16Uint, four(Uint, 16)),
+            (F::R16Sint, four(Sint, 16)),
+            (F::Rg16Sint, four(Sint, 16)),
+            (F::Rgba16Sint, four(Sint, 16)),
+            (F::R16Float, four(Half, 16)),
+            (F::Rg16Float, four(Half, 16)),
+            (F::Rgba16Float, four(Half, 16)),
+            (F::R16Unorm, four(Unorm, 16)),
+            (F::Rg16Unorm, four(Unorm, 16)),
+            (F::Rgba16Unorm, four(Unorm, 16)),
+            (F::R16Snorm, four(Snorm, 16)),
+            (F::Rg16Snorm, four(Snorm, 16)),
+            (F::Rgba16Snorm, four(Snorm, 16)),
+            (F::R32Uint, four(Uint, 32)),
+            (F::Rg32Uint, four(Uint, 32)),
+            (F::Rgba32Uint, four(Uint, 32)),
+            (F::R32Sint, four(Sint, 32)),
+            (F::Rg32Sint, four(Sint, 32)),
+            (F::Rgba32Sint, four(Sint, 32)),
+            (F::R32Float, four(Single, 32)),
+            (F::Rg32Float, four(Single, 32)),
+            (F::Rgba32Float, four(Single, 32)),
+            (F::Rgb10a2Unorm, Some((Unorm, [10, 10, 10, 2]))),
+            (F::Rgb10a2Uint, Some((Uint, [10, 10, 10, 2]))),
+            (F::Rg11b10Float, Some((SmallFloat, [11, 11, 10, 0]))),
+            (F::Depth16Unorm, four(Depth(16), 16)),
+            (F::Depth24Plus, four(Depth(24), 32)),
+            (F::Depth24PlusStencil8, four(Depth(24), 32)),
+            (F::Depth32Float, four(DepthFloat, 32)),
+            (F::Depth32FloatStencil8, four(DepthFloat, 32)),
+            (F::Bgrx8Unorm, None),
+            (F::Rgb9e5Float, None),
+            (F::Rgb32Float, None),
+            (F::Stencil8, None),
+            (F::Bc1RgbaUnorm, None),
+        ];
+        for (format, want) in expected {
+            assert_eq!(bits(format), want, "{format:?}");
+        }
+    }
+}
