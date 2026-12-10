@@ -1104,19 +1104,21 @@ impl Told {
     }
 }
 
-/// The prepared form of the stage's program in the sources, or None where it has none.
-fn prepared_key<M: MesaCompiler>(compiler: &M, sources: Sources<'_>, stage: u32) -> Option<Vec<u8>> {
+/// The key of the prepared form of the stage's program in the sources (the program compiles and has the stage).
+fn prepared_key<M: MesaCompiler>(compiler: &M, sources: Sources<'_>, stage: u32) -> Vec<u8> {
     let owned: Vec<Option<CString>> = sources.iter().map(|source| source.map(|text| CString::new(text).expect("no zero byte"))).collect();
     let texts: [Option<&CStr>; STAGES] = std::array::from_fn(|at| owned[at].as_deref());
-    let program = compiler.glsl_to_nir(texts).ok()?;
-    match stage {
+    // (Each program of a pair compiles and has the stage: two keys apart because one program failed state nothing.)
+    let program = compiler.glsl_to_nir(texts).unwrap_or_else(|log| panic!("the program compiles: {}", String::from_utf8_lossy(&log)));
+    let key = match stage {
         VERTEX => program.vertex.map(|received| compiler.received_vertex_prepare(received).key),
         FRAGMENT => program.fragment.map(|received| compiler.received_fragment_prepare(received).key),
         COMPUTE => program.compute.map(|received| compiler.received_compute_prepare(received).key),
         GEOMETRY => program.geometry.map(|received| compiler.received_geometry_prepare(received).key),
         TESS_CONTROL => program.tess_control.map(|received| compiler.received_tess_control_prepare(received).key),
         _ => program.tess_evaluation.map(|received| compiler.received_tess_evaluation_prepare(received).key),
-    }
+    };
+    key.unwrap_or_else(|| panic!("the program has stage {stage}"))
 }
 
 /// A draw's variant of a prepared program with each settings field, swizzle and sampler changed alone, for the method
