@@ -8,7 +8,87 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-10, run 78: the host memory slot proven; four crash-only plants now fail an assert (newest)
+## X2, 2026-12-10, run 79: every field of every compound equality planted; the size after a growth proven (newest)
+
+His main is still `12a735520`, already merged (MEASURED, fetched at the start, before each commit and at the end);
+117 owner files, 0 differ. No executor milestone started: X3 and X4 wait on scheduling.
+
+Check 78's blocking item: the `asked` match in `HostMemories::new_memory` compares a whole `MemoryType`, and the only
+test that told two types apart used types that differ in the maximum alone, so the check's plant Y02 (compare by the
+maximum only) survived. Run 78 said plants K07 and K08 hold that match: that was wrong; they hold it only for the
+maximum. `MemoryType`'s `==` compares wasmtime-environ's `Memory`: index type (64-bit), minimum, maximum, shared, page
+size (READ: wasmtime-environ 50.0.1 `types.rs`, derived `PartialEq`). Now:
+- `memory_of_another_type_leaves_the_host_memory_to_the_one_asked_for` has one row per field, each a type that differs
+  from the asked one in that field alone; each row must make its own memory (capacity one page, not the host memory's
+  two) and leave the host memory in the slot.
+- Sibling: the module cache in `HostMemories::module` compares the same type. `module_of_one_memory_defines_a_memory_of_its_type`
+  asks for the module of the asked type and of each of the five, and checks each module defines exactly that type and
+  six modules are kept. The module now encodes `shared` from the type (it wrote `false` for every type, so two types
+  that differ only in `shared` got the same module and that field of the cache's comparison constrained nothing).
+- Siblings in the executor glue, one plant per field: the translation key (hash, start, look-ahead), the exact slot's
+  key (address, instruction word), the run of placed pages one mapping covers (place, file, offset) and the test for a
+  page shown from its own file (file, offset).
+  - New tests: `code_translated_from_each_start_has_the_pieces_of_that_start` (engine.rs; the translator's `LookAhead`
+    contract: one piece at the start when bounded, a piece for every instruction reached at none),
+    `the_same_load_retried_at_two_addresses_carries_on_after_each`, `a_load_written_over_a_retried_load_retries_as_itself`,
+    `pages_mapped_together_from_two_spaces_show_each_its_own`, `a_page_mapped_back_at_another_address_unmaps_to_its_own`
+    (space_changes.rs).
+  - Before them (MEASURED at `4f035177c`, jobs `xw79-bd`, `xw79-bg`): 8 of the 11 type plants survived (only maximum
+    in the match; maximum and 64-bit in the cache were caught), and X01, X02, R02 and O02 of the glue survived.
+- Pure reductions (ruling 1), made without asking: the translation key's `length` is gone, since the BLAKE3 hash of the
+  bytes already differs for bytes of another length (its plant T04 survived, MEASURED); `thread_for`'s pointer
+  comparison is gone, as it was true of every store found once the stores of spaces gone are dropped.
+
+The size after a growth (item 3): `memory_growth` now takes the memory's size and returns it with the growth:
+`InPlace { size }` or `Moved { capacity, copied, size }`, proven in strict mode that the size after is the size asked,
+and that a move copies the memory's own bytes and never more than the new size (`copied <= new_size`, and `copied ==
+size` when the size is not more). `OwnMemory::grow_to` sets its size from that value and passes `copied` to the move.
+
+Check 78's other items: F02 is again equivalent (BorrowedFd rules out EBADF); PR07 stays caught only by a fault (no
+assert can come first); X07's assert is at `reservation_run.rs:230` (run 78 said 231); the three stale copies of
+`fresh.sh` under `evidence/run73/logs/*/.pl/` that named his linter checkout are deleted (records only; no script under
+`evidence/` or `scripts/` names either of his checkouts, READ: grep).
+
+cargo-mutants over the glue files this run changed found survivors in code that was there before, now tested:
+- engine.rs: the count of a translation's pieces (0 or 1 in its place) and the bound on kept translations (`<<` to
+  `>>`, `>=` to `<`). New: `pieces_of_two_loads_each_get_a_slot_of_their_own` (each piece of two loads its own slot)
+  and `a_translation_is_kept_while_others_are_made` (the same code from the same start gives the same translation
+  after another is made; that other has its own pieces).
+- implementation.rs: the drop of stores of spaces gone (`> 0` to `== 0`, `< 0`, `>= 0`) and `forget`. New:
+  `a_store_is_kept_for_each_live_space_and_dropped_after_it`.
+- Also new, it kills no plant of its own: `a_loop_calling_a_function_of_another_load_runs_each_instruction_as_written`.
+
+Results (MEASURED; fresh clones from GitHub; evidence in `evidence/run79/`):
+- Bar at the tip `8bf8cdf02` (`xw79-bar7`): META, VERUSFMT, TRUST_MARKERS, VERIFY (normal, strict: 12 verified, 0
+  errors), FMT (5), CHECK (6), CLIPPY, DIRECT, SUITE all 0. Direct 19, 17, 12, 11 (1 ignored), 1, 2, 14; pointer 19; executor 5, 23, 11, 9, 1, 31,
+  5, 4, 14, 22; all 0 failed. Linter pairs 57, the same set as run 78 (the engine test's first constants repeated
+  others in the workspace and its first summaries counted a bare link whole; both fixed before the tip).
+- Type and direct-crate plants at `e199be494` (`xw79-d1`, `-d2`, `-d3`; `implementation.rs` and `memory_bounds.rs` of
+  the direct crate are the same at the tip, READ: `git diff`): 161 plants (run 78's 141 kept, 26 of them ported to the
+  new `grow_to` as U*, Y02, A01 to A05 and M01 to M05 new, U05 to U13 new): 151 caught, 5 survive (G11, G13, G33, F02,
+  F03, as before, each equivalent), 5 duplicates, 0 not applied or not compiled. Y02 and A01 to A05 fail at
+  `implementation.rs:983` (the row of the field dropped; Y02 at the 64-bit row, the first), M01 to M05 at
+  `implementation.rs:1019`. Unplanted first and last in each job: 192 passed, 0 failed.
+- Glue plants at the tip (`xw79-g5`): 10 of 10 caught, each by an assert. T01 at `engine.rs:267` and the conformance
+  suite; T02 at `engine.rs:227`, after which a later binary hangs, so the job's suite ends by its time limit (exit
+  124); T03 at `engine.rs:227` and `interrupt_bound.rs:567`; X01 `space_changes.rs:1168`, X02 `:1214`, R01 `:622`, R02
+  `:1250`, R03 `:622`, `:833`, `:972`, O01 `:301`, `:1250` and `suite.rs:910`, O02 `:1279`. Unplanted first and last:
+  201 passed, 0 failed (the direct crate's 7 binaries and the executor's; the pointer binary's 19 are not in this
+  count).
+- Proof plants at `ab9245e25` (`xw79-rule`; `memory_bounds.rs` is the same at the tip): 75 of 75 refused in strict
+  mode (run 78's 66 kept, V02, V03 and V10 moved to the new form, W51 to W59 new on the size after and the bytes
+  copied); 74 by a failed postcondition, the control by strict mode (accepted normally). Unplanted: 12 verified, 0
+  errors, before and after.
+- cargo-mutants 27.1.0, each hand-written file this run changed: direct `implementation.rs` (at `05c7995e9`, the same at
+  the tip) 59 mutants, 50 caught, 0 missed, 9 unviable; `engine.rs` (tip) 15, 5 caught, 0 missed, 10 unviable;
+  executor `implementation.rs` (at `268af8b60`, the same at the tip) 14, 5 caught, 0 missed, 9 unviable;
+  `memory_bounds.rs` and `tests/space_changes.rs` 0 found (inside `verus!`; a test target).
+- `space.rs` and `single_instruction.rs` end as they were at `4f035177c`: a test first put in `space.rs` moved to
+  `engine.rs`, and `forget` (first removed) is kept, so neither is a file this run changed.
+- The direct crate's `unsafe` uses at the tip: 217, 239, 298, 336, 360, 377, 401, 410, 421, 451, 497 (the
+  `MemoryCreator` impl moved from 492 as `grow_to` grew).
+
+## X2, 2026-12-10, run 78: the host memory slot proven; four crash-only plants now fail an assert
 
 His main is still `12a735520`, already merged (MEASURED, fetched at the start, before each commit and at the end);
 117 owner files, 0 differ. No executor milestone started: X3 and X4 wait on scheduling.
