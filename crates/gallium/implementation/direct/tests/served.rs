@@ -3770,8 +3770,9 @@ fn panicking_run(run: &str) -> Result<(), String> {
             if (status, &calls) != (expected_status, &expected) {
                 return Err(format!("call {k}: status {status} ({expected_status} expected), log:\n{}\nexpected:\n{}", calls.join("\n"), expected.join("\n")));
             }
-            // (The call k is reached where the stated calls are more than k.)
-            if log.panicked() != if k < expected.len() { vec![k] } else { Vec::new() } {
+            // (The call k is always reached: every case's stated calls run past k, the whole run's or the run up to the
+            // maker k and past it.)
+            if log.panicked() != vec![k] {
                 return Err(format!("call {k}: the calls {:?} panicked", log.panicked()));
             }
         }
