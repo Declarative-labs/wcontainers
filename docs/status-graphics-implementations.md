@@ -3895,3 +3895,49 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   wasm32 exit 0; Cargo.lock e32580e63b04b66a before and after.
 - Open, in order: the 89 reached r46 survivors; the 99 shader term survivors; the host-bound list (ANGLE, Chrome,
   a host whose float blits lose bits, a second EGL library); x86.
+
+## The fifty-second run (2026-12-10): the check's three blocking items, the r46 survivors closed
+
+- His main: 12a735520 at the start and before the last commit, already an ancestor of the branch; no owner
+  interface file differs from it (MEASURED, `git diff FETCH_HEAD HEAD` on every `crates/*/interface.rs`).
+- Blocking 2, the copy bindings' overflow guard (55bd737c1): `copies_are_bound_past_every_binding_of_the_module`
+  now holds the split case (one copy and two copies past 2^20, a variable at the last number, a first free number
+  serving one copy of two), on both routes. `first_free_binding` takes the copied variable's binding, so the arm
+  for a module with no binding (the check's S03, reached by nothing) is gone. Plants of every checked call,
+  refusal and guard of it, the check's S05 among them (`B-split-wrap`): 13 of 13 CAUGHT on the whole webgl suite
+  (MEASURED, gi-r52b).
+- Blocking 3, names holding several values: VIEWPORT (x, y, width, height), SCISSOR_BOX (x, y, width, height),
+  BLEND_COLOR (red, green, blue, alpha), COLOR_WRITEMASK (red, green, blue, alpha) and DEPTH_RANGE (near, far) each
+  have a guest-draw test and a unit case per part, the part alone wrong. POLYGON_MODE_ANGLE holds the front and
+  back mode, which WEBGL_polygon_mode sets together (FRONT_AND_BACK only), so the check reads the first; it is
+  ANGLE's alone. Plants taking each part as kept: 18 of 18 CAUGHT on the whole webgl suite (MEASURED, gi-r52b).
+- Blocking 1, the 89 reached r46 survivors and the one not marked (ledger: evidence r52/out/r46-ledger.tsv): 71
+  now CAUGHT by tests that state the outcome (outcomes.rs and the format, platform, convert and shader modules'
+  tests), 8 removed as deciding nothing (twin_of's refusal, two terms; the capture's 0-byte output term; the
+  flip's stage term; set_immediates' early return; the input declaration's suffix term; the blocks' equality
+  after the host route; the float blit's target term), 7 equivalent (READ, each reason in
+  the ledger), 4 host-bound (the float blit probe's last term and its switch, the stencil aspect switch, the
+  stencil-count term without WEBGL_stencil_texturing). Plant runs, webgl library tests, all at pushed commits
+  (MEASURED, gi-r52w and gi-r52v): p52r1 15/15, p52r2 15/17, p52r3 16/16 (one by a hang), p52r4 15/18, p52r5 7/11,
+  p52r6 5/6; every survivor since caught by a later test, removed, or listed equivalent or host-bound.
+- Shader terms: 1 of the 99 caught (`capabilities`' member term, `only_a_primitive_number_read_needs_primitive_index`,
+  MEASURED). 98 open. New DXBC and DXIL inputs come from the Windows SDK's fxc and dxc (tests/own/compile.cmd);
+  most of the 98 need an input the corpus lacks (INFERRED per term, not checked one by one).
+- Found while testing: the recorder now answers program, query and query-object parameters too (for a link not
+  done, timestamps of no bits, a query never available). Mesa samples 24-bit depth word 0xfffffe as another's
+  float (MEASURED: `depth24_colliding` is [0xfffffe]).
+- cargo-mutants 27.1.0 over the run's diff, webgl library tests (MEASURED, gi-r52m): 101 mutants to 4d9d1bb9f, 53
+  caught, 35 unviable, 1 timeout (the query-object answer emptied: the lost-wait test hangs), 12 missed; of these
+  set_immediates emptied and its `==` turned are CAUGHT by the whole suite, the covering triangle's vertex moved
+  is CAUGHT by `the_covering_triangle_covers_every_texel` (c65a6e10b), and 9 are equivalent in test helpers (a
+  texture's usage flags, which this back end reads for no single-sampled texture, and a view's dimension, which
+  does not decide whether a target is an array's layer). 4 more over 4d9d1bb9f..2c0c0a0b0: 4 caught.
+- Suites at c65a6e10b, fresh clone, ARM64 (MEASURED, gi-r52fin): webgl 756 (498 library), GLES direct 18,
+  recording 763, lavapipe 474 with the known 3 failed and 4 ignored, shaders 164 and 5 ignored, converters 14;
+  clippy and clippy-shaders exit 0; fmt of the gpu packages 0 diffs; the shaders' fmt has 1 diff, in
+  container.rs's test (1c6e48fdf, an earlier run's, untouched here); wasm32 exit 0; Cargo.lock e32580e63b04b66a
+  before and after.
+- Mistakes: 786578c56 and d3f8c512f did not build (missing imports; a parameter made `pub(crate)` by a scripted
+  edit), fixed in eb78001f2 and 872b33627; claims are from later commits only.
+- Open, in order: the 98 shader terms (most need DXBC or DXIL the corpus lacks, which Windows' fxc and dxc make);
+  the host-bound list (ANGLE, Chrome, a host whose float blits lose bits, a second EGL library); x86.
