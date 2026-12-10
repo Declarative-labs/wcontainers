@@ -1503,3 +1503,30 @@ fn compressed_textures_are_decoded_without_their_extension_or_in_3d() {
         "2D without {s3tc}"
     );
 }
+
+/// WebGL 2 binds a buffer as indices only if it is used as nothing else, so a buffer used as both
+/// indices and anything else (but copies and reads back) is two GL buffers (`IndexBufferTwin`); a
+/// buffer of indices alone, with or without copies, or of vertices alone, is one.
+#[test]
+fn only_buffers_of_indices_and_more_are_twins() {
+    use wcontainers_gpu::slow::SlowPath;
+    let mut b = recorded();
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST | BufferUsage::READ_BACK;
+    for (usage, twins) in [
+        (BufferUsage::INDEX, 0),
+        (BufferUsage::INDEX | copies, 0),
+        (BufferUsage::VERTEX, 0),
+        (BufferUsage::INDEX | BufferUsage::VERTEX, 1),
+        (BufferUsage::INDEX | BufferUsage::UNIFORM, 1),
+    ] {
+        let twin = SlowPath::IndexBufferTwin as usize;
+        let before = b.slow_paths().counts[twin];
+        b.create_buffer(&BufferDesc {
+            size: 16,
+            usage,
+            intent: MapIntent::Rarely,
+        })
+        .expect("create_buffer");
+        assert_eq!(b.slow_paths().counts[twin] - before, twins, "{usage:?}");
+    }
+}
