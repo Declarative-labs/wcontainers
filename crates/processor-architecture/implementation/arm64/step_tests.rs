@@ -175,15 +175,16 @@ fn every_stated_family_against_every_unstated_control() {
         refused += usize::from(stated_refused && !stated_floating_point && !stated_other);
         not_stated += usize::from(!stated_floating_point && !stated_other && !stated_refused);
     }
-    // 335 floating-point operations (171 scalar and 164 Advanced SIMD ones: 34 lanewise of a scalar formula, 82 of
-    // FMULX, FABD, the compares, the pairwise forms, the reductions across the lanes, FCVTL and FCVTN, and 48
-    // conversions to and from an integer as wide as the lane, vector and scalar), 405 other
+    // 355 floating-point operations (171 scalar and 184 Advanced SIMD ones: 34 lanewise of a scalar formula, 82 of
+    // FMULX, FABD, the compares, the pairwise forms, the reductions across the lanes, FCVTL and FCVTN, 48
+    // conversions to and from an integer as wide as the lane, vector and scalar, and 20 of FRECPE, FRSQRTE, FRECPS,
+    // FRSQRTS, FRECPX and FCVTXN), 405 other
     // instructions with a stated step (PMULL and the 18 saturating shifts by an immediate among them), 11 the relation
     // only refuses on these words, and the rest of the 4,429 stated elsewhere (loads and stores, and MRS and MSR with a
     // chip's choices) or not at all.
     assert_eq!(
         (floating_point, other, refused, not_stated),
-        (335, 405, 11, 3678)
+        (355, 405, 11, 3658)
     );
 }
 
@@ -304,6 +305,16 @@ fn reads(row: &Row<'_>, word: u32) -> Option<Reads> {
     let (mnemonic, name) = (row.mnemonic, row.name);
     // FCVTL and FCVTN: FPConvert of each lane, halves and singles (sz<22> clear) or singles and doubles, to the wider
     // (FCVTL) or the narrower (FCVTN).
+    // FCVTXN: FPConvert of each double lane (scalar: the lowest) to a single, rounding to odd (FPRounding_ODD, never
+    // FPCR's mode): FPUnpackCV and FPRoundCV with FZ.
+    if mnemonic == "fcvtxn" {
+        return Some(Reads {
+            result: FZ,
+            default_nan: true,
+            negated: false,
+            written: Written::Lanes(Format::Single),
+        });
+    }
     if matches!(mnemonic, "fcvtl" | "fcvtn") {
         let (narrow, wide) = if (word >> 22) & 1 == 0 {
             (Format::Half, Format::Single)
@@ -360,6 +371,12 @@ fn reads(row: &Row<'_>, word: u32) -> Option<Reads> {
                 default_nan: false,
                 ..lanes(flush(format) | RMODE)
             }),
+            // FPRecipStepFused and FPRSqrtStepFused of each lane: FPUnpack, FPProcessNaNs and FPRound in FPCR's mode.
+            // FPRecipEstimate: FPUnpack, FPProcessNaN, FPRoundingMode for a tiny operand's overflow and FZ for a large
+            // one's flushed result.
+            "frecps" | "frsqrts" | "frecpe" => Some(lanes(flush(format) | RMODE)),
+            // FPRSqrtEstimate and FPRecpX: FPUnpack and FPProcessNaN; neither rounds.
+            "frsqrte" | "frecpx" => Some(lanes(flush(format))),
             _ => None,
         };
     }
@@ -887,9 +904,9 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             not_stated += 1;
         }
     }
-    // On the list of 2026-09: 1,320 encodings stated on every try, the 150 structure loads and stores, the 18
-    // saturating shifts by an immediate and the 48 conversions to and from an integer as wide as the lane among them;
-    // none on only some; 3,109 on none. 28 encodings overlap another with no
+    // On the list of 2026-09: 1,340 encodings stated on every try, the 150 structure loads and stores, the 18
+    // saturating shifts by an immediate, the 48 conversions to and from an integer as wide as the lane and the 20
+    // estimates, steps and FCVTXN among them; none on only some; 3,089 on none. 28 encodings overlap another with no
     // precedence; 1,724 of the 844,892 tries are on such words.
     assert_eq!(
         (
@@ -901,7 +918,7 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             all_tries,
             overlapped_tries
         ),
-        (1320, 0, 3109, 0, 28, 844_892, 1724)
+        (1340, 0, 3089, 0, 28, 844_892, 1724)
     );
 }
 
