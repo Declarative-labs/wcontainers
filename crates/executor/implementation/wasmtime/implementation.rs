@@ -114,7 +114,6 @@ impl WasmtimeExecutor {
     fn thread_for(&mut self, space: &Arc<Space>) -> &mut ThreadStore {
         self.threads
             .retain(|_, thread| thread.space.strong_count() > 0);
-        // A store kept under the address is of this space: one of a space gone at that address was just dropped.
         self.threads
             .entry(Arc::as_ptr(space) as usize)
             .or_insert_with(|| ThreadStore::new(space))

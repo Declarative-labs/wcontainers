@@ -186,10 +186,8 @@ mod tests {
 
     use super::Shared;
 
-    /// ADD X1, X1, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADD--immediate---Add-immediate-value->).
-    const ADD_ONE: u32 = 0x9100_0421;
-    /// SVC #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SVC--Supervisor-call->).
-    const SUPERVISOR_CALL: u32 = 0xD400_0001;
+    /// NOP (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/NOP--No-operation->).
+    const NO_OPERATION: u32 = 0xD503_201F;
     /// The bytes of an instruction.
     const INSTRUCTION: usize = size_of::<u32>();
 
@@ -200,7 +198,7 @@ mod tests {
     #[test]
     fn code_translated_from_each_start_has_the_pieces_of_that_start() {
         let shared = Shared::get();
-        let code: Vec<u8> = [ADD_ONE, ADD_ONE, SUPERVISOR_CALL]
+        let code: Vec<u8> = [NO_OPERATION; 3]
             .iter()
             .flat_map(|word| word.to_le_bytes())
             .collect();
