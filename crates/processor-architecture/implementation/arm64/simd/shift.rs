@@ -1177,7 +1177,7 @@ pub fn simulate_stated_saturating_shift<LevelSpecific>(
     };
     processor.vector_registers[d as usize] = value;
     if saturated {
-        processor.floating_point_status = processor.floating_point_status | (1u64 << 27u64);
+        processor.floating_point_status |= 1u64 << 27u64;
     }
     Some(true)
 }

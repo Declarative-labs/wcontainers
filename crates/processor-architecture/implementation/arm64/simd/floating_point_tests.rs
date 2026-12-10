@@ -1353,7 +1353,10 @@ fn fmulx_of_an_infinity_and_a_flushed_denormal_and_fabd_of_two_nans() {
             &[(N, joined(&[first; 4], 32)), (M, joined(&[second; 4], 32))],
             0,
         );
-        assert_eq!(after.vector_registers[D as usize], joined(&[expected; 4], 32));
+        assert_eq!(
+            after.vector_registers[D as usize],
+            joined(&[expected; 4], 32)
+        );
         assert_eq!(after.floating_point_status, KEPT);
     }
 }
