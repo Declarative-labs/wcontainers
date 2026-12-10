@@ -7,7 +7,11 @@
 //!   description is one `described` accepts, and `described_is_confined` proves every such piece confined.
 //! - Over every form of the instruction list, the pieces of look-ahead none are counted described or not, by form.
 
+mod one_bit;
+
 use std::collections::{BTreeMap, BTreeSet};
+
+use one_bit::one_bit_apart;
 
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64, Way, forms};
@@ -531,6 +535,42 @@ fn displaced_jump_words(n: u32, by: i64) -> [u32; 6] {
     ]
 }
 
+/// The fields of an instruction word, at the bits Arm's encoding diagrams give them: Rd or Rt (4 to 0), Rn (9 to 5),
+/// Rm (20 to 16), imm12 (21 to 10), imm16 (20 to 5).
+fn rd_of(w: u32) -> i64 {
+    i64::from(w & 31)
+}
+fn rn_of(w: u32) -> i64 {
+    i64::from((w >> 5) & 31)
+}
+fn rm_of(w: u32) -> i64 {
+    i64::from((w >> 16) & 31)
+}
+fn imm12_of(w: u32) -> i64 {
+    i64::from((w >> 10) & 0xfff)
+}
+fn imm16_of(w: u32) -> u64 {
+    u64::from((w >> 5) & 0xffff)
+}
+
+/// Each field is read whole from its bits and from nothing else: a word holding all ones in the field alone reads all
+/// ones, and a word holding all ones but there reads 0.
+#[test]
+fn the_fields_are_the_encoding_s_bits() {
+    let field = |low: u32, width: u32| ((1u32 << width) - 1) << low;
+    for (read, low, width) in [
+        (rd_of as fn(u32) -> i64, 0, 5),
+        (rn_of, 5, 5),
+        (rm_of, 16, 5),
+        (imm12_of, 10, 12),
+    ] {
+        assert_eq!(read(field(low, width)), (1 << width) - 1, "bits {low} on");
+        assert_eq!(read(!field(low, width)), 0, "bits {low} off");
+    }
+    assert_eq!(imm16_of(field(5, 16)), 0xffff);
+    assert_eq!(imm16_of(!field(5, 16)), 0);
+}
+
 /// compose.rs `movx_c`: `movz xc, #off`, or `movn xc, #-off-1`; the offset it writes, if it is one.
 fn movx_c(c: i64, off: i64) -> u32 {
     if off >= 0 {
@@ -541,11 +581,25 @@ fn movx_c(c: i64, off: i64) -> u32 {
 }
 
 fn movx_off(word: u32) -> Option<i64> {
-    let k = i64::from((word >> 5) & 0xffff);
+    let k = imm16_of(word) as i64;
     match word & 0xffe0_0000 {
         0xd280_0000 => Some(k),
         0x9280_0000 => Some(-k - 1),
         _ => None,
+    }
+}
+
+/// The offset a move writes (MOVZ and MOVN, 64 bits, C6.2.239 and C6.2.237: sf, opc, 100101 and hw 00 in bits 31 to
+/// 21): `movz x23, #8` (0xd280_0117) writes 8 and `movn x23, #8` (0x9280_0117) -9; with bit 30 changed each is the
+/// other, and with any other of bits 31 to 21 changed neither is a move of an offset.
+#[test]
+fn a_move_s_offset_is_read_from_movz_and_movn_alone() {
+    assert_eq!(movx_off(0xd280_0117), Some(8));
+    assert_eq!(movx_off(0x9280_0117), Some(-9));
+    for word in [0xd280_0117u32, 0x9280_0117] {
+        for w in [one_bit_apart(word, 21, 29), one_bit_apart(word, 31, 31)].concat() {
+            assert_eq!(movx_off(w), None, "{w:#x}");
+        }
     }
 }
 
@@ -554,11 +608,9 @@ fn add_from_c(c: i64, from: i64) -> u32 {
     0x8b20_6000 + ((c as u32) << 16) + ((from as u32) << 5) + c as u32
 }
 
-/// compose.rs `stack_probes_words`.
+/// compose.rs `stack_probes_words`: `mov xc, sp`, then the probes.
 fn stack_probes_words(c: i64, bytes: i64, store: bool) -> Vec<u32> {
-    let mut w = probes_words(c, 31, 0, bytes, store);
-    w.splice(0..2, [0x9100_03e0 + c as u32]);
-    w
+    [vec![0x9100_03e0 + c as u32], probe_words(c, bytes, store)].concat()
 }
 
 /// compose.rs `through_cut`.
@@ -594,19 +646,27 @@ fn floor_call_at(entry: u64) -> [u32; 5] {
 
 /// compose.rs `probes_words`.
 fn probes_words(c: i64, from: i64, off: i64, bytes: i64, store: bool) -> Vec<u32> {
+    [
+        vec![movx_c(c, off), add_from_c(c, from)],
+        probe_words(c, bytes, store),
+    ]
+    .concat()
+}
+
+/// The probes both of compose.rs `probes_words` and `stack_probes_words` end with: `strb wzr, [xc]`, `add xc, xc,
+/// #bytes-1`, `strb wzr, [xc]`; or `ldrb wzr, [xc]`, `ldrb wzr, [xc, #bytes-1]`.
+fn probe_words(c: i64, bytes: i64, store: bool) -> Vec<u32> {
     let k = ((bytes - 1) as u32) << 10;
-    let mut w = vec![movx_c(c, off), add_from_c(c, from)];
     let c = c as u32;
     if store {
-        w.extend([
+        vec![
             0x383f_001f + (c << 5),
             0x9100_0000 + k + (c << 5) + c,
             0x383f_001f + (c << 5),
-        ]);
+        ]
     } else {
-        w.extend([0x3940_001f + (c << 5), 0x3940_001f + k + (c << 5)]);
+        vec![0x3940_001f + (c << 5), 0x3940_001f + k + (c << 5)]
     }
-    w
 }
 
 /// The general registers `writes` writes (x0 to x30), and whether it writes the stack pointer: of a register-only
@@ -668,11 +728,11 @@ fn describe_with(
         };
         // The exit, which hands on the base in x24: the guest address its first three words' halves name, then its
         // four words checked whole.
-        let slot = u64::from((word >> 5) & 0xffff)
-            + (u64::from((at(j + 1).unwrap_or(0) >> 5) & 0xffff) << 16)
-            + (u64::from((at(j + 2).unwrap_or(0) >> 5) & 0xffff) << 32);
         let t = table(displaced);
-        if let Some(guest) = slot.checked_sub(t).map(|o| (o / 4) as i64 - 4)
+        if let (Some(w1), Some(w2)) = (at(j + 1), at(j + 2))
+            && let Some(guest) = (imm16_of(word) + (imm16_of(w1) << 16) + (imm16_of(w2) << 32))
+                .checked_sub(t)
+                .map(|o| (o / 4) as i64 - 4)
             && (0..(1 << 32) - 4).contains(&guest)
             && holds(j, &exit_words(t + 4 * (guest as u64 + 4)))
         {
@@ -683,7 +743,7 @@ fn describe_with(
             continue;
         }
         // The mark.
-        let c = i64::from(word & 31);
+        let c = rd_of(word);
         if base_ok(bb)
             && c != bb
             && c != 28
@@ -702,8 +762,10 @@ fn describe_with(
         }
         // The floor call: the code its entry's low half names (the floor page's is zero), then its five words checked
         // whole.
-        let code = u64::from((at(j + 1).unwrap_or(0) >> 5) & 0xffff) / 16;
-        if code < 256 && holds(j, &floor_call(code)) {
+        if let Some(code) = at(j + 1).map(|w1| imm16_of(w1) / 16)
+            && code < 256
+            && holds(j, &floor_call(code))
+        {
             let code = code as i64;
             // The executor goes on from these in the middle of the piece (branch.rs `resumes`): the call returns to
             // its next word, the base and the cut kept but x30 (a call at the piece's end has no next word, which the
@@ -727,23 +789,25 @@ fn describe_with(
             return Err(format!("word {j}: base in x{bb}"));
         }
         // The probes, through the cut or the stack pointer.
-        let c = i64::from(word & 31);
+        let c = rd_of(word);
         if let Some(off) = movx_off(word)
             && (0..31).contains(&c)
             && c != bb
             && c != 28
             && off >= -0x400
-            && let (Some(w1), Some(w2), Some(w3)) = (at(j + 1), at(j + 2), at(j + 3))
+            && let (Some(w1), Some(w3)) = (at(j + 1), at(j + 3))
         {
-            let from = i64::from((w1 >> 5) & 31);
-            let store = w2 == 0x383f_001f + ((c as u32) << 5);
-            let bytes = i64::from((w3 >> 10) & 0xfff) + 1;
+            // The base is the second word's; the probes' size is in the fourth word of either kind; the words that
+            // hold tell a store's five from a load's four.
+            let from = rn_of(w1);
+            let bytes = imm12_of(w3) + 1;
+            let store = holds(j, &probes_words(c, from, off, bytes, true));
             let length = if store { 5 } else { 4 };
             if c != from
                 && needs_cut(from, cut)
                 && (from != 31 || !displaced)
                 && off + bytes <= 0x1_0000
-                && holds(j, &probes_words(c, from, off, bytes, store))
+                && (store || holds(j, &probes_words(c, from, off, bytes, false)))
             {
                 next(
                     Desc::Probes {
@@ -761,11 +825,7 @@ fn describe_with(
             }
         }
         // A cut, of a register or of the stack pointer.
-        let (n, rn, rd) = (
-            i64::from((word >> 16) & 31),
-            i64::from((word >> 5) & 31),
-            i64::from(word & 31),
-        );
+        let (n, rn, rd) = (rm_of(word), rn_of(word), rd_of(word));
         // (A block that goes on past the piece's last word is refused where it goes on: `at` finds no word there.)
         if rn == bb && word == add_cut_into(n, bb, rd) {
             if rd == 31 {
@@ -807,7 +867,7 @@ fn describe_with(
             && word & 0xffff_fc1f == ubfiz_x23(0)
             && let Some(link) = tail(word)
         {
-            let n = i64::from((word >> 5) & 31);
+            let n = rn_of(word);
             next(Desc::DisplacedTableJump { j, n, link }, &[]);
             continue;
         }
@@ -853,12 +913,14 @@ fn describe_with(
             && c < 31
             && c != bb
             && c != 28
-            && let (Some(w1), Some(w2)) = (at(j + 1), at(j + 2))
+            && let Some(w2) = at(j + 2)
         {
-            let store = w1 == 0x383f_001f + ((c as u32) << 5);
-            let bytes = i64::from((w2 >> 10) & 0xfff) + 1;
+            // The probes' size is in the third word of either kind; the words that hold tell a store's four from a
+            // load's three.
+            let bytes = imm12_of(w2) + 1;
+            let store = holds(j, &stack_probes_words(c, bytes, true));
             let length = if store { 4 } else { 3 };
-            if holds(j, &stack_probes_words(c, bytes, store)) {
+            if store || holds(j, &stack_probes_words(c, bytes, false)) {
                 next(
                     Desc::StackProbes {
                         j,
@@ -933,7 +995,7 @@ fn describe_with(
         let step = decode(word);
         // A move of the base, or a frame access.
         if word & 0xffe0_ffe0 == 0xaa00_03e0 {
-            let (t, from) = (i64::from(word & 31), i64::from((word >> 16) & 31));
+            let (t, from) = (rd_of(word), rm_of(word));
             if from == bb && base_ok(t) {
                 let d = Desc::Frame {
                     j,
@@ -1432,6 +1494,32 @@ fn the_word_builders_are_the_arm_encodings() {
             shift_word(5, 4095)
         ],
         [0x9104_e2f7, 0xd104_e2f7, 0x913f_fca5]
+    );
+    // add x0, x0, #0; sub x0, x0, #1; sub x0, x0, #2: each bit of the registers and of imm12 clear somewhere.
+    assert_eq!(
+        [shift_word(0, 0), shift_word(0, -1), shift_word(0, -2)],
+        [0x9100_0000, 0xd100_0400, 0xd100_0800]
+    );
+    // str x30, [x28, #88]; the moves of x30 for an entry of all ones, and of a 1 in each half; blr x30.
+    assert_eq!(
+        floor_call_at(0xffff_ffff_ffff),
+        [
+            0xf900_2f9e,
+            0xd29f_fffe,
+            0xf2bf_fffe,
+            0xf2df_fffe,
+            0xd63f_03c0
+        ]
+    );
+    assert_eq!(
+        floor_call_at(0x0001_0001_0001),
+        [
+            0xf900_2f9e,
+            0xd280_003e,
+            0xf2a0_003e,
+            0xf2c0_003e,
+            0xd63f_03c0
+        ]
     );
     assert_eq!(
         jump_words(1, 24),
@@ -2037,6 +2125,11 @@ fn each_condition_of_compose_is_refused() {
     );
     w("StackCut: described", &[SP_CUT], true);
     w("StackCut: 0 <= n < 31", &[add_cut_into(31, 24, 31)], false);
+    w(
+        "StackCut: 0 <= n < 31, at the edge",
+        &[add_cut_into(30, 24, 31)],
+        true,
+    );
     w("StackCut: the base", &[0x8b2f_403f], false);
     w(
         "StackCut: the base, moved",
@@ -2060,6 +2153,12 @@ fn each_condition_of_compose_is_refused() {
     );
     w("StackMove: described", &[CUT, SP_FROM_CUT, LOAD], true);
     w("StackMove: 0 <= cut < 31", &[SP_FROM_CUT], false);
+    // add x30, x24, w1, uxtw; mov sp, x30; ldr x0, [x30].
+    w(
+        "StackMove: 0 <= cut < 31, at the edge",
+        &[add_cut_into(1, 24, 30), mov_sp_from(30), 0xf940_03c0],
+        true,
+    );
     w("StackMove: from the cut", &[CUT, 0x9100_001f], false);
     w("StackStep: described", &[STEP, PROBE], true);
     w("StackStep: k != 0", &[0x9100_03ff, PROBE], false);
@@ -2309,6 +2408,16 @@ fn each_condition_of_compose_is_refused() {
         false,
     );
     w(
+        "StackProbes: 0 <= c < 31, at the edge",
+        &stack_probes_words(30, 8, false),
+        true,
+    );
+    w(
+        "StackProbes: 0 <= c < 31, at the edge, a store",
+        &stack_probes_words(30, 8, true),
+        true,
+    );
+    w(
         "ShiftThrough: described, sub",
         &[CUT, shift_word(23, -312), 0xfd40_02e1],
         true,
@@ -2409,6 +2518,19 @@ fn each_condition_of_compose_is_refused() {
         &usual(&[0x9100_056b]),
         false,
     );
+    // add x28, x28, #1 between; and the words one bit from writing x28 (x29, x30, x20, x12) are kept.
+    w(
+        "ByteSwitch: keeps_regs, the frame kept between",
+        &usual(&[0x9100_079c]),
+        false,
+    );
+    for rd in [29, 30, 20, 12] {
+        w(
+            "ByteSwitch: keeps_regs, a word between writing a register one bit from x28",
+            &usual(&[0x9100_0780 + rd]),
+            true,
+        );
+    }
     w(
         "ByteSwitch: keeps_regs, a word between is register-only",
         &usual(&[0xf940_0780]),
@@ -2514,6 +2636,8 @@ fn each_condition_of_compose_is_refused() {
     };
     whole("Mark: described", mark(23, 24), false, true);
     whole("Mark: c != bb", mark(24, 24), false, false);
+    whole("Mark: 0 <= c < 31", mark(31, 24), false, false);
+    whole("Mark: 0 <= c < 31, at the edge", mark(30, 24), false, true);
     whole("Mark: c != frame_register()", mark(28, 24), false, false);
     whole(
         "Mark: the load's offset",
@@ -3068,6 +3192,29 @@ fn each_condition_of_compose_is_refused() {
         false,
         None,
     );
+    // The stack step's size and its probe's offset, one past each bound no word decode.rs gives reaches (it gives only
+    // multiples of 4 or of 4096 there).
+    for k in [0xf001, -0xf001] {
+        case(
+            "StackStep: -0xf000 <= k <= 0xf000, past (made up)",
+            cat(&[&[MADE_UP, PROBE], &exit]),
+            false,
+            false,
+            Some(Step::Plain(vec![(
+                Reg::Sp,
+                Made::AddConstant(Source::Reg(Reg::Sp), k),
+            )])),
+        );
+    }
+    for off in [0x401, -0x401] {
+        case(
+            "StackStep: -0x400 <= off <= 0x400, past (made up)",
+            cat(&[&[STEP, MADE_UP], &exit]),
+            false,
+            false,
+            Some(access(Reg::Sp, off, 4, &[], None)),
+        );
+    }
     // Bounds no word decode.rs knows reaches: [`MADE_UP`] is given that meaning.
     let mut made_up = |clause, before: &[u32], step: Step, described| {
         case(
@@ -3085,6 +3232,52 @@ fn each_condition_of_compose_is_refused() {
         Step::Plain(vec![(x(0), Made::Unknown), (x(1), Made::Unknown)]),
         false,
     );
+    let frame_at = |off: i64| {
+        Step::Access(Access {
+            base: Base::Reg(Source::Reg(x(28))),
+            offset: Offset::Constant(off, off),
+            bytes: 8,
+            write: false,
+            loads: vec![(x(0), Made::Unknown)],
+            moved: None,
+        })
+    };
+    made_up(
+        "Frame: off + 8 <= 256, at the edge",
+        &[],
+        frame_at(248),
+        true,
+    );
+    made_up("Frame: off + 8 <= 256, past", &[], frame_at(249), false);
+    made_up("Frame: 0 <= off, at the edge", &[], frame_at(0), true);
+    made_up("Frame: 0 <= off, past", &[], frame_at(-1), false);
+    // A stack access's offset and move, one past each bound no word decode.rs gives reaches (it gives only multiples
+    // of 16 there).
+    made_up(
+        "StackAccess: -0x400 <= off, at the edge (made up)",
+        &[],
+        access(Reg::Sp, -0x400, 8, &[0], None),
+        true,
+    );
+    made_up(
+        "StackAccess: -0x400 <= off, past (made up)",
+        &[],
+        access(Reg::Sp, -0x401, 8, &[0], None),
+        false,
+    );
+    for (v, described) in [
+        (0x400, true),
+        (0x401, false),
+        (-0x400, true),
+        (-0x401, false),
+    ] {
+        made_up(
+            "StackAccess: -0x400 <= moved <= 0x400 (made up)",
+            &[],
+            access(Reg::Sp, 0, 8, &[0], Some(Moved::By(v))),
+            described,
+        );
+    }
     made_up(
         "Frame: one offset",
         &[],
@@ -3516,36 +3709,198 @@ fn rank_looking(descs: &[Desc], len: usize, looks: &[bool]) -> Result<Vec<i64>, 
             }
         }
     }
-    // 0: not seen, 1: on the walk, 2: left.
-    let mut state = vec![0u8; len];
+    let mut state = vec![Walk::NotSeen; len];
     let mut left = Vec::with_capacity(len);
     for root in 0..len {
-        if state[root] != 0 {
+        if state[root] != Walk::NotSeen {
             continue;
         }
         let mut walk = vec![(root, next[root].iter().copied().collect::<Vec<_>>())];
-        state[root] = 1;
+        state[root] = Walk::On;
         while let Some((i, rest)) = walk.last_mut() {
             match rest.pop() {
-                Some(t) if state[t] == 1 => return Err(t),
-                Some(t) if state[t] == 0 => {
-                    state[t] = 1;
+                Some(t) if state[t] == Walk::On => return Err(t),
+                Some(t) if state[t] == Walk::NotSeen => {
+                    state[t] = Walk::On;
                     walk.push((t, next[t].iter().copied().collect()));
                 }
                 Some(_) => {}
                 None => {
-                    state[*i] = 2;
+                    state[*i] = Walk::Left;
                     left.push(*i);
                     walk.pop();
                 }
             }
         }
     }
-    let mut ranks = vec![0i64; len];
-    for (r, &i) in left.iter().rev().enumerate() {
-        ranks[i] = if look(i) { -1 } else { r as i64 };
+    // Every word is left once: its rank is its place in the order reversed.
+    let mut ranked: Vec<(usize, i64)> = left
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(r, &i)| (i, if look(i) { -1 } else { r as i64 }))
+        .collect();
+    ranked.sort_unstable();
+    Ok(ranked.into_iter().map(|(_, rank)| rank).collect())
+}
+
+/// Where the walk of [`rank_looking`] is with a word.
+#[derive(Clone, Copy, PartialEq)]
+enum Walk {
+    NotSeen,
+    On,
+    Left,
+}
+
+/// interrupt.rs `goes_to` of each block kind: a branch where it goes, and also to the next where conditional; a stop
+/// nowhere; a mark's three words, an exit's four, a call's five and a jump's four (seven with a call) each to the
+/// next but the last, which leaves; a probe's four (five storing), a stack probe's three (four storing), a stack
+/// step's two, a stack access through x23's three and a resuming call's five each to the next; every other block's
+/// one word to the next.
+#[test]
+fn each_block_goes_where_interrupt_rs_says() {
+    let on = |from: i64, n: i64, leaves: bool| -> Vec<(i64, Vec<i64>)> {
+        (from..from + n)
+            .map(|i| {
+                if leaves && i == from + n - 1 {
+                    (i, vec![])
+                } else {
+                    (i, vec![i + 1])
+                }
+            })
+            .collect()
+    };
+    let (bb, cut) = (24, 31);
+    assert_eq!(
+        goes(&Desc::Either {
+            j: 2,
+            by: 12,
+            bb,
+            cut
+        }),
+        vec![(2, vec![3, 5])]
+    );
+    assert_eq!(
+        goes(&Desc::Branch {
+            j: 2,
+            by: -8,
+            bb,
+            cut
+        }),
+        vec![(2, vec![0])]
+    );
+    assert_eq!(goes(&Desc::Stop { j: 2 }), vec![(2, vec![])]);
+    assert_eq!(goes(&Desc::Mark { j: 1, bb, c: 22 }), on(1, 3, true));
+    let probes = |store: bool| Desc::Probes {
+        j: 1,
+        c: 22,
+        from: 31,
+        off: 8,
+        bytes: 8,
+        store,
+        bb,
+    };
+    assert_eq!(goes(&probes(false)), on(1, 4, false));
+    assert_eq!(goes(&probes(true)), on(1, 5, false));
+    assert_eq!(goes(&Desc::Exit { j: 1, guest: 0 }), on(1, 4, true));
+    assert_eq!(goes(&Desc::Call { j: 1, code: 1 }), on(1, 5, true));
+    assert_eq!(
+        goes(&Desc::Resume {
+            j: 1,
+            code: 3,
+            bb,
+            cut
+        }),
+        on(1, 5, false)
+    );
+    assert_eq!(
+        goes(&Desc::StackStep {
+            j: 1,
+            k: 16,
+            off: 0,
+            bb,
+            cut
+        }),
+        on(1, 2, false)
+    );
+    let stack_probes = |store: bool| Desc::StackProbes {
+        j: 1,
+        c: 22,
+        bytes: 8,
+        store,
+        bb,
+    };
+    assert_eq!(goes(&stack_probes(false)), on(1, 3, false));
+    assert_eq!(goes(&stack_probes(true)), on(1, 4, false));
+    let at = Desc::StackAt {
+        j: 1,
+        off: 8,
+        rt: 0,
+        rt2: 31,
+        bytes: 8,
+        bb,
+        cut,
+    };
+    assert_eq!(goes(&at), on(1, 3, false));
+    assert_eq!(goes(&Desc::TableJump { j: 1, link: false }), on(1, 4, true));
+    assert_eq!(goes(&Desc::TableJump { j: 1, link: true }), on(1, 7, true));
+    assert_eq!(
+        goes(&Desc::StackMove { j: 1, bb, cut: 23 }),
+        on(1, 1, false)
+    );
+}
+
+/// statement.rs `looks_at` by the fields it fixes, as [`looks`] reads them: the load `ldr x23, [x28, #248]`
+/// (0xf940_7f97) whole, and of `cbnz x23` (C6.2.47: bits 31 to 24 and Rt in 4 to 0) all but imm19.
+#[test]
+fn a_look_refuses_each_fixed_field_changed() {
+    let (load, cbnz) = (0xf940_7f97u32, 0xb500_00d7u32);
+    assert_eq!(looks(&[load, cbnz]), vec![true, false]);
+    for w in one_bit_apart(load, 0, 31) {
+        assert_eq!(looks(&[w, cbnz]), vec![false, false], "{w:#x}");
     }
-    Ok(ranks)
+    for w in [one_bit_apart(cbnz, 24, 31), one_bit_apart(cbnz, 0, 4)].concat() {
+        assert_eq!(looks(&[load, w]), vec![false, false], "{w:#x}");
+    }
+    for w in one_bit_apart(cbnz, 5, 23) {
+        assert_eq!(looks(&[load, w]), vec![true, false], "{w:#x}");
+    }
+}
+
+/// A loop that does not pass the first word is found where it closes, at the word it goes back to; and a word two
+/// words go to ranks above both (`b.eq` over one word, then that word, then the joined word).
+#[test]
+fn the_walk_finds_a_loop_past_the_first_word_and_ranks_a_joined_word_once() {
+    let (bb, cut) = (24, 31);
+    let one = |j: i64| Desc::Register {
+        j,
+        rd: 0,
+        sp: false,
+        bb,
+        cut,
+    };
+    let looped = [
+        one(0),
+        one(1),
+        Desc::Branch {
+            j: 2,
+            by: -4,
+            bb,
+            cut,
+        },
+    ];
+    assert_eq!(rank(&looped, 3), Err(1));
+    let joined = [
+        Desc::Either {
+            j: 0,
+            by: 8,
+            bb,
+            cut,
+        },
+        one(1),
+        one(2),
+    ];
+    assert_eq!(rank(&joined, 3), Ok(vec![0, 1, 2]));
 }
 
 /// The most words a run of the piece makes from its first: the longest path of moves from word 0.
@@ -4164,8 +4519,8 @@ fn census_rows() -> Vec<(u32, u32, u8)> {
     table
 }
 
-/// The tables as read: 142 integer and branch rows of which 12 are branches, and 173 load and store rows. Among them,
-/// by Arm's encodings of the 64-bit forms: STR (immediate, unsigned offset; C6.2.360: 11 111 0 01 00 imm12 Rn Rt), and
+/// The tables as read: 142 integer and branch rows of which 12 are branches, 173 load and store rows, and 90 vector
+/// entries. Among them, by Arm's encodings of the 64-bit forms: STR (immediate, unsigned offset; C6.2.360: 11 111 0 01 00 imm12 Rn Rt), and
 /// one of each other class: LDUR (11 111 0 00 01 0 imm9 00 Rn Rt), LDR (immediate) post-indexed (... 01) and pre-indexed
 /// (... 11), LDTR (... 10), LDR (register) (11 111 0 00 01 1 Rm option S 10 Rn Rt, option<1> set), LDP (signed offset;
 /// 10 101 0 010 1 imm7 Rt2 Rn Rt) and STP (pre-indexed; 10 101 0 011 0 ...); and B among the branches (C6.2.26: 000101
@@ -4285,10 +4640,12 @@ fn census_exit_to_slot_is_the_slot() {
 /// A frame load or store (arm_frame.rs `is_frame_access_word`; Arm ARM, LDR and STR (immediate, unsigned offset), 64
 /// bits: 11 111 0 01 0x imm12 Rn Rt): through x28, its 8 bytes in the frame's 256, a load not into x28.
 fn census_frame_access(w: u32) -> bool {
-    (w & 0xffc0_0000 == 0xf900_0000 || w & 0xffc0_0000 == 0xf940_0000)
+    // Bits 31 to 23 fixed, bit 22 a load or a store; Rn 28; imm12's bits 5 to 11 clear (an offset below 256); a
+    // store (bit 22 clear), or a load not into x28.
+    w & 0xff80_0000 == 0xf900_0000
         && (w >> 5) & 31 == 28
-        && (w >> 10) & 0xfff < 32
-        && (w & 0xffc0_0000 != 0xf940_0000 || w & 31 != 28)
+        && (w >> 15) & 0x7f == 0
+        && ((w >> 22) & 1 == 0 || w & 31 != 28)
 }
 
 /// The frame access words by their documented encodings: `str x29, [x28, #144]` (0xf9004b9d), `ldr x15, [x28, #128]`
@@ -4421,6 +4778,32 @@ fn census_exit_to_slot_holds_exactly_in_reach() {
     ));
 }
 
+/// The exit to a slot, by Arm's MOVZ and MOVK encodings (sf 1, hw in bits 22 and 21, imm16 in 20 to 5, Rd 23).
+fn exit_to(slot: u64) -> [u32; 4] {
+    let half = |k: u32| ((slot >> (16 * k)) & 0xffff) as u32;
+    [
+        0xd280_0017 | half(0) << 5,
+        0xf2a0_0017 | half(1) << 5,
+        0xf2c0_0017 | half(2) << 5,
+        0xd61f_02e0,
+    ]
+}
+
+/// Each bit of the slot the exit's halves build counts (copy.rs `in_reach`: slot index `guest + 4` from 4 up to 2^32 -
+/// 1, the table 2^46 + (3 << 33) * 4): the slot of index 2^k is an exit to a slot for each k from 2 to 31, as each is
+/// the only bit of the index; a slot one or two bytes past index 4's, and that of index 2^32 + 4, are not.
+#[test]
+fn census_exit_to_slot_reads_every_bit_of_the_halves() {
+    let table: u64 = (1 << 46) + (3 << 33) * 4;
+    for k in 2..32 {
+        let slot = table + 4 * (1u64 << k);
+        assert!(census_exit_to_slot(&exit_to(slot), false), "index 2^{k}");
+    }
+    for slot in [table + 17, table + 18, table + 4 * ((1 << 32) + 4)] {
+        assert!(!census_exit_to_slot(&exit_to(slot), false), "{slot:#x}");
+    }
+}
+
 /// The exit's shape (copy.rs `exit_words`: MOVZ x23 hw 0, MOVK x23 hw 1, MOVK x23 hw 2, `br x23`), each part broken
 /// alone: `movz x22` (0xd280_0216), `movz` at hw 1 (0xd2a0_0217), `movn x23` (0x9280_0217), the second word at hw 0
 /// (0xf280_0017) and as `movz` (0xd2a0_0017), the third at hw 3 (0xf2e8_0317) and into x22 (0xf2c8_0316), `br x22`
@@ -4489,6 +4872,164 @@ fn census_b_is_the_bound_b() {
     assert!(!census_b(0x1400_0001, -4));
     assert!(!census_b(0x15ff_ffff, -4));
     assert!(!census_b(0x9400_0001, 4));
+}
+
+/// The exit by the fields its words fix (copy.rs `exit_words`; MOVZ and MOVK (C6.2.239, C6.2.238): sf, opc, 100101 and
+/// hw in bits 31 to 21, imm16 in 20 to 5, Rd in 4 to 0; BR (C6.2.37), all 32 bits fixed for `br x23`): the exit with
+/// one bit of a move's bits 31 to 21 or of its Rd changed (the 32-bit `movz w23` 0x5280_0217 and `movk w23` among them,
+/// `movz x22` too), or any one bit of the `br` changed, is not an exit; with one bit of an imm16 changed it is.
+#[test]
+fn census_exit_refuses_each_fixed_field_changed() {
+    let exit = [0xd280_0217u32, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0];
+    let with = |k: usize, w: u32| {
+        let mut words = exit;
+        words[k] = w;
+        words
+    };
+    for (k, &word) in exit.iter().enumerate().take(3) {
+        for w in [one_bit_apart(word, 21, 31), one_bit_apart(word, 0, 4)].concat() {
+            assert!(!census_exit(&with(k, w)), "{k} {w:#x}");
+        }
+        for w in one_bit_apart(word, 5, 20) {
+            assert!(census_exit(&with(k, w)), "{k} {w:#x}");
+        }
+    }
+    assert!(!census_exit(&with(0, 0x5280_0217)));
+    assert!(!census_exit(&with(1, 0x72a0_0017)));
+    for w in one_bit_apart(exit[3], 0, 31) {
+        assert!(!census_exit(&with(3, w)), "{w:#x}");
+    }
+}
+
+/// arm_frame.rs `is_frame_access_word` by the fields it fixes (LDR and STR (immediate, unsigned offset), 64 bits: size,
+/// 111, V, 01 and opc's high bit in bits 31 to 23, opc's low bit (load or store) in 22, imm12 in 21 to 10, Rn in 9 to
+/// 5, Rt in 4 to 0): from `ldr x1, [x28, #8]` (0xf940_0781) and `str x1, [x28, #8]` (0xf900_0781), one bit changed in
+/// bits 31 to 23 or in Rn is not a frame access, nor in imm12's bits 5 to 11 (an offset of 256 or more); in bit 22, or
+/// in imm12's bits 0 to 4, it is. A load into x28 (0xf940_079c) is not; a load into any register one bit from 28 is.
+#[test]
+fn census_frame_access_refuses_each_fixed_field_changed() {
+    for word in [0xf940_0781u32, 0xf900_0781] {
+        assert!(census_frame_access(word), "{word:#x}");
+        for w in [
+            one_bit_apart(word, 23, 31),
+            one_bit_apart(word, 15, 21),
+            one_bit_apart(word, 5, 9),
+        ]
+        .concat()
+        {
+            assert!(!census_frame_access(w), "{w:#x}");
+        }
+        for w in [one_bit_apart(word, 22, 22), one_bit_apart(word, 10, 14)].concat() {
+            assert!(census_frame_access(w), "{w:#x}");
+        }
+    }
+    assert!(!census_frame_access(0xf940_079c));
+    for w in one_bit_apart(0xf940_079c, 0, 4) {
+        assert!(census_frame_access(w), "{w:#x}");
+    }
+}
+
+/// arm_frame.rs `frame_pieces_are_confined_under_arm`'s integer words write no x28 (model.rs `rd_of`: bits 4 to 0, of
+/// either width): `add x28, x28, #1` (0x9100_079c) and `add w28, w28, #1` (0x1100_079c) then the exit are not frame
+/// pieces; the same words with Rd one bit from 28 are.
+#[test]
+fn census_frame_piece_refuses_rd_28_of_either_width() {
+    let table = census_rows();
+    let exit = [0xd288_0217u32, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0];
+    let piece = |w: u32| [w, exit[0], exit[1], exit[2], exit[3]];
+    for word in [0x9100_079cu32, 0x1100_079c] {
+        assert!(
+            !census_frame_piece(&table, &piece(word), false),
+            "{word:#x}"
+        );
+        for w in one_bit_apart(word, 0, 4) {
+            assert!(census_frame_piece(&table, &piece(w), false), "{w:#x}");
+        }
+    }
+}
+
+/// arm_branch.rs's `b` (C6.2.26: 000101 in bits 31 to 26): `b .+4` (0x1400_0001) with one of those bits changed is not
+/// a `b` going 4 bytes.
+#[test]
+fn census_b_refuses_each_opcode_bit_changed() {
+    for w in one_bit_apart(0x1400_0001, 26, 31) {
+        assert!(!census_b(w, 4), "{w:#x}");
+    }
+}
+
+/// A stack access hands on no cut (compose.rs `shape_ok`: `accepts(descs, j + 1, bb, 31)`): `ldr x0, [sp, #8]` then
+/// `add x0, x0, #1` and the exit are the access, the word with no cut, and the exit.
+#[test]
+fn a_stack_access_hands_on_no_cut() {
+    let exit = exit_words(table(false) + (GUEST + 4) * 4);
+    assert_eq!(
+        describe(&[&[0xf940_07e0, 0x9100_0400][..], &exit].concat(), false),
+        Ok(vec![
+            Desc::StackAccess {
+                j: 0,
+                rt: 0,
+                rt2: 31,
+                off: 8,
+                moves: 0,
+                bytes: 8,
+                bb: 24
+            },
+            Desc::Register {
+                j: 1,
+                rd: 0,
+                sp: false,
+                bb: 24,
+                cut: 31
+            },
+            Desc::Exit {
+                j: 2,
+                guest: GUEST as i64
+            },
+        ])
+    );
+}
+
+/// compose.rs's displaced table jump starts with `ubfiz x23, xN, #2, #32` (`ubfiz_x23`; UBFM, 64 bits, C6.2.396: bits
+/// 31 to 10 fixed, Rn free, Rd 23): `ubfiz x23, x5` (0xd37e_7cb7), `bfxil`, `eor` and `br x23` is one, displaced; with
+/// one bit changed in bits 31 to 10 or in Rd the piece is not described.
+#[test]
+fn a_displaced_table_jump_refuses_each_fixed_field_changed() {
+    let piece = |w: u32| describe(&[w, BFXIL_X23, EOR_X23_TABLE, BR_X23], true);
+    assert_eq!(
+        piece(0xd37e_7cb7),
+        Ok(vec![Desc::DisplacedTableJump {
+            j: 0,
+            n: 5,
+            link: false
+        }])
+    );
+    for w in [
+        one_bit_apart(0xd37e_7cb7, 10, 31),
+        one_bit_apart(0xd37e_7cb7, 0, 4),
+    ]
+    .concat()
+    {
+        assert!(piece(w).is_err(), "{w:#x}");
+    }
+}
+
+/// compose.rs's move of the base (`Frame` with `moves`; withheld.rs `move_word`: ORR (shifted register), 64 bits,
+/// C6.2.255, bits 31 to 21 fixed, Rm in 20 to 16, imm6 in 15 to 10, Rn 31 in 9 to 5, Rd in 4 to 0): `mov x29, x24`
+/// (0xaa18_03fd), `mov x24, x29` and the exit are described; with one bit of the first move's bits 31 to 21 or 15 to
+/// 5 changed, it moves no base and the second move then writes the base, so the piece is not described.
+#[test]
+fn a_move_of_the_base_refuses_each_fixed_field_changed() {
+    let exit = exit_words(table(false) + (GUEST + 4) * 4);
+    let piece = |w: u32| describe(&[&[w, 0xaa1d_03f8][..], &exit].concat(), false);
+    assert!(piece(0xaa18_03fd).is_ok());
+    for w in [
+        one_bit_apart(0xaa18_03fd, 21, 31),
+        one_bit_apart(0xaa18_03fd, 5, 15),
+    ]
+    .concat()
+    {
+        assert!(piece(w).is_err(), "{w:#x}");
+    }
 }
 
 /// THE SHARE OF EMITTED PIECES CONFINED UNDER ARM'S MODEL WITH NO HYPOTHESIS ON WHAT THEIR WORDS DO. Over every form,

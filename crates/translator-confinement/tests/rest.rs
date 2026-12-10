@@ -6,6 +6,9 @@
 //!   swept below, and every load and store naming a withheld register is a stand-in piece whose parameters meet the
 //!   proof's hypotheses.
 
+mod one_bit;
+
+use one_bit::one_bit_apart;
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64, Way};
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
@@ -110,24 +113,38 @@ fn exit_slot(slot: u16, guest: u64, displaced: bool) -> u64 {
 fn exit_words(slot: u64) -> Vec<u32> {
     let half = |k: u32| (((slot >> (16 * k)) & 0xffff) as u32) << 5;
     vec![
-        0xd280_0000 | half(0) | 23,
-        0xf280_0000 | 1 << 21 | half(1) | 23,
-        0xf280_0000 | 2 << 21 | half(2) | 23,
+        0xd280_0017 + half(0),
+        0xf2a0_0017 + half(1),
+        0xf2c0_0017 + half(2),
         0xd61f_02e0,
     ]
 }
 
-/// `b .-by`.
-fn back(by: u32) -> u32 {
-    0x1800_0000 - by / 4
+/// The exit's words for every bit of each half (copy.rs `exit_words`; MOVZ and MOVK: imm16 in bits 20 to 5): an
+/// address of all ones, and one of a 1 in each half.
+#[test]
+fn the_exit_moves_carry_every_bit_of_each_half() {
+    assert_eq!(
+        exit_words(0xffff_ffff_ffff),
+        [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7, 0xd61f_02e0]
+    );
+    assert_eq!(
+        exit_words(0x0001_0001_0001),
+        [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037, 0xd61f_02e0]
+    );
+}
+
+/// `b` back by `words` words (C6.2.26: imm26 the negative word count).
+fn back(words: u32) -> u32 {
+    0x1800_0000 - words
 }
 
 /// rest.rs `stack_pair_post`.
 fn stack_pair_post(word: u32, store: bool, slot: u64) -> Vec<u32> {
     let probes = if store {
-        vec![0x383f_02ff, 0x9100_7ef7, 0x383f_02ff, back(52)]
+        vec![0x383f_02ff, 0x9100_7ef7, 0x383f_02ff, back(13)]
     } else {
-        vec![0x3940_02ff, 0x3940_7eff, back(48)]
+        vec![0x3940_02ff, 0x3940_7eff, back(12)]
     };
     [
         vec![0x9100_7ff7, 0x927b_1af7, 0xb400_00d7, word],
@@ -144,36 +161,35 @@ fn stack_pair_post(word: u32, store: bool, slot: u64) -> Vec<u32> {
     .concat()
 }
 
-/// A floor call to call `code`'s entry (branch.rs `floor_call`).
-fn floor_call(code: u64) -> Vec<u32> {
-    let entry = (1u64 << 45) + (1 << 32) + 16 * code;
-    let half = |k: u32| (((entry >> (16 * k)) & 0xffff) as u32) << 5;
+/// A floor call to call `code`'s entry (branch.rs `floor_call`): `str x30, [x28, #88]`, the entry 2^45 + 2^32 + 16 *
+/// code moved into x30 (`movz x30, #16*code`, `movk x30, #0, lsl 16`, `movk x30, #0x2001, lsl 32`), `blr x30`.
+fn floor_call(code: u32) -> Vec<u32> {
     vec![
         0xf900_2f9e,
-        0xd280_001e | half(0),
-        0xf280_001e | 1 << 21 | half(1),
-        0xf280_001e | 2 << 21 | half(2),
+        0xd280_001e + ((16 * code) << 5),
+        0xf2a0_001e,
+        0xf2c4_003e,
         0xd63f_03c0,
     ]
 }
 
 /// rest.rs `displaced_byte`.
 fn displaced_byte(t: u32, store: bool, slot: u64) -> Vec<u32> {
-    let cut = (if store { 0x3820_4b00 } else { 0x3860_4b00 }) | 23 << 16 | t;
+    let cut = (if store { 0x3820_4b00 } else { 0x3860_4b00 }) + (23 << 16) + t;
     [
         vec![
             0x9100_03f7,
             0x9240_0ef7,
-            0xb500_0017 | 9 << 5,
+            0xb500_0017 + (9 << 5),
             0x9100_03f7,
             0xd360_deef,
-            0xb500_000f | 7 << 5,
+            0xb500_000f + (7 << 5),
             cut,
         ],
         exit_words(slot),
         vec![0x1400_0004, 0xd260_030f, 0x397f_fdff, 0],
         floor_call(6),
-        vec![0xf940_2f9e, back(36)],
+        vec![0xf940_2f9e, back(9)],
     ]
     .concat()
 }
@@ -183,9 +199,9 @@ fn register_unscaled(address: u32, access: u32, bytes: u32, store: bool, slot: u
     let k = bytes - 1;
     let and_page = if bytes == 8 { 0x927d_21ef } else { 0x927e_25ef };
     let probes = if store {
-        vec![0x383f_01ff, 0x9100_01ef | k << 10, 0x383f_01ff, back(52)]
+        vec![0x383f_01ff, 0x9100_01ef + (k << 10), 0x383f_01ff, back(13)]
     } else {
-        vec![0x3940_01ff, 0x3940_01ff | k << 10, back(48)]
+        vec![0x3940_01ff, 0x3940_01ff + (k << 10), back(12)]
     };
     [
         vec![
@@ -193,7 +209,7 @@ fn register_unscaled(address: u32, access: u32, bytes: u32, store: bool, slot: u
             0xd360_deef,
             0xb500_014f,
             0x8b37_4317,
-            0x9100_02ef | k << 10,
+            0x9100_02ef + (k << 10),
             and_page,
             0xb400_012f,
             access,
@@ -210,12 +226,12 @@ fn literal_crossing(label: u64, load: u32, bytes: u32, slot: u64) -> Vec<u32> {
     let half = |k: u32| (((label >> (16 * k)) & 0xffff) as u32) << 5;
     [
         vec![
-            0xd280_0000 | half(0) | 23,
-            0xf280_0000 | 1 << 21 | half(1) | 23,
-            0xf280_0000 | 2 << 21 | half(2) | 23,
+            0xd280_0017 + half(0),
+            0xf2a0_0017 + half(1),
+            0xf2c0_0017 + half(2),
             0x8b37_4317,
             0x3940_02ff,
-            0x3940_02ff | (bytes - 1) << 10,
+            0x3940_02ff + ((bytes - 1) << 10),
             load,
         ],
         exit_words(slot),
@@ -331,23 +347,24 @@ fn every_doubleword_literal_that_crosses_a_page_is_the_proof_s_piece() {
     assert_eq!(checked, 3 * 3 * 26 * 2);
 }
 
-/// A word around a stand-in's access (withheld.rs `FrameAccess`): `ldr/str xT, [x28, #off]` or `mov xT, xN`. Its
-/// register written (31 for a store), its offset or source, whether it moves.
-fn around(w: u32) -> Option<(u32, u32, bool)> {
+/// A word around a stand-in's access (withheld.rs `FrameAccess`): `ldr/str xT, [x28, #off]` or `mov xT, xN`. The
+/// register it writes (none for a store); for an access, imm12's bits 5 to 11 (zero where its 8 bytes are inside the
+/// frame's 256), for a move its source; whether it moves.
+fn around(w: u32) -> Option<(Option<u32>, u32, bool)> {
     match w & 0xffc0_03e0 {
-        0xf900_0380 => return Some((31, ((w >> 10) & 0xfff) * 8, false)),
-        0xf940_0380 => return Some((w & 31, ((w >> 10) & 0xfff) * 8, false)),
+        0xf900_0380 => return Some((None, (w >> 15) & 0x7f, false)),
+        0xf940_0380 => return Some((Some(w & 31), (w >> 15) & 0x7f, false)),
         _ => {}
     }
-    (w & 0xffe0_ffe0 == 0xaa00_03e0).then_some((w & 31, (w >> 16) & 31, true))
+    (w & 0xffe0_ffe0 == 0xaa00_03e0).then_some((Some(w & 31), (w >> 16) & 31, true))
 }
 
 /// withheld.rs `frame_access_means`'s and withheld_access.rs `base_moved`'s hypotheses on the words before and after.
 fn around_meets(words: &[u32]) -> bool {
     words.iter().all(|&w| match around(w) {
-        Some((rt, off, false)) => rt != 28 && off + 8 <= 256,
-        Some((rt, n, true)) => rt != 28 && rt < 31 && n < 31,
-        None => false,
+        Some((rt, past, false)) => rt != Some(28) && past == 0,
+        Some((Some(rt), n, true)) => rt != 28 && rt < 31 && n < 31,
+        _ => false,
     })
 }
 
@@ -372,19 +389,84 @@ fn the_words_around_meet_exactly_the_hypotheses() {
         assert!(!around_meets(&[w]), "{w:#x}");
     }
 }
+/// The words around by the fields they fix (withheld.rs `frame_word`: LDR and STR (immediate, unsigned offset), 64 bits,
+/// bits 31 to 23 fixed, bit 22 load or store, imm12 in 21 to 10, Rn 28 in 9 to 5, Rt in 4 to 0; `move_word`: ORR
+/// (shifted register), 64 bits, C6.2.255, bits 31 to 21 fixed, Rm in 20 to 16, imm6 in 15 to 10, Rn 31 in 9 to 5, Rd
+/// in 4 to 0). From `ldr x1, [x28, #8]` (0xf940_0781) and `str x1, [x28, #8]` (0xf900_0781), one bit changed in bits
+/// 31 to 23, in Rn or in imm12's bits 5 to 11 does not meet the hypotheses; in bit 22, imm12's bits 0 to 4 or Rt it
+/// does. A load into x28 (0xf940_079c) does not; one into a register one bit from 28 does. From `mov x1, x2`
+/// (0xaa02_03e1), one bit changed in bits 31 to 21 or 15 to 5 does not; in Rm or Rd it does. A move into x28
+/// (0xaa02_03fc) does not; one into a register one bit from 28 does.
+#[test]
+fn the_words_around_refuse_each_fixed_field_changed() {
+    for word in [0xf940_0781u32, 0xf900_0781] {
+        assert!(around_meets(&[word]), "{word:#x}");
+        for w in [
+            one_bit_apart(word, 23, 31),
+            one_bit_apart(word, 15, 21),
+            one_bit_apart(word, 5, 9),
+        ]
+        .concat()
+        {
+            assert!(!around_meets(&[w]), "{w:#x}");
+        }
+        for w in [
+            one_bit_apart(word, 22, 22),
+            one_bit_apart(word, 10, 14),
+            one_bit_apart(word, 0, 4),
+        ]
+        .concat()
+        {
+            assert!(around_meets(&[w]), "{w:#x}");
+        }
+    }
+    let mov = 0xaa02_03e1u32;
+    assert!(around_meets(&[mov]));
+    for w in [one_bit_apart(mov, 21, 31), one_bit_apart(mov, 5, 15)].concat() {
+        assert!(!around_meets(&[w]), "{w:#x}");
+    }
+    for w in [one_bit_apart(mov, 16, 20), one_bit_apart(mov, 0, 4)].concat() {
+        assert!(around_meets(&[w]), "{w:#x}");
+    }
+    for into_28 in [0xf940_079cu32, 0xaa02_03fc] {
+        assert!(!around_meets(&[into_28]), "{into_28:#x}");
+        for w in one_bit_apart(into_28, 0, 4) {
+            assert!(around_meets(&[w]), "{w:#x}");
+        }
+    }
+}
+
+/// rest.rs `literal_crossing`'s moves of the label into x23 for every bit of each half (MOVZ and MOVK: imm16 in bits
+/// 20 to 5): a label of all ones, and one of a 1 in each half.
+#[test]
+fn the_literal_moves_carry_every_bit_of_each_half() {
+    for (label, moves) in [
+        (0xffff_ffff_ffff, [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7]),
+        (0x0001_0001_0001, [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037]),
+    ] {
+        assert_eq!(
+            literal_crossing(label, 0xf940_02e0, 8, 0)[..3],
+            moves,
+            "{label:#x}"
+        );
+    }
+}
+
 fn base_moved(before: &[u32], bb: u32) -> bool {
     let rt = |w: u32| around(w).expect("a word around").0;
     if bb == 24 {
-        return before.iter().all(|&w| rt(w) != 24);
+        return before.iter().all(|&w| rt(w) != Some(24));
     }
     let Some(j) = before
         .iter()
-        .position(|&w| around(w) == Some((bb, 24, true)))
+        .position(|&w| around(w) == Some((Some(bb), 24, true)))
     else {
         return false;
     };
-    before[..j].iter().all(|&w| rt(w) != 24 && rt(w) != bb)
-        && before[j + 1..].iter().all(|&w| rt(w) != bb)
+    before[..j]
+        .iter()
+        .all(|&w| rt(w) != Some(24) && rt(w) != Some(bb))
+        && before[j + 1..].iter().all(|&w| rt(w) != Some(bb))
 }
 fn stand_in_registers(n: u32, t: u32, store: bool, bb: u32, c: u32) -> bool {
     n < 31
@@ -439,14 +521,10 @@ fn wide_stand_in(
             0x383f_001f | c << 5,
             0x9100_1c00 | c << 5 | c,
             0x383f_001f | c << 5,
-            back((al + 17) * 4),
+            back(al + 17),
         ]
     } else {
-        vec![
-            0x3940_001f | c << 5,
-            0x3940_1c1f | c << 5,
-            back((al + 16) * 4),
-        ]
+        vec![0x3940_001f | c << 5, 0x3940_1c1f | c << 5, back(al + 16)]
     };
     [
         before.to_vec(),
@@ -467,7 +545,7 @@ fn wide_stand_in(
             0x9100_02e0 | (off + 7) << 10 | c,
             0x927d_2000 | c << 5 | c,
             0xb400_0040 | c,
-            back((al + 11) * 4),
+            back(al + 11),
             0xd280_0000 | off << 5 | c,
             0x8b20_62e0 | c << 16 | c,
         ],

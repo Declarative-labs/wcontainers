@@ -101,16 +101,30 @@ fn exit_slot(guest: u64, displaced: bool) -> u64 {
 fn exit_words(slot: u64) -> Vec<u32> {
     let half = |k: u32| (((slot >> (16 * k)) & 0xffff) as u32) << 5;
     vec![
-        0xd280_0000 | half(0) | 23,
-        0xf280_0000 | 1 << 21 | half(1) | 23,
-        0xf280_0000 | 2 << 21 | half(2) | 23,
+        0xd280_0017 + half(0),
+        0xf2a0_0017 + half(1),
+        0xf2c0_0017 + half(2),
         0xd61f_02e0,
     ]
 }
 
-/// `b .-by`.
-fn back(by: u32) -> u32 {
-    0x1800_0000 - by / 4
+/// The exit's words for every bit of each half (copy.rs `exit_words`; MOVZ and MOVK: imm16 in bits 20 to 5): an
+/// address of all ones, and one of a 1 in each half.
+#[test]
+fn the_exit_moves_carry_every_bit_of_each_half() {
+    assert_eq!(
+        exit_words(0xffff_ffff_ffff),
+        [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7, 0xd61f_02e0]
+    );
+    assert_eq!(
+        exit_words(0x0001_0001_0001),
+        [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037, 0xd61f_02e0]
+    );
+}
+
+/// `b` back by `words` words (C6.2.26: imm26 the negative word count).
+fn back(words: u32) -> u32 {
+    0x1800_0000 - words
 }
 
 /// look_ahead.rs `line`.
@@ -122,12 +136,12 @@ fn line(words: &[u32], slot: u64) -> Vec<u32> {
 /// after: an access then the rest of its part.
 fn load_store_then(n: u32, t: u32, store: bool, off: u32, after: &[u32], slot: u64) -> Vec<u32> {
     let al = after.len() as u32;
-    let cbnz = 0xb500_000f | (al + 9) << 5;
+    let cbnz = 0xb500_000f + ((al + 9) << 5);
     let access = (if store { 0xf900_02e0 } else { 0xf940_02e0 }) | (off / 8) << 10 | t;
     let probes = if store {
-        vec![0x383f_01ff, 0x9100_1def, 0x383f_01ff, back((al + 17) * 4)]
+        vec![0x383f_01ff, 0x9100_1def, 0x383f_01ff, back(al + 17)]
     } else {
-        vec![0x3940_01ff, 0x3940_1dff, back((al + 16) * 4)]
+        vec![0x3940_01ff, 0x3940_1dff, back(al + 16)]
     };
     [
         vec![
@@ -144,10 +158,10 @@ fn load_store_then(n: u32, t: u32, store: bool, off: u32, after: &[u32], slot: u
             0xd260_030f,
             0x397f_fdff,
             0,
-            0x9100_02ef | (off + 7) << 10,
+            0x9100_02ef + ((off + 7) << 10),
             0x927d_21ef,
             0xb400_004f,
-            back((al + 11) * 4),
+            back(al + 11),
             0xd280_000f | off << 5,
             0x8b2f_62ef,
         ],

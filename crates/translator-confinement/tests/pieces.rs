@@ -6,6 +6,9 @@
 //! - The same shapes, written here from the proofs' functions, are what it emits for every guest register it names
 //!   directly (all but the withheld x15, x18, x23, x24 and x28), both ways, and match every pin.
 
+mod one_bit;
+
+use one_bit::one_bit_apart;
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64, Way};
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
@@ -219,10 +222,10 @@ fn wide_instruction(n: u32, t: u32, store: bool) -> u32 {
 fn indexed_instruction(n: u32, t: u32, store: bool, pre: bool, imm: i64) -> u32 {
     let imm9 = (imm & 0x1ff) as u32;
     (if store { 0xf800_0000 } else { 0xf840_0000 })
-        | imm9 << 12
-        | if pre { 0xc00 } else { 0x400 }
-        | n << 5
-        | t
+        + (imm9 << 12)
+        + if pre { 0xc00 } else { 0x400 }
+        + (n << 5)
+        + t
 }
 
 /// The entry slot of guest address `guest` (the proofs' `exit_slot`).
@@ -240,9 +243,9 @@ fn exit_slot(slot: u16, guest: u64, displaced: bool) -> u64 {
 fn exit_words(slot: u64) -> Vec<u32> {
     let half = |k: u32| (((slot >> (16 * k)) & 0xffff) as u32) << 5;
     vec![
-        0xd280_0000 | half(0) | 23,
-        0xf280_0000 | 1 << 21 | half(1) | 23,
-        0xf280_0000 | 2 << 21 | half(2) | 23,
+        0xd280_0017 + half(0),
+        0xf2a0_0017 + half(1),
+        0xf2c0_0017 + half(2),
         0xd61f_02e0,
     ]
 }
@@ -298,7 +301,7 @@ fn indexed_access(n: u32, t: u32, store: bool, pre: bool, imm: i64, slot: u64) -
     } else {
         0xd100_000f | ((-imm) as u32) << 10 | n << 5
     };
-    let access = (indexed_instruction(n, t, store, pre, imm) & !(0x1f << 5)) | 23 << 5;
+    let access = (indexed_instruction(n, t, store, pre, imm) & !(0x1f << 5)) + (23 << 5);
     let slow_start = 0x9100_02ef | ((off + 7).rem_euclid(4096) as u32) << 10;
     let move_offset = if off >= 0 {
         0xd280_000f | (off as u32) << 5
@@ -366,11 +369,11 @@ fn unaligned_access(n: u32, t: u32, store: bool, imm: i64, slot: u64) -> Vec<u32
 /// A pair of quadwords through `sp` (stack.rs `stack_pair`): the page test, the access, the exit; out of line the
 /// stack pointer's alignment test and the probes.
 fn stack_pair(word: u32, off: i64, store: bool, slot: u64) -> Vec<u32> {
-    let page_test = 0x9100_03f7 | ((off + 31).rem_euclid(4096) as u32) << 10;
+    let page_test = 0x9100_03f7 + (((off + 31).rem_euclid(4096) as u32) << 10);
     let move_offset = if off >= 0 {
-        0xd280_0017 | (off as u32) << 5
+        0xd280_0017 + ((off as u32) << 5)
     } else {
-        0x9280_0017 | ((-off - 1) as u32) << 5
+        0x9280_0017 + (((-off - 1) as u32) << 5)
     };
     let probes = if store {
         vec![0x383f_02ff, 0x9100_7ef7, 0x383f_02ff, 0x17ff_fff2]
@@ -396,10 +399,20 @@ fn stack_pair(word: u32, off: i64, store: bool, slot: u64) -> Vec<u32> {
 /// `sub sp, sp, #k`, shifted by 12 for a k of 4096 or more (Arm ARM, add/subtract immediate).
 fn stack_step(k: i64) -> u32 {
     if k < 4096 {
-        0xd100_03ff | (k as u32) << 10
+        0xd100_03ff + ((k as u32) << 10)
     } else {
-        0xd140_03ff | ((k / 4096) as u32) << 10
+        0xd140_03ff + (((k / 4096) as u32) << 10)
     }
+}
+
+/// `sub sp, sp, #1`, `#4095`, `#1, lsl #12` (4096) and `#15, lsl #12` by Arm's encoding (SUB (immediate), 64 bits:
+/// sh in bit 22, imm12 in 21 to 10).
+#[test]
+fn the_stack_step_is_the_arm_encoding() {
+    assert_eq!(
+        [1, 4095, 4096, 0xf000].map(stack_step),
+        [0xd100_07ff, 0xd13f_ffff, 0xd140_07ff, 0xd140_3fff]
+    );
 }
 /// The step's piece (stack.rs `stepped`): the step, the probe `ldr wzr, [sp]`, the exit.
 fn stepped(k: i64, slot: u64) -> Vec<u32> {
@@ -410,15 +423,14 @@ fn stepped(k: i64, slot: u64) -> Vec<u32> {
 fn branch(target: u64, guest: u64) -> u32 {
     0x1400_0000 | ((target.wrapping_sub(guest) / 4) as u32 & 0x3ff_ffff)
 }
-/// A floor call to call `code`'s entry (branch.rs `floor_call`).
-fn floor_call(code: u64) -> Vec<u32> {
-    let entry = (1u64 << 45) + (1 << 32) + 16 * code;
-    let half = |k: u32| (((entry >> (16 * k)) & 0xffff) as u32) << 5;
+/// A floor call to call `code`'s entry (branch.rs `floor_call`): `str x30, [x28, #88]`, the entry 2^45 + 2^32 + 16 *
+/// code moved into x30 (`movz x30, #16*code`, `movk x30, #0, lsl 16`, `movk x30, #0x2001, lsl 32`), `blr x30`.
+fn floor_call(code: u32) -> Vec<u32> {
     vec![
         0xf900_2f9e,
-        0xd280_001e | half(0),
-        0xf280_001e | 1 << 21 | half(1),
-        0xf280_001e | 2 << 21 | half(2),
+        0xd280_001e + ((16 * code) << 5),
+        0xf2a0_001e,
+        0xf2c4_003e,
         0xd63f_03c0,
     ]
 }
@@ -484,15 +496,16 @@ fn displaced_jump(n: u32) -> Vec<u32> {
 /// through x23 (a written back one between `new_sp` and `mov sp, x15`), the exit, the misaligned floor call's branch,
 /// the mark, the floor call, the way back.
 fn displaced_stack(word: u32, back: bool, new_sp: u32, slot: u64) -> Vec<u32> {
-    let d = if back { 8 } else { 0 };
+    // The words the written back access adds before the exit.
+    let d = if back { 2 } else { 0 };
     [
         vec![
             0x9100_03f7,
             0x9240_0ef7,
-            0xb500_0017 | ((40 + d) / 4) << 5,
+            0xb500_0017 + ((10 + d) << 5),
             0x9100_03f7,
             0xd360_deef,
-            0xb500_000f | ((32 + d) / 4) << 5,
+            0xb500_000f + ((8 + d) << 5),
             0x8b37_4317,
         ],
         if back {
@@ -1069,14 +1082,15 @@ fn the_register_offset_and_literal_pieces_are_the_proofs_for_every_register_name
 
 const WITHHELD: &str = include_str!("../statement/withheld.rs");
 
-/// `ldr/str xT, [x28, #off]`: whether it stores, T, the offset.
+/// `ldr/str xT, [x28, #off]`: whether it stores, T, and imm12's bits 5 to 11 (zero where its 8 bytes are inside the
+/// frame's 256).
 fn frame_access(w: u32) -> Option<(bool, u32, u32)> {
     let store = match w & 0xffc0_03e0 {
         0xf900_0380 => true,
         0xf940_0380 => false,
         _ => return None,
     };
-    Some((store, w & 31, ((w >> 10) & 0xfff) * 8))
+    Some((store, w & 31, (w >> 15) & 0x7f))
 }
 
 /// withheld.rs `stand_in`'s shape and hypotheses: frame accesses inside the frame's 256 bytes loading no x28 and moves
@@ -1096,10 +1110,11 @@ fn is_stand_in(words: &[u32], guest: u32, exit: u64) -> bool {
     let [m] = middle[..] else {
         return false;
     };
-    let registers = 31 | 31 << 5 | 31 << 16;
+    // Rm (bits 20 to 16), Rn (9 to 5) and Rd (4 to 0).
+    let registers = 0x001f_03ff;
     body.iter()
         .filter_map(|&w| frame_access(w))
-        .all(|(store, t, off)| off + 8 <= 256 && (store || t != 28))
+        .all(|(store, t, past)| past == 0 && (store || t != 28))
         && body[m] & !registers == guest & !registers
         && body[m] & 31 != 28
 }
@@ -1149,6 +1164,115 @@ fn a_stand_in_holds_exactly_its_hypotheses() {
         guest,
         0x4018_0000_0014
     ));
+}
+
+/// withheld.rs `stand_in` by the fields its words fix, around the pin `stand_in_add_to_x24` (`add x24, x0, x1`,
+/// 0x8b01_0018, with the exit to 0x4018_0000_0010):
+/// - a frame access (`frame_word`; LDR and STR (immediate, unsigned offset), 64 bits: bits 31 to 23 fixed, bit 22 load
+///   or store, imm12 in 21 to 10, Rn 28 in 9 to 5, Rt in 4 to 0) with one bit changed in bits 31 to 23, in Rn, or in
+///   imm12's bits 5 to 11 (256 bytes on) is refused; in bit 22, imm12's bits 0 to 4 or a stored Rt it is not, nor in a
+///   loaded Rt but to 28;
+/// - a move (`move_word`: ORR (shifted register), 64 bits, C6.2.255: bits 31 to 21 fixed, Rm in 20 to 16, imm6 in 15
+///   to 10, Rn 31 in 9 to 5, Rd in 4 to 0) with one bit changed in bits 31 to 21 (`mov w29, w24` 0x2a18_03fd among
+///   them) or 15 to 5 is refused; in Rm it is not, nor in Rd but to 28;
+/// - the instruction with one bit changed outside its registers (ADD (shifted register), C6.2.5: bits 31 to 21, bit 21
+///   among them, and imm6 in 15 to 10) is not the guest's; with a register changed it is, but for Rd 28.
+#[test]
+fn a_stand_in_refuses_each_fixed_field_changed() {
+    let slot = 0x4018_0000_0010;
+    let guest = 0x8b01_0018u32;
+    let body = [
+        0xf900_4f9du32,
+        0xaa18_03fd,
+        0xf940_4798,
+        guest,
+        0xf900_4798,
+        0xaa1d_03f8,
+        0xf940_4f9d,
+    ];
+    let with = |k: usize, w: u32| {
+        let mut words = body.to_vec();
+        words[k] = w;
+        [words, exit_words(slot)].concat()
+    };
+    let holds = |k: usize, w: u32| is_stand_in(&with(k, w), guest, slot);
+    assert!(holds(3, guest));
+    // The store `str x29, [x28, #152]` and the load `ldr x24, [x28, #136]` (Rt 24: its bit 2 makes 28).
+    for k in [0, 2] {
+        for w in [
+            one_bit_apart(body[k], 23, 31),
+            one_bit_apart(body[k], 15, 21),
+            one_bit_apart(body[k], 5, 9),
+        ]
+        .concat()
+        {
+            assert!(!holds(k, w), "{k} {w:#x}");
+        }
+        for w in [
+            one_bit_apart(body[k], 22, 22),
+            one_bit_apart(body[k], 10, 14),
+        ]
+        .concat()
+        {
+            assert!(holds(k, w), "{k} {w:#x}");
+        }
+    }
+    for w in one_bit_apart(body[0], 0, 4) {
+        assert!(holds(0, w), "{w:#x}");
+    }
+    for w in [one_bit_apart(body[2], 0, 1), one_bit_apart(body[2], 3, 4)].concat() {
+        assert!(holds(2, w), "{w:#x}");
+    }
+    assert!(!holds(2, 0xf940_479c));
+    // The move `mov x29, x24` (Rd 29: its bit 0 makes 28).
+    for w in [
+        one_bit_apart(body[1], 21, 31),
+        one_bit_apart(body[1], 5, 15),
+    ]
+    .concat()
+    {
+        assert!(!holds(1, w), "{w:#x}");
+    }
+    assert!(!holds(1, 0x2a18_03fd));
+    for w in [one_bit_apart(body[1], 16, 20), one_bit_apart(body[1], 1, 4)].concat() {
+        assert!(holds(1, w), "{w:#x}");
+    }
+    assert!(!holds(1, 0xaa18_03fc));
+    // The instruction (Rd 24: its bit 2 makes 28).
+    for w in [one_bit_apart(guest, 21, 31), one_bit_apart(guest, 10, 15)].concat() {
+        assert!(!holds(3, w), "{w:#x}");
+    }
+    for w in [
+        one_bit_apart(guest, 16, 20),
+        one_bit_apart(guest, 5, 9),
+        one_bit_apart(guest, 0, 1),
+        one_bit_apart(guest, 3, 4),
+    ]
+    .concat()
+    {
+        assert!(holds(3, w), "{w:#x}");
+    }
+    assert!(!holds(3, 0x8b01_001c));
+    // A load, a move and the instruction writing a register one bit from x28 (x29, x30, x24, x20, x12) are taken.
+    for rt in [29, 30, 24, 20, 12] {
+        assert!(holds(2, 0xf940_4780 + rt), "ldr x{rt}");
+        assert!(holds(1, 0xaa18_03e0 + rt), "mov x{rt}, x24");
+        assert!(holds(3, 0x8b01_0000 + rt), "add x{rt}, x0, x1");
+    }
+}
+
+/// The exit's words for every bit of each half (copy.rs `exit_words`; MOVZ and MOVK: imm16 in bits 20 to 5): an
+/// address of all ones, and one of a 1 in each half.
+#[test]
+fn the_exit_moves_carry_every_bit_of_each_half() {
+    assert_eq!(
+        exit_words(0xffff_ffff_ffff),
+        [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7, 0xd61f_02e0]
+    );
+    assert_eq!(
+        exit_words(0x0001_0001_0001),
+        [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037, 0xd61f_02e0]
+    );
 }
 
 #[test]

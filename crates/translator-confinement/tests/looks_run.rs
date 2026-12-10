@@ -8,6 +8,8 @@
 //! guest address `g` is `table | g << 2` (way.rs `slot`), and nothing is mapped at a slot here, so the run ends at the
 //! fetch of the slot.
 
+mod one_bit;
+
 use std::borrow::Cow;
 use std::cmp::Reverse;
 
@@ -21,6 +23,8 @@ use wcontainers_processor_architecture_arm64::{
     User, ZERO_PROCESSOR,
 };
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
+
+use one_bit::one_bit_apart;
 
 const GUEST: u64 = 0x40_1000;
 const SLOT: u16 = 3;
@@ -96,6 +100,30 @@ fn a_look_is_the_flags_load_then_cbnz_x23() {
     assert!(looks(&[0xf940_7f97, 0x9100_0400]).is_empty());
     assert!(looks(&[0x9100_0400, 0xb500_00d7]).is_empty());
     assert!(looks(&[0xf940_7f97]).is_empty());
+}
+
+/// statement.rs `looks_at` by the fields it fixes: `ldr x23, [x28, #248]` (0xf940_7f97) whole, and of `cbnz x23`
+/// (C6.2.47: sf, 011010 and op in bits 31 to 24, imm19 in 23 to 5, Rt in 4 to 0) all but imm19. With any one bit of
+/// the load changed, or one of the `cbnz`'s bits 31 to 24 (`cbnz w23` 0x3500_00d7, `cbz x23`) or of its Rt (`cbnz x22`
+/// 0xb500_00d6), there is no look; with one bit of imm19 changed there is.
+#[test]
+fn a_look_refuses_each_fixed_field_changed() {
+    let (load, cbnz) = (0xf940_7f97u32, 0xb500_00d7u32);
+    for w in one_bit_apart(load, 0, 31) {
+        assert!(looks(&[w, cbnz]).is_empty(), "{w:#x}");
+    }
+    for w in [
+        one_bit_apart(cbnz, 24, 31),
+        one_bit_apart(cbnz, 0, 4),
+        vec![0x3500_00d7, 0xb500_00d6],
+    ]
+    .concat()
+    {
+        assert!(looks(&[load, w]).is_empty(), "{w:#x}");
+    }
+    for w in one_bit_apart(cbnz, 5, 23) {
+        assert_eq!(looks(&[load, w]), vec![0], "{w:#x}");
+    }
 }
 
 /// A model chip: each listed instruction's fixed bits, those that fix most bits first, and its first known behavior.

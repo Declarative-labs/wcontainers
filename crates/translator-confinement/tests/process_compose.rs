@@ -140,13 +140,17 @@ fn add_x23_index(t: i64) -> u32 {
     0x8b20_6af7 + ((t as u32) << 16)
 }
 
-/// The word goes on to the next word or ends the run, and keeps x28 and xT (process_compose.rs `goes_on`): a word
-/// decode.rs gives as writing registers or as an access, none of them x28 or xT (an access writing back x28 too).
+/// The frame's register, x28 (statement.rs `frame_register`).
+const FRAME: u8 = 28;
+
+/// The word goes on to the next word or ends the run, and keeps x28 and xT (process_compose.rs `goes_on`; xT is x28
+/// itself where only the frame must be kept): a word decode.rs gives as writing registers or as an access, none of
+/// them x28 or xT (an access writing back x28 too).
 fn goes_on(step: &Step, t: u8) -> bool {
     let kept = |writes: &[(Reg, Made)]| {
         writes
             .iter()
-            .all(|(r, _)| *r != Reg::X(28) && *r != Reg::X(t))
+            .all(|(r, _)| *r != Reg::X(FRAME) && *r != Reg::X(t))
     };
     match step {
         Step::Plain(writes) => kept(writes),
@@ -155,7 +159,7 @@ fn goes_on(step: &Step, t: u8) -> bool {
                 access.base,
                 wcontainers_translator_confinement::Base::Reg(
                     wcontainers_translator_confinement::Source::Reg(Reg::X(b))
-                ) if access.moved.is_some() && (b == 28 || b == t)
+                ) if access.moved.is_some() && (b == FRAME || b == t)
             );
             kept(&access.loads) && !back
         }
@@ -202,8 +206,10 @@ fn block(words: &[u32], j: i64) -> Result<(Desc, Vec<i64>), String> {
     let run = |from: i64, n: i64| &words[from as usize..(from + n) as usize];
     // The value three moves build from words `i` to `i + 2`, each giving 16 bits.
     let built = |i: i64| -> u64 {
-        (0..3)
-            .map(|k| u64::from((run(i, 3)[k] >> 5) & 0xffff) << (16 * k))
+        run(i, 3)
+            .iter()
+            .enumerate()
+            .map(|(k, w)| u64::from((w >> 5) & 0xffff) << (16 * k))
             .sum()
     };
     // The exit: `br x23`, the slot its three moves build, in the slot table, and the moves that build it.
@@ -245,7 +251,7 @@ fn block(words: &[u32], j: i64) -> Result<(Desc, Vec<i64>), String> {
         && let [(Reg::X(t), Made::Range(0, 255))] = access.loads.as_slice()
         && *t != 23
         // A byte loaded into x28 is refused here, as a load of x28.
-        && goes_on(&step, 28)
+        && goes_on(&step, FRAME)
     {
         let t = *t;
         let k = words
@@ -267,7 +273,7 @@ fn block(words: &[u32], j: i64) -> Result<(Desc, Vec<i64>), String> {
         }
     }
     match step {
-        ref s if goes_on(s, 28) => Ok((Desc::Straight { j }, vec![j + 1])),
+        ref s if goes_on(s, FRAME) => Ok((Desc::Straight { j }, vec![j + 1])),
         Step::Branch {
             by,
             conditional: false,
@@ -1030,7 +1036,7 @@ fn reach(d: &Desc) -> i64 {
         Desc::Jump { link: false, .. } => 4,
         Desc::Jump { link: true, .. } => 7,
         Desc::Switch { k, .. } => k + 4 + 256,
-        _ => 1,
+        _ => panic!("a base piece starts with an exit, a floor call, a jump or a switch"),
     }
 }
 
@@ -1247,6 +1253,160 @@ fn a_move_past_the_last_word_leaves_the_piece() {
     );
 }
 
+/// interrupt.rs `goes_to` of each block kind: a straight word goes to the next; a branch where it goes, and also to the
+/// next where conditional; a stop nowhere; an exit's and a call's words each to the next but the last, which leaves; a
+/// resuming call's five words each to the next; a jump's four, or seven with a call, each to the next but the last.
+#[test]
+fn each_block_goes_where_interrupt_rs_says() {
+    let line = |words: &[(i64, Vec<i64>)]| words.to_vec();
+    assert_eq!(goes(&Desc::Straight { j: 2 }), line(&[(2, vec![3])]));
+    assert_eq!(goes(&Desc::Branch { j: 2, by: -8 }), line(&[(2, vec![0])]));
+    assert_eq!(
+        goes(&Desc::Either { j: 2, by: 12 }),
+        line(&[(2, vec![3, 5])])
+    );
+    assert_eq!(goes(&Desc::Stop { j: 2 }), line(&[(2, vec![])]));
+    let on = |from: i64, n: i64, leaves: bool| -> Vec<(i64, Vec<i64>)> {
+        (from..from + n)
+            .map(|i| {
+                if leaves && i == from + n - 1 {
+                    (i, vec![])
+                } else {
+                    (i, vec![i + 1])
+                }
+            })
+            .collect()
+    };
+    assert_eq!(goes(&Desc::Exit { j: 1, slot: SLOTS }), on(1, 4, true));
+    assert_eq!(goes(&Desc::Call { j: 1, e: 1 }), on(1, 5, true));
+    assert_eq!(goes(&Desc::Resume { j: 1, e: 8 }), on(1, 5, false));
+    let jump = |link: bool| Desc::Jump { j: 1, n: 5, link };
+    assert_eq!(goes(&jump(false)), on(1, 4, true));
+    assert_eq!(goes(&jump(true)), on(1, 7, true));
+}
+
+/// A loop that does not pass the first word is found where it closes, at the word it goes back to; and a word two
+/// words go to ranks above both (`b.eq` over one word, then that word, then the joined word).
+#[test]
+fn the_walk_finds_a_loop_past_the_first_word_and_ranks_a_joined_word_once() {
+    let looped = [
+        Desc::Straight { j: 0 },
+        Desc::Straight { j: 1 },
+        Desc::Branch { j: 2, by: -4 },
+    ];
+    assert_eq!(rank_looking(&looped, 3, &[]), Err(1));
+    let joined = [
+        Desc::Either { j: 0, by: 8 },
+        Desc::Straight { j: 1 },
+        Desc::Straight { j: 2 },
+    ];
+    assert_eq!(rank_looking(&joined, 3, &[]), Ok(vec![0, 1, 2]));
+}
+
+/// The exit's and the floor call's words for every bit of each half (C6.2.239, C6.2.238: imm16 in bits 20 to 5): an
+/// address of all ones, and one of a 1 in each half.
+#[test]
+fn the_moves_carry_every_bit_of_each_half() {
+    assert_eq!(
+        exit_words(0xffff_ffff_ffff),
+        [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7, BR_X23]
+    );
+    assert_eq!(
+        exit_words(0x0001_0001_0001),
+        [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037, BR_X23]
+    );
+    assert_eq!(
+        floor_call(0xffff_ffff_ffff),
+        [
+            0xf900_2f9e,
+            0xd29f_fffe,
+            0xf2bf_fffe,
+            0xf2df_fffe,
+            0xd63f_03c0
+        ]
+    );
+    assert_eq!(
+        floor_call(0x0001_0001_0001),
+        [
+            0xf900_2f9e,
+            0xd280_003e,
+            0xf2a0_003e,
+            0xf2c0_003e,
+            0xd63f_03c0
+        ]
+    );
+}
+
+/// An exit's slot lies in the slot table (process_compose.rs: `PROCESS_SLOTS <= slot < PROCESS_SLOTS +
+/// PROCESS_SLOT_TABLE_BYTES`, 2^46 up to 2^47): exits to its first slot (0x4000_0000_0000) and its last
+/// (0x7fff_ffff_fffc) are exits; ones to the word below it (0x3fff_ffff_fffc) and to 2^47 are not, their first word
+/// then a word that goes on.
+#[test]
+fn an_exit_s_slot_lies_in_the_slot_table() {
+    for slot in [0x4000_0000_0000, 0x7fff_ffff_fffc] {
+        assert_eq!(
+            block(&exit_words(slot), 0),
+            Ok((Desc::Exit { j: 0, slot }, vec![])),
+            "{slot:#x}"
+        );
+    }
+    for slot in [0x3fff_ffff_fffc, 0x8000_0000_0000] {
+        assert_eq!(
+            block(&exit_words(slot), 0),
+            Ok((Desc::Straight { j: 0 }, vec![1])),
+            "{slot:#x}"
+        );
+    }
+}
+
+/// A floor call the floor goes on from is a resuming call only with a word after it (process_compose.rs
+/// `process_shape_ok`): FloatAfter's call then one word is; the call alone is not, its first word then a word that
+/// goes on.
+#[test]
+fn a_resuming_call_needs_the_word_after_it() {
+    let call = floor_call(process_entry(8));
+    let back = 0xf940_2f9e;
+    assert_eq!(
+        block(&[&call[..], &[back]].concat(), 0),
+        Ok((Desc::Resume { j: 0, e: 8 }, vec![5]))
+    );
+    assert_eq!(block(&call, 0), Ok((Desc::Straight { j: 0 }, vec![1])));
+}
+
+/// A switch on a byte loaded into x28 is refused, as the load writes the frame's register (`ldrb w28, [x0]`
+/// 0x3940_001c); one on a byte loaded into a register one bit from 28 is a switch. A word writing x28 (`add x28, x28,
+/// #1`) goes on to no block.
+#[test]
+fn a_switch_and_a_straight_word_keep_x28() {
+    let switch = |t: u32| {
+        [
+            &[
+                0x3940_0000 + t,
+                0x8b02_0821,
+                ADR_X23_12,
+                add_x23_index(i64::from(t)),
+                BR_X23,
+            ][..],
+            &[0u32; 256],
+        ]
+        .concat()
+    };
+    assert!(block(&switch(28), 0).is_err());
+    for t in [29, 30, 24, 20, 12] {
+        let (desc, _) = block(&switch(t), 0).expect("a switch");
+        assert_eq!(
+            desc,
+            Desc::Switch {
+                j: 0,
+                t: i64::from(t),
+                k: 1
+            },
+            "x{t}"
+        );
+    }
+    assert!(block(&[0x9100_079c, 0x9100_0400], 0).is_err());
+}
+
 /// statement.rs `look_load`: `ldr x23, [x28, #248]`.
 const LOOK: u32 = 0xf940_7f97;
 /// `cbnz x23, .+24`.
@@ -1280,36 +1440,47 @@ fn rank_looking(descs: &[Desc], len: usize, looks: &[bool]) -> Result<Vec<i64>, 
             }
         }
     }
-    // 0: not seen, 1: on the walk, 2: left.
-    let mut state = vec![0u8; len];
+    let mut state = vec![Walk::NotSeen; len];
     let mut left = Vec::with_capacity(len);
     for root in 0..len {
-        if state[root] != 0 {
+        if state[root] != Walk::NotSeen {
             continue;
         }
         let mut walk = vec![(root, next[root].iter().copied().collect::<Vec<_>>())];
-        state[root] = 1;
+        state[root] = Walk::On;
         while let Some((i, rest)) = walk.last_mut() {
             match rest.pop() {
-                Some(t) if state[t] == 1 => return Err(t),
-                Some(t) if state[t] == 0 => {
-                    state[t] = 1;
+                Some(t) if state[t] == Walk::On => return Err(t),
+                Some(t) if state[t] == Walk::NotSeen => {
+                    state[t] = Walk::On;
                     walk.push((t, next[t].iter().copied().collect()));
                 }
                 Some(_) => {}
                 None => {
-                    state[*i] = 2;
+                    state[*i] = Walk::Left;
                     left.push(*i);
                     walk.pop();
                 }
             }
         }
     }
-    let mut ranks = vec![0i64; len];
-    for (r, &i) in left.iter().rev().enumerate() {
-        ranks[i] = if look(i) { -1 } else { r as i64 };
-    }
-    Ok(ranks)
+    // Every word is left once: its rank is its place in the order reversed.
+    let mut ranked: Vec<(usize, i64)> = left
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(r, &i)| (i, if look(i) { -1 } else { r as i64 }))
+        .collect();
+    ranked.sort_unstable();
+    Ok(ranked.into_iter().map(|(_, rank)| rank).collect())
+}
+
+/// Where the walk of [`rank_looking`] is with a word.
+#[derive(Clone, Copy, PartialEq)]
+enum Walk {
+    NotSeen,
+    On,
+    Left,
 }
 
 /// A rank pin line of process_looks.rs.
