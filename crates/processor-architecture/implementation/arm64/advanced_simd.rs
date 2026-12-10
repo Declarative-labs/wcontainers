@@ -3205,7 +3205,7 @@ pub fn simulate_advanced_simd<LevelSpecific>(
             simulate_element(processor, &decoded, operation, &mut saturated)
         }
         AdvancedSimdOperation::Shift(operation) => {
-            simulate_shift(processor, &decoded, operation, &mut saturated, &mut flags)
+            simulate_shift(processor, &decoded, operation, &mut flags)
         }
         AdvancedSimdOperation::DuplicateElement
         | AdvancedSimdOperation::DuplicateToScalar
@@ -4142,7 +4142,6 @@ fn simulate_shift<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     decoded: &Decoded,
     operation: ShiftOperation,
-    saturated: &mut bool,
     flags: &mut u64,
 ) -> Result<(), Exception> {
     let word = decoded.word;
@@ -4157,43 +4156,6 @@ fn simulate_shift<LevelSpecific>(
     let left_shift = immediate - esize;
     let n = processor.vector_registers[decoded.n];
     match operation {
-        ShiftOperation::ShiftRightNarrow {
-            rounding,
-            narrowing,
-        } => {
-            let elements = if decoded.scalar {
-                1
-            } else {
-                elements_in(HALF_VECTOR_BITS, esize)
-            };
-            let result = (0..elements).fold(0, |result, index| {
-                let wide = to_integer(
-                    element(n, index, 2 * esize),
-                    2 * esize,
-                    matches!(narrowing, Narrowing::Unsigned | Narrowing::Truncate),
-                );
-                let shifted = shift_signed(
-                    wide,
-                    -(right_shift as i32),
-                    rounding || crate::planted::is(3015),
-                );
-                let (value, sat) = match narrowing {
-                    Narrowing::Truncate => unreachable!("`simd::shift` takes SHRN and RSHRN"),
-                    Narrowing::Signed => saturate(shifted, esize, false),
-                    Narrowing::SignedToUnsigned | Narrowing::Unsigned => {
-                        saturate(shifted, esize, true)
-                    }
-                };
-                *saturated |= sat;
-                with_element(result, index, esize, value)
-            });
-            if decoded.scalar {
-                write(processor, decoded.d, result, esize);
-            } else {
-                write_part(processor, decoded.d, result, decoded.q);
-            }
-            Ok(())
-        }
         ShiftOperation::ToFixed(unsigned) | ShiftOperation::FromFixed(unsigned) => {
             let precision = match esize {
                 16 => Precision::Half,
@@ -4226,29 +4188,8 @@ fn simulate_shift<LevelSpecific>(
             write(processor, decoded.d, result, datasize);
             Ok(())
         }
-        _ => {
-            let (datasize, elements) = to_same_shape(decoded, esize);
-            let mut result = 0;
-            for index in 0..elements {
-                let value = element(n, index, esize);
-                let lane = match operation {
-                    ShiftOperation::SaturatingShiftLeft { source, result } => {
-                        let (value, sat) = saturate(
-                            to_integer(value, esize, source) << left_shift,
-                            esize,
-                            result,
-                        );
-                        *saturated |= sat;
-                        value
-                    }
-                    // `simd::shift` takes the shifts right, SHL, SRI, SLI, SSHLL, USHLL, SHRN and RSHRN.
-                    _ => unreachable!("taken above or by `simd::shift`"),
-                };
-                result = with_element(result, index, esize, lane);
-            }
-            write(processor, decoded.d, result, datasize);
-            Ok(())
-        }
+        // `simd::shift` states the shifts right, SHL, SRI, SLI, SSHLL, USHLL, SHRN, RSHRN and every saturating shift.
+        _ => unreachable!("the step relation states every other shift by an immediate"),
     }
 }
 

@@ -68,8 +68,8 @@ use crate::simd::polynomial::simulate_stated_polynomial;
 use crate::simd::rearrange::rearranged_effect;
 use crate::simd::rearrange::simulate_stated_rearranged;
 #[cfg(verus_keep_ghost)]
-use crate::simd::shift::shift_effect;
-use crate::simd::shift::simulate_stated_shift;
+use crate::simd::shift::{saturating_shift_effect, shift_effect};
+use crate::simd::shift::{simulate_stated_saturating_shift, simulate_stated_shift};
 #[cfg(verus_keep_ghost)]
 use crate::simd::vector_effect;
 use crate::simd::{VectorOperation, simulate_stated_vector};
@@ -271,9 +271,9 @@ pub proof fn lemma_load_store_step_changes_only_accessed_bytes<L>(
 /// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, the cryptography instructions
 /// ([`cryptography_value`]), the Advanced SIMD instructions of `simd` ([`vector_effect`]), the scalar floating-point
 /// moves, those that round nothing and the multiplies ([`floating_point_effect`]), the Advanced SIMD floating-point
-/// instructions whose lanes take a scalar one's formula ([`lanewise_effect`]), which set FPSR, and the Advanced SIMD
-/// copies, modified immediates, bytewise instructions, shifts by an immediate and PMULL ([`advanced_simd_effect`]); none
-/// for the others.
+/// instructions whose lanes take a scalar one's formula ([`lanewise_effect`]), which set FPSR, the saturating shifts by
+/// an immediate ([`saturating_shift_effect`]), which set FPSR.QC, and the Advanced SIMD copies, modified immediates,
+/// bytewise instructions, shifts by an immediate and PMULL ([`advanced_simd_effect`]); none for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
 {
@@ -409,12 +409,18 @@ pub open spec fn operation_effect<L>(
             Some(Some(Some((vector, status)))) => Some(
                 Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector: Some(vector), status: Some(status), system: None }),
             ),
-            None => match advanced_simd_effect(processor, word, operation) {
-                None => None,
-                Some(Some((write, vector))) => Some(
-                    Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None, system: None }),
-                ),
+            None => match saturating_shift_effect(processor, word, operation) {
                 Some(None) => Some(Err(Exception::UndefinedInstruction)),
+                Some(Some((number, value, status))) => Some(
+                    Ok(StatedEffect { write: None, flags: None, target: None, opens_exclusive_monitor: false, vector: Some((number, value)), status: Some(status), system: None }),
+                ),
+                None => match advanced_simd_effect(processor, word, operation) {
+                    None => None,
+                    Some(Some((write, vector))) => Some(
+                        Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector, status: None, system: None }),
+                    ),
+                    Some(None) => Some(Err(Exception::UndefinedInstruction)),
+                },
             },
         },
         Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
@@ -672,7 +678,11 @@ fn simulate_operation<LevelSpecific>(
         Some(DocumentedOperation::AdvancedSimd(operation)) => match simulate_stated_lanewise(processor, word, operation) {
             Some(true) => Some(Ok(None)),
             Some(false) => Some(Err(Exception::UndefinedInstruction)),
-            None => simulate_advanced_simd_outcome(processor, word, operation),
+            None => match simulate_stated_saturating_shift(processor, word, operation) {
+                Some(true) => Some(Ok(None)),
+                Some(false) => Some(Err(Exception::UndefinedInstruction)),
+                None => simulate_advanced_simd_outcome(processor, word, operation),
+            },
         },
         _ => None,
     }
