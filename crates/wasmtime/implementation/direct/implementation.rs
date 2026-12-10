@@ -20,8 +20,8 @@ use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 use wcontainers_wasmtime::{Errno, Wasmtime};
 use wcontainers_wasmtime_direct_memory_bounds::{
-    MemoryGrowth, bytes_inside, file_holds, fits_host_memory, fits_reservation, memory_growth,
-    offsets_inside, own_memory_capacity, reserved_bytes, whole_pages,
+    MemoryGrowth, bytes_inside, emptied, file_holds, fits_host_memory, fits_reservation,
+    memory_growth, offsets_inside, own_memory_capacity, reserved_bytes, take_matching, whole_pages,
 };
 
 /// This process's wasmtime: host memories from its own mappings, and the trap handler kept for this thread.
@@ -194,7 +194,7 @@ impl Wasmtime for DirectWasmtime {
         NEXT_HOST_MEMORY.with(|next| *next.borrow_mut() = Some(asked));
         let _clear = ClearNext;
         let instance = Instance::new(&mut store, &module, &[])?;
-        let made = NEXT_HOST_MEMORY.with(|next| next.borrow().is_none());
+        let made = NEXT_HOST_MEMORY.with(|next| emptied(&next.borrow()));
         wasmtime::ensure!(made, NOT_CONFIGURED);
         instance
             .get_memory(&mut store, MEMORY_EXPORT)
@@ -503,7 +503,7 @@ unsafe impl MemoryCreator for HostMemories {
             let asked = next.as_ref().is_some_and(|asked| {
                 asked.ty == ty && std::ptr::eq(Arc::as_ptr(&asked.creator), self)
             });
-            if asked { next.take() } else { None }
+            take_matching(&mut next, asked)
         });
         let Some(Asked { reservation, .. }) = next else {
             let capacity = own_memory_capacity(minimum, reserved_size_in_bytes);

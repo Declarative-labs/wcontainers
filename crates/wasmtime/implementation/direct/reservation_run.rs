@@ -1,10 +1,11 @@
 //! The reservations under host memories and the engine's own memories, as the process's own map shows them and as they grow.
 #![cfg(target_os = "linux")]
 
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use rustix::fs::{MemfdFlags, SealFlags};
+use rustix::fs::{MemfdFlags, Mode, OFlags, SealFlags};
 use wasmtime::{Config, Engine, Instance, Store, TypedFunc};
 use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_wasmtime::{Errno, Wasmtime};
@@ -37,6 +38,14 @@ const PRIVATE_READ_WRITE: &str = "rw-p";
 const SHARED_READ_WRITE: &str = "rw-s";
 /// The name of the permissions test's memory file.
 const PERMISSIONS_FILE_NAME: &str = "a host memory whose permissions are read";
+/// The name of the refused mapping test's memory file.
+const REFUSED_FILE_NAME: &str = "a host memory over which a mapping is refused";
+/// The host pages of the refused mapping test's memory, so that its page in the middle has a page on each side.
+const REFUSED_PAGES: usize = 3;
+/// The folder whose entries open this process's descriptors again, each by its number.
+///
+/// <https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html>
+const OWN_DESCRIPTORS: &str = "/proc/self/fd";
 /// The name of the overflow test's memory file.
 const OVERFLOW_FILE_NAME: &str = "a host memory whose guard passes the address space";
 /// The flag of a mapping that reserves no swap space, which `MAP_NORESERVE` gives.
@@ -169,6 +178,63 @@ fn host_memory_is_readable_writable_and_shared() {
         permissions,
         [SHARED_READ_WRITE, SHARED_READ_WRITE],
         "the permissions of the memory's mapping and of the file mapped over it"
+    );
+    drop(memory);
+}
+
+/// A file mapping the kernel refuses, of a file open only for reading, leaves the memory's map as it was.
+///
+/// The memory stays one readable, writable and shared mapping of its file, so no byte of it faults. The map is read, not
+/// the bytes, so that a page left inaccessible shows as a failure here rather than as a fault.
+/// <https://man7.org/linux/man-pages/man2/mmap.2.html> (`EACCES`)
+#[test]
+fn refused_file_mapping_leaves_the_map_as_it_was() {
+    let _alone = alone();
+    let page = rustix::param::page_size();
+    let length = REFUSED_PAGES * page;
+    let file = sealed_file(REFUSED_FILE_NAME, length);
+    let wasmtime = DirectWasmtime::default();
+    let memory = wasmtime
+        .new_host_memory(file.as_fd(), length, page)
+        .expect("a host memory");
+    let lines_of_the_file = || -> Vec<String> {
+        std::fs::read_to_string(MAPS)
+            .expect("the process's map")
+            .lines()
+            .filter(|line| line.contains(REFUSED_FILE_NAME))
+            .map(str::to_owned)
+            .collect()
+    };
+    let before = lines_of_the_file();
+    let spans: Vec<(u64, Option<&str>)> = before
+        .iter()
+        .map(|line| {
+            let (start, end) = addresses(line);
+            (end - start, permissions(line))
+        })
+        .collect();
+    assert_eq!(
+        spans,
+        [(length as u64, Some(SHARED_READ_WRITE))],
+        "the memory's mapping before the refused one"
+    );
+    let path = Path::new(OWN_DESCRIPTORS).join(file.as_raw_fd().to_string());
+    let read_only = rustix::fs::open(path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
+        .expect("the file opened again for reading");
+    assert_eq!(
+        wasmtime.map_file(
+            &memory,
+            page as u64..2 * page as u64,
+            read_only.as_fd(),
+            page as u64
+        ),
+        Err(Errno::ACCESS),
+        "the middle page of a file open only for reading"
+    );
+    assert_eq!(
+        lines_of_the_file(),
+        before,
+        "the memory's mapping after the refused one"
     );
     drop(memory);
 }

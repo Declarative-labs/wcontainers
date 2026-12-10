@@ -1,4 +1,6 @@
 //! The direct crate's memory bounds: what one reserves, how it grows, which host memory it fits, which bytes it takes.
+//!
+//! Also the slot a host memory is lent through: when its value is taken, and whether it was.
 #![no_std]
 
 use vstd::prelude::*;
@@ -164,6 +166,27 @@ pub fn file_holds(size: u64, offset: u64, length: usize) -> (holds: bool)
         Some(end) => end <= size,
         None => false,
     }
+}
+
+/// Returns the value the slot holds when `is_match`, leaving it empty; otherwise none, leaving the slot as it was.
+pub fn take_matching<T>(slot: &mut Option<T>, is_match: bool) -> (taken: Option<T>)
+    ensures
+        is_match ==> taken == *old(slot) && *final(slot) is None,
+        !is_match ==> taken is None && *final(slot) == *old(slot),
+{
+    if is_match {
+        slot.take()
+    } else {
+        None
+    }
+}
+
+/// Returns whether the slot is empty: what it held was taken.
+pub fn emptied<T>(slot: &Option<T>) -> (empty: bool)
+    ensures
+        empty <==> *slot is None,
+{
+    slot.is_none()
 }
 
 } // verus!

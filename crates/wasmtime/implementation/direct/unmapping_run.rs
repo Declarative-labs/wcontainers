@@ -1,7 +1,7 @@
 //! Reservations unmapped, as the process's own map shows them, in a binary of their own so no other test maps meanwhile.
 #![cfg(target_os = "linux")]
 
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, OwnedFd};
 
 use rustix::fs::{MemfdFlags, SealFlags};
 use wasmtime::Store;
@@ -17,9 +17,11 @@ use process_map::{MAPS, PRIVATE_NOTHING, addresses, alone, permissions};
 
 /// The name of the test's memory file, which the process's map shows beside its mapping.
 const FILE_NAME: &str = "a host memory whose guard is unmapped when dropped";
-/// The host pages of the test's memory and of its guard, which differ so that a guard of the length shows.
-const LENGTH_PAGES: usize = 2;
-const GUARD_PAGES: usize = LENGTH_PAGES + 1;
+/// The name of the file of the memory made just before it.
+const FENCE_FILE_NAME: &str = "a host memory made just before the one whose guard is read";
+/// The host pages of the test's memories and of their guards: a guard longer than the length, then one shorter than half
+/// of it, so that no reservation of fewer bytes than the length and the guard together holds both.
+const SHAPES: [(usize, usize); 2] = [(2, 3), (3, 1)];
 /// The pages the moving test grows its memory to from one reserved, and its moves: doubling, at 2 and 3 pages.
 const MOVING_PAGES: u64 = 3;
 const MOVES_TO_THREE_PAGES: usize = 2;
@@ -37,41 +39,64 @@ fn private_nothing_in(range: std::ops::Range<u64>) -> Vec<String> {
         .collect()
 }
 
+/// Returns a memory file of the length, named, that cannot shrink.
+fn sealed_file(name: &str, length: usize) -> OwnedFd {
+    let file = rustix::fs::memfd_create(name, MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)
+        .expect("a memory file");
+    rustix::fs::ftruncate(&file, length as u64).expect("the file's length");
+    rustix::fs::fcntl_add_seals(&file, SealFlags::SHRINK).expect("the file's seal");
+    file
+}
+
+/// For each shape, the memory's mapping is its length, one mapping allowing nothing holds its whole guard right after it,
+/// and nothing of either is left once it is dropped.
+///
+/// Each memory is made right after another, below which the kernel places it (INFERRED from its choosing the highest free
+/// addresses), so that a mapping that passed its reservation would land on that memory's own pages and be read here.
 #[test]
 fn guard_is_unmapped_with_the_memory() {
     let _alone = alone();
     let page = rustix::param::page_size();
-    let length = LENGTH_PAGES * page;
-    let guard = GUARD_PAGES * page;
-    let file = rustix::fs::memfd_create(FILE_NAME, MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)
-        .expect("a memory file");
-    rustix::fs::ftruncate(&file, length as u64).expect("the file's length");
-    rustix::fs::fcntl_add_seals(&file, SealFlags::SHRINK).expect("the file's seal");
-    let memory = DirectWasmtime::default()
-        .new_host_memory(file.as_fd(), length, guard)
-        .expect("a host memory");
-    let maps = std::fs::read_to_string(MAPS).expect("the process's map");
-    let (base, end) = addresses(
-        maps.lines()
-            .find(|line| line.contains(FILE_NAME))
-            .expect("the memory's mapping"),
-    );
-    assert_eq!(end - base, length as u64, "the memory's mapping");
-    let guard_range = end..end + guard as u64;
-    let guards = private_nothing_in(guard_range.clone());
-    assert!(
-        guards.iter().any(|line| {
-            let (start, end) = addresses(line);
-            start <= guard_range.start && guard_range.end <= end
-        }),
-        "one mapping allowing nothing holds the whole guard: {guards:?}"
-    );
-    drop(memory);
-    assert_eq!(
-        private_nothing_in(base..guard_range.end),
-        Vec::<String>::new(),
-        "mappings of the reservation left after its memory was dropped"
-    );
+    let wasmtime = DirectWasmtime::default();
+    for (length_pages, guard_pages) in SHAPES {
+        let length = length_pages * page;
+        let guard = guard_pages * page;
+        let fence_file = sealed_file(FENCE_FILE_NAME, length);
+        let fence = wasmtime
+            .new_host_memory(fence_file.as_fd(), length, guard)
+            .expect("the host memory made first");
+        let file = sealed_file(FILE_NAME, length);
+        let memory = wasmtime
+            .new_host_memory(file.as_fd(), length, guard)
+            .expect("a host memory");
+        let maps = std::fs::read_to_string(MAPS).expect("the process's map");
+        let (base, end) = addresses(
+            maps.lines()
+                .find(|line| line.contains(FILE_NAME))
+                .expect("the memory's mapping"),
+        );
+        assert_eq!(
+            end - base,
+            length as u64,
+            "the memory's mapping, of {length_pages} pages with a guard of {guard_pages}"
+        );
+        let guard_range = end..end + guard as u64;
+        let guards = private_nothing_in(guard_range.clone());
+        assert!(
+            guards.iter().any(|line| {
+                let (start, end) = addresses(line);
+                start <= guard_range.start && guard_range.end <= end
+            }),
+            "one mapping allowing nothing holds the whole guard of {guard_pages} pages after {length_pages}: {guards:?}"
+        );
+        drop(memory);
+        assert_eq!(
+            private_nothing_in(base..guard_range.end),
+            Vec::<String>::new(),
+            "mappings of the reservation of {length_pages} pages left after its memory was dropped"
+        );
+        drop(fence);
+    }
 }
 
 /// A memory of the engine's own that moves as it grows leaves no mapping where it was.

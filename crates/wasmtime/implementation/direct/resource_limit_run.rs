@@ -38,6 +38,8 @@ const MADE_RESERVED_PAGES: u64 = 64;
 /// The pages and the reservation of the memory whose opening the data limit refuses when it is made.
 const MADE_OPENED_PAGES: u64 = 4;
 const MADE_OPENED_RESERVED_PAGES: u64 = 8;
+/// The pages the empty memory grows by, from none reserved, in a move whose opening the data limit refuses.
+const EMPTY_GROWN_PAGES: u64 = 1;
 /// The byte written at the start of each memory before a refused growth, which must still be there after it.
 const MARK: u8 = 0xa5;
 
@@ -191,6 +193,50 @@ fn instance_refused(
 fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
     let wasmtime = DirectWasmtime::default();
     let guard = bytes_of(GUARD_PAGES);
+    // First, a move of an empty memory whose opening is refused: it copies no byte, so its answer and its size are read
+    // before any byte is reached.
+    let empty = Refused {
+        name: "a move of an empty memory from no reservation: opening the size asked in the new reservation",
+        resource: Resource::Data,
+        may_move: true,
+        start_pages: u64::MIN,
+        reserved_pages: u64::MIN,
+        grown_pages: EMPTY_GROWN_PAGES,
+        needed: bytes_of(EMPTY_GROWN_PAGES),
+    };
+    let mut made_empty = made(&wasmtime, &empty);
+    assert_eq!(
+        made_empty
+            .grow
+            .call(&mut made_empty.store, u64::MIN)
+            .expect("a call"),
+        u64::MIN,
+        "memory.grow of no pages gives the size: {}",
+        empty.name
+    );
+    let limited = Limited::short_of(empty.resource, empty.needed);
+    let refused = made_empty
+        .grow
+        .call(&mut made_empty.store, empty.grown_pages)
+        .expect("a call");
+    drop(limited);
+    let size_after_refused = made_empty.memory.data_size(&made_empty.store) as u64;
+    let lifted = made_empty
+        .grow
+        .call(&mut made_empty.store, empty.grown_pages)
+        .expect("a call");
+    assert_eq!(
+        (
+            refused,
+            size_after_refused,
+            lifted,
+            made_empty.memory.data_size(&made_empty.store) as u64
+        ),
+        (GROW_FAILED, u64::MIN, u64::MIN, bytes_of(EMPTY_GROWN_PAGES)),
+        "the refused growth, the size after it, then the same growth lifted and the size after it: {}",
+        empty.name
+    );
+    drop(made_empty);
     let rows = [
         Refused {
             name: "in place, a memory that may not move: opening the pages grown",
