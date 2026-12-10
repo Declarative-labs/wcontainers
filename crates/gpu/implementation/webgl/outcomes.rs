@@ -758,8 +758,27 @@ fn what_is_known_done_is_not_asked_of_gl_again() {
     assert_eq!(got, [1, 2, 3, 4]);
 }
 
-/// Waiting for query results GL never reports available ends once the device is lost: the wait
-/// returns with the device lost, rather than spin for ever.
+/// A read back of one byte of a buffer, at an odd offset, gives that byte: the interface sets no
+/// smallest size or alignment for a buffer's read back.
+#[test]
+fn a_one_byte_read_back_of_a_buffer_gives_that_byte() {
+    let mut b = recorded();
+    let source = buffer(&mut b, &[9, 8, 7, 6], BufferUsage::COPY_SRC);
+    let rb = b
+        .read_back(&ReadSource::Buffer {
+            buffer: &source,
+            offset: 1,
+            size: 1,
+        })
+        .expect("read_back");
+    b.wait_read(&rb);
+    let mut got = [0; 1];
+    b.finish_read(rb, &mut got);
+    assert_eq!(got, [8]);
+}
+
+/// Waiting for query results GL never reports available ends once the device is lost: the read back
+/// is pending while GL says so, and the wait returns with the device lost, rather than spin for ever.
 #[test]
 fn a_lost_device_stops_waiting_for_query_results() {
     let mut b = recorded();
@@ -789,6 +808,7 @@ fn a_lost_device_stops_waiting_for_query_results() {
     b.gl.answers
         .borrow_mut()
         .insert(gles::QUERY_RESULT_AVAILABLE, 0);
+    assert_eq!(b.read_state(&rb), ReadState::Pending, "GL says not available");
     b.lost = Some(LossReason::Error);
     b.wait_read(&rb);
     b.gl.answers.borrow_mut().clear();
@@ -1477,8 +1497,8 @@ fn a_depth_copy_into_a_colour_format_not_drawn_into_is_not_built() {
 }
 
 /// A block-compressed texture is GL's compressed format only where the context has its
-/// extension and the texture is not 3D (GL ES compresses no 3D texture); otherwise it is stored
-/// decoded (`BlockDecoded`).
+/// extension and the texture is not 3D (GL ES compresses 2D arrays, as `TEXTURE_2D_ARRAY` of
+/// `compressedTexImage3D`, but no 3D texture); otherwise it is stored decoded (`BlockDecoded`).
 #[test]
 fn compressed_textures_are_decoded_without_their_extension_or_in_3d() {
     use wcontainers_gpu::slow::SlowPath;
@@ -1503,6 +1523,11 @@ fn compressed_textures_are_decoded_without_their_extension_or_in_3d() {
         b.slow_paths().counts[SlowPath::BlockDecoded as usize] - before
     };
     assert_eq!(decoded(&[], TextureDimension::D2, 1), 0, "2D with {s3tc}");
+    assert_eq!(
+        decoded(&[], TextureDimension::D2, 2),
+        0,
+        "2D array with {s3tc}"
+    );
     assert_eq!(decoded(&[], TextureDimension::D3, 2), 1, "3D with {s3tc}");
     assert_eq!(
         decoded(&[s3tc], TextureDimension::D2, 1),

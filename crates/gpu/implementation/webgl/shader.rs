@@ -862,14 +862,13 @@ fn gathers_by_samples(source: String) -> String {
 type Split = (ShaderModule, Vec<(Slot, Slot)>);
 
 /// The first binding number past every binding `m` declares, in any group, where the back end's own
-/// copies of variables are bound, so a copy's slot is no variable's of the module. `bound` is the
-/// binding number of one of `m`'s variables (the one a copy is made of). Err where a variable is bound
-/// at the last number.
-fn first_free_binding(m: &naga::Module, bound: u32) -> Result<u32, &'static str> {
+/// copies of variables are bound, so a copy's slot is no variable's of the module. Err where a variable
+/// is bound at the last number.
+fn first_free_binding(m: &naga::Module) -> Result<u32, &'static str> {
     m.global_variables
         .iter()
         .filter_map(|(_, v)| v.binding.as_ref().map(|b| b.binding))
-        .fold(bound, u32::max)
+        .fold(0, u32::max)
         .checked_add(1)
         .ok_or("webgl: a variable bound at the last binding number, past which no copy fits")
 }
@@ -940,7 +939,7 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
                 };
                 let at = naga::ResourceBinding {
                     group: binding.group,
-                    binding: first_free_binding(m, binding.binding)?
+                    binding: first_free_binding(m)?
                         .checked_add(own.len() as u32)
                         .ok_or("webgl: no binding number left for a copy")?,
                 };
@@ -1075,7 +1074,7 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
             .insert(Type { name: None, inner }, Span::UNDEFINED);
         let at = naga::ResourceBinding {
             group: binding.group,
-            binding: first_free_binding(m, binding.binding)?
+            binding: first_free_binding(m)?
                 .checked_add(own.len() as u32)
                 .ok_or("webgl: no binding number left for a copy")?,
         };
