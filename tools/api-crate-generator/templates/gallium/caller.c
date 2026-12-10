@@ -24,6 +24,7 @@ int wc_caller_refused_context(uintptr_t address);
 int wc_caller_left_behind(uintptr_t address);
 int wc_caller_answers(uintptr_t address, const char *name, const char *vendor, const char *device_vendor, int supported, uint64_t timestamp, int status);
 int wc_caller_leaks_now(void);
+int wc_caller_leaks_checked(void);
 int wc_caller_resources(uintptr_t address);
 int wc_caller_resource_elsewhere(uintptr_t first, uintptr_t second);
 int wc_caller_refused_resource(uintptr_t address);
@@ -2374,6 +2375,12 @@ extern int __lsan_do_recoverable_leak_check(void) __attribute__((weak));
 int wc_caller_leaks_now(void)
 {
     return __lsan_do_recoverable_leak_check && __lsan_do_recoverable_leak_check() ? 1 : 0;
+}
+
+/* Whether this build checks for leaks (LeakSanitizer's check is linked): 1, else 0. */
+int wc_caller_leaks_checked(void)
+{
+    return __lsan_do_recoverable_leak_check ? 1 : 0;
 }
 
 /* u_init_pipe_screen_caps's one call into libdrm, made only through a screen's get_screen_fd, which neither the served

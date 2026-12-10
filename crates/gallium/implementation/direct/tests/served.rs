@@ -25,6 +25,7 @@ unsafe extern "C" {
     fn wc_caller_left_behind(address: usize) -> i32;
     fn wc_caller_answers(address: usize, name: *const c_char, vendor: *const c_char, device_vendor: *const c_char, supported: i32, timestamp: u64, status: i32) -> i32;
     fn wc_caller_leaks_now() -> i32;
+    fn wc_caller_leaks_checked() -> i32;
     fn wc_caller_resources(address: usize) -> i32;
     fn wc_caller_resource_elsewhere(first: usize, second: usize) -> i32;
     fn wc_caller_refused_resource(address: usize) -> i32;
@@ -163,6 +164,25 @@ fn leaks_now() -> bool {
     // SAFETY: a plain call of our own C function.
     let leaks = unsafe { wc_caller_leaks_now() };
     leaks != 0
+}
+
+/// Memory nothing reaches is told: in a build with LeakSanitizer, a vector forgotten on a thread that has ended is left
+/// now; in one without, nothing is ever told. (A process of its own, which checks for no leak as it ends.)
+#[test]
+fn memory_nothing_reaches_is_told() {
+    let name = "memory_nothing_reaches_is_told";
+    let mark = format!("ALONE {name} HELD");
+    if own_process::started_for(name) {
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_leaks_checked reads nothing of ours and returns a number")]
+        // SAFETY: a plain call of our own C function.
+        let checked = unsafe { wc_caller_leaks_checked() } != 0;
+        assert!(!leaks_now(), "nothing is left before");
+        std::thread::spawn(|| std::mem::forget(std::hint::black_box(vec![7_u8; 4096]))).join().expect("the thread ends");
+        assert_eq!(leaks_now(), checked, "a vector forgotten is told where leaks are checked");
+        println!("{mark}");
+        return;
+    }
+    own_process::held(name, &[("LSAN_OPTIONS", "leak_check_at_exit=0")], &mark, PROCESS_LIMIT);
 }
 
 /// The environment variable naming the one case a child process runs.
