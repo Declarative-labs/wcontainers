@@ -105,7 +105,7 @@ mod tests {
     const SHORT: Duration = Duration::from_secs(2);
 
     /// How long after its limit a hang's test may end: the group ended, the process waited for and its output read.
-    const ENDING: Duration = Duration::from_secs(1);
+    const ENDING: Duration = Duration::from_millis(300);
 
     /// How long the process the hang's process starts sleeps (the hang's process waits for it): longer than any end of the
     /// hang's test where both are ended at its limit.

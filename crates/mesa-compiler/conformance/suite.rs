@@ -317,17 +317,33 @@ const BYTES: [u8; 7] = [0, 1, 3, 5, 6, 200, u8::MAX];
 const LENGTHS: [usize; 5] = [0, 1, 4, 33, 300];
 /// Ranges the common form takes every program here into, and the bridge's own refusals past them.
 const SLOTS: [u32; 5] = [64, 16, 1, 0, u32::MAX];
+/// A yes or a no.
+const YES_OR_NO: [bool; 2] = [true, false];
+/// The bits changed in a SPIR-V module: one to four.
+const FLIPS: [usize; 4] = [1, 2, 3, 4];
+/// The digits changed in a GLSL program: one to three.
+const DIGIT_CHANGES: [usize; 3] = [1, 2, 3];
+/// The digits a changed one becomes.
+const DIGITS: [char; 10] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+/// Whether a common form is dropped before its flat form: one time in three.
+const COMMON_FORM_DROPPED: [bool; 3] = [true, false, false];
+/// Whether a variant made is flattened: three times in four.
+const VARIANT_FLATTENED: [bool; 4] = [false, true, true, true];
+/// The draws of a made program: one or two.
+const MADE_DRAWS: [usize; 2] = [1, 2];
+/// The draws of a prepared stage: one to three.
+const STAGE_DRAWS: [usize; 3] = [1, 2, 3];
 
-/// Every choice the walks make among fixed answers, by name, with its count of answers (each of NUMBERS, FLOATS and the
-/// other lists above, of the stages, the modules or the programs, a yes or no, or the answers written at the choice):
-/// a choice made among another count is refused (`Picks::choose`), and a fuzz run must give each every answer
-/// (`Picks::unreached`), so that a walk whose picks stopped varying is told.
+/// Every choice the walks make among fixed answers, by name, with its count of distinct values (of NUMBERS, FLOATS and
+/// the other lists above, of the stages, the modules or the programs, or of the walks' kinds): a choice made among
+/// another count of values is refused (`Picks::of`), and a fuzz run must give each every value (`Picks::unreached`),
+/// so that a walk whose picks stopped varying, or a list whose values were made alike, is told.
 const CHOICES: [(&str, usize); 47] = [
     ("alpha to one", 2),
     ("shader key", 2),
     ("common form unit", 9),
-    ("common form dropped", 3),
-    ("variant flattened", 4),
+    ("common form dropped", 2),
+    ("variant flattened", 2),
     ("flatten unit", 9),
     ("made draws", 2),
     ("squares at", 9),
@@ -340,7 +356,7 @@ const CHOICES: [(&str, usize); 47] = [
     ("digits changed", 3),
     ("changed stage", 6),
     ("changed digit", 10),
-    ("walk", 8),
+    ("walk", 4),
     ("module", 3),
     ("program", 7),
     ("transform none", 2),
@@ -388,11 +404,11 @@ impl Iterator for SplitMix64 {
 }
 
 /// Arguments picked from a sequence of numbers: each pick among `count` answers takes the next number, the answer its
-/// remainder by `count`. Every choice among fixed answers is made by name (CHOICES), and the answers it gave are kept.
+/// remainder by `count`. Every choice among fixed answers is made by name (CHOICES), and the values it gave are kept.
 struct Picks {
     numbers: Box<dyn Iterator<Item = u64>>,
-    /// Each choice made: its count of answers, and the answers given.
-    given: std::collections::BTreeMap<&'static str, (usize, std::collections::BTreeSet<usize>)>,
+    /// Each choice made, with the values it gave (as `Debug` writes them).
+    given: std::collections::BTreeMap<&'static str, std::collections::BTreeSet<String>>,
 }
 
 impl Picks {
@@ -406,22 +422,19 @@ impl Picks {
         Picks { numbers: Box::new(numbers), given: std::collections::BTreeMap::new() }
     }
 
-    /// The choice `name` of CHOICES among the `count` answers CHOICES gives it: one below `count`, kept as given.
+    /// The choice `name` of CHOICES among the places below `count`.
     fn choose(&mut self, name: &'static str, count: usize) -> usize {
-        let listed = CHOICES.iter().find(|(listed, _)| *listed == name).map(|(_, listed)| *listed);
-        assert_eq!(listed, Some(count), "the choice {name} among {count} answers, against CHOICES");
-        let answer = self.below(count);
-        self.given.entry(name).or_insert_with(|| (count, std::collections::BTreeSet::new())).1.insert(answer);
-        answer
+        let places: Vec<usize> = (0..count).collect();
+        self.of(name, &places)
     }
 
-    /// The choices of CHOICES not given every answer, each with what it was given.
+    /// The choices of CHOICES not given every value, each with how many it was given.
     fn unreached(&self) -> Vec<String> {
         CHOICES
             .iter()
-            .filter_map(|(name, _)| match self.given.get(name) {
-                Some((count, given)) if given.len() == *count => None,
-                Some((count, given)) => Some(format!("{name}: {} of {count} answers", given.len())),
+            .filter_map(|(name, count)| match self.given.get(name) {
+                Some(given) if given.len() == *count => None,
+                Some(given) => Some(format!("{name}: {} of {count} values", given.len())),
                 None => Some(format!("{name}: never chosen")),
             })
             .collect()
@@ -438,14 +451,20 @@ impl Picks {
         usize::try_from(self.next() % count).expect("a remainder below a count of usize")
     }
 
-    /// The choice `name` among `values`.
-    fn of<T: Copy>(&mut self, name: &'static str, values: &[T]) -> T {
-        values[self.choose(name, values.len())]
+    /// The choice `name` of CHOICES among `values`, whose count of distinct values CHOICES gives: the value at the
+    /// place the next number picks, kept as given.
+    fn of<T: Copy + std::fmt::Debug>(&mut self, name: &'static str, values: &[T]) -> T {
+        let distinct: std::collections::BTreeSet<String> = values.iter().map(|value| format!("{value:?}")).collect();
+        let listed = CHOICES.iter().find(|(listed, _)| *listed == name).map(|(_, listed)| *listed);
+        assert_eq!(listed, Some(distinct.len()), "the choice {name} among {} values, against CHOICES", distinct.len());
+        let value = values[self.below(values.len())];
+        self.given.entry(name).or_default().insert(format!("{value:?}"));
+        value
     }
 
     /// The choice `name` between yes and no.
     fn flag(&mut self, name: &'static str) -> bool {
-        self.of(name, &[true, false])
+        self.of(name, &YES_OR_NO)
     }
 
     fn transform(&mut self) -> PositionTransform {
@@ -522,7 +541,7 @@ fn spirv_walk<M: MesaCompiler>(compiler: &M, stage: u32, words: &[u32], picks: &
     }
     let form = compiler.spirv_to_common_form(read, picks.of("common form unit", &NUMBERS), &picks.ranges());
     let Some(common) = calls.made("spirv_to_common_form", form.shader) else { return };
-    if picks.of("common form dropped", &[true, false, false]) {
+    if picks.of("common form dropped", &COMMON_FORM_DROPPED) {
         drop(common);
         return;
     }
@@ -532,7 +551,7 @@ fn spirv_walk<M: MesaCompiler>(compiler: &M, stage: u32, words: &[u32], picks: &
 /// A draw's walk on a prepared or made program: its variant, then the flat form (or nothing).
 fn flatten_variant<M: MesaCompiler>(compiler: &M, form: wcontainers_mesa_compiler::VariantForm<M::Variant>, picks: &mut Picks, calls: &mut Calls) {
     if let Some(variant) = form.shader
-        && picks.of("variant flattened", &[false, true, true, true])
+        && picks.of("variant flattened", &VARIANT_FLATTENED)
     {
         let _ = calls.made("variant_flatten", compiler.variant_flatten(variant, picks.of("flatten unit", &NUMBERS)));
     }
@@ -542,7 +561,7 @@ fn flatten_variant<M: MesaCompiler>(compiler: &M, form: wcontainers_mesa_compile
 fn made_walk<M: MesaCompiler>(compiler: &M, made: &M::Made, picks: &mut Picks, calls: &mut Calls) {
     let _ = calls.made("made_key", compiler.made_key(made));
     let _ = calls.made("made_named_layer_location", Some(compiler.made_named_layer_location(made)));
-    for _ in 0..picks.of("made draws", &[1, 2]) {
+    for _ in 0..picks.of("made draws", &MADE_DRAWS) {
         let (settings, swizzles, samplers) = (picks.settings(), picks.swizzles(), picks.samplers());
         let form = compiler.made_variant(made, settings, &swizzles, &samplers);
         let _ = calls.made("made_variant", form.shader.as_ref());
@@ -646,7 +665,7 @@ fn stage_walk<M: MesaCompiler, R, P>(compiler: &M, stage: &Stage<M, R, P>, recei
         made_walk(compiler, made, picks, calls);
     }
     let Some(prepared) = form.shader else { return };
-    for _ in 0..picks.of("stage draws", &[1, 2, 3]) {
+    for _ in 0..picks.of("stage draws", &STAGE_DRAWS) {
         let (settings, swizzles, samplers) = (picks.settings(), picks.swizzles(), picks.samplers());
         let variant = (stage.variant.1)(compiler, &prepared, settings, &swizzles, &samplers);
         let _ = calls.made(stage.variant.0, variant.shader.as_ref());
@@ -817,11 +836,19 @@ fn hostile_walks() -> Vec<Walk> {
     modules().into_iter().map(|(stage, words)| Walk::Spirv(stage, words)).chain(PROGRAMS.into_iter().map(Walk::Glsl)).collect()
 }
 
-/// A hostile caller's walk, case `case` of `hostile_walks`, with arguments picked by `seed`: the methods that made what
-/// they make.
-fn hostile_case<M: MesaCompiler>(compiler: &M, walk: &Walk, case: usize, seed: u64) -> Calls {
+/// The odd multiplier that spreads a round's seed (Knuth's MMIX multiplier, as Vigna's xorshift64* takes it).
+const ROUND_MULTIPLIER: u64 = 0x2545_F491_4F6C_DD1D;
+
+/// The seed of case `case` of round `round`: the round times ROUND_MULTIPLIER (wrapping), plus the case.
+fn case_seed(round: u64, case: usize) -> u64 {
+    round.wrapping_mul(ROUND_MULTIPLIER).wrapping_add(u64::try_from(case).expect("a case of 64 bits"))
+}
+
+/// A hostile caller's walk, case `case` of `hostile_walks` in round `round`, with arguments picked by the case's seed
+/// (`case_seed`): the methods that made what they make.
+fn hostile_case<M: MesaCompiler>(compiler: &M, walk: &Walk, case: usize, round: u64) -> Calls {
     let mut calls = Calls::new();
-    let mut picks = Picks::new(seed.wrapping_mul(0x2545_F491_4F6C_DD1D).wrapping_add(u64::try_from(case).unwrap_or(0)));
+    let mut picks = Picks::new(case_seed(round, case));
     match walk {
         Walk::Spirv(stage, words) => spirv_walk(compiler, *stage, words, &mut picks, &mut calls),
         Walk::Glsl(sources) => glsl_walk(compiler, *sources, &mut picks, &mut calls),
@@ -832,16 +859,23 @@ fn hostile_case<M: MesaCompiler>(compiler: &M, walk: &Walk, case: usize, seed: u
 /// The seeds the hostile caller picks every case's arguments by.
 const ROUNDS: u64 = 16;
 
+/// `rounds` rounds of the hostile caller: in each, every case of `hostile_walks` in order. Returns the methods that made
+/// what they make in some walk.
+fn hostile_rounds<M: MesaCompiler>(compiler: &M, rounds: u64) -> std::collections::BTreeSet<&'static str> {
+    let mut made = std::collections::BTreeSet::new();
+    let walks = hostile_walks();
+    for round in 0..rounds {
+        for (case, walk) in walks.iter().enumerate() {
+            made.extend(hostile_case(compiler, walk, case, round).0);
+        }
+    }
+    made
+}
+
 /// Every walk the trait allows, taken by a hostile caller from every program, with arguments picked by `ROUNDS`
 /// seeds; nothing may end the process, and every method makes what it makes in some walk.
 pub fn every_method_is_called<M: MesaCompiler>(compiler: M) {
-    let mut made = std::collections::BTreeSet::new();
-    let walks = hostile_walks();
-    for round in 0..ROUNDS {
-        for (case, walk) in walks.iter().enumerate() {
-            made.extend(hostile_case(&compiler, walk, case, round).0);
-        }
-    }
+    let made = hostile_rounds(&compiler, ROUNDS);
     let methods: std::collections::BTreeSet<&str> = METHODS.into_iter().collect();
     assert_eq!(made, methods, "the methods that made what they make in some walk, against every method");
 }
@@ -849,7 +883,7 @@ pub fn every_method_is_called<M: MesaCompiler>(compiler: M) {
 /// SPIR-V words with one to four bits changed.
 fn changed_words(words: &[u32], picks: &mut Picks) -> Vec<u32> {
     let mut changed = words.to_vec();
-    for _ in 0..picks.of("words changed", &[1, 2, 3, 4]) {
+    for _ in 0..picks.of("words changed", &FLIPS) {
         let at = picks.below(changed.len());
         changed[at] ^= 1 << picks.choose("changed bit", 32);
     }
@@ -859,14 +893,13 @@ fn changed_words(words: &[u32], picks: &mut Picks) -> Vec<u32> {
 /// GLSL sources with one to three of their digits changed (locations, bindings, sizes, versions).
 fn changed_sources(sources: Sources<'_>, picks: &mut Picks) -> [Option<String>; STAGES] {
     let mut changed = sources.map(|source| source.map(str::to_string));
-    for _ in 0..picks.of("digits changed", &[1, 2, 3]) {
+    for _ in 0..picks.of("digits changed", &DIGIT_CHANGES) {
         let at = picks.choose("changed stage", STAGES);
         if let Some(text) = changed[at].as_mut() {
             let digits: Vec<usize> = text.char_indices().filter(|(_, c)| c.is_ascii_digit()).map(|(at, _)| at).collect();
             if !digits.is_empty() {
                 let place = digits[picks.below(digits.len())];
-                let digit = char::from_digit(u32::try_from(picks.choose("changed digit", 10)).unwrap_or(0), 10).unwrap_or_default();
-                text.replace_range(place..=place, &digit.to_string());
+                text.replace_range(place..=place, &picks.of("changed digit", &DIGITS).to_string());
             }
         }
     }
@@ -887,11 +920,11 @@ enum FuzzWalk {
 /// as it is, an eighth from changed GLSL and a quarter from a program as it is.
 const FUZZ_WALK_KINDS: [FuzzWalk; 8] = [FuzzWalk::ChangedSpirv, FuzzWalk::ChangedSpirv, FuzzWalk::ChangedSpirv, FuzzWalk::ChangedSpirv, FuzzWalk::Spirv, FuzzWalk::ChangedGlsl, FuzzWalk::Glsl, FuzzWalk::Glsl];
 
-/// `walks` walks picked by the seed (FUZZ_WALK_KINDS), with arguments picked at every step. Returns the methods that
-/// made what they make, and the picks made.
-fn fuzz<M: MesaCompiler>(compiler: &M, seed: u64, walks: u64) -> (Calls, Picks) {
+/// `walks` walks of kinds picked by `picks` (FUZZ_WALK_KINDS), with arguments picked at every step: a changed SPIR-V
+/// walk reads the module picked with its words changed, a changed GLSL walk compiles the program picked with its
+/// digits changed. Returns the methods that made what they make.
+fn fuzz<M: MesaCompiler>(compiler: &M, picks: &mut Picks, walks: u64) -> Calls {
     let modules = modules();
-    let mut picks = Picks::new(seed);
     let mut made = Calls::new();
     // Each walk named on the error stream before it is taken, where WCONTAINERS_FUZZ_TRACE is set.
     let trace = std::env::var_os("WCONTAINERS_FUZZ_TRACE").is_some();
@@ -903,22 +936,22 @@ fn fuzz<M: MesaCompiler>(compiler: &M, seed: u64, walks: u64) -> (Calls, Picks) 
         match kind {
             FuzzWalk::ChangedSpirv => {
                 let (stage, words) = &modules[picks.choose("spirv module", modules.len())];
-                let changed = changed_words(words, &mut picks);
-                spirv_walk(compiler, *stage, &changed, &mut picks, &mut made);
+                let changed = changed_words(words, picks);
+                spirv_walk(compiler, *stage, &changed, picks, &mut made);
             }
             FuzzWalk::Spirv => {
                 let (stage, words) = &modules[picks.choose("module", modules.len())];
-                spirv_walk(compiler, *stage, words, &mut picks, &mut made);
+                spirv_walk(compiler, *stage, words, picks, &mut made);
             }
             FuzzWalk::ChangedGlsl => {
-                let changed = changed_sources(PROGRAMS[picks.choose("program", PROGRAMS.len())], &mut picks);
+                let changed = changed_sources(PROGRAMS[picks.choose("program", PROGRAMS.len())], picks);
                 let sources: Sources<'_> = std::array::from_fn(|stage| changed[stage].as_deref());
-                glsl_walk(compiler, sources, &mut picks, &mut made);
+                glsl_walk(compiler, sources, picks, &mut made);
             }
-            FuzzWalk::Glsl => glsl_walk(compiler, PROGRAMS[picks.choose("program", PROGRAMS.len())], &mut picks, &mut made),
+            FuzzWalk::Glsl => glsl_walk(compiler, PROGRAMS[picks.choose("program", PROGRAMS.len())], picks, &mut made),
         }
     }
-    (made, picks)
+    made
 }
 
 /// The number the environment names, else `default`: a run asked for by name takes its input from the environment,
@@ -940,17 +973,18 @@ fn number_or(name: &str, value: Option<String>, default: u64) -> u64 {
 const FUZZ_SEED: u64 = 1;
 const FUZZ_WALKS: u64 = 4_000;
 
-/// Runs `fuzz` with the seed and count WCONTAINERS_FUZZ_SEED and WCONTAINERS_FUZZ_WALKS give (`FUZZ_SEED` and
-/// `FUZZ_WALKS` where they give none); fails when a method made nothing, or a choice of CHOICES was not given every
-/// answer.
+/// Runs `fuzz` with picks from the SplitMix64 sequence of the seed WCONTAINERS_FUZZ_SEED gives, for the count of walks
+/// WCONTAINERS_FUZZ_WALKS gives (`FUZZ_SEED` and `FUZZ_WALKS` where they give none); fails when a method made
+/// nothing, or a choice of CHOICES (the walks' kinds among them) was not given every value.
 pub fn fuzz_from_the_environment<M: MesaCompiler>(compiler: M) {
     let (seed, walks) = (given("WCONTAINERS_FUZZ_SEED", FUZZ_SEED), given("WCONTAINERS_FUZZ_WALKS", FUZZ_WALKS));
-    let (made, picks) = fuzz(&compiler, seed, walks);
+    let mut picks = Picks::new(seed);
+    let made = fuzz(&compiler, &mut picks, walks);
     println!("FUZZ seed {seed} walks {walks}");
     let methods: std::collections::BTreeSet<&str> = METHODS.into_iter().collect();
     assert_eq!(made.0, methods, "the methods that made what they make in seed {seed}, against every method");
     let unreached = picks.unreached();
-    assert!(unreached.is_empty(), "choices not given every answer in seed {seed}: {unreached:?}");
+    assert!(unreached.is_empty(), "choices not given every value in seed {seed}: {unreached:?}");
 }
 
 /// A second fragment program of the oldest form (green), so that two fragment sources differ alone.
@@ -1295,9 +1329,12 @@ const HELD: &str = "OWN PROCESS HELD";
 /// time on the rented machine (the fuzzing's, under AddressSanitizer).
 const TEST_SECONDS: u64 = 600;
 
-/// The time limit of a test's own process.
+/// The variable naming the seconds a test's own process may run.
+const TEST_SECONDS_VARIABLE: &str = "WCONTAINERS_TEST_SECONDS";
+
+/// The time limit of a test's own process: the seconds TEST_SECONDS_VARIABLE names, else TEST_SECONDS.
 fn limit() -> std::time::Duration {
-    std::time::Duration::from_secs(given("WCONTAINERS_TEST_SECONDS", TEST_SECONDS))
+    std::time::Duration::from_secs(given(TEST_SECONDS_VARIABLE, TEST_SECONDS))
 }
 
 /// Runs the test `name` in a process of its own (the test binary again, told to run that test alone), ended with every
@@ -1628,7 +1665,8 @@ mod own_process_tests {
 
 #[cfg(test)]
 mod picks_tests {
-    use super::{CHOICES, Calls, FLOATS, FUZZ_WALK_KINDS, FuzzWalk, Picks, STAGES};
+    use super::{CHOICES, Calls, FLOATS, FUZZ_WALK_KINDS, Picks, STAGES};
+    use std::time::Duration;
     use wcontainers_mesa_compiler::{NearestSampler, PositionTransform, SlotRange, TextureSwizzle, VariantSettings};
 
     /// Picks from exactly `numbers`.
@@ -1666,7 +1704,7 @@ mod picks_tests {
     #[test]
     fn each_answer_is_a_numbers_remainder() {
         let mut picks = picks([13, 7, 0, 1, 9]);
-        assert_eq!(picks.choose("walk", 8), 5);
+        assert_eq!(picks.choose("samples", 8), 5);
         assert_eq!(picks.of("words changed", &[1, 2, 3, 4]), 4);
         assert!(picks.flag("flip y"));
         assert!(!picks.flag("half z"));
@@ -1676,40 +1714,105 @@ mod picks_tests {
 
     /// A choice CHOICES does not name is refused.
     #[test]
-    #[should_panic(expected = "the choice no such choice among 2 answers, against CHOICES")]
+    #[should_panic(expected = "the choice no such choice among 2 values, against CHOICES")]
     fn a_choice_choices_lacks_is_refused() {
         picks([0]).choose("no such choice", 2);
     }
 
-    /// A choice made among another count of answers than CHOICES gives it is refused.
+    /// A choice made among another count of values than CHOICES gives it is refused, and so is one among a list of
+    /// that count with two values alike.
     #[test]
-    #[should_panic(expected = "the choice walk among 6 answers, against CHOICES")]
     fn a_choice_among_another_count_is_refused() {
-        picks([0]).choose("walk", 6);
+        let refused = |run: fn()| {
+            let payload = std::panic::catch_unwind(run).err();
+            payload.and_then(|payload| payload.downcast_ref::<String>().cloned()).unwrap_or_default()
+        };
+        assert!(refused(|| {
+            let _ = picks([0]).choose("walk", 6);
+        })
+        .starts_with("assertion `left == right` failed: the choice walk among 6 values, against CHOICES"));
+        assert!(refused(|| {
+            let _ = picks([0]).of("words changed", &[1, 2, 3, 3]);
+        })
+        .starts_with("assertion `left == right` failed: the choice words changed among 3 values, against CHOICES"));
     }
 
-    /// A choice is kept with every answer it gave; one given only some of its answers, and one never made, are told.
+    /// A choice is kept with every value it gave; one given only some of its values, and one never made, are told.
     #[test]
-    fn a_choice_not_given_every_answer_is_told() {
-        let mut picks = picks([0, 1, 2, 3, 4, 5, 6, 7, 1]);
+    fn a_choice_not_given_every_value_is_told() {
+        let mut picks = picks([0, 1, 2, 3, 4, 5, 6, 7, 1, 0, 8]);
         assert_eq!(picks.unreached().len(), 47, "every choice unmade at first");
         for _ in 0..8 {
-            picks.choose("walk", 8);
+            picks.of("walk", &FUZZ_WALK_KINDS);
         }
-        assert_eq!(picks.unreached().len(), 46, "a choice given every answer is not told");
+        assert_eq!(picks.unreached().len(), 46, "a choice given every value is not told");
         picks.choose("flip y", 2);
+        picks.of("variant flattened", &super::VARIANT_FLATTENED);
+        picks.of("variant flattened", &super::VARIANT_FLATTENED);
         let told = picks.unreached();
-        assert!(told.contains(&"flip y: 1 of 2 answers".to_string()), "{told:?}");
+        assert!(told.contains(&"flip y: 1 of 2 values".to_string()), "{told:?}");
+        assert!(told.contains(&"variant flattened: 1 of 2 values".to_string()), "two places of one value are one value: {told:?}");
         assert!(told.contains(&"half z: never chosen".to_string()), "{told:?}");
         assert!(!told.iter().any(|line| line.starts_with("walk")), "{told:?}");
+        assert!(spent(&mut picks), "eleven numbers taken");
     }
 
-    /// The fuzzing's walks, worked by hand from its doc: half from changed SPIR-V, an eighth from a module as it is, an
-    /// eighth from changed GLSL, a quarter from a program as it is.
+    /// The values a choice among `values` gives for the numbers 0 to `values.len() - 1`, as `Debug` writes them.
+    fn answers<T: Copy + std::fmt::Debug>(name: &'static str, values: &[T]) -> Vec<String> {
+        let count = u64::try_from(values.len()).expect("a count of 64 bits");
+        let mut picks = Picks::from_numbers(0..count);
+        values.iter().map(|_| format!("{:?}", picks.of(name, values))).collect()
+    }
+
+    /// Every list a choice picks from, answer by answer as each list's doc gives it: the numbers, sample counts,
+    /// floats, bytes, lengths and slot counts the calls take; yes then no; one to four bits changed, one to three
+    /// digits, the ten digits; a common form dropped once in three, a variant flattened but the first time in four; one
+    /// or two draws of a made program, one to three of a stage; and the walks: four of changed SPIR-V, one of a module
+    /// as it is, one of changed GLSL and two of a program as it is.
     #[test]
-    fn the_walks_are_shared_as_documented() {
-        let count = |kind| FUZZ_WALK_KINDS.iter().filter(|listed| **listed == kind).count();
-        assert_eq!([FuzzWalk::ChangedSpirv, FuzzWalk::Spirv, FuzzWalk::ChangedGlsl, FuzzWalk::Glsl].map(count), [4, 1, 1, 2]);
+    fn every_list_answers_as_written() {
+        assert_eq!(answers("set", &super::NUMBERS), ["0", "1", "2", "4", "31", "32", "64", "1000", "4294967295"]);
+        assert_eq!(answers("samples", &super::SAMPLES), ["0", "1", "2", "3", "4", "8", "16", "4294967295"]);
+        assert_eq!(answers("squares largest", &FLOATS), ["0.0", "1.0", "64.0", "-1.0", "3.4028235e38", "inf", "NaN"]);
+        assert_eq!(answers("swizzle byte", &super::BYTES), ["0", "1", "3", "5", "6", "200", "255"]);
+        assert_eq!(answers("swizzles length", &super::LENGTHS), ["0", "1", "4", "33", "300"]);
+        assert_eq!(answers("range slots", &super::SLOTS), ["64", "16", "1", "0", "4294967295"]);
+        assert_eq!(answers("flip y", &super::YES_OR_NO), ["true", "false"]);
+        assert_eq!(answers("words changed", &super::FLIPS), ["1", "2", "3", "4"]);
+        assert_eq!(answers("digits changed", &super::DIGIT_CHANGES), ["1", "2", "3"]);
+        assert_eq!(answers("changed digit", &super::DIGITS), ["'0'", "'1'", "'2'", "'3'", "'4'", "'5'", "'6'", "'7'", "'8'", "'9'"]);
+        assert_eq!(answers("common form dropped", &super::COMMON_FORM_DROPPED), ["true", "false", "false"]);
+        assert_eq!(answers("variant flattened", &super::VARIANT_FLATTENED), ["false", "true", "true", "true"]);
+        assert_eq!(answers("made draws", &super::MADE_DRAWS), ["1", "2"]);
+        assert_eq!(answers("stage draws", &super::STAGE_DRAWS), ["1", "2", "3"]);
+        let walks = ["ChangedSpirv", "ChangedSpirv", "ChangedSpirv", "ChangedSpirv", "Spirv", "ChangedGlsl", "Glsl", "Glsl"];
+        assert_eq!(answers("walk", &FUZZ_WALK_KINDS), walks);
+    }
+
+    /// A case's seed is its round times 0x2545F4914F6CDD1D, wrapping, plus the case (worked by a separate script).
+    #[test]
+    fn a_cases_seed_is_its_rounds_spread_plus_the_case() {
+        assert_eq!(super::case_seed(0, 5), 5);
+        assert_eq!(super::case_seed(1, 0), 0x2545_F491_4F6C_DD1D);
+        assert_eq!(super::case_seed(3, 2), 0x6FD1_DDB3_EE46_9759);
+        assert_eq!(super::case_seed(u64::MAX, 1), 0xDABA_0B6E_B093_22E4);
+    }
+
+    /// The time limit of a test's own process: in a process given WCONTAINERS_TEST_SECONDS=7, 7 s; where no such
+    /// variable is given (the suite's own runs), 600 s.
+    #[test]
+    fn the_limit_is_the_variables_else_600_seconds() {
+        let name = crate::test_name(module_path!(), "the_limit_is_the_variables_else_600_seconds");
+        let mark = format!("LIMIT HELD {name}");
+        if crate::own_process::started_for(&name) {
+            assert_eq!(super::limit(), Duration::from_secs(7));
+            println!("{mark}");
+            return;
+        }
+        crate::own_process::held(&name, &[(super::TEST_SECONDS_VARIABLE, "7")], &mark, Duration::from_secs(60));
+        if std::env::var_os(super::TEST_SECONDS_VARIABLE).is_none() {
+            assert_eq!(super::limit(), Duration::from_secs(600));
+        }
     }
 
     /// SPIR-V words changed: the count of flips the first number picks (1 picks two), each at the word the next picks
@@ -1900,7 +2003,7 @@ mod walks_tests {
         }
 
         fn spirv_read(&self, words: &[u32], stage: u32, entry_point: &CStr, alpha_to_one: bool) -> Option<String> {
-            self.log(format!("spirv_read {} words stage {stage} entry {entry_point:?} alpha {alpha_to_one}", words.len()));
+            self.log(format!("spirv_read stage {stage} entry {entry_point:?} alpha {alpha_to_one} words {words:?}"));
             Some("read".to_string())
         }
 
@@ -2025,10 +2128,10 @@ mod walks_tests {
         assert_eq!(
             compiler.0.into_inner(),
             [
-                "spirv_read 3 words stage 0 entry \"main\" alpha true",
+                "spirv_read stage 0 entry \"main\" alpha true words [7, 8, 9]",
                 "spirv_shader_key read",
                 "spirv_to_common_form read set 0 first slots 64",
-                "spirv_read 1 words stage 1 entry \"main\" alpha false",
+                "spirv_read stage 1 entry \"main\" alpha false words [7]",
                 "spirv_to_common_form read set 1 first slots 16",
                 "spirv_common_flatten common read",
             ]
@@ -2115,19 +2218,126 @@ mod walks_tests {
         assert_eq!(compiler.0.into_inner(), ["glsl_to_nir v none none g none none"]);
     }
 
-    /// The hostile caller's walks: each module (vertex, fragment, compute), then each program; a walk of a module reads it
-    /// and takes it to the common form whatever the seed picks.
+    /// The hostile caller's walks: each module (vertex, fragment, compute) with its words, then each program.
     #[test]
-    fn the_hostile_walks_and_a_case() {
+    fn the_hostile_walks() {
         let walks = super::hostile_walks();
-        let stages: Vec<u32> = walks.iter().filter_map(|walk| if let super::Walk::Spirv(stage, _) = walk { Some(*stage) } else { None }).collect();
-        assert_eq!(stages, [super::VERTEX, super::FRAGMENT, super::COMPUTE]);
+        let modules: Vec<(u32, Vec<u32>)> = walks.iter().filter_map(|walk| if let super::Walk::Spirv(stage, words) = walk { Some((*stage, words.clone())) } else { None }).collect();
+        let expected = [(super::VERTEX, super::VERTEX_SPIRV), (super::FRAGMENT, super::FRAGMENT_SPIRV), (super::COMPUTE, super::COMPUTE_SPIRV)].map(|(stage, bytes)| (stage, super::words(bytes)));
+        assert_eq!(modules, expected);
         assert_eq!(walks.len(), 3 + super::PROGRAMS.len());
         assert!(walks[3..].iter().zip(super::PROGRAMS).all(|(walk, program)| matches!(walk, super::Walk::Glsl(sources) if *sources == program)));
-        for seed in 0..4 {
-            let calls = super::hostile_case(&Logged::new(), &walks[0], 0, seed);
-            assert!(calls.0.contains("spirv_read") && calls.0.contains("spirv_to_common_form"), "seed {seed}: {:?}", calls.0);
+    }
+
+    /// A log's SPIR-V calls (each read without its words) and compilations, in order.
+    fn entries(log: Vec<String>) -> Vec<String> {
+        log.into_iter().filter(|line| line.starts_with("spirv_") || line.starts_with("glsl_to_nir")).map(|line| line.split(" words ").next().unwrap_or_default().to_string()).collect()
+    }
+
+    /// A compilation's line, of the sources given (each stage's text or "none").
+    fn compiled_line(sources: [Option<&str>; STAGES]) -> String {
+        format!("glsl_to_nir {}", sources.map(|source| source.unwrap_or("none")).join(" "))
+    }
+
+    /// Two rounds of the hostile caller over a compiler that makes everything: in each, the three modules' walks with
+    /// the arguments their cases' seeds pick (worked by a separate script of SplitMix64 and the walk's picks, sharing
+    /// no code with the suite: case c of round r picks by r * 0x2545F4914F6CDD1D + c), then each program compiled.
+    #[test]
+    fn the_hostile_rounds_pick_by_each_cases_seed() {
+        let compiler = Logged::new();
+        let made = super::hostile_rounds(&compiler, 2);
+        assert_eq!(made, super::METHODS.into_iter().collect(), "every method made something");
+        let spirv: [&[&str]; 6] = [
+            &["spirv_read stage 0 entry \"main\" alpha false", "spirv_shader_key read", "spirv_to_common_form read set 1 first slots 64"],
+            &["spirv_read stage 1 entry \"main\" alpha false", "spirv_to_common_form read set 4 first slots 0", "spirv_common_flatten common read"],
+            &["spirv_read stage 2 entry \"main\" alpha true", "spirv_shader_key read", "spirv_to_common_form read set 0 first slots 4294967295", "spirv_common_flatten common read"],
+            &["spirv_read stage 0 entry \"main\" alpha true", "spirv_shader_key read", "spirv_to_common_form read set 4 first slots 4294967295", "spirv_common_flatten common read"],
+            &["spirv_read stage 1 entry \"main\" alpha true", "spirv_to_common_form read set 2 first slots 16"],
+            &["spirv_read stage 2 entry \"main\" alpha false", "spirv_to_common_form read set 31 first slots 1"],
+        ];
+        let mut expected = Vec::new();
+        for round in spirv.chunks(3) {
+            expected.extend(round.iter().flat_map(|lines| lines.iter().map(|line| (*line).to_string())));
+            expected.extend(super::PROGRAMS.map(compiled_line));
         }
+        assert_eq!(entries(compiler.0.into_inner()), expected);
+    }
+
+    /// Picks of exactly `numbers`, then of 0 for ever.
+    fn then_zeros<const N: usize>(numbers: [u64; N]) -> Picks {
+        Picks::from_numbers(numbers.into_iter().chain(std::iter::repeat(0)))
+    }
+
+    /// The first line a fuzz of one walk over a compiler that makes everything logs, with the picks `picks`.
+    fn first_of_one_walk(mut picks: Picks) -> String {
+        let compiler = Logged::new();
+        let _ = super::fuzz(&compiler, &mut picks, 1);
+        compiler.0.into_inner().into_iter().next().unwrap_or_default()
+    }
+
+    /// The line of a module read of `stage`, its words `words`, with alpha to one (the first answer, as the picks after
+    /// the walk's own are 0).
+    fn read_line(stage: u32, words: &[u32]) -> String {
+        format!("spirv_read stage {stage} entry \"main\" alpha true words {words:?}")
+    }
+
+    /// The fuzz's walks from changed SPIR-V (picks 0 to 3): the module picked (1 the fragment, 0 the vertex, 2 the
+    /// compute), read with the bits picked changed: one flip (answer 0) of bit 3 of word 5; two of bit 31 of word 7
+    /// and bit 0 of word 9; four of bits 4 to 7 of words 10 to 13; three, of which two flip one bit back.
+    #[test]
+    fn the_fuzz_reads_the_changed_words() {
+        let module = |bytes| super::words(bytes);
+        let mut fragment = module(super::FRAGMENT_SPIRV);
+        fragment[5] ^= 0b1000;
+        assert_eq!(first_of_one_walk(then_zeros([0, 1, 0, 5, 3])), read_line(super::FRAGMENT, &fragment));
+        let mut vertex = module(super::VERTEX_SPIRV);
+        vertex[7] ^= 0x8000_0000;
+        vertex[9] ^= 1;
+        assert_eq!(first_of_one_walk(then_zeros([1, 0, 1, 7, 31, 9, 0])), read_line(super::VERTEX, &vertex));
+        let mut compute = module(super::COMPUTE_SPIRV);
+        for (at, bit) in [(10, 4), (11, 5), (12, 6), (13, 7)] {
+            compute[at] ^= 1 << bit;
+        }
+        assert_eq!(first_of_one_walk(then_zeros([2, 2, 3, 10, 4, 11, 5, 12, 6, 13, 7])), read_line(super::COMPUTE, &compute));
+        let mut fragment = module(super::FRAGMENT_SPIRV);
+        fragment[21] ^= 0b100;
+        assert_eq!(first_of_one_walk(then_zeros([3, 1, 2, 20, 1, 20, 1, 21, 2])), read_line(super::FRAGMENT, &fragment));
+    }
+
+    /// The fuzz's walk from a module as it is (pick 4): the module picked (2, the compute) read as it is.
+    #[test]
+    fn the_fuzz_reads_a_module_as_it_is() {
+        assert_eq!(first_of_one_walk(then_zeros([4, 2])), read_line(super::COMPUTE, &super::words(super::COMPUTE_SPIRV)));
+    }
+
+    /// The fuzz's walk from changed GLSL (pick 5): the program picked compiled with the digits picked changed: in the
+    /// first program, one change, in its vertex source, of its first digit (the 4 of "#version 450") to 7; in the
+    /// second (a compute source alone), two: one in the vertex stage (which has no source: nothing), then the second
+    /// digit of the compute source (the 5 of "#version 450") to 9.
+    #[test]
+    fn the_fuzz_compiles_the_changed_sources() {
+        let vertex = super::VERTEX_SOURCE.replacen("#version 450", "#version 750", 1);
+        let expected = compiled_line([Some(vertex.as_str()), Some(super::FRAGMENT_SOURCE), None, None, None, None]);
+        assert_eq!(first_of_one_walk(then_zeros([5, 0, 0, 0, 0, 7])), expected);
+        let compute = super::COMPUTE_SOURCE.replacen("#version 450", "#version 490", 1);
+        let expected = compiled_line([None, None, Some(compute.as_str()), None, None, None]);
+        assert_eq!(first_of_one_walk(then_zeros([5, 1, 1, 0, 2, 1, 9])), expected);
+    }
+
+    /// The fuzz's walks from a program as it is (picks 6 and 7): the program picked (2, then 6) compiled as it is.
+    #[test]
+    fn the_fuzz_compiles_a_program_as_it_is() {
+        assert_eq!(first_of_one_walk(then_zeros([6, 2])), compiled_line(super::PROGRAMS[2]));
+        assert_eq!(first_of_one_walk(then_zeros([7, 6])), compiled_line(super::PROGRAMS[6]));
+    }
+
+    /// The fuzz takes as many walks as asked: three walks of picks of 0 each read one changed module.
+    #[test]
+    fn the_fuzz_takes_the_walks_asked() {
+        let compiler = Logged::new();
+        let _ = super::fuzz(&compiler, &mut then_zeros([]), 3);
+        let reads = compiler.0.into_inner().iter().filter(|line| line.starts_with("spirv_read")).count();
+        assert_eq!(reads, 3);
     }
 
     /// A SPIR-V file's words, little-endian; the modules are of the vertex, fragment and compute stages, each a module (its
@@ -2151,10 +2361,11 @@ mod walks_tests {
     }
 
     /// The fuzzing over a compiler that makes everything: every method makes something and every choice is given every
-    /// answer in 4000 walks of seed 1, so its judge passes; over one whose made programs have no key, it fails.
+    /// value in 4000 walks of seed 1, so its judge passes; over one whose made programs have no key, it fails.
     #[test]
     fn the_fuzzing_judges_what_was_made() {
-        let (made, picks) = super::fuzz(&Logged::new(), super::FUZZ_SEED, super::FUZZ_WALKS);
+        let mut picks = Picks::new(super::FUZZ_SEED);
+        let made = super::fuzz(&Logged::new(), &mut picks, super::FUZZ_WALKS);
         assert_eq!(made.0, super::METHODS.into_iter().collect(), "every method made something");
         assert_eq!(picks.unreached(), Vec::<String>::new());
         let refused = std::panic::catch_unwind(|| super::fuzz_from_the_environment(crate::lies::Lying::telling(Logged::new(), crate::lies::Lie::MadeKeyNone)));
