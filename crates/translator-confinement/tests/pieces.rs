@@ -1104,6 +1104,53 @@ fn is_stand_in(words: &[u32], guest: u32, exit: u64) -> bool {
         && body[m] & 31 != 28
 }
 
+/// withheld.rs `stand_in`'s hypotheses at each bound, by Arm's encodings, around the guest word `add x0, x15, x1`
+/// (0x8b0101e0) with the exit to 0x4018_0000_0010: a load at the frame's last word (`ldr x15, [x28, #248]`, 0xf9407f8f)
+/// and a store of x28 there (`str x28, [x28, #248]`, 0xf9007f9c) are inside it; one past it (`ldr x15, [x28, #256]`,
+/// 0xf940838f), a load into x28 (`ldr x28, [x28, #8]`, 0xf940079c), another guest word (`sub x0, x15, x1`, 0xcb0101e0)
+/// and the guest word writing x28 (`add x28, x15, x1`, 0x8b0101fc) are not; nor a piece whose exit goes elsewhere.
+#[test]
+fn a_stand_in_holds_exactly_its_hypotheses() {
+    let exit = exit_words(0x4018_0000_0010);
+    let piece = |words: &[u32]| [words, &exit[..]].concat();
+    let guest = 0x8b01_01e0;
+    assert!(is_stand_in(
+        &piece(&[0xf940_7f8f, guest]),
+        guest,
+        0x4018_0000_0010
+    ));
+    assert!(is_stand_in(
+        &piece(&[0xf900_7f9c, guest]),
+        guest,
+        0x4018_0000_0010
+    ));
+    assert!(!is_stand_in(
+        &piece(&[0xf940_838f, guest]),
+        guest,
+        0x4018_0000_0010
+    ));
+    assert!(!is_stand_in(
+        &piece(&[0xf940_079c, guest]),
+        guest,
+        0x4018_0000_0010
+    ));
+    assert!(!is_stand_in(
+        &piece(&[0xf940_7f8f, 0xcb01_01e0]),
+        guest,
+        0x4018_0000_0010
+    ));
+    assert!(!is_stand_in(
+        &piece(&[0xf940_7f8f, 0x8b01_01fc]),
+        0x8b01_01fc,
+        0x4018_0000_0010
+    ));
+    assert!(!is_stand_in(
+        &piece(&[0xf940_7f8f, guest]),
+        guest,
+        0x4018_0000_0014
+    ));
+}
+
 #[test]
 fn the_stand_in_pins_are_what_the_translator_emits() {
     // The pins' guest instructions: `add x0, x15, x1` both ways, `add x24, x0, x1`, `mov x23, x0`.

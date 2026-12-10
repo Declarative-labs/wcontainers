@@ -427,6 +427,24 @@ fn reg_ok(r: i64, bb: i64) -> bool {
     (0..32).contains(&r) && r != bb && r != 28
 }
 
+/// compose.rs `base_ok` (`0 <= bb < 31`, not x23, not the frame's x28) and `reg_ok` (`0 <= r < 32`, not the base, not
+/// x28) at each bound and each excluded register.
+#[test]
+fn base_ok_and_reg_ok_are_compose_rs() {
+    for bb in [0, 22, 24, 27, 29, 30] {
+        assert!(base_ok(bb), "{bb}");
+    }
+    for bb in [-1, 23, 28, 31] {
+        assert!(!base_ok(bb), "{bb}");
+    }
+    for r in [0, 23, 30, 31] {
+        assert!(reg_ok(r, 24), "{r}");
+    }
+    for (r, bb) in [(-1, 24), (32, 24), (24, 24), (0, 0), (28, 24)] {
+        assert!(!reg_ok(r, bb), "{r} {bb}");
+    }
+}
+
 fn table(displaced: bool) -> u64 {
     if displaced {
         1 << 46
@@ -482,9 +500,9 @@ fn ubfiz_x23(n: i64) -> u32 {
 fn shift_word(c: i64, k: i64) -> u32 {
     let c = c as u32;
     if k >= 0 {
-        0x9100_0000 + ((k as u32) << 10) + (c << 5) + c
+        0x9100_0000 | ((k as u32) << 10) | (c << 5) | c
     } else {
-        0xd100_0000 + (((-k) as u32) << 10) + (c << 5) + c
+        0xd100_0000 | (((-k) as u32) << 10) | (c << 5) | c
     }
 }
 
@@ -798,8 +816,7 @@ fn describe_with(
         // `from` that `needs_cut` allows only as 31 or the cut). The word is `shift_word`'s, so it adds to the cut itself.
         if cut != bb
             && let Step::Plain(writes) = decode(word)
-            && let [(Reg::X(r), Made::AddConstant(Source::Reg(Reg::X(_)), k))] = writes.as_slice()
-            && i64::from(*r) == cut
+            && let [(Reg::X(_), Made::AddConstant(Source::Reg(Reg::X(_)), k))] = writes.as_slice()
             && word == shift_word(cut, *k)
             && let Some(Step::Access(access)) = at(j + 1).map(decode)
             && access.base == Base::Reg(Source::Reg(Reg::X(cut as u8)))
@@ -833,7 +850,6 @@ fn describe_with(
         }
         // The probes of the first and last byte at the stack pointer.
         if !displaced
-            && word & 0xffff_ffe0 == 0x9100_03e0
             && c < 31
             && c != bb
             && c != 28
@@ -861,7 +877,7 @@ fn describe_with(
             && cut != 23
             && let Some(off) = movx_off(word)
             && c == 23
-            && (-0x400..0x1_0000).contains(&off)
+            && off >= -0x400
             && at(j + 1) == Some(add_from_c(23, 31))
             && let Some(Step::Access(access)) = at(j + 2).map(decode)
             && access.base == Base::Reg(Source::Reg(Reg::X(23)))
@@ -1872,6 +1888,16 @@ fn each_condition_of_compose_is_refused() {
         true,
     );
     w(
+        "Probes: 0 <= c < 31",
+        &cat(&[&[CUT], &probes_words(31, 23, 8, 8, false)]),
+        false,
+    );
+    w(
+        "Probes: 0 <= c < 31, at the edge",
+        &cat(&[&[CUT], &probes_words(30, 23, 8, 8, false)]),
+        true,
+    );
+    w(
         "Probes: c != bb",
         &cat(&[&[CUT], &probes_words(24, 23, 8, 8, false)]),
         false,
@@ -2068,6 +2094,8 @@ fn each_condition_of_compose_is_refused() {
         false,
     );
     w("StackStep: a probe", &[STEP], false);
+    // str wzr, [x1]: not at the stack pointer.
+    w("StackStep: the probe at sp", &[STEP, 0xb900_003f], false);
     w(
         "StackStep: accepts(j + 2, bb, cut)",
         &[CUT, STEP, PROBE, LOAD],
@@ -2119,6 +2147,8 @@ fn each_condition_of_compose_is_refused() {
         true,
     );
     w("StackVia: cut != 23", &[CUT, STACK_TO_X23, LOAD], false);
+    // ldr x0, [x22]: not through x23.
+    w("StackVia: through x23", &[STACK_TO_X23, 0xf940_02c0], false);
     w(
         "StackVia: reg_ok(rt, bb): not the base",
         &[STACK_TO_X23, 0xf940_02f8],
@@ -2223,6 +2253,20 @@ fn each_condition_of_compose_is_refused() {
         false,
     );
     w("StackAt: -0x400 <= off", &at(-0x401, LOAD), false);
+    // movz x22, #8: the offset made in another register than x23.
+    w(
+        "StackAt: the offset in x23",
+        &[movx_c(22, 8), add_from_c(23, 31), LOAD],
+        false,
+    );
+    // ldr x0, [x22]: not through x23.
+    w("StackAt: through x23", &at(8, 0xf940_02c0), false);
+    // ldrb w0, [x23]: one byte.
+    w(
+        "StackAt: 1 <= bytes, at the edge",
+        &at(8, 0x3940_02e0),
+        true,
+    );
     w(
         "StackAt: -0x400 <= off, at the edge",
         &at(-0x400, LOAD),
@@ -2274,6 +2318,12 @@ fn each_condition_of_compose_is_refused() {
         &[CUT, shift_word(23, 496), LOAD],
         true,
     );
+    // ldrb w0, [x23]: one byte.
+    w(
+        "ShiftThrough: 1 <= bytes, at the edge",
+        &[CUT, shift_word(23, 8), 0x3940_02e0],
+        true,
+    );
     w(
         "ShiftThrough: a 12-bit immediate (#1, lsl #12 is not shift_word's)",
         &[CUT, 0x9140_06f7, LOAD],
@@ -2302,6 +2352,12 @@ fn each_condition_of_compose_is_refused() {
     w(
         "ShiftThrough: reg_ok(rt2, bb)",
         &[CUT, shift_word(23, 8), 0xa940_72e0],
+        false,
+    );
+    // ldr x0, [x22]: not through the cut.
+    w(
+        "ShiftThrough: through the cut",
+        &[CUT, shift_word(23, 8), 0xf940_02c0],
         false,
     );
     w(
@@ -3027,6 +3083,19 @@ fn each_condition_of_compose_is_refused() {
         "Register: one register (rd)",
         &[],
         Step::Plain(vec![(x(0), Made::Unknown), (x(1), Made::Unknown)]),
+        false,
+    );
+    made_up(
+        "Frame: one offset",
+        &[],
+        Step::Access(Access {
+            base: Base::Reg(Source::Reg(x(28))),
+            offset: Offset::Constant(8, 16),
+            bytes: 8,
+            write: false,
+            loads: vec![(x(0), Made::Unknown)],
+            moved: None,
+        }),
         false,
     );
     made_up(
@@ -4057,7 +4126,10 @@ fn census_rows() -> Vec<(u32, u32, u8)> {
                 let rest = line.strip_prefix("FixedBits { mask: 0x")?;
                 let (mask, rest) = rest.split_once(", value: 0x")?;
                 let value = rest.strip_suffix(" },")?;
-                Some((u32::from_str_radix(mask, 16).ok()?, u32::from_str_radix(value, 16).ok()?))
+                Some((
+                    u32::from_str_radix(mask, 16).ok()?,
+                    u32::from_str_radix(value, 16).ok()?,
+                ))
             })
             .collect()
     }
@@ -4077,7 +4149,11 @@ fn census_rows() -> Vec<(u32, u32, u8)> {
         .enumerate()
         .map(|(j, (mask, value))| (mask, value, u8::from(branches.contains(&j))))
         .collect();
-    table.extend(patterns(access, "pub open spec fn access_patterns()").into_iter().map(|(mask, value)| (mask, value, 2)));
+    table.extend(
+        patterns(access, "pub open spec fn access_patterns()")
+            .into_iter()
+            .map(|(mask, value)| (mask, value, 2)),
+    );
     table
 }
 
@@ -4109,13 +4185,20 @@ fn census_rows_are_the_tables() {
 }
 
 fn census_kind_of(table: &[(u32, u32, u8)], w: u32) -> Option<u8> {
-    table.iter().find(|&&(m, v, _)| w & m == v).map(|&(_, _, k)| k)
+    table
+        .iter()
+        .find(|&&(m, v, _)| w & m == v)
+        .map(|&(_, _, k)| k)
 }
 
 /// A `b` whose offset is `by` bytes (C6.2.26: imm26 words, signed).
 fn census_b(w: u32, by: i64) -> bool {
     let imm = i64::from(w & 0x03ff_ffff);
-    let words = if imm & 0x0200_0000 != 0 { imm - 0x0400_0000 } else { imm };
+    let words = if imm & 0x0200_0000 != 0 {
+        imm - 0x0400_0000
+    } else {
+        imm
+    };
     w & 0xfc00_0000 == 0x1400_0000 && words * 4 == by
 }
 
@@ -4135,9 +4218,19 @@ fn census_exit(words: &[u32]) -> bool {
 /// slot table, slot 0's for displaced code, then four bytes per guest byte, of an address from 4 up to 2^32), as the
 /// exit's moves build it.
 fn census_exit_to_slot(words: &[u32], displaced: bool) -> bool {
-    let table = (1u64 << 46) + if displaced { 0 } else { (u64::from(SLOT) << 33) * 4 };
-    let built = words.iter().take(3).enumerate().fold(0u64, |v, (k, w)| v | (u64::from((w >> 5) & 0xffff) << (16 * k)));
-    census_exit(words) && built >= table && (built - table).is_multiple_of(4) && (4..1 << 32).contains(&((built - table) / 4))
+    let table = (1u64 << 46)
+        + if displaced {
+            0
+        } else {
+            (u64::from(SLOT) << 33) * 4
+        };
+    let built = words.iter().take(3).enumerate().fold(0u64, |v, (k, w)| {
+        v | (u64::from((w >> 5) & 0xffff) << (16 * k))
+    });
+    census_exit(words)
+        && built
+            .checked_sub(table)
+            .is_some_and(|d| d.is_multiple_of(4) && (4..1 << 32).contains(&(d / 4)))
 }
 
 /// The exits to a slot by Arm's MOVZ and MOVK encodings (C6.2.239, C6.2.238: sf 1, opc, hw, imm16, Rd 23): the next
@@ -4146,12 +4239,30 @@ fn census_exit_to_slot(words: &[u32], displaced: bool) -> bool {
 /// first byte, 0x4018_0000_0000), one between two slots (0x4018_0100_4012), nor the window's slot in slot 0's table.
 #[test]
 fn census_exit_to_slot_is_the_slot() {
-    assert!(census_exit_to_slot(&[0xd288_0217, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0], false));
-    assert!(census_exit_to_slot(&[0xd288_0217, 0xf2a0_2017, 0xf2c8_0017, 0xd61f_02e0], true));
-    assert!(census_exit_to_slot(&[0xd280_0217, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0], false));
-    assert!(!census_exit_to_slot(&[0xd280_0017, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0], false));
-    assert!(!census_exit_to_slot(&[0xd288_0257, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0], false));
-    assert!(!census_exit_to_slot(&[0xd288_0217, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0], true));
+    assert!(census_exit_to_slot(
+        &[0xd288_0217, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0],
+        false
+    ));
+    assert!(census_exit_to_slot(
+        &[0xd288_0217, 0xf2a0_2017, 0xf2c8_0017, 0xd61f_02e0],
+        true
+    ));
+    assert!(census_exit_to_slot(
+        &[0xd280_0217, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0],
+        false
+    ));
+    assert!(!census_exit_to_slot(
+        &[0xd280_0017, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0],
+        false
+    ));
+    assert!(!census_exit_to_slot(
+        &[0xd288_0257, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0],
+        false
+    ));
+    assert!(!census_exit_to_slot(
+        &[0xd288_0217, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0],
+        true
+    ));
 }
 
 /// A frame load or store (arm_frame.rs `is_frame_access_word`; Arm ARM, LDR and STR (immediate, unsigned offset), 64
@@ -4180,11 +4291,13 @@ fn census_frame_access_is_the_encodings() {
 /// A piece of arm_frame.rs `frame_pieces_are_confined_under_arm`'s shape: integer row words that do not write x28
 /// (Rd<4:0>) and frame loads and stores, then an exit to a guest instruction's slot.
 fn census_frame_piece(table: &[(u32, u32, u8)], words: &[u32], displaced: bool) -> bool {
-    let Some(body) = words.len().checked_sub(4) else {
+    let Some((body, exit)) = words.split_at_checked(words.len().wrapping_sub(4)) else {
         return false;
     };
-    census_exit_to_slot(&words[body..], displaced)
-        && words[..body].iter().all(|&w| (census_kind_of(table, w) == Some(0) && w & 31 != 28) || census_frame_access(w))
+    census_exit_to_slot(exit, displaced)
+        && body.iter().all(|&w| {
+            (census_kind_of(table, w) == Some(0) && w & 31 != 28) || census_frame_access(w)
+        })
 }
 
 /// Frame pieces by Arm's encodings: withheld.rs's pin `stand_in_add_x15` (`str x29, [x28, #144]`, `ldr x15, [x28,
@@ -4196,14 +4309,154 @@ fn census_frame_piece(table: &[(u32, u32, u8)], words: &[u32], displaced: bool) 
 fn census_frame_piece_is_the_theorems_shape() {
     let table = census_rows();
     let exit = [0xd288_0217, 0xf2a0_2017, 0xf2c8_0317, 0xd61f_02e0];
-    let stand_in = [0xf900_4b9d, 0xf940_438f, 0x8b01_01e0, 0xf900_438f, 0xf940_4b9d, exit[0], exit[1], exit[2], exit[3]];
+    let stand_in = [
+        0xf900_4b9d,
+        0xf940_438f,
+        0x8b01_01e0,
+        0xf900_438f,
+        0xf940_4b9d,
+        exit[0],
+        exit[1],
+        exit[2],
+        exit[3],
+    ];
     assert!(census_frame_piece(&table, &stand_in, false));
     assert!(!census_frame_piece(&table, &stand_in, true));
     assert!(census_frame_piece(&table, &exit, false));
-    assert!(census_frame_piece(&table, &[0x8b02_0020, exit[0], exit[1], exit[2], exit[3]], false));
-    assert!(!census_frame_piece(&table, &[0x9100_079c, exit[0], exit[1], exit[2], exit[3]], false));
-    assert!(!census_frame_piece(&table, &[0x1400_0001, exit[0], exit[1], exit[2], exit[3]], false));
-    assert!(!census_frame_piece(&table, &[0xf940_438f, exit[0], exit[1], exit[2]], false));
+    assert!(census_frame_piece(
+        &table,
+        &[0x8b02_0020, exit[0], exit[1], exit[2], exit[3]],
+        false
+    ));
+    assert!(!census_frame_piece(
+        &table,
+        &[0x9100_079c, exit[0], exit[1], exit[2], exit[3]],
+        false
+    ));
+    assert!(!census_frame_piece(
+        &table,
+        &[0x1400_0001, exit[0], exit[1], exit[2], exit[3]],
+        false
+    ));
+    assert!(!census_frame_piece(
+        &table,
+        &[0xf940_438f, exit[0], exit[1], exit[2]],
+        false
+    ));
+}
+
+/// The exit's slot at each bound of copy.rs `in_reach` (`0 <= guest`, `guest + 4 < 2^32`: slot index `guest + 4` from 4
+/// up to 2^32 - 1) by Arm's MOVZ and MOVK encodings, both ways: index 4 (0x4018_0000_0010; displaced 0x4000_0000_0010) and
+/// 2^32 - 1 (0x401b_ffff_fffc; 0x4003_ffff_fffc) are slots; index 3 (0x4018_0000_000c; 0x4000_0000_000c), index 2^32
+/// (0x401c_0000_0000; 0x4004_0000_0000) and the byte below the table (0x4017_ffff_fffc) are not.
+#[test]
+fn census_exit_to_slot_holds_exactly_in_reach() {
+    assert!(census_exit_to_slot(
+        &[0xd280_0217, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0],
+        false
+    ));
+    assert!(census_exit_to_slot(
+        &[0xd29f_ff97, 0xf2bf_fff7, 0xf2c8_0377, 0xd61f_02e0],
+        false
+    ));
+    assert!(census_exit_to_slot(
+        &[0xd280_0217, 0xf2a0_0017, 0xf2c8_0017, 0xd61f_02e0],
+        true
+    ));
+    assert!(census_exit_to_slot(
+        &[0xd29f_ff97, 0xf2bf_fff7, 0xf2c8_0077, 0xd61f_02e0],
+        true
+    ));
+    assert!(!census_exit_to_slot(
+        &[0xd280_0197, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0],
+        false
+    ));
+    assert!(!census_exit_to_slot(
+        &[0xd280_0017, 0xf2a0_0017, 0xf2c8_0397, 0xd61f_02e0],
+        false
+    ));
+    assert!(!census_exit_to_slot(
+        &[0xd280_0197, 0xf2a0_0017, 0xf2c8_0017, 0xd61f_02e0],
+        true
+    ));
+    assert!(!census_exit_to_slot(
+        &[0xd280_0017, 0xf2a0_0017, 0xf2c8_0097, 0xd61f_02e0],
+        true
+    ));
+    assert!(!census_exit_to_slot(
+        &[0xd29f_ff97, 0xf2bf_fff7, 0xf2c8_02f7, 0xd61f_02e0],
+        false
+    ));
+}
+
+/// The exit's shape (copy.rs `exit_words`: MOVZ x23 hw 0, MOVK x23 hw 1, MOVK x23 hw 2, `br x23`), each part broken
+/// alone: `movz x22` (0xd280_0216), `movz` at hw 1 (0xd2a0_0217), `movn x23` (0x9280_0217), the second word at hw 0
+/// (0xf280_0017) and as `movz` (0xd2a0_0017), the third at hw 3 (0xf2e8_0317) and into x22 (0xf2c8_0316), `br x22`
+/// (0xd61f_02c0), `blr x23` (0xd63f_02e0), and three or five words, are not exits.
+#[test]
+fn census_exit_is_the_exit_words() {
+    let exit = [0xd280_0217u32, 0xf2a0_0017, 0xf2c8_0317, 0xd61f_02e0];
+    assert!(census_exit(&exit));
+    for (k, w) in [
+        (0, 0xd280_0216),
+        (0, 0xd2a0_0217),
+        (0, 0x9280_0217),
+        (1, 0xf280_0017),
+        (1, 0xd2a0_0017),
+        (2, 0xf2e8_0317),
+        (2, 0xf2c8_0316),
+        (3, 0xd61f_02c0),
+        (3, 0xd63f_02e0),
+    ] {
+        let mut words = exit;
+        words[k] = w;
+        assert!(!census_exit(&words), "{k} {w:#x}");
+    }
+    assert!(!census_exit(&exit[..3]));
+    assert!(!census_exit(&[exit[0], exit[1], exit[2], exit[3], exit[3]]));
+}
+
+/// arm_frame.rs `is_frame_access_word` at each bound and each excluded form, by Arm's encodings (LDR and STR (immediate,
+/// unsigned offset), 64 bits: 11 111 0 01 0x imm12 Rn Rt): imm12 31 (`ldr x1, [x28, #248]` 0xf940_7f81, `str x1, [x28,
+/// #248]` 0xf900_7f81) is in the frame, 32 is not (`str x1, [x28, #256]` 0xf900_8381), nor an imm12 of 0x800 or 0xfff
+/// (0xf960_0381, 0xf97f_ff81); a load into x28 is refused at every imm12 (0 0xf940_039c, 1 0xf940_079c, 31 0xf940_7f9c);
+/// Rn 29 (`ldr x1, [x29]` 0xf940_03a1) is not x28; and these other forms through x28 are not frame words: LDRSW
+/// (immediate) (`ldrsw x1, [x28]` 0xb980_0381), STR 32 bits (`str w1, [x28]` 0xb900_0381), LDUR (`ldur x1, [x28]`
+/// 0xf840_0381), PRFM (immediate) (`prfm pldl1keep, [x28]` 0xf980_0380).
+#[test]
+fn census_frame_access_holds_exactly_at_its_bounds() {
+    for w in [0xf940_7f81, 0xf900_7f81] {
+        assert!(census_frame_access(w), "{w:#x}");
+    }
+    for w in [
+        0xf900_8381,
+        0xf960_0381,
+        0xf97f_ff81,
+        0xf940_039c,
+        0xf940_079c,
+        0xf940_7f9c,
+        0xf940_03a1,
+        0xb980_0381,
+        0xb900_0381,
+        0xf840_0381,
+        0xf980_0380,
+    ] {
+        assert!(!census_frame_access(w), "{w:#x}");
+    }
+}
+
+/// arm_branch.rs `is_bound_branch_call_or_exit`'s `b` (C6.2.26: 000101 imm26; model.rs `offset_in`: imm26 sign
+/// extended, times 4) at the sign's bound: imm26 0x1ff_ffff goes 0x7ff_fffc bytes, 0x200_0000 goes -0x800_0000, and
+/// imm26 1 goes 4, not 8 or -4; `bl` (100101, 0x9400_0001) is not a `b`.
+#[test]
+fn census_b_is_the_bound_b() {
+    assert!(census_b(0x15ff_ffff, 0x7ff_fffc));
+    assert!(census_b(0x1600_0000, -0x800_0000));
+    assert!(census_b(0x1400_0001, 4));
+    assert!(!census_b(0x1400_0001, 8));
+    assert!(!census_b(0x1400_0001, -4));
+    assert!(!census_b(0x15ff_ffff, -4));
+    assert!(!census_b(0x9400_0001, 4));
 }
 
 /// THE SHARE OF EMITTED PIECES CONFINED UNDER ARM'S MODEL WITH NO HYPOTHESIS ON WHAT THEIR WORDS DO. Over every form,
@@ -4218,7 +4471,8 @@ fn census_frame_piece_is_the_theorems_shape() {
 fn census_confined_with_no_hypothesis() {
     let table = census_rows();
     let mut rng = fastrand::Rng::with_seed(0x2545_f491_4f6c_dd1d);
-    let (mut pieces, mut undescribed, mut branch_call, mut frame, mut host) = (0u64, 0u64, 0u64, 0u64, [0u64; 4]);
+    let (mut pieces, mut undescribed, mut branch_call, mut frame, mut host) =
+        (0u64, 0u64, 0u64, 0u64, [0u64; 4]);
     for form in forms::all() {
         for _ in 0..64 {
             let word = form.word(rng.u32(..));
@@ -4253,7 +4507,10 @@ fn census_confined_with_no_hypothesis() {
         "census: frame pieces {frame}; branch, call and exit pieces {branch_call}; confined with no hypothesis {} of {pieces}",
         frame + branch_call
     );
-    println!("census: host words integer row {}, branch row {}, load or store row {}, in no row {}", host[0], host[1], host[2], host[3]);
+    println!(
+        "census: host words integer row {}, branch row {}, load or store row {}, in no row {}",
+        host[0], host[1], host[2], host[3]
+    );
     assert_eq!(pieces, 566_912);
     assert_eq!(frame, 15_013);
     assert_eq!(branch_call, 424_048);

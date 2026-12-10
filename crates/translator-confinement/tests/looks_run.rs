@@ -85,6 +85,19 @@ fn looks(words: &[u32]) -> Vec<usize> {
         .collect()
 }
 
+/// statement.rs `looks_at` by hand-written words: `ldr x23, [x28, #248]` (0xf9407f97) then `cbnz x23, .+24`
+/// (0xb50000d7) starts a look; the load before `cbz x23` (0xb40000d7) or `add x0, x0, #1` (0x91000400), `cbnz x23`
+/// after another word, and the load last, do not.
+#[test]
+fn a_look_is_the_flags_load_then_cbnz_x23() {
+    assert_eq!(looks(&[0xf940_7f97, 0xb500_00d7]), vec![0]);
+    assert_eq!(looks(&[0x9100_0400, 0xf940_7f97, 0xb500_00d7]), vec![1]);
+    assert!(looks(&[0xf940_7f97, 0xb400_00d7]).is_empty());
+    assert!(looks(&[0xf940_7f97, 0x9100_0400]).is_empty());
+    assert!(looks(&[0x9100_0400, 0xb500_00d7]).is_empty());
+    assert!(looks(&[0xf940_7f97]).is_empty());
+}
+
 /// A model chip: each listed instruction's fixed bits, those that fix most bits first, and its first known behavior.
 type Chip = Vec<(
     u32,

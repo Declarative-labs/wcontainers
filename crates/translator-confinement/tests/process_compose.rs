@@ -1220,6 +1220,33 @@ fn goes(d: &Desc) -> Vec<(i64, Vec<i64>)> {
     }
 }
 
+/// interrupt.rs `goes_to` of a byte switch at word 0 with one word between (`k` 1): words 0 to 3 go on to the next, and
+/// word 4, its `br x23`, to each of the 256 `b`s from word 5 to word 260 and nowhere else.
+#[test]
+fn a_switch_goes_to_its_256_branches() {
+    let goes = goes(&Desc::Switch { j: 0, t: 2, k: 1 });
+    assert_eq!(goes.len(), 5);
+    for (i, (w, ts)) in goes[..4].iter().enumerate() {
+        assert_eq!((*w, ts.clone()), (i as i64, vec![i as i64 + 1]));
+    }
+    assert_eq!(goes[4].0, 4);
+    assert_eq!(goes[4].1, (5..=260).collect::<Vec<i64>>());
+}
+
+/// A move past the piece's last word leaves it: a straight word at the end of a piece of one word ranks, and so does a
+/// branch to the word past the end.
+#[test]
+fn a_move_past_the_last_word_leaves_the_piece() {
+    assert_eq!(
+        rank_looking(&[Desc::Straight { j: 0 }], 1, &[false]),
+        Ok(vec![0])
+    );
+    assert_eq!(
+        rank_looking(&[Desc::Branch { j: 0, by: 4 }], 1, &[false]),
+        Ok(vec![0])
+    );
+}
+
 /// statement.rs `look_load`: `ldr x23, [x28, #248]`.
 const LOOK: u32 = 0xf940_7f97;
 /// `cbnz x23, .+24`.

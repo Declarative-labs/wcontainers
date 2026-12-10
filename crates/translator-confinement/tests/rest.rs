@@ -350,6 +350,28 @@ fn around_meets(words: &[u32]) -> bool {
         None => false,
     })
 }
+
+/// The hypotheses on the words around a stand-in's access at each bound, by Arm's encodings: a load or a store at the
+/// frame's last word (`ldr x1, [x28, #248]` 0xf9407f81, `str x28, [x28, #248]` 0xf9007f9c) and `mov x30, x30`
+/// (0xaa1e03fe) meet them; one past the frame (`str x1, [x28, #256]` 0xf9008381), a load into x28 (`ldr x28, [x28]`
+/// 0xf940039c), a move into x28 (`mov x28, x0` 0xaa0003fc), into the zero register (`mov xzr, x0` 0xaa0003ff) or from
+/// it (`mov x0, xzr` 0xaa1f03e0), and `add x0, x0, #1` (0x91000400), do not.
+#[test]
+fn the_words_around_meet_exactly_the_hypotheses() {
+    for w in [0xf940_7f81, 0xf900_7f9c, 0xaa1e_03fe] {
+        assert!(around_meets(&[w]), "{w:#x}");
+    }
+    for w in [
+        0xf900_8381,
+        0xf940_039c,
+        0xaa00_03fc,
+        0xaa00_03ff,
+        0xaa1f_03e0,
+        0x9100_0400,
+    ] {
+        assert!(!around_meets(&[w]), "{w:#x}");
+    }
+}
 fn base_moved(before: &[u32], bb: u32) -> bool {
     let rt = |w: u32| around(w).expect("a word around").0;
     if bb == 24 {
