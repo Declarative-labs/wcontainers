@@ -531,6 +531,49 @@ mod tests {
         }
     }
 
+    /// Every format with an sRGB twin, and the twin, is read back as stored or kept on the host,
+    /// with or without the extensions that change reads: so an sRGB twin's copies keep every byte.
+    /// The list is every twin pair of the formats' facts.
+    #[test]
+    fn every_format_with_an_srgb_twin_is_read_as_stored() {
+        use Format as F;
+        let pairs = [
+            (F::Rgba8Unorm, F::Rgba8UnormSrgb),
+            (F::Bgra8Unorm, F::Bgra8UnormSrgb),
+            (F::Bgrx8Unorm, F::Bgrx8UnormSrgb),
+            (F::Bc1RgbaUnorm, F::Bc1RgbaUnormSrgb),
+            (F::Bc2RgbaUnorm, F::Bc2RgbaUnormSrgb),
+            (F::Bc3RgbaUnorm, F::Bc3RgbaUnormSrgb),
+            (F::Bc7RgbaUnorm, F::Bc7RgbaUnormSrgb),
+            (F::Etc2Rgb8Unorm, F::Etc2Rgb8UnormSrgb),
+            (F::Etc2Rgba8Unorm, F::Etc2Rgba8UnormSrgb),
+            (F::Astc4x4Unorm, F::Astc4x4UnormSrgb),
+        ];
+        let twins = FORMAT_FACTS
+            .iter()
+            .enumerate()
+            .filter(|(i, f)| f.linear as usize != *i)
+            .count();
+        assert_eq!(twins, pairs.len());
+        let all = FormatExtensions {
+            color_buffer_float: true,
+            float_linear: true,
+            float_blend: true,
+            norm16: true,
+            render_snorm: true,
+        };
+        for (linear, srgb) in pairs {
+            assert_eq!(FORMAT_FACTS[srgb as usize].linear, linear);
+            for format in [linear, srgb] {
+                for ext in [FormatExtensions::default(), all] {
+                    let as_stored =
+                        read_as(format, ext).is_some_and(|r| r.texel_read() == r.texel_kept());
+                    assert!(crate::host::kept(format) || as_stored, "{format:?}");
+                }
+            }
+        }
+    }
+
     /// 8-bit alpha is stored as (0, 0, 0, a), and read back as its alpha alone.
     #[test]
     fn alpha_texels_widened_and_read_back() {

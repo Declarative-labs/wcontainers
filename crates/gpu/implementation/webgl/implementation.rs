@@ -1406,8 +1406,6 @@ fn invalid<O: OpenGlEs>(gpu: &mut Gl<O>, rule: String) {
     fail(gpu, LossReason::Error);
 }
 
-/// The sRGB twin of `texture` in `format`, made at its first use: a second GL texture of the same
-/// shape, which [`fresh`] keeps holding the same bytes.
 /// The GL query object for query `index` of `set`, a new one when a read back still holds the
 /// last. None (the device lost) past the set's end or when GL makes none.
 fn query_slot<O: OpenGlEs>(gpu: &mut Gl<O>, set: &QuerySetRef, index: u32) -> Option<u32> {
@@ -1581,6 +1579,8 @@ fn copy_samples<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region) {
     destroy_held(gpu, Held::Texture(resolved));
 }
 
+/// The sRGB twin of `texture` in `format`, made at its first use: a second GL texture of the same
+/// shape, which [`fresh`] keeps holding the same bytes.
 fn twin_of<O: OpenGlEs>(
     gpu: &mut Gl<O>,
     texture: &TextureRef,
@@ -1589,17 +1589,8 @@ fn twin_of<O: OpenGlEs>(
     if let Some(t) = texture.twin.get() {
         return Ok(t.clone());
     }
-    let readable = |f: Format| {
-        host::kept(f)
-            || format::read_as(f, format::FormatExtensions::found(&gpu.extensions))
-                .is_some_and(|r| r.texel_read() == r.texel_kept())
-    };
-    if !readable(texture.desc.format) || !readable(format) {
-        return Err(unbuilt(
-            gpu,
-            "sRGB twins of formats read back wider than stored",
-        ));
-    }
+    // Every format with an sRGB twin is read back as stored or kept on the host, so the twins'
+    // copies keep every byte (`every_format_with_an_srgb_twin_is_read_as_stored`).
     let mut twin = make_texture(
         gpu,
         &TextureDesc {

@@ -2499,6 +2499,23 @@ mod tests {
         assert_eq!(glsl.matches("_wc_plain_depth_").count(), 8, "{glsl}");
     }
 
+    /// A function of the module's own named like the back end's gather helper is no gather: its
+    /// calls are not followed by the texture's size, so no texture is read at level zero through a
+    /// second sampler for it.
+    #[test]
+    fn a_function_named_like_the_gather_helper_is_no_gather() {
+        let wgsl = "
+            fn _wc_gather(a: f32, b: f32) -> f32 { return a * b; }
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                return vec4<f32>(_wc_gather(p.x, p.y));
+            }";
+        let module = ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
+        let (glsl, _, level_zero) = write_glsl(&module, GlslSettings::default()).expect("writes");
+        assert!(glsl.contains("_wc_gather("), "{glsl}");
+        assert_eq!(level_zero, LevelZero::new());
+        assert!(!glsl.contains(GATHERED), "{glsl}");
+    }
+
     /// Plain depth reads nested two blocks deep, in each kind of block: a loop's body inside an
     /// `if`, an `if`'s two branches inside a loop, and a loop's continuing inside an `else`. Each is
     /// found and read through the float copy, so the GLSL writes.

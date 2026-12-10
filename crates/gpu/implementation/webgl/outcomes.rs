@@ -1400,7 +1400,50 @@ fn copies_take_their_routes_and_keep_their_bytes() {
     assert_eq!(got, [0x12, 0x34]);
     assert_eq!(taken, []);
     assert_eq!(count(&calls, "read_pixels("), 0, "{calls:?}");
+    let (got, _, taken) = copied(
+        &mut b,
+        Format::Rgba8Snorm,
+        Format::Rgba8Snorm,
+        &[0x81, 0x7f, 0x01, 0xff],
+        4,
+    );
+    assert_eq!(got, [0x81, 0x7f, 0x01, 0xff]);
+    assert_eq!(taken, []);
+    let block: Vec<u8> = (1..=8).collect();
+    let (got, _, _) = copied(
+        &mut b,
+        Format::Bc1RgbaUnorm,
+        Format::Bc1RgbaUnorm,
+        &block,
+        8,
+    );
+    assert_eq!(got, block);
+    let words: Vec<u8> = (1..=16).collect();
+    let (got, _, _) = copied(&mut b, Format::Rgba32Uint, Format::Bc7RgbaUnorm, &words, 16);
+    assert_eq!(got, words);
+    let (got, _, _) = copied(&mut b, Format::Rgb32Uint, Format::Rgb32Sint, &rgb, 12);
+    assert_eq!(got, rgb);
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A float copied into a format of its group that the back end cannot draw into is copied through
+/// the host (read back, as it keeps no host copy: `HostCopyReadBack`), keeping its bits.
+#[test]
+fn a_float_copied_into_a_format_not_drawn_into_goes_through_the_host() {
+    use wcontainers_gpu::slow::SlowPath;
+    let mut b = recorded();
+    b.caps.formats.uses[Format::R32Uint as usize] -= FormatUse::RENDER;
+    let nan = 0x7fc0_0001u32.to_le_bytes();
+    let (got, _, taken) = copied(&mut b, Format::R32Float, Format::R32Uint, &nan, 4);
+    assert_eq!(got, nan);
+    assert_eq!(taken, [(SlowPath::HostCopyReadBack, 1)]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// The system's EGL library blits floats keeping every bit, as the probe made at creation finds.
+#[test]
+fn the_probe_finds_the_system_librarys_float_blits_keep_their_bits() {
+    assert!(recorded().float_blits);
 }
 
 /// A copy from a depth format into a colour one of its group is a draw; where the back end cannot
