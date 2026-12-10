@@ -8,7 +8,53 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-10, run 77: a reservation's mapped length and its fit proven (newest)
+## X2, 2026-12-10, run 78: the host memory slot proven; four crash-only plants now fail an assert (newest)
+
+His main is still `12a735520`, already merged (MEASURED, fetched at the start, before each commit and at the end);
+117 owner files, 0 differ. No executor milestone started: X3 and X4 wait on scheduling.
+
+Check 77's one blocking item was tooling, not code: the run's clone script exported the linter with `git archive` run
+inside his reviewable-rust checkout. Every `fresh.sh` under `evidence/` now exports it from this track's own clone of
+the linter's GitHub origin (`linter-repo`, da55b9d7). No other script runs git or cargo inside either of his checkouts
+(READ: grep of every script there). The linter so exported gives the same 57 (file, rule) pairs as run 77, at
+`be3c6d592` and at `7b0e4e2c6` (MEASURED: jobs `xw78-base`, `xw78-bar`).
+
+`memory-bounds` now also proves, in strict mode, the slot a host memory is lent through:
+- `take_matching(slot, is_match)`: when `is_match`, returns what the slot held and leaves it empty; else returns none
+  and leaves the slot as it was. `MemoryCreator::new_memory` calls it with whether the request is the one asked of this
+  creator on this thread (the type and the creator compared in plain code).
+- `emptied(slot)`: exactly when the slot holds nothing. `new_memory`'s check that a memory was made calls it.
+These rest on vstd's specifications of `Option::take` and `Option::is_none`, which vstd assumes.
+
+Tests that state the right outcome before a fault (check 77's crash-only plants):
+- G25 and PD01 (a move's refused opening ignored, or opened as nothing): `resource_limit_run.rs:224`, a move of an empty
+  memory refused by the data limit gives -1 and keeps size 0, checked before the growth lifted. It runs first.
+- X07 (a mapping that closes its range before the refused map): `reservation_run.rs:231`,
+  `refused_file_mapping_leaves_the_map_as_it_was`, which reads the process's map, not the bytes.
+- E03 (a reservation of the guard twice): `unmapping_run.rs:79`, a guard shorter than the length but more than half of
+  it, so the reservation holds the length and cuts the guard short with no mapping past it.
+- PR07 (a move copies the size asked): none can exist. A move copies inside `grow_to`, and the old reservation's bytes
+  past its size are never open, so every move under this plant faults in the call before it returns.
+
+Results (MEASURED; fresh clones from GitHub; evidence in `evidence/run78/`):
+- Bar at `7b0e4e2c6` (`xw78-bar`): META, VERUSFMT, VERIFY (normal, strict: 12 verified, 0 errors), FMT (5), CHECK (6),
+  CLIPPY, DIRECT, SUITE all 0. Direct 18, 17, 12, 11 (1 ignored), 1, 2, 14; pointer 19; executor 1, 23, 11, 9, 1, 26, 5,
+  4, 14, 22; all 0 failed. Linter pairs 57, the same set as run 77.
+- Proof plants at `8717ffd40` (`xw78-rule`; `memory_bounds.rs` is the same at the tip): 66 of 66 refused in strict
+  mode (run 77's 58 kept, 8 new: W43 to W50); 65 by a failed postcondition, the control by strict mode (accepted
+  normally). Unplanted: 12 verified, 0 errors, before and after.
+- Plain plants at `05043e769` (`xw78-a1`, `-a2`, `-b`, `-e`, `-n`, `-k`; the tip differs only in one doc comment of
+  `reservation_run.rs`): 141 (run 77's 133 and K01 to K08 on the new calls): 136 caught, 5 survive (G11, G13, G33,
+  F02, F03, as before), 0 not applied, duplicate or not compiled. Unplanted first and last in each job: 191 passed, 0
+  failed (the direct crate's 7 binaries and the executor's; the pointer binary's 19 are not in this count).
+  `resource_limit` alone 20 of 20.
+- cargo-mutants 27.1.0 at `7b0e4e2c6`: `implementation.rs` 59 mutants, 50 caught, 0 missed, 0 timed out, 9 unviable;
+  `memory_bounds.rs` 0 found (inside `verus!`); `resource_limit_run.rs`, `reservation_run.rs` and `unmapping_run.rs` 0
+  found (test targets).
+- Line numbers of the direct crate's `unsafe` at the tip: 217, 239, 298, 336, 360, 377, 401, 410, 421, 451, 492 (run
+  77's report gave 448 and 489 for the last two).
+
+## X2, 2026-12-10, run 77: a reservation's mapped length and its fit proven
 
 His main is still `12a735520`, already merged (MEASURED, fetched at the start, before each commit and at the end);
 117 owner files, 0 differ. No executor milestone started: X3 and X4 wait on scheduling.
