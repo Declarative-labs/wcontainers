@@ -313,7 +313,7 @@ pub open spec fn access_applied(
 pub open spec fn access_meaning(a: int) -> bool {
     forall|lacking: Seq<FixedBits>, decided: Decided, before: Processor<Infallible>, memory: GuestMemory, w: u32, after: Processor<Infallible>, after_memory: GuestMemory|
         #[trigger] is_applied(lacking, decided.0, decided.1, access_instruction(a), before, memory, w, after, after_memory)
-            == if !lacks(lacking, access_fixed(a)) && !matches_any(access_reserved(a), w) {
+            == if !lacks(lacking, access_fixed(a), w) && !matches_any(access_reserved(a), w) {
                 access_applied(decided, a, before, memory, w, after, after_memory)
             } else {
                 after_memory == memory && after == raised(before, Exception::UndefinedInstruction)
@@ -343,12 +343,12 @@ pub proof fn lemma_row_effect_cases(j: int, before: Processor<Infallible>, w: u3
     ensures
         row_effect(j, before, w) == if row_is_branch(j) {
             Some(match branch_effect(before, w, row_operands(j), decoded_branch(row_fixed(j))->Some_0) {
-                Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None, status: None }),
+                Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None, status: None, system: None }),
                 Err(exception) => Err(exception),
             })
         } else {
             Some(match integer_effect(before, w, row_operands(j), decoded_integer(row_fixed(j))->Some_0) {
-                Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None, status: None }),
+                Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None, status: None, system: None }),
                 Err(exception) => Err(exception),
             })
         },
@@ -359,7 +359,7 @@ pub proof fn lemma_row_effect_cases(j: int, before: Processor<Infallible>, w: u3
 /// (No row is a hint a chip without its feature runs: each row's instruction, lacked, is UNDEFINED; and the model
 /// states every row's effect.)
 pub open spec fn row_applied(lacking: Seq<FixedBits>, j: int, before: Processor<Infallible>, w: u32, after: Processor<Infallible>) -> bool {
-    if lacks(lacking, row_fixed(j)) || matches_any(row_reserved(j), w) {
+    if lacks(lacking, row_fixed(j), w) || matches_any(row_reserved(j), w) {
         after == raised(before, Exception::UndefinedInstruction)
     } else {
         match row_effect(j, before, w)->Some_0 {
@@ -390,10 +390,11 @@ pub open spec fn writes_only_rd(operands: Seq<Operand>) -> bool
 }
 
 /// THE CHIP'S SYSTEM REGISTERS CHANGE NO ROW'S STEP: on every chip, the model's effect of an instruction other than MRS
-/// is its stated effect (the model's `chip_effect` reads the chip's system registers for MRS alone).
+/// and MSR (register) is its stated effect (the model's `chip_effect` reads the chip's system registers for those alone).
 pub proof fn lemma_chip_effect_is_stated(i: Instruction<Infallible>)
     requires
         !(i is Mrs),
+        !(i is MsrRegister),
     ensures
         forall|system: Option<SystemRegisterChoices>, p: Processor<Infallible>, w: u32|
             #[trigger] chip_effect(system, i, p, w) == stated_effect(i, p, w),
@@ -618,11 +619,13 @@ pub open spec fn effect_after(before: Processor<Infallible>, effect: StatedEffec
     }
 }
 
-/// The model's processor after the effect is [`effect_after`], when the effect writes no vector register and no FPSR.
+/// The model's processor after the effect is [`effect_after`], when the effect writes no vector register, no FPSR and
+/// no system register.
 pub proof fn lemma_effect_after(before: Processor<Infallible>, effect: StatedEffect)
     requires
         effect.vector is None,
         effect.status is None,
+        effect.system is None,
     ensures
         stated_applied(completed(before, effect), effect, effect_after(before, effect)),
 {
@@ -646,7 +649,7 @@ pub proof fn lemma_effect_after(before: Processor<Infallible>, effect: StatedEff
 /// else UNDEFINED where the word holds an unallocated pattern; else the effect, or UNDEFINED, the one exception the
 /// model's integer and branch effects raise.
 pub open spec fn row_after(lacking: Seq<FixedBits>, j: int, before: Processor<Infallible>, w: u32) -> Processor<Infallible> {
-    if lacks(lacking, row_fixed(j)) || matches_any(row_reserved(j), w) {
+    if lacks(lacking, row_fixed(j), w) || matches_any(row_reserved(j), w) {
         raised(before, Exception::UndefinedInstruction)
     } else {
         match row_effect(j, before, w)->Some_0 {
@@ -677,7 +680,7 @@ pub proof fn lemma_arm_step_is_row(lacking: Seq<FixedBits>, decided: Decided, m:
     lemma_no_access_held(w, k);
     let p = processor_at(m);
     let q = row_after(lacking, k, p, w);
-    if !lacks(lacking, row_fixed(k)) && !matches_any(row_reserved(k), w) {
+    if !lacks(lacking, row_fixed(k), w) && !matches_any(row_reserved(k), w) {
         match row_effect(k, p, w)->Some_0 {
             Ok(effect) => lemma_effect_after(p, effect),
             _ => {},
@@ -939,7 +942,7 @@ proof fn lemma_access_listed(lacking: Seq<FixedBits>, decided: Decided, p: Proce
         is_framed_transfer(access_operation(a).transfer),
         forall|memory: GuestMemory, q: Processor<Infallible>, after: GuestMemory|
             #[trigger] listed_step(lacking, decided, p, memory, w, q, after)
-                == if !lacks(lacking, access_fixed(a)) && !matches_any(access_reserved(a), w) {
+                == if !lacks(lacking, access_fixed(a), w) && !matches_any(access_reserved(a), w) {
                     access_applied(decided, a, p, memory, w, q, after)
                 } else {
                     after == memory && q == raised(p, Exception::UndefinedInstruction)
@@ -975,7 +978,7 @@ pub proof fn lemma_access_step(
         q.floating_point_status == p.floating_point_status,
 {
     lemma_access_listed(lacking, decided, p, w, a);
-    if !lacks(lacking, access_fixed(a)) && !matches_any(access_reserved(a), w) {
+    if !lacks(lacking, access_fixed(a), w) && !matches_any(access_reserved(a), w) {
         let choices = decided_choices(decided.0, access_fixed(a), 0)->Some_0;
         lemma_outcome_frame(p, memory, memory, w, access_operands(a), access_operation(a), choices);
     }
@@ -1008,7 +1011,7 @@ pub proof fn lemma_access_same(
 {
     lemma_access_listed(lacking, decided, p, w, a);
     let r = touched(p, w);
-    if !lacks(lacking, access_fixed(a)) && !matches_any(access_reserved(a), w) {
+    if !lacks(lacking, access_fixed(a), w) && !matches_any(access_reserved(a), w) {
         let choices = decided_choices(decided.0, access_fixed(a), 0)->Some_0;
         let operation = access_operation(a);
         lemma_outcome_frame(p, one, other, w, access_operands(a), operation, choices);
@@ -1108,7 +1111,7 @@ proof fn lemma_row_applied_unique(lacking: Seq<FixedBits>, k: int, p: Processor<
             &&& keeps_unlisted(p, r)
         }),
 {
-    if !lacks(lacking, row_fixed(k)) && !matches_any(row_reserved(k), w) {
+    if !lacks(lacking, row_fixed(k), w) && !matches_any(row_reserved(k), w) {
         match row_effect(k, p, w)->Some_0 {
             Ok(effect) => {
                 let c = completed(p, effect);
@@ -1242,7 +1245,7 @@ proof fn lemma_integer_row_after(lacking: Seq<FixedBits>, m: Machine, w: u32, k:
     lemma_integer_write_is_rd(p, w, k);
     (Field { lowest_bit: 0, width: 5 }).lemma_value_below(w, 5);
     vstd::arithmetic::power2::lemma2_to64();
-    if !lacks(lacking, row_fixed(k)) && !matches_any(row_reserved(k), w) {
+    if !lacks(lacking, row_fixed(k), w) && !matches_any(row_reserved(k), w) {
         match integer_effect(p, w, row_operands(k), operation) {
             Err(_) => {},
             Ok((write, _)) => {
@@ -1257,11 +1260,16 @@ proof fn lemma_integer_row_after(lacking: Seq<FixedBits>, m: Machine, w: u32, k:
 
 
 
+/// Whether the chip has the encoding with these fixed bits: it lacks no word of it.
+pub open spec fn has_encoding(lacking: Seq<FixedBits>, fixed: FixedBits) -> bool {
+    forall|w: u32| !#[trigger] lacks(lacking, fixed, w)
+}
+
 /// The exit's move words are row words: `movz` and `movk` of 64 bits.
 pub open spec fn has_exit_words(lacking: Seq<FixedBits>) -> bool {
-    &&& !lacks(lacking, FixedBits { mask: 0xff80_0000, value: 0xd280_0000 })
-    &&& !lacks(lacking, FixedBits { mask: 0xff80_0000, value: 0xf280_0000 })
-    &&& !lacks(lacking, FixedBits { mask: 0xffff_fc1f, value: 0xd61f_0000 })
+    &&& has_encoding(lacking, FixedBits { mask: 0xff80_0000, value: 0xd280_0000 })
+    &&& has_encoding(lacking, FixedBits { mask: 0xff80_0000, value: 0xf280_0000 })
+    &&& has_encoding(lacking, FixedBits { mask: 0xffff_fc1f, value: 0xd61f_0000 })
 }
 
 /// MOVZ, MOVK (64 bits) and BR are rows.
@@ -1414,7 +1422,7 @@ pub proof fn lemma_integer_rows_step(lacking: Seq<FixedBits>, decided: Decided, 
         0 <= k < row_count(),
         !row_is_branch(k),
         w & row_fixed(k).mask == row_fixed(k).value,
-        !lacks(lacking, row_fixed(k)),
+        !lacks(lacking, row_fixed(k), w),
         !matches_any(row_reserved(k), w),
         rd_of(w) != 31,
     ensures
@@ -1434,7 +1442,7 @@ proof fn lemma_row_after_is_integer_step(lacking: Seq<FixedBits>, m: Machine, w:
     requires
         0 <= k < row_count(),
         !row_is_branch(k),
-        !lacks(lacking, row_fixed(k)),
+        !lacks(lacking, row_fixed(k), w),
         !matches_any(row_reserved(k), w),
         rd_of(w) != 31,
     ensures
@@ -1620,7 +1628,7 @@ pub proof fn copied_register_only_is_confined_under_arm(lacking: Seq<FixedBits>,
 /// is register_model.rs's model ADD, which piece_model.rs binds.
 pub proof fn lemma_arm_add_is_the_bound_add(lacking: Seq<FixedBits>, decided: Decided, m: Machine)
     requires
-        !lacks(lacking, FixedBits { mask: 0xff20_0000, value: 0x8b00_0000 }),
+        has_encoding(lacking, FixedBits { mask: 0xff20_0000, value: 0x8b00_0000 }),
     ensures
         arm_step(lacking, decided)(m, ADD_X0_X1_X2) == model_add(m, ADD_X0_X1_X2),
 {
@@ -1680,7 +1688,7 @@ proof fn lemma_row_add(k: int, n: int)
 proof fn arm_add_by_value(lacking: Seq<FixedBits>, decided: Decided, m: Machine)
     requires
         m.x.len() == 31,
-        !lacks(lacking, FixedBits { mask: 0xff20_0000, value: 0x8b00_0000 }),
+        has_encoding(lacking, FixedBits { mask: 0xff20_0000, value: 0x8b00_0000 }),
     ensures
         arm_step(lacking, decided)(Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m }, ADD_X0_X1_X2).after.x[0] == 12u64,
         arm_step(lacking, decided)(Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m }, ADD_X0_X1_X2).after.pc == (m.pc + 4) as u64,
@@ -1695,7 +1703,7 @@ proof fn arm_add_by_value(lacking: Seq<FixedBits>, decided: Decided, m: Machine)
 proof fn lemma_arm_add_sum(lacking: Seq<FixedBits>, decided: Decided, m: Machine)
     requires
         m.x.len() == 31,
-        !lacks(lacking, FixedBits { mask: 0xff20_0000, value: 0x8b00_0000 }),
+        has_encoding(lacking, FixedBits { mask: 0xff20_0000, value: 0x8b00_0000 }),
     ensures
         ({
             let s = arm_step(lacking, decided)(Machine { x: m.x.update(1, 5u64).update(2, 7u64), ..m }, ADD_X0_X1_X2);
@@ -1982,7 +1990,7 @@ proof fn lemma_mov_sp_effect(m: Machine)
 proof fn arm_mov_sp_by_value(lacking: Seq<FixedBits>, decided: Decided, m: Machine)
     requires
         m.x.len() == 31,
-        !lacks(lacking, FixedBits { mask: 0xff80_0000, value: 0x9100_0000 }),
+        has_encoding(lacking, FixedBits { mask: 0xff80_0000, value: 0x9100_0000 }),
     ensures
         arm_step(lacking, decided)(m, MOV_SP_X1).after.sp == m.x[1],
         arm_step(lacking, decided)(m, MOV_SP_X1).after.x == m.x,

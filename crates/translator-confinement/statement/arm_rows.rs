@@ -7,12 +7,12 @@ use super::*;
 use super::arm_step::*;
 use super::arm_complete::*;
 use core::convert::Infallible;
-use wcontainers_processor_architecture_arm64::Instruction;
+use wcontainers_processor_architecture_arm64::{Instruction, Processor};
 use wcontainers_processor_architecture_arm64::branch::decoded_branch;
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::integer::decoded_integer;
 use wcontainers_processor_architecture_arm64::operand::*;
-use wcontainers_processor_architecture_arm64::step::{chip_effect, decodes_as, is_applied, is_hint_without_feature};
+use wcontainers_processor_architecture_arm64::step::{chip_effect, decodes_as, is_applied, is_hint_without_feature, operation_effect};
 use wcontainers_processor_architecture_arm64::encoding::fixed_bits;
 use super::model::{one_field, two_fields};
 
@@ -1358,6 +1358,7 @@ proof fn lemma_row_0()
         row_meaning(0),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x13800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x13800000 }) is Some) by (compute_only);
@@ -1369,6 +1370,9 @@ proof fn lemma_row_0()
     assert(row_reserved(0) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(0))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Extr32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(0, b, v) is Some by {
+        lemma_row_effect_cases(0, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1388,6 +1392,7 @@ proof fn lemma_row_1()
         row_meaning(1),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x93c00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x93c00000 }) is Some) by (compute_only);
@@ -1399,6 +1404,9 @@ proof fn lemma_row_1()
     assert(row_reserved(1) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(1))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Extr64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(1, b, v) is Some by {
+        lemma_row_effect_cases(1, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1418,6 +1426,7 @@ proof fn lemma_row_2()
         row_meaning(2),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x11000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x11000000 }) is Some) by (compute_only);
@@ -1429,6 +1438,9 @@ proof fn lemma_row_2()
     assert(row_reserved(2) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(2))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(2, b, v) is Some by {
+        lemma_row_effect_cases(2, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1448,6 +1460,7 @@ proof fn lemma_row_3()
         row_meaning(3),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x31000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x31000000 }) is Some) by (compute_only);
@@ -1459,6 +1472,9 @@ proof fn lemma_row_3()
     assert(row_reserved(3) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(3))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(3, b, v) is Some by {
+        lemma_row_effect_cases(3, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1478,6 +1494,7 @@ proof fn lemma_row_4()
         row_meaning(4),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x51000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x51000000 }) is Some) by (compute_only);
@@ -1489,6 +1506,9 @@ proof fn lemma_row_4()
     assert(row_reserved(4) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(4))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(4, b, v) is Some by {
+        lemma_row_effect_cases(4, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1508,6 +1528,7 @@ proof fn lemma_row_5()
         row_meaning(5),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x71000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x71000000 }) is Some) by (compute_only);
@@ -1519,6 +1540,9 @@ proof fn lemma_row_5()
     assert(row_reserved(5) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(5))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(5, b, v) is Some by {
+        lemma_row_effect_cases(5, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1538,6 +1562,7 @@ proof fn lemma_row_6()
         row_meaning(6),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x91000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x91000000 }) is Some) by (compute_only);
@@ -1549,6 +1574,9 @@ proof fn lemma_row_6()
     assert(row_reserved(6) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(6))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(6, b, v) is Some by {
+        lemma_row_effect_cases(6, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1568,6 +1596,7 @@ proof fn lemma_row_7()
         row_meaning(7),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb1000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb1000000 }) is Some) by (compute_only);
@@ -1579,6 +1608,9 @@ proof fn lemma_row_7()
     assert(row_reserved(7) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(7))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(7, b, v) is Some by {
+        lemma_row_effect_cases(7, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1598,6 +1630,7 @@ proof fn lemma_row_8()
         row_meaning(8),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd1000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd1000000 }) is Some) by (compute_only);
@@ -1609,6 +1642,9 @@ proof fn lemma_row_8()
     assert(row_reserved(8) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(8))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(8, b, v) is Some by {
+        lemma_row_effect_cases(8, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1628,6 +1664,7 @@ proof fn lemma_row_9()
         row_meaning(9),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf1000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf1000000 }) is Some) by (compute_only);
@@ -1639,6 +1676,9 @@ proof fn lemma_row_9()
     assert(row_reserved(9) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(9))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(9, b, v) is Some by {
+        lemma_row_effect_cases(9, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1658,6 +1698,7 @@ proof fn lemma_row_10()
         row_meaning(10),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12000000 }) is Some) by (compute_only);
@@ -1669,6 +1710,9 @@ proof fn lemma_row_10()
     assert(row_reserved(10) == seq![FixedBits { mask: 0x00007c00, value: 0x00007c00 }, FixedBits { mask: 0x0000bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0000dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0000ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0000f400, value: 0x0000f400 }, FixedBits { mask: 0x0000f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(10))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AndImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(10, b, v) is Some by {
+        lemma_row_effect_cases(10, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1688,6 +1732,7 @@ proof fn lemma_row_11()
         row_meaning(11),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x32000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x32000000 }) is Some) by (compute_only);
@@ -1699,6 +1744,9 @@ proof fn lemma_row_11()
     assert(row_reserved(11) == seq![FixedBits { mask: 0x00007c00, value: 0x00007c00 }, FixedBits { mask: 0x0000bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0000dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0000ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0000f400, value: 0x0000f400 }, FixedBits { mask: 0x0000f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(11))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::OrrImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(11, b, v) is Some by {
+        lemma_row_effect_cases(11, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1718,6 +1766,7 @@ proof fn lemma_row_12()
         row_meaning(12),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52000000 }) is Some) by (compute_only);
@@ -1729,6 +1778,9 @@ proof fn lemma_row_12()
     assert(row_reserved(12) == seq![FixedBits { mask: 0x00007c00, value: 0x00007c00 }, FixedBits { mask: 0x0000bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0000dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0000ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0000f400, value: 0x0000f400 }, FixedBits { mask: 0x0000f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(12))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::EorImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(12, b, v) is Some by {
+        lemma_row_effect_cases(12, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1748,6 +1800,7 @@ proof fn lemma_row_13()
         row_meaning(13),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72000000 }) is Some) by (compute_only);
@@ -1759,6 +1812,9 @@ proof fn lemma_row_13()
     assert(row_reserved(13) == seq![FixedBits { mask: 0x00007c00, value: 0x00007c00 }, FixedBits { mask: 0x0000bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0000dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0000ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0000f400, value: 0x0000f400 }, FixedBits { mask: 0x0000f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(13))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AndsImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(13, b, v) is Some by {
+        lemma_row_effect_cases(13, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1778,6 +1834,7 @@ proof fn lemma_row_14()
         row_meaning(14),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92000000 }) is Some) by (compute_only);
@@ -1789,6 +1846,9 @@ proof fn lemma_row_14()
     assert(row_reserved(14) == seq![FixedBits { mask: 0x0000fc00, value: 0x0000fc00 }, FixedBits { mask: 0x00407c00, value: 0x00007c00 }, FixedBits { mask: 0x0040bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0040dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0040ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0040f400, value: 0x0000f400 }, FixedBits { mask: 0x0040f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(14))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AndImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(14, b, v) is Some by {
+        lemma_row_effect_cases(14, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1808,6 +1868,7 @@ proof fn lemma_row_15()
         row_meaning(15),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb2000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xb2000000 }) is Some) by (compute_only);
@@ -1819,6 +1880,9 @@ proof fn lemma_row_15()
     assert(row_reserved(15) == seq![FixedBits { mask: 0x0000fc00, value: 0x0000fc00 }, FixedBits { mask: 0x00407c00, value: 0x00007c00 }, FixedBits { mask: 0x0040bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0040dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0040ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0040f400, value: 0x0000f400 }, FixedBits { mask: 0x0040f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(15))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::OrrImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(15, b, v) is Some by {
+        lemma_row_effect_cases(15, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1838,6 +1902,7 @@ proof fn lemma_row_16()
         row_meaning(16),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2000000 }) is Some) by (compute_only);
@@ -1849,6 +1914,9 @@ proof fn lemma_row_16()
     assert(row_reserved(16) == seq![FixedBits { mask: 0x0000fc00, value: 0x0000fc00 }, FixedBits { mask: 0x00407c00, value: 0x00007c00 }, FixedBits { mask: 0x0040bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0040dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0040ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0040f400, value: 0x0000f400 }, FixedBits { mask: 0x0040f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(16))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::EorImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(16, b, v) is Some by {
+        lemma_row_effect_cases(16, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1868,6 +1936,7 @@ proof fn lemma_row_17()
         row_meaning(17),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2000000 }) is Some) by (compute_only);
@@ -1879,6 +1948,9 @@ proof fn lemma_row_17()
     assert(row_reserved(17) == seq![FixedBits { mask: 0x0000fc00, value: 0x0000fc00 }, FixedBits { mask: 0x00407c00, value: 0x00007c00 }, FixedBits { mask: 0x0040bc00, value: 0x0000bc00 }, FixedBits { mask: 0x0040dc00, value: 0x0000dc00 }, FixedBits { mask: 0x0040ec00, value: 0x0000ec00 }, FixedBits { mask: 0x0040f400, value: 0x0000f400 }, FixedBits { mask: 0x0040f800, value: 0x0000f800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(17))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AndsImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(17, b, v) is Some by {
+        lemma_row_effect_cases(17, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1898,6 +1970,7 @@ proof fn lemma_row_18()
         row_meaning(18),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x12800000 }) is Some) by (compute_only);
@@ -1909,6 +1982,9 @@ proof fn lemma_row_18()
     assert(row_reserved(18) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(18))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::MovnImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(18, b, v) is Some by {
+        lemma_row_effect_cases(18, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1928,6 +2004,7 @@ proof fn lemma_row_19()
         row_meaning(19),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x52800000 }) is Some) by (compute_only);
@@ -1939,6 +2016,9 @@ proof fn lemma_row_19()
     assert(row_reserved(19) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(19))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::MovzImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(19, b, v) is Some by {
+        lemma_row_effect_cases(19, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1958,6 +2038,7 @@ proof fn lemma_row_20()
         row_meaning(20),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x72800000 }) is Some) by (compute_only);
@@ -1969,6 +2050,9 @@ proof fn lemma_row_20()
     assert(row_reserved(20) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(20))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::MovkImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(20, b, v) is Some by {
+        lemma_row_effect_cases(20, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -1988,6 +2072,7 @@ proof fn lemma_row_21()
         row_meaning(21),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0x92800000 }) is Some) by (compute_only);
@@ -1999,6 +2084,9 @@ proof fn lemma_row_21()
     assert(row_reserved(21) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(21))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::MovnImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(21, b, v) is Some by {
+        lemma_row_effect_cases(21, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2018,6 +2106,7 @@ proof fn lemma_row_22()
         row_meaning(22),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xd2800000 }) is Some) by (compute_only);
@@ -2029,6 +2118,9 @@ proof fn lemma_row_22()
     assert(row_reserved(22) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(22))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::MovzImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(22, b, v) is Some by {
+        lemma_row_effect_cases(22, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2048,6 +2140,7 @@ proof fn lemma_row_23()
         row_meaning(23),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff800000, value: 0xf2800000 }) is Some) by (compute_only);
@@ -2059,6 +2152,9 @@ proof fn lemma_row_23()
     assert(row_reserved(23) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(23))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::MovkImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(23, b, v) is Some by {
+        lemma_row_effect_cases(23, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2078,6 +2174,7 @@ proof fn lemma_row_24()
         row_meaning(24),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x13000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x13000000 }) is Some) by (compute_only);
@@ -2089,6 +2186,9 @@ proof fn lemma_row_24()
     assert(row_reserved(24) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00208000, value: 0x00200000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(24))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SbfmImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(24, b, v) is Some by {
+        lemma_row_effect_cases(24, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2108,6 +2208,7 @@ proof fn lemma_row_25()
         row_meaning(25),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x33000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x33000000 }) is Some) by (compute_only);
@@ -2119,6 +2220,9 @@ proof fn lemma_row_25()
     assert(row_reserved(25) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00208000, value: 0x00200000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(25))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::BfmImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(25, b, v) is Some by {
+        lemma_row_effect_cases(25, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2138,6 +2242,7 @@ proof fn lemma_row_26()
         row_meaning(26),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x53000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x53000000 }) is Some) by (compute_only);
@@ -2149,6 +2254,9 @@ proof fn lemma_row_26()
     assert(row_reserved(26) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00208000, value: 0x00200000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(26))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::UbfmImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(26, b, v) is Some by {
+        lemma_row_effect_cases(26, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2168,6 +2276,7 @@ proof fn lemma_row_27()
         row_meaning(27),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x93400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0x93400000 }) is Some) by (compute_only);
@@ -2179,6 +2288,9 @@ proof fn lemma_row_27()
     assert(row_reserved(27) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(27))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SbfmImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(27, b, v) is Some by {
+        lemma_row_effect_cases(27, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2198,6 +2310,7 @@ proof fn lemma_row_28()
         row_meaning(28),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xb3400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xb3400000 }) is Some) by (compute_only);
@@ -2209,6 +2322,9 @@ proof fn lemma_row_28()
     assert(row_reserved(28) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(28))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::BfmImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(28, b, v) is Some by {
+        lemma_row_effect_cases(28, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2228,6 +2344,7 @@ proof fn lemma_row_29()
         row_meaning(29),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xd3400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffc00000, value: 0xd3400000 }) is Some) by (compute_only);
@@ -2239,6 +2356,9 @@ proof fn lemma_row_29()
     assert(row_reserved(29) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(29))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::UbfmImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(29, b, v) is Some by {
+        lemma_row_effect_cases(29, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2258,6 +2378,7 @@ proof fn lemma_row_30()
         row_meaning(30),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000010, value: 0x54000000 }) is None && decoded_branch(FixedBits { mask: 0xff000010, value: 0x54000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2273,6 +2394,9 @@ proof fn lemma_row_30()
     }
     assert(row_operands(30)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     lemma_chip_effect_is_stated(Instruction::<Infallible>::BCond);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(30, b, v) is Some by {
+        lemma_row_effect_cases(30, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2292,6 +2416,7 @@ proof fn lemma_row_31()
         row_meaning(31),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd61f0000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2303,6 +2428,9 @@ proof fn lemma_row_31()
     assert(row_operands(31).len() == 1 && row_operands(31)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(31) == seq![]) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Br);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(31, b, v) is Some by {
+        lemma_row_effect_cases(31, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2322,6 +2450,7 @@ proof fn lemma_row_32()
         row_meaning(32),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd63f0000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2333,6 +2462,9 @@ proof fn lemma_row_32()
     assert(row_operands(32).len() == 1 && row_operands(32)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(32) == seq![]) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Blr);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(32, b, v) is Some by {
+        lemma_row_effect_cases(32, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2352,6 +2484,7 @@ proof fn lemma_row_33()
         row_meaning(33),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) is None && decoded_branch(FixedBits { mask: 0xfffffc1f, value: 0xd65f0000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2363,6 +2496,9 @@ proof fn lemma_row_33()
     assert(row_operands(33).len() == 1 && row_operands(33)[0] == Operand::GeneralPurposeRegister { number: Field { lowest_bit: 5, width: 5 }, width: RegisterWidth::Bits64, thirty_one: RegisterThirtyOne::ZeroRegister, access: OperandAccess::Read }) by (compute_only);
     assert(row_reserved(33) == seq![]) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Ret);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(33, b, v) is Some by {
+        lemma_row_effect_cases(33, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2382,6 +2518,7 @@ proof fn lemma_row_34()
         row_meaning(34),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfc000000, value: 0x14000000 }) is None && decoded_branch(FixedBits { mask: 0xfc000000, value: 0x14000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2397,6 +2534,9 @@ proof fn lemma_row_34()
     }
     assert(row_operands(34)[0] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 0, width: 26 }), scale: 2 });
     lemma_chip_effect_is_stated(Instruction::<Infallible>::B);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(34, b, v) is Some by {
+        lemma_row_effect_cases(34, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2416,6 +2556,7 @@ proof fn lemma_row_35()
         row_meaning(35),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfc000000, value: 0x94000000 }) is None && decoded_branch(FixedBits { mask: 0xfc000000, value: 0x94000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2431,6 +2572,9 @@ proof fn lemma_row_35()
     }
     assert(row_operands(35)[0] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 0, width: 26 }), scale: 2 });
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Bl);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(35, b, v) is Some by {
+        lemma_row_effect_cases(35, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2450,6 +2594,7 @@ proof fn lemma_row_36()
         row_meaning(36),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0x34000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0x34000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2465,6 +2610,9 @@ proof fn lemma_row_36()
     }
     assert(row_operands(36)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Cbz32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(36, b, v) is Some by {
+        lemma_row_effect_cases(36, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2484,6 +2632,7 @@ proof fn lemma_row_37()
         row_meaning(37),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0x35000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0x35000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2499,6 +2648,9 @@ proof fn lemma_row_37()
     }
     assert(row_operands(37)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Cbnz32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(37, b, v) is Some by {
+        lemma_row_effect_cases(37, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2518,6 +2670,7 @@ proof fn lemma_row_38()
         row_meaning(38),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0xb4000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0xb4000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2533,6 +2686,9 @@ proof fn lemma_row_38()
     }
     assert(row_operands(38)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Cbz64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(38, b, v) is Some by {
+        lemma_row_effect_cases(38, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2552,6 +2708,7 @@ proof fn lemma_row_39()
         row_meaning(39),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff000000, value: 0xb5000000 }) is None && decoded_branch(FixedBits { mask: 0xff000000, value: 0xb5000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2567,6 +2724,9 @@ proof fn lemma_row_39()
     }
     assert(row_operands(39)[1] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 19 }), scale: 2 });
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Cbnz64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(39, b, v) is Some by {
+        lemma_row_effect_cases(39, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2586,6 +2746,7 @@ proof fn lemma_row_40()
         row_meaning(40),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0x7f000000, value: 0x36000000 }) is None && decoded_branch(FixedBits { mask: 0x7f000000, value: 0x36000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2605,6 +2766,9 @@ proof fn lemma_row_40()
     assert(row_operands(40)[1] == Operand::SplitImmediate(two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })));
     assert(row_operands(40)[2] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 14 }), scale: 2 });
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Tbz);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(40, b, v) is Some by {
+        lemma_row_effect_cases(40, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2624,6 +2788,7 @@ proof fn lemma_row_41()
         row_meaning(41),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0x7f000000, value: 0x37000000 }) is None && decoded_branch(FixedBits { mask: 0x7f000000, value: 0x37000000 }) is Some) by {
         reveal(decoded_integer);
         reveal(decoded_branch);
@@ -2643,6 +2808,9 @@ proof fn lemma_row_41()
     assert(row_operands(41)[1] == Operand::SplitImmediate(two_fields(Field { lowest_bit: 31, width: 1 }, Field { lowest_bit: 19, width: 5 })));
     assert(row_operands(41)[2] == Operand::ProgramCounterOffset { fields: one_field(Field { lowest_bit: 5, width: 14 }), scale: 2 });
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Tbnz);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(41, b, v) is Some by {
+        lemma_row_effect_cases(41, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2662,6 +2830,7 @@ proof fn lemma_row_42()
         row_meaning(42),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00800 }) is Some) by (compute_only);
@@ -2673,6 +2842,9 @@ proof fn lemma_row_42()
     assert(row_reserved(42) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(42))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Udiv32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(42, b, v) is Some by {
+        lemma_row_effect_cases(42, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2692,6 +2864,7 @@ proof fn lemma_row_43()
         row_meaning(43),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac00c00 }) is Some) by (compute_only);
@@ -2703,6 +2876,9 @@ proof fn lemma_row_43()
     assert(row_reserved(43) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(43))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Sdiv32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(43, b, v) is Some by {
+        lemma_row_effect_cases(43, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2722,6 +2898,7 @@ proof fn lemma_row_44()
         row_meaning(44),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02000 }) is Some) by (compute_only);
@@ -2733,6 +2910,9 @@ proof fn lemma_row_44()
     assert(row_reserved(44) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(44))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Lslv32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(44, b, v) is Some by {
+        lemma_row_effect_cases(44, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2752,6 +2932,7 @@ proof fn lemma_row_45()
         row_meaning(45),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02400 }) is Some) by (compute_only);
@@ -2763,6 +2944,9 @@ proof fn lemma_row_45()
     assert(row_reserved(45) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(45))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Lsrv32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(45, b, v) is Some by {
+        lemma_row_effect_cases(45, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2782,6 +2966,7 @@ proof fn lemma_row_46()
         row_meaning(46),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02800 }) is Some) by (compute_only);
@@ -2793,6 +2978,9 @@ proof fn lemma_row_46()
     assert(row_reserved(46) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(46))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Asrv32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(46, b, v) is Some by {
+        lemma_row_effect_cases(46, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2812,6 +3000,7 @@ proof fn lemma_row_47()
         row_meaning(47),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac02c00 }) is Some) by (compute_only);
@@ -2823,6 +3012,9 @@ proof fn lemma_row_47()
     assert(row_reserved(47) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(47))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Rorv32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(47, b, v) is Some by {
+        lemma_row_effect_cases(47, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2842,6 +3034,7 @@ proof fn lemma_row_48()
         row_meaning(48),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04000 }) is Some) by (compute_only);
@@ -2853,6 +3046,9 @@ proof fn lemma_row_48()
     assert(row_reserved(48) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(48))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32b);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(48, b, v) is Some by {
+        lemma_row_effect_cases(48, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2872,6 +3068,7 @@ proof fn lemma_row_49()
         row_meaning(49),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04400 }) is Some) by (compute_only);
@@ -2883,6 +3080,9 @@ proof fn lemma_row_49()
     assert(row_reserved(49) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(49))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32h);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(49, b, v) is Some by {
+        lemma_row_effect_cases(49, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2902,6 +3102,7 @@ proof fn lemma_row_50()
         row_meaning(50),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac04800 }) is Some) by (compute_only);
@@ -2913,6 +3114,9 @@ proof fn lemma_row_50()
     assert(row_reserved(50) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(50))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32w);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(50, b, v) is Some by {
+        lemma_row_effect_cases(50, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2932,6 +3136,7 @@ proof fn lemma_row_51()
         row_meaning(51),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05000 }) is Some) by (compute_only);
@@ -2943,6 +3148,9 @@ proof fn lemma_row_51()
     assert(row_reserved(51) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(51))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32cb);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(51, b, v) is Some by {
+        lemma_row_effect_cases(51, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2962,6 +3170,7 @@ proof fn lemma_row_52()
         row_meaning(52),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05400 }) is Some) by (compute_only);
@@ -2973,6 +3182,9 @@ proof fn lemma_row_52()
     assert(row_reserved(52) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(52))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32ch);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(52, b, v) is Some by {
+        lemma_row_effect_cases(52, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -2992,6 +3204,7 @@ proof fn lemma_row_53()
         row_meaning(53),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1ac05800 }) is Some) by (compute_only);
@@ -3003,6 +3216,9 @@ proof fn lemma_row_53()
     assert(row_reserved(53) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(53))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32cw);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(53, b, v) is Some by {
+        lemma_row_effect_cases(53, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3022,6 +3238,7 @@ proof fn lemma_row_54()
         row_meaning(54),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00800 }) is Some) by (compute_only);
@@ -3033,6 +3250,9 @@ proof fn lemma_row_54()
     assert(row_reserved(54) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(54))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Udiv64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(54, b, v) is Some by {
+        lemma_row_effect_cases(54, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3052,6 +3272,7 @@ proof fn lemma_row_55()
         row_meaning(55),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac00c00 }) is Some) by (compute_only);
@@ -3063,6 +3284,9 @@ proof fn lemma_row_55()
     assert(row_reserved(55) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(55))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Sdiv64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(55, b, v) is Some by {
+        lemma_row_effect_cases(55, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3082,6 +3306,7 @@ proof fn lemma_row_56()
         row_meaning(56),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02000 }) is Some) by (compute_only);
@@ -3093,6 +3318,9 @@ proof fn lemma_row_56()
     assert(row_reserved(56) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(56))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Lslv64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(56, b, v) is Some by {
+        lemma_row_effect_cases(56, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3112,6 +3340,7 @@ proof fn lemma_row_57()
         row_meaning(57),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02400 }) is Some) by (compute_only);
@@ -3123,6 +3352,9 @@ proof fn lemma_row_57()
     assert(row_reserved(57) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(57))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Lsrv64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(57, b, v) is Some by {
+        lemma_row_effect_cases(57, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3142,6 +3374,7 @@ proof fn lemma_row_58()
         row_meaning(58),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02800 }) is Some) by (compute_only);
@@ -3153,6 +3386,9 @@ proof fn lemma_row_58()
     assert(row_reserved(58) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(58))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Asrv64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(58, b, v) is Some by {
+        lemma_row_effect_cases(58, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3172,6 +3408,7 @@ proof fn lemma_row_59()
         row_meaning(59),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac02c00 }) is Some) by (compute_only);
@@ -3183,6 +3420,9 @@ proof fn lemma_row_59()
     assert(row_reserved(59) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(59))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Rorv64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(59, b, v) is Some by {
+        lemma_row_effect_cases(59, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3202,6 +3442,7 @@ proof fn lemma_row_60()
         row_meaning(60),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac04c00 }) is Some) by (compute_only);
@@ -3213,6 +3454,9 @@ proof fn lemma_row_60()
     assert(row_reserved(60) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(60))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32x);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(60, b, v) is Some by {
+        lemma_row_effect_cases(60, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3232,6 +3476,7 @@ proof fn lemma_row_61()
         row_meaning(61),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9ac05c00 }) is Some) by (compute_only);
@@ -3243,6 +3488,9 @@ proof fn lemma_row_61()
     assert(row_reserved(61) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(61))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Crc32cx);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(61, b, v) is Some by {
+        lemma_row_effect_cases(61, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3262,6 +3510,7 @@ proof fn lemma_row_62()
         row_meaning(62),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00000 }) is Some) by (compute_only);
@@ -3273,6 +3522,9 @@ proof fn lemma_row_62()
     assert(row_reserved(62) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(62))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Rbit32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(62, b, v) is Some by {
+        lemma_row_effect_cases(62, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3292,6 +3544,7 @@ proof fn lemma_row_63()
         row_meaning(63),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00400 }) is Some) by (compute_only);
@@ -3303,6 +3556,9 @@ proof fn lemma_row_63()
     assert(row_reserved(63) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(63))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Rev16Register32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(63, b, v) is Some by {
+        lemma_row_effect_cases(63, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3322,6 +3578,7 @@ proof fn lemma_row_64()
         row_meaning(64),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac00800 }) is Some) by (compute_only);
@@ -3333,6 +3590,9 @@ proof fn lemma_row_64()
     assert(row_reserved(64) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(64))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::RevRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(64, b, v) is Some by {
+        lemma_row_effect_cases(64, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3352,6 +3612,7 @@ proof fn lemma_row_65()
         row_meaning(65),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01000 }) is Some) by (compute_only);
@@ -3363,6 +3624,9 @@ proof fn lemma_row_65()
     assert(row_reserved(65) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(65))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Clz32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(65, b, v) is Some by {
+        lemma_row_effect_cases(65, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3382,6 +3646,7 @@ proof fn lemma_row_66()
         row_meaning(66),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0x5ac01400 }) is Some) by (compute_only);
@@ -3393,6 +3658,9 @@ proof fn lemma_row_66()
     assert(row_reserved(66) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(66))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Cls32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(66, b, v) is Some by {
+        lemma_row_effect_cases(66, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3412,6 +3680,7 @@ proof fn lemma_row_67()
         row_meaning(67),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00000 }) is Some) by (compute_only);
@@ -3423,6 +3692,9 @@ proof fn lemma_row_67()
     assert(row_reserved(67) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(67))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Rbit64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(67, b, v) is Some by {
+        lemma_row_effect_cases(67, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3442,6 +3714,7 @@ proof fn lemma_row_68()
         row_meaning(68),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00400 }) is Some) by (compute_only);
@@ -3453,6 +3726,9 @@ proof fn lemma_row_68()
     assert(row_reserved(68) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(68))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Rev16Register64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(68, b, v) is Some by {
+        lemma_row_effect_cases(68, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3472,6 +3748,7 @@ proof fn lemma_row_69()
         row_meaning(69),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00800 }) is Some) by (compute_only);
@@ -3483,6 +3760,9 @@ proof fn lemma_row_69()
     assert(row_reserved(69) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(69))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Rev32Register64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(69, b, v) is Some by {
+        lemma_row_effect_cases(69, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3502,6 +3782,7 @@ proof fn lemma_row_70()
         row_meaning(70),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac00c00 }) is Some) by (compute_only);
@@ -3513,6 +3794,9 @@ proof fn lemma_row_70()
     assert(row_reserved(70) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(70))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::RevRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(70, b, v) is Some by {
+        lemma_row_effect_cases(70, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3532,6 +3816,7 @@ proof fn lemma_row_71()
         row_meaning(71),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01000 }) is Some) by (compute_only);
@@ -3543,6 +3828,9 @@ proof fn lemma_row_71()
     assert(row_reserved(71) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(71))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Clz64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(71, b, v) is Some by {
+        lemma_row_effect_cases(71, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3562,6 +3850,7 @@ proof fn lemma_row_72()
         row_meaning(72),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc00, value: 0xdac01400 }) is Some) by (compute_only);
@@ -3573,6 +3862,9 @@ proof fn lemma_row_72()
     assert(row_reserved(72) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(72))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Cls64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(72, b, v) is Some by {
+        lemma_row_effect_cases(72, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3592,6 +3884,7 @@ proof fn lemma_row_73()
         row_meaning(73),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a000000 }) is Some) by (compute_only);
@@ -3603,6 +3896,9 @@ proof fn lemma_row_73()
     assert(row_reserved(73) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(73))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AndShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(73, b, v) is Some by {
+        lemma_row_effect_cases(73, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3622,6 +3918,7 @@ proof fn lemma_row_74()
         row_meaning(74),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0a200000 }) is Some) by (compute_only);
@@ -3633,6 +3930,9 @@ proof fn lemma_row_74()
     assert(row_reserved(74) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(74))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::BicShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(74, b, v) is Some by {
+        lemma_row_effect_cases(74, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3652,6 +3952,7 @@ proof fn lemma_row_75()
         row_meaning(75),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a000000 }) is Some) by (compute_only);
@@ -3663,6 +3964,9 @@ proof fn lemma_row_75()
     assert(row_reserved(75) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(75))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::OrrShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(75, b, v) is Some by {
+        lemma_row_effect_cases(75, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3682,6 +3986,7 @@ proof fn lemma_row_76()
         row_meaning(76),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2a200000 }) is Some) by (compute_only);
@@ -3693,6 +3998,9 @@ proof fn lemma_row_76()
     assert(row_reserved(76) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(76))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::OrnShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(76, b, v) is Some by {
+        lemma_row_effect_cases(76, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3712,6 +4020,7 @@ proof fn lemma_row_77()
         row_meaning(77),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a000000 }) is Some) by (compute_only);
@@ -3723,6 +4032,9 @@ proof fn lemma_row_77()
     assert(row_reserved(77) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(77))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::EorShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(77, b, v) is Some by {
+        lemma_row_effect_cases(77, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3742,6 +4054,7 @@ proof fn lemma_row_78()
         row_meaning(78),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4a200000 }) is Some) by (compute_only);
@@ -3753,6 +4066,9 @@ proof fn lemma_row_78()
     assert(row_reserved(78) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(78))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::EonShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(78, b, v) is Some by {
+        lemma_row_effect_cases(78, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3772,6 +4088,7 @@ proof fn lemma_row_79()
         row_meaning(79),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a000000 }) is Some) by (compute_only);
@@ -3783,6 +4100,9 @@ proof fn lemma_row_79()
     assert(row_reserved(79) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(79))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AndsShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(79, b, v) is Some by {
+        lemma_row_effect_cases(79, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3802,6 +4122,7 @@ proof fn lemma_row_80()
         row_meaning(80),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6a200000 }) is Some) by (compute_only);
@@ -3813,6 +4134,9 @@ proof fn lemma_row_80()
     assert(row_reserved(80) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(80))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::BicsShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(80, b, v) is Some by {
+        lemma_row_effect_cases(80, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3832,6 +4156,7 @@ proof fn lemma_row_81()
         row_meaning(81),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a000000 }) is Some) by (compute_only);
@@ -3843,6 +4168,9 @@ proof fn lemma_row_81()
     assert(row_reserved(81) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(81))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AndShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(81, b, v) is Some by {
+        lemma_row_effect_cases(81, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3862,6 +4190,7 @@ proof fn lemma_row_82()
         row_meaning(82),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8a200000 }) is Some) by (compute_only);
@@ -3873,6 +4202,9 @@ proof fn lemma_row_82()
     assert(row_reserved(82) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(82))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::BicShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(82, b, v) is Some by {
+        lemma_row_effect_cases(82, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3892,6 +4224,7 @@ proof fn lemma_row_83()
         row_meaning(83),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa000000 }) is Some) by (compute_only);
@@ -3903,6 +4236,9 @@ proof fn lemma_row_83()
     assert(row_reserved(83) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(83))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::OrrShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(83, b, v) is Some by {
+        lemma_row_effect_cases(83, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3922,6 +4258,7 @@ proof fn lemma_row_84()
         row_meaning(84),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xaa200000 }) is Some) by (compute_only);
@@ -3933,6 +4270,9 @@ proof fn lemma_row_84()
     assert(row_reserved(84) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(84))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::OrnShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(84, b, v) is Some by {
+        lemma_row_effect_cases(84, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3952,6 +4292,7 @@ proof fn lemma_row_85()
         row_meaning(85),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca000000 }) is Some) by (compute_only);
@@ -3963,6 +4304,9 @@ proof fn lemma_row_85()
     assert(row_reserved(85) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(85))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::EorShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(85, b, v) is Some by {
+        lemma_row_effect_cases(85, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -3982,6 +4326,7 @@ proof fn lemma_row_86()
         row_meaning(86),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xca200000 }) is Some) by (compute_only);
@@ -3993,6 +4338,9 @@ proof fn lemma_row_86()
     assert(row_reserved(86) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(86))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::EonShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(86, b, v) is Some by {
+        lemma_row_effect_cases(86, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4012,6 +4360,7 @@ proof fn lemma_row_87()
         row_meaning(87),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea000000 }) is Some) by (compute_only);
@@ -4023,6 +4372,9 @@ proof fn lemma_row_87()
     assert(row_reserved(87) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(87))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AndsShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(87, b, v) is Some by {
+        lemma_row_effect_cases(87, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4042,6 +4394,7 @@ proof fn lemma_row_88()
         row_meaning(88),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xea200000 }) is Some) by (compute_only);
@@ -4053,6 +4406,9 @@ proof fn lemma_row_88()
     assert(row_reserved(88) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(88))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::BicsShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(88, b, v) is Some by {
+        lemma_row_effect_cases(88, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4072,6 +4428,7 @@ proof fn lemma_row_89()
         row_meaning(89),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x0b000000 }) is Some) by (compute_only);
@@ -4083,6 +4440,9 @@ proof fn lemma_row_89()
     assert(row_reserved(89) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(89))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(89, b, v) is Some by {
+        lemma_row_effect_cases(89, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4102,6 +4462,7 @@ proof fn lemma_row_90()
         row_meaning(90),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x2b000000 }) is Some) by (compute_only);
@@ -4113,6 +4474,9 @@ proof fn lemma_row_90()
     assert(row_reserved(90) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(90))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(90, b, v) is Some by {
+        lemma_row_effect_cases(90, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4132,6 +4496,7 @@ proof fn lemma_row_91()
         row_meaning(91),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x4b000000 }) is Some) by (compute_only);
@@ -4143,6 +4508,9 @@ proof fn lemma_row_91()
     assert(row_reserved(91) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(91))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(91, b, v) is Some by {
+        lemma_row_effect_cases(91, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4162,6 +4530,7 @@ proof fn lemma_row_92()
         row_meaning(92),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x6b000000 }) is Some) by (compute_only);
@@ -4173,6 +4542,9 @@ proof fn lemma_row_92()
     assert(row_reserved(92) == seq![FixedBits { mask: 0x00008000, value: 0x00008000 }, FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(92))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsShiftedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(92, b, v) is Some by {
+        lemma_row_effect_cases(92, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4192,6 +4564,7 @@ proof fn lemma_row_93()
         row_meaning(93),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0x8b000000 }) is Some) by (compute_only);
@@ -4203,6 +4576,9 @@ proof fn lemma_row_93()
     assert(row_reserved(93) == seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(93))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(93, b, v) is Some by {
+        lemma_row_effect_cases(93, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4222,6 +4598,7 @@ proof fn lemma_row_94()
         row_meaning(94),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xab000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xab000000 }) is Some) by (compute_only);
@@ -4233,6 +4610,9 @@ proof fn lemma_row_94()
     assert(row_reserved(94) == seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(94))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(94, b, v) is Some by {
+        lemma_row_effect_cases(94, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4252,6 +4632,7 @@ proof fn lemma_row_95()
         row_meaning(95),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xcb000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xcb000000 }) is Some) by (compute_only);
@@ -4263,6 +4644,9 @@ proof fn lemma_row_95()
     assert(row_reserved(95) == seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(95))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(95, b, v) is Some by {
+        lemma_row_effect_cases(95, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4282,6 +4666,7 @@ proof fn lemma_row_96()
         row_meaning(96),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xeb000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xff200000, value: 0xeb000000 }) is Some) by (compute_only);
@@ -4293,6 +4678,9 @@ proof fn lemma_row_96()
     assert(row_reserved(96) == seq![FixedBits { mask: 0x00c00000, value: 0x00c00000 }]) by (compute_only);
     assert(writes_only_rd(row_operands(96))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsShiftedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(96, b, v) is Some by {
+        lemma_row_effect_cases(96, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4312,6 +4700,7 @@ proof fn lemma_row_97()
         row_meaning(97),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x0b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x0b200000 }) is Some) by (compute_only);
@@ -4323,6 +4712,9 @@ proof fn lemma_row_97()
     assert(row_reserved(97) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(97))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddExtendedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(97, b, v) is Some by {
+        lemma_row_effect_cases(97, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4342,6 +4734,7 @@ proof fn lemma_row_98()
         row_meaning(98),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x2b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x2b200000 }) is Some) by (compute_only);
@@ -4353,6 +4746,9 @@ proof fn lemma_row_98()
     assert(row_reserved(98) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(98))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsExtendedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(98, b, v) is Some by {
+        lemma_row_effect_cases(98, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4372,6 +4768,7 @@ proof fn lemma_row_99()
         row_meaning(99),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x4b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x4b200000 }) is Some) by (compute_only);
@@ -4383,6 +4780,9 @@ proof fn lemma_row_99()
     assert(row_reserved(99) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(99))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubExtendedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(99, b, v) is Some by {
+        lemma_row_effect_cases(99, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4402,6 +4802,7 @@ proof fn lemma_row_100()
         row_meaning(100),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x6b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x6b200000 }) is Some) by (compute_only);
@@ -4413,6 +4814,9 @@ proof fn lemma_row_100()
     assert(row_reserved(100) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(100))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsExtendedRegister32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(100, b, v) is Some by {
+        lemma_row_effect_cases(100, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4432,6 +4836,7 @@ proof fn lemma_row_101()
         row_meaning(101),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x8b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0x8b200000 }) is Some) by (compute_only);
@@ -4443,6 +4848,9 @@ proof fn lemma_row_101()
     assert(row_reserved(101) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(101))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddExtendedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(101, b, v) is Some by {
+        lemma_row_effect_cases(101, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4462,6 +4870,7 @@ proof fn lemma_row_102()
         row_meaning(102),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xab200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xab200000 }) is Some) by (compute_only);
@@ -4473,6 +4882,9 @@ proof fn lemma_row_102()
     assert(row_reserved(102) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(102))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::AddsExtendedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(102, b, v) is Some by {
+        lemma_row_effect_cases(102, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4492,6 +4904,7 @@ proof fn lemma_row_103()
         row_meaning(103),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xcb200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xcb200000 }) is Some) by (compute_only);
@@ -4503,6 +4916,9 @@ proof fn lemma_row_103()
     assert(row_reserved(103) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(103))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubExtendedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(103, b, v) is Some by {
+        lemma_row_effect_cases(103, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4522,6 +4938,7 @@ proof fn lemma_row_104()
         row_meaning(104),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xeb200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00000, value: 0xeb200000 }) is Some) by (compute_only);
@@ -4533,6 +4950,9 @@ proof fn lemma_row_104()
     assert(row_reserved(104) == seq![FixedBits { mask: 0x00001400, value: 0x00001400 }, FixedBits { mask: 0x00001800, value: 0x00001800 }]) by (compute_only);
     assert(writes_only_rd(row_operands(104))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::SubsExtendedRegister64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(104, b, v) is Some by {
+        lemma_row_effect_cases(104, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4552,6 +4972,7 @@ proof fn lemma_row_105()
         row_meaning(105),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x1a000000 }) is Some) by (compute_only);
@@ -4563,6 +4984,9 @@ proof fn lemma_row_105()
     assert(row_reserved(105) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(105))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Adc32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(105, b, v) is Some by {
+        lemma_row_effect_cases(105, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4582,6 +5006,7 @@ proof fn lemma_row_106()
         row_meaning(106),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x3a000000 }) is Some) by (compute_only);
@@ -4593,6 +5018,9 @@ proof fn lemma_row_106()
     assert(row_reserved(106) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(106))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Adcs32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(106, b, v) is Some by {
+        lemma_row_effect_cases(106, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4612,6 +5040,7 @@ proof fn lemma_row_107()
         row_meaning(107),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x5a000000 }) is Some) by (compute_only);
@@ -4623,6 +5052,9 @@ proof fn lemma_row_107()
     assert(row_reserved(107) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(107))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Sbc32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(107, b, v) is Some by {
+        lemma_row_effect_cases(107, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4642,6 +5074,7 @@ proof fn lemma_row_108()
         row_meaning(108),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x7a000000 }) is Some) by (compute_only);
@@ -4653,6 +5086,9 @@ proof fn lemma_row_108()
     assert(row_reserved(108) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(108))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Sbcs32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(108, b, v) is Some by {
+        lemma_row_effect_cases(108, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4672,6 +5108,7 @@ proof fn lemma_row_109()
         row_meaning(109),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0x9a000000 }) is Some) by (compute_only);
@@ -4683,6 +5120,9 @@ proof fn lemma_row_109()
     assert(row_reserved(109) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(109))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Adc64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(109, b, v) is Some by {
+        lemma_row_effect_cases(109, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4702,6 +5142,7 @@ proof fn lemma_row_110()
         row_meaning(110),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xba000000 }) is Some) by (compute_only);
@@ -4713,6 +5154,9 @@ proof fn lemma_row_110()
     assert(row_reserved(110) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(110))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Adcs64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(110, b, v) is Some by {
+        lemma_row_effect_cases(110, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4732,6 +5176,7 @@ proof fn lemma_row_111()
         row_meaning(111),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xda000000 }) is Some) by (compute_only);
@@ -4743,6 +5188,9 @@ proof fn lemma_row_111()
     assert(row_reserved(111) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(111))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Sbc64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(111, b, v) is Some by {
+        lemma_row_effect_cases(111, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4762,6 +5210,7 @@ proof fn lemma_row_112()
         row_meaning(112),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe0fc00, value: 0xfa000000 }) is Some) by (compute_only);
@@ -4773,6 +5222,9 @@ proof fn lemma_row_112()
     assert(row_reserved(112) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(112))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Sbcs64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(112, b, v) is Some by {
+        lemma_row_effect_cases(112, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4792,6 +5244,7 @@ proof fn lemma_row_113()
         row_meaning(113),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe07c10, value: 0xba000400 }) is Some) by (compute_only);
@@ -4803,6 +5256,9 @@ proof fn lemma_row_113()
     assert(row_reserved(113) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(113))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Rmif);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(113, b, v) is Some by {
+        lemma_row_effect_cases(113, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4822,6 +5278,7 @@ proof fn lemma_row_114()
         row_meaning(114),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00080d }) is Some) by (compute_only);
@@ -4833,6 +5290,9 @@ proof fn lemma_row_114()
     assert(row_reserved(114) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(114))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Setf8);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(114, b, v) is Some by {
+        lemma_row_effect_cases(114, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4852,6 +5312,7 @@ proof fn lemma_row_115()
         row_meaning(115),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xfffffc1f, value: 0x3a00480d }) is Some) by (compute_only);
@@ -4863,6 +5324,9 @@ proof fn lemma_row_115()
     assert(row_reserved(115) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(115))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Setf16);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(115, b, v) is Some by {
+        lemma_row_effect_cases(115, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4882,6 +5346,7 @@ proof fn lemma_row_116()
         row_meaning(116),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400000 }) is Some) by (compute_only);
@@ -4893,6 +5358,9 @@ proof fn lemma_row_116()
     assert(row_reserved(116) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(116))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Ccmn32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(116, b, v) is Some by {
+        lemma_row_effect_cases(116, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4912,6 +5380,7 @@ proof fn lemma_row_117()
         row_meaning(117),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400000 }) is Some) by (compute_only);
@@ -4923,6 +5392,9 @@ proof fn lemma_row_117()
     assert(row_reserved(117) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(117))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Ccmp32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(117, b, v) is Some by {
+        lemma_row_effect_cases(117, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4942,6 +5414,7 @@ proof fn lemma_row_118()
         row_meaning(118),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400000 }) is Some) by (compute_only);
@@ -4953,6 +5426,9 @@ proof fn lemma_row_118()
     assert(row_reserved(118) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(118))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Ccmn64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(118, b, v) is Some by {
+        lemma_row_effect_cases(118, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -4972,6 +5448,7 @@ proof fn lemma_row_119()
         row_meaning(119),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400000 }) is Some) by (compute_only);
@@ -4983,6 +5460,9 @@ proof fn lemma_row_119()
     assert(row_reserved(119) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(119))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Ccmp64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(119, b, v) is Some by {
+        lemma_row_effect_cases(119, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5002,6 +5482,7 @@ proof fn lemma_row_120()
         row_meaning(120),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x3a400800 }) is Some) by (compute_only);
@@ -5013,6 +5494,9 @@ proof fn lemma_row_120()
     assert(row_reserved(120) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(120))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::CcmnImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(120, b, v) is Some by {
+        lemma_row_effect_cases(120, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5032,6 +5516,7 @@ proof fn lemma_row_121()
         row_meaning(121),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0x7a400800 }) is Some) by (compute_only);
@@ -5043,6 +5528,9 @@ proof fn lemma_row_121()
     assert(row_reserved(121) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(121))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::CcmpImmediate32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(121, b, v) is Some by {
+        lemma_row_effect_cases(121, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5062,6 +5550,7 @@ proof fn lemma_row_122()
         row_meaning(122),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xba400800 }) is Some) by (compute_only);
@@ -5073,6 +5562,9 @@ proof fn lemma_row_122()
     assert(row_reserved(122) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(122))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::CcmnImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(122, b, v) is Some by {
+        lemma_row_effect_cases(122, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5092,6 +5584,7 @@ proof fn lemma_row_123()
         row_meaning(123),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c10, value: 0xfa400800 }) is Some) by (compute_only);
@@ -5103,6 +5596,9 @@ proof fn lemma_row_123()
     assert(row_reserved(123) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(123))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::CcmpImmediate64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(123, b, v) is Some by {
+        lemma_row_effect_cases(123, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5122,6 +5618,7 @@ proof fn lemma_row_124()
         row_meaning(124),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800000 }) is Some) by (compute_only);
@@ -5133,6 +5630,9 @@ proof fn lemma_row_124()
     assert(row_reserved(124) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(124))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Csel32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(124, b, v) is Some by {
+        lemma_row_effect_cases(124, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5152,6 +5652,7 @@ proof fn lemma_row_125()
         row_meaning(125),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x1a800400 }) is Some) by (compute_only);
@@ -5163,6 +5664,9 @@ proof fn lemma_row_125()
     assert(row_reserved(125) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(125))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Csinc32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(125, b, v) is Some by {
+        lemma_row_effect_cases(125, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5182,6 +5686,7 @@ proof fn lemma_row_126()
         row_meaning(126),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800000 }) is Some) by (compute_only);
@@ -5193,6 +5698,9 @@ proof fn lemma_row_126()
     assert(row_reserved(126) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(126))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Csinv32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(126, b, v) is Some by {
+        lemma_row_effect_cases(126, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5212,6 +5720,7 @@ proof fn lemma_row_127()
         row_meaning(127),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x5a800400 }) is Some) by (compute_only);
@@ -5223,6 +5732,9 @@ proof fn lemma_row_127()
     assert(row_reserved(127) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(127))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Csneg32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(127, b, v) is Some by {
+        lemma_row_effect_cases(127, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5242,6 +5754,7 @@ proof fn lemma_row_128()
         row_meaning(128),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800000 }) is Some) by (compute_only);
@@ -5253,6 +5766,9 @@ proof fn lemma_row_128()
     assert(row_reserved(128) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(128))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Csel64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(128, b, v) is Some by {
+        lemma_row_effect_cases(128, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5272,6 +5788,7 @@ proof fn lemma_row_129()
         row_meaning(129),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0x9a800400 }) is Some) by (compute_only);
@@ -5283,6 +5800,9 @@ proof fn lemma_row_129()
     assert(row_reserved(129) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(129))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Csinc64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(129, b, v) is Some by {
+        lemma_row_effect_cases(129, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5302,6 +5822,7 @@ proof fn lemma_row_130()
         row_meaning(130),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800000 }) is Some) by (compute_only);
@@ -5313,6 +5834,9 @@ proof fn lemma_row_130()
     assert(row_reserved(130) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(130))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Csinv64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(130, b, v) is Some by {
+        lemma_row_effect_cases(130, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5332,6 +5856,7 @@ proof fn lemma_row_131()
         row_meaning(131),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800400 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe00c00, value: 0xda800400 }) is Some) by (compute_only);
@@ -5343,6 +5868,9 @@ proof fn lemma_row_131()
     assert(row_reserved(131) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(131))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Csneg64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(131, b, v) is Some by {
+        lemma_row_effect_cases(131, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5362,6 +5890,7 @@ proof fn lemma_row_132()
         row_meaning(132),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b000000 }) is Some) by (compute_only);
@@ -5373,6 +5902,9 @@ proof fn lemma_row_132()
     assert(row_reserved(132) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(132))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Madd32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(132, b, v) is Some by {
+        lemma_row_effect_cases(132, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5392,6 +5924,7 @@ proof fn lemma_row_133()
         row_meaning(133),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b008000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x1b008000 }) is Some) by (compute_only);
@@ -5403,6 +5936,9 @@ proof fn lemma_row_133()
     assert(row_reserved(133) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(133))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Msub32);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(133, b, v) is Some by {
+        lemma_row_effect_cases(133, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5422,6 +5958,7 @@ proof fn lemma_row_134()
         row_meaning(134),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b000000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b000000 }) is Some) by (compute_only);
@@ -5433,6 +5970,9 @@ proof fn lemma_row_134()
     assert(row_reserved(134) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(134))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Madd64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(134, b, v) is Some by {
+        lemma_row_effect_cases(134, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5452,6 +5992,7 @@ proof fn lemma_row_135()
         row_meaning(135),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b008000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b008000 }) is Some) by (compute_only);
@@ -5463,6 +6004,9 @@ proof fn lemma_row_135()
     assert(row_reserved(135) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(135))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Msub64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(135, b, v) is Some by {
+        lemma_row_effect_cases(135, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5482,6 +6026,7 @@ proof fn lemma_row_136()
         row_meaning(136),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b200000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b200000 }) is Some) by (compute_only);
@@ -5493,6 +6038,9 @@ proof fn lemma_row_136()
     assert(row_reserved(136) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(136))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Smaddl);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(136, b, v) is Some by {
+        lemma_row_effect_cases(136, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5512,6 +6060,7 @@ proof fn lemma_row_137()
         row_meaning(137),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b208000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b208000 }) is Some) by (compute_only);
@@ -5523,6 +6072,9 @@ proof fn lemma_row_137()
     assert(row_reserved(137) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(137))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Smsubl);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(137, b, v) is Some by {
+        lemma_row_effect_cases(137, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5542,6 +6094,7 @@ proof fn lemma_row_138()
         row_meaning(138),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b400000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9b400000 }) is Some) by (compute_only);
@@ -5553,6 +6106,9 @@ proof fn lemma_row_138()
     assert(row_reserved(138) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(138))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Smulh64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(138, b, v) is Some by {
+        lemma_row_effect_cases(138, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5572,6 +6128,7 @@ proof fn lemma_row_139()
         row_meaning(139),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba00000 }) is Some) by (compute_only);
@@ -5583,6 +6140,9 @@ proof fn lemma_row_139()
     assert(row_reserved(139) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(139))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Umaddl);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(139, b, v) is Some by {
+        lemma_row_effect_cases(139, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5602,6 +6162,7 @@ proof fn lemma_row_140()
         row_meaning(140),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9ba08000 }) is Some) by (compute_only);
@@ -5613,6 +6174,9 @@ proof fn lemma_row_140()
     assert(row_reserved(140) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(140))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Umsubl);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(140, b, v) is Some by {
+        lemma_row_effect_cases(140, b, v);
+    }
     reveal(is_applied);
 }
 
@@ -5632,6 +6196,7 @@ proof fn lemma_row_141()
         row_meaning(141),
 {
     hide(chip_effect);
+    hide(operation_effect);
     assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) is Some) by {
         reveal(decoded_integer);
         assert(decoded_integer(FixedBits { mask: 0xffe08000, value: 0x9bc00000 }) is Some) by (compute_only);
@@ -5643,6 +6208,9 @@ proof fn lemma_row_141()
     assert(row_reserved(141) == seq![]) by (compute_only);
     assert(writes_only_rd(row_operands(141))) by (compute_only);
     lemma_chip_effect_is_stated(Instruction::<Infallible>::Umulh64);
+    assert forall|b: Processor<Infallible>, v: u32| #[trigger] row_effect(141, b, v) is Some by {
+        lemma_row_effect_cases(141, b, v);
+    }
     reveal(is_applied);
 }
 

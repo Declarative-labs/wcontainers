@@ -65,7 +65,7 @@ pub proof fn lemma_offset_next(pc: u64)
 /// machine.
 pub proof fn lemma_arm_floor_blr(lacking: Seq<FixedBits>, decided: Decided)
     requires
-        !lacks(lacking, row_fixed(row_of_blr())),
+        has_encoding(lacking, row_fixed(row_of_blr())),
     ensures
         forall|m: Machine| !resumes_at(m.x[30]) ==> #[trigger] arm_step(lacking, decided)(m, BLR_X30) == (Stepped {
             after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: branch_to(m.x[30]), ..m },
@@ -104,6 +104,7 @@ pub proof fn lemma_arm_floor_blr(lacking: Seq<FixedBits>, decided: Decided)
             opens_exclusive_monitor: false,
             vector: None,
             status: None,
+            system: None,
         };
         assert(row_effect(k, p, BLR_X30) == Some(Ok::<StatedEffect, Exception>(effect)));
         let registers = p.general_purpose_registers@.update(30, link);
@@ -121,7 +122,7 @@ proof fn arm_blr_by_value(lacking: Seq<FixedBits>, decided: Decided, m: Machine)
         m.x.len() == 31,
         m.pc == 0x40_1000,
         m.x[30] == 0x40_2000,
-        !lacks(lacking, row_fixed(row_of_blr())),
+        has_encoding(lacking, row_fixed(row_of_blr())),
     ensures
         arm_step(lacking, decided)(m, BLR_X30).after.x[30] == 0x40_1004,
         arm_step(lacking, decided)(m, BLR_X30).after.pc == 0x40_2000,
@@ -138,7 +139,7 @@ proof fn arm_blr_by_value(lacking: Seq<FixedBits>, decided: Decided, m: Machine)
 /// target lies below 2^56.
 pub proof fn lemma_arm_b(lacking: Seq<FixedBits>, decided: Decided, w: u32)
     requires
-        !lacks(lacking, row_fixed(row_of_b())),
+        !lacks(lacking, row_fixed(row_of_b()), w),
         w & 0xfc00_0000u32 == 0x1400_0000u32,
     ensures
         branches_near(arm_step(lacking, decided), w, offset_in(w, 0, 26)),
@@ -173,6 +174,7 @@ pub proof fn lemma_arm_b(lacking: Seq<FixedBits>, decided: Decided, w: u32)
             opens_exclusive_monitor: false,
             vector: None,
             status: None,
+            system: None,
         };
         assert(row_effect(k, p, w) == Some(Ok::<StatedEffect, Exception>(effect)));
         let q = row_after(lacking, k, p, w);
@@ -187,7 +189,7 @@ proof fn arm_b_by_value(lacking: Seq<FixedBits>, decided: Decided, m: Machine)
     requires
         m.x.len() == 31,
         m.pc == 0x40_1000,
-        !lacks(lacking, row_fixed(row_of_b())),
+        has_encoding(lacking, row_fixed(row_of_b())),
     ensures
         arm_step(lacking, decided)(m, 0x1400_0002).after.pc == 0x40_1008,
         arm_step(lacking, decided)(m, 0x17ff_ffff).after.pc == 0x40_0ffc,
@@ -307,7 +309,7 @@ proof fn lemma_unmapped_first_fault(location: u64, n: nat)
 proof fn lemma_frame_store_steps(lacking: Seq<FixedBits>, decided: Decided, p: Processor<Infallible>)
     requires
         store_row_facts(),
-        !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
+        has_encoding(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
         decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
     ensures
         exists|t: (Processor<Infallible>, GuestMemory, GuestMemory)| listed_step(lacking, decided, p, t.1, STR_X30_FRAME, t.0, t.2),
@@ -336,7 +338,7 @@ proof fn lemma_arm_floor_store_at(lacking: Seq<FixedBits>, decided: Decided, m: 
     requires
         m.x.len() == 31,
         (m.x[28] + 88) % two_to_64() + 8 <= 0x100_0000_0000_0000,
-        !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
+        has_encoding(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
         decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
     ensures
         ({
@@ -390,7 +392,7 @@ proof fn lemma_arm_floor_store_at(lacking: Seq<FixedBits>, decided: Decided, m: 
 /// the memory.
 pub proof fn lemma_arm_floor_store(lacking: Seq<FixedBits>, decided: Decided)
     requires
-        !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
+        has_encoding(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
         decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
     ensures
         accesses_untagged(arm_step(lacking, decided), STR_X30_FRAME, 31, |m: Machine| (m.x[28] + 88) % two_to_64(), 8),
@@ -413,10 +415,10 @@ pub proof fn lemma_arm_floor_store(lacking: Seq<FixedBits>, decided: Decided)
 /// every chip that has STR (immediate, unsigned offset, 64 bits) and decides its open cases, MOVZ, MOVK, BR and BLR.
 pub proof fn lemma_arm_floor_means(lacking: Seq<FixedBits>, decided: Decided)
     requires
-        !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
+        has_encoding(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
         decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
         has_exit_words(lacking),
-        !lacks(lacking, row_fixed(row_of_blr())),
+        has_encoding(lacking, row_fixed(row_of_blr())),
     ensures
         floor_means(arm_step(lacking, decided)),
 {
@@ -452,7 +454,7 @@ pub proof fn lemma_b_word_decodes(w: u32)
 /// [`arm_step`] takes the model's branch step.
 pub proof fn lemma_arm_b_bound(lacking: Seq<FixedBits>, decided: Decided, w: u32)
     requires
-        !lacks(lacking, row_fixed(row_of_b())),
+        !lacks(lacking, row_fixed(row_of_b()), w),
         w & 0xfc00_0000u32 == 0x1400_0000u32,
     ensures
         bound_branch(arm_step(lacking, decided), w, offset_in(w, 0, 26)),
@@ -478,7 +480,7 @@ pub proof fn lemma_arm_b_bound(lacking: Seq<FixedBits>, decided: Decided, w: u32
         lemma_registers_view(m.x);
         lemma_label_branch_effect(p, w, op);
         let target = branch_address(offset_address(p.program_counter, (offset_in(w, 0, 26) % (pow2(64) as int)) as u64));
-        let effect = StatedEffect { write: None, flags: None, target: Some(target), opens_exclusive_monitor: false, vector: None, status: None };
+        let effect = StatedEffect { write: None, flags: None, target: Some(target), opens_exclusive_monitor: false, vector: None, status: None, system: None };
         assert(row_effect(k, p, w) == Some(Ok::<StatedEffect, Exception>(effect)));
         let q = row_after(lacking, k, p, w);
         assert(q.general_purpose_registers@ == m.x);
@@ -539,11 +541,11 @@ pub proof fn branch_call_pieces_are_confined_under_arm(lacking: Seq<FixedBits>, 
         placed(a, instructions),
         described(instructions, a, descs),
         forall|i: int| 0 <= i < descs.len() ==> is_bound_branch_call_or_exit(instructions, #[trigger] descs[i]),
-        !lacks(lacking, row_fixed(row_of_b())),
-        !lacks(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
+        has_encoding(lacking, row_fixed(row_of_b())),
+        has_encoding(lacking, access_fixed(access_of_str_immediate_unsigned_offset64())),
         decided_choices(decided.0, access_fixed(access_of_str_immediate_unsigned_offset64()), 0) is Some,
         has_exit_words(lacking),
-        !lacks(lacking, row_fixed(row_of_blr())),
+        has_encoding(lacking, row_fixed(row_of_blr())),
     ensures
         is_confined(arm_step(lacking, decided), instructions, a),
 {

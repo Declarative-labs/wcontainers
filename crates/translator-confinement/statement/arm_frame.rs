@@ -216,7 +216,7 @@ proof fn lemma_frame_steps(lacking: Seq<FixedBits>, decided: Decided, p: Process
     lemma_first_decoded_access(w, a);
     lemma_access(a);
     assert(!matches_any(access_reserved(a), w));
-    if lacks(lacking, access_fixed(a)) {
+    if lacks(lacking, access_fixed(a), w) {
         let q = raised(p, Exception::UndefinedInstruction);
         let t = (q, memory, memory);
         assert(listed_step(lacking, decided, p, t.1, w, t.0, t.2));
@@ -278,7 +278,7 @@ pub proof fn lemma_arm_frame_access(lacking: Seq<FixedBits>, decided: Decided, m
     assert(listed_step(lacking, decided, p, t.1, w, t.0, t.2));
     let q = t.0;
     lemma_access_step(lacking, decided, p, w, a, t.1, t.0, t.2);
-    if !lacks(lacking, access_fixed(a)) {
+    if !lacks(lacking, access_fixed(a), w) {
         assert(access_applied(decided, a, p, t.1, w, t.0, t.2));
         let choices = decided_choices(decided.0, access_fixed(a), 0)->Some_0;
         lemma_frame_outcome_keeps(p, t.1, w, choices);
