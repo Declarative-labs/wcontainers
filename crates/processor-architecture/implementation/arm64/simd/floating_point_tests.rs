@@ -1360,3 +1360,116 @@ fn fmulx_of_an_infinity_and_a_flushed_denormal_and_fabd_of_two_nans() {
         assert_eq!(after.floating_point_status, KEPT);
     }
 }
+
+/// FCVTZS, FCVTZU, SCVTF and UCVTF by an immediate (fixed point), vector and scalar, of singles and doubles, against the
+/// host: esize from immh's highest set bit (01xx single, 1xxx double) and `fracbits = 2 * esize - UInt(immh:immb)`;
+/// FCVTZS and FCVTZU give each lane times `2^fracbits` rounded toward zero and saturated as Rust's `as` saturates, and
+/// SCVTF and UCVTF each lane's integer over `2^fracbits`, which the host's `as` rounds once to the nearest (the scaling
+/// by a power of two is exact). Half precision by hand: FCVTZS of 1.5 and -1.5 with 1 and 2 fraction bits is 3 and -6,
+/// SCVTF of 3 with 1 fraction bit 1.5. And the decode's UNDEFINED cases, which change nothing: immh 0001 (an esize of 8),
+/// and a 64-bit vector of doubles:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCVTZS--vector--fixed-point---Floating-point-convert-to-signed-fixed-point--rounding-toward-zero--vector--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SCVTF--vector--fixed-point---Signed-fixed-point-convert-to-floating-point--vector--
+#[test]
+fn conversions_to_and_from_fixed_point_by_an_immediate_are_the_hosts() {
+    use Instruction as I;
+    let word = |instruction: Instruction<Infallible>, q: u32, immediate: u32| {
+        let fixed = instruction.to_fixed_bits();
+        fixed.value | (((q << 30) | (immediate << 16)) & !fixed.mask) | (N << 5) | D
+    };
+    // The host's lane of `bits` bits for the instruction and the fraction bits.
+    let host = |instruction: Instruction<Infallible>, bits: u32, lane: u64, fraction: u32| -> u64 {
+        let scale = 2f64.powi(fraction as i32);
+        let to = matches!(instruction, I::FcvtzsVectorImmediateImmediate | I::FcvtzsScalarImmediate | I::FcvtzuVectorImmediateImmediate | I::FcvtzuScalarImmediate);
+        let unsigned = matches!(instruction, I::FcvtzuVectorImmediateImmediate | I::FcvtzuScalarImmediate | I::UcvtfVectorImmediateImmediate | I::UcvtfScalarImmediate);
+        match (bits, to, unsigned) {
+            (32, true, false) => u64::from((f64::from(f32::from_bits(lane as u32)) * scale) as i32 as u32),
+            (32, true, true) => u64::from((f64::from(f32::from_bits(lane as u32)) * scale) as u32),
+            (32, false, false) => u64::from(((f64::from(lane as u32 as i32) / scale) as f32).to_bits()),
+            (32, false, true) => u64::from(((f64::from(lane as u32) / scale) as f32).to_bits()),
+            (_, true, false) => (f64::from_bits(lane) * scale) as i64 as u64,
+            (_, true, true) => (f64::from_bits(lane) * scale) as u64,
+            (_, false, false) => ((lane as i64 as f64) / scale).to_bits(),
+            (_, false, true) => ((lane as f64) / scale).to_bits(),
+        }
+    };
+    let mut state = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut checked = 0;
+    for (instruction, scalar) in [
+        (I::FcvtzsVectorImmediateImmediate, false),
+        (I::FcvtzuVectorImmediateImmediate, false),
+        (I::ScvtfVectorImmediateImmediate, false),
+        (I::UcvtfVectorImmediateImmediate, false),
+        (I::FcvtzsScalarImmediate, true),
+        (I::FcvtzuScalarImmediate, true),
+        (I::ScvtfScalarImmediate, true),
+        (I::UcvtfScalarImmediate, true),
+    ] {
+        let to = matches!(instruction, I::FcvtzsVectorImmediateImmediate | I::FcvtzsScalarImmediate | I::FcvtzuVectorImmediateImmediate | I::FcvtzuScalarImmediate);
+        for (bits, q) in [(32u32, 1u32), (32, 0), (64, 1)] {
+            for fraction in [1, bits / 2, bits] {
+                let count = if scalar { 1 } else { (64 << q) / bits as usize };
+                for _ in 0..40 {
+                    // A float lane holds a value whose scaled magnitude the integer mostly holds; an integer lane any bits.
+                    let lanes: [u64; 4] = core::array::from_fn(|_| {
+                        let random = next();
+                        if !to {
+                            random >> (64 - bits)
+                        } else if bits == 32 {
+                            let exponent = 127 + (random % 40) as u32 - fraction.min(30);
+                            u64::from((random as u32 & 0x807F_FFFF) | (exponent << 23))
+                        } else {
+                            let exponent = 1023 + (random % 72) - u64::from(fraction.min(60));
+                            (random & 0x800F_FFFF_FFFF_FFFF) | (exponent << 52)
+                        }
+                    });
+                    let expected: [u64; 4] = core::array::from_fn(|lane| host(instruction, bits, lanes[lane], fraction));
+                    let (outcome, after) = stepped(
+                        instruction,
+                        word(instruction, q, 2 * bits - fraction),
+                        &[(N, joined(&lanes[..count], bits))],
+                        0,
+                    );
+                    assert_eq!(outcome, Some(Ok(None)), "{instruction:?} {bits} {fraction}");
+                    assert_eq!(
+                        after.vector_registers[D as usize],
+                        joined(&expected[..count], bits),
+                        "{instruction:?} {bits} q {q} fraction {fraction} {lanes:x?}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        // immh 0001, of both forms, and immh 1xxx of a 64-bit vector are UNDEFINED.
+        for (q, immediate) in [(1, 0b000_1011), (0, 0b100_0001)] {
+            if scalar && q == 0 {
+                continue;
+            }
+            let at = word(instruction, q, immediate);
+            let (outcome, after) = stepped(instruction, at, &[(N, 0x3F80_0000)], 0);
+            assert_eq!(outcome, Some(Err(Exception::UndefinedInstruction)), "{instruction:?} {at:#x}");
+            assert_eq!(after, start(&[(N, 0x3F80_0000)], 0), "{instruction:?} {at:#x}");
+            checked += 1;
+        }
+    }
+    // Half precision (immh 001x).
+    for (instruction, fraction, lane, expected) in [
+        (I::FcvtzsScalarImmediate, 1, 0x3E00, 3),
+        (I::FcvtzsScalarImmediate, 2, 0xBE00, 0xFFFA),
+        (I::ScvtfScalarImmediate, 1, 3, 0x3E00),
+    ] {
+        let (outcome, after) = stepped(instruction, word(instruction, 1, 32 - fraction), &[(N, lane)], 0);
+        assert_eq!(outcome, Some(Ok(None)), "{instruction:?}");
+        assert_eq!(after.vector_registers[D as usize], expected, "{instruction:?} {lane:#x}");
+        checked += 1;
+    }
+    // 8 instructions with 3 shapes (scalars repeat one), 3 fraction counts and 40 vectors; 12 UNDEFINED words (two of
+    // each vector form, one of each scalar one); 3 halves.
+    assert_eq!(checked, 8 * 3 * 3 * 40 + 4 * 2 + 4 + 3);
+}
