@@ -1643,6 +1643,10 @@ macro_rules! tests {
             $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_operations_narrowed)), "read_out.rs", "every operation's value of 32 bits", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::OperationsNarrowed)));
         }
         #[test]
+        fn flat_layout_right_refuses_operations_of_one_bit() {
+            $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_operations_of_one_bit)), "read_out.rs", "every operation's value of 32 bits", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::OperationsOfOneBit)));
+        }
+        #[test]
         fn fuzz_from_the_environment_refuses_a_lie() {
             $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(fuzz_from_the_environment_refuses_a_lie)), "suite.rs", || $crate::fuzz_from_the_environment($crate::lies::Lying::telling($value, $crate::lies::Lie::MadeKeyNone)));
         }
@@ -1726,6 +1730,16 @@ mod own_process_tests {
         let name = crate::test_name(module_path!(), "a_refusal_saying_another_message_fails");
         if let Some(panicked) = panicked_with(&name, || crate::refused_saying(&name, "suite.rs", "the one statement", || panic!("another statement broken"))) {
             assert!(panicked.contains("saying \"the one statement\""), "{panicked:?}");
+        }
+    }
+
+    /// A refusal saying the message asked for, but by a panic of another file than the one named, fails
+    /// `refused_saying`.
+    #[test]
+    fn a_refusal_saying_its_message_elsewhere_fails() {
+        let name = crate::test_name(module_path!(), "a_refusal_saying_its_message_elsewhere_fails");
+        if let Some(panicked) = panicked_with(&name, || crate::refused_saying(&name, "right.rs", "the one statement", || panic!("the one statement broken"))) {
+            assert!(panicked.contains("refused by a panic of conformance/right.rs saying \"the one statement\""), "{panicked:?}");
         }
     }
 

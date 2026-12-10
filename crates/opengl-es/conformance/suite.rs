@@ -86,10 +86,10 @@ fn make<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, attributes: &[i32]) -> Made<
     Made { egl: library, display, context, gl }
 }
 
-/// Whether EGL `major`.`minor` is one the suite runs on: 1.4 (pixel buffers of OpenGL ES 3 contexts) or later, of the
-/// versions there are (1.4 and 1.5).
+/// Whether EGL `major`.`minor` is one the suite runs on: 1.4 (pixel buffers of OpenGL ES 3 contexts) or any later 1.x
+/// (each EGL 1.x specification keeps what the one before it promises; a later major version need not).
 fn egl_is_new_enough(major: i32, minor: i32) -> bool {
-    matches!((major, minor), (1, 4) | (1, 5))
+    major == 1 && minor >= 4
 }
 
 /// `make` for a library that may lie: no answer is checked, and None when a context cannot be had.
@@ -238,6 +238,26 @@ pub type Refusals<G> = Option<fn(&G) -> u64>;
 /// The method a lying implementation (`Dropping`) drops: its calls reach nothing and answer nothing.
 pub trait Dropped {
     const METHOD: &'static str;
+    /// What the dropped method answers where its answer is `Option<()>` (an extension's command): None, unless the lie
+    /// is that it answers.
+    const ANSWER: Option<()> = None;
+    /// The extensions whose names the lie hides from every string the implementation answers (the context then names
+    /// none of them).
+    const HIDDEN: &'static [&'static str] = &[];
+}
+
+/// `answer`, unless it is the name of one of the `hidden` extensions (as `names` reads a name): then the name of no
+/// extension.
+fn hidden(answer: Option<Vec<u8>>, hidden: &[&str]) -> Option<Vec<u8>> {
+    answer.map(|name| if hidden.iter().any(|wanted| names(core::slice::from_ref(&name), wanted)) { b"GL_WCONTAINERS_hidden".to_vec() } else { name })
+}
+
+/// The count of `gl`'s own refusals by `count` where `gl` is the first context this process asked about, else 0: counts
+/// that tell only the first context's refusals (a lie each suite function counting per context must refuse).
+pub fn first_context_only<G>(gl: &G, count: fn(&G) -> u64) -> u64 {
+    static FIRST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let at = core::ptr::from_ref(gl).addr();
+    if *FIRST.get_or_init(|| at) == at { count(gl) } else { 0 }
 }
 
 /// The lies the suite's own tests tell, each the method it drops (and so what a suite function relying on it must see).
@@ -1008,7 +1028,8 @@ pub fn robust_access_is_forced<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) {
     assert_eq!(made.gl.get_error(), gl::NO_ERROR);
 }
 
-/// An extension's command answers None unless the context names the extension.
+/// An extension's command answers exactly where the context names one of its extensions: None where it names none,
+/// else the command is called.
 pub fn extensions_answer_only_when_named<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) {
     let made = make::<E, G>(folder, &CONTEXT_ES3);
     extensions_answer_only_when_named_on(&made.gl);
@@ -1018,17 +1039,23 @@ pub fn extensions_answer_only_when_named<E: Egl, G: OnEgl<E>>(folder: Option<&Pa
 pub fn extensions_answer_only_when_named_on<G: OpenGlEs>(gl: &G) {
     let named = named_extensions(gl);
     let names_any = |wanted: &[&str]| wanted.iter().any(|name| names(&named, name));
-    let unnamed = answered_unnamed(&extension_calls(gl), &names_any);
-    assert!(unnamed.is_empty(), "commands answered with none of their extensions named: {unnamed:?}");
+    let unlike = answered_unlike_named(&extension_calls(gl), &names_any);
+    assert!(unlike.is_empty(), "commands answered where none of their extensions is named, or silent where one is: {unlike:?}");
     let _ = drained(|| gl.get_error());
 }
 
 /// An extension's command called: its name, its extensions, and whether it answered.
 type ExtensionCall = (&'static str, &'static [&'static str], bool);
 
-/// The commands of `calls` that answered while `named` names none of their extensions.
-fn answered_unnamed(calls: &[ExtensionCall], named: &dyn Fn(&[&str]) -> bool) -> Vec<&'static str> {
-    calls.iter().filter(|(_, extensions, answered)| *answered && !named(extensions)).map(|(name, _, _)| *name).collect()
+/// The commands of `calls` whose answer is not the one promised: each answers exactly where `named` names one of its
+/// extensions.
+fn answered_unlike_named(calls: &[ExtensionCall], named: &dyn Fn(&[&str]) -> bool) -> Vec<&'static str> {
+    calls.iter().filter(|(_, extensions, answered)| *answered != named(extensions)).map(|(name, _, _)| *name).collect()
+}
+
+/// Whether `refused` is a panic whose message names the command `command` (as `Debug` writes its name).
+fn panicked_naming(refused: std::thread::Result<()>, command: &str) -> bool {
+    refused.err().and_then(|payload| payload.downcast_ref::<String>().cloned()).is_some_and(|message| message.contains(&format!("{command:?}")))
 }
 
 /// The errors `next_error` gives before its first GL_NO_ERROR, read until then: the context left with none pending.
@@ -2517,12 +2544,24 @@ pub fn measure_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) 
     }
 }
 
-/// The EGL versions the suite runs on are 1.4 and 1.5; 1.3 and a 2.0 are not.
+/// The EGL versions the suite runs on are 1.4 and every later 1.x (1.5, 1.6, the largest minor version); 1.3, a 2.0, a
+/// 0.4 and a 0.x of the largest minor version are not.
 #[cfg(test)]
 #[test]
 fn egl_is_new_enough_from_1_4() {
-    let judged: Vec<bool> = [(1, 3), (1, 4), (1, 5), (2, 0), (0, 4)].iter().map(|&(major, minor)| egl_is_new_enough(major, minor)).collect();
-    assert_eq!(judged, [false, true, true, false, false]);
+    let versions = [(1, 3), (1, 4), (1, 5), (1, 6), (1, i32::MAX), (2, 0), (2, 4), (0, 4), (0, i32::MAX)];
+    let judged: Vec<bool> = versions.iter().map(|&(major, minor)| egl_is_new_enough(major, minor)).collect();
+    assert_eq!(judged, [false, true, true, true, true, false, false, false, false]);
+}
+
+/// Counts of the first context alone: the first context asked about is counted, every other is 0 (asked again, the
+/// first is still counted).
+#[cfg(test)]
+#[test]
+fn only_the_first_context_is_counted() {
+    let (first, second) = (7_u64, 9_u64);
+    let count: fn(&u64) -> u64 = |context| *context;
+    assert_eq!([first_context_only(&first, count), first_context_only(&second, count), first_context_only(&first, count)], [7, 0, 7]);
 }
 
 /// The anisotropy promised is at least 2: 2 and 16 are, 1.5 and not a number are not.
@@ -2560,14 +2599,46 @@ fn errors_are_drained_to_the_first_none() {
     }
 }
 
-/// A command is told only where it answered and none of its extensions is named: of four commands, the one answering
-/// with neither of its two extensions named.
+/// A command is told where it answered with none of its extensions named, and where it was silent with one named: of
+/// five commands, the one answering with neither of its two extensions named and the one silent with its one named.
 #[cfg(test)]
 #[test]
-fn a_command_answering_unnamed_is_told() {
-    let calls: [ExtensionCall; 4] = [("answers named", &["GL_A"], true), ("answers unnamed", &["GL_B", "GL_C"], true), ("silent unnamed", &["GL_B"], false), ("answers one named", &["GL_C", "GL_A"], true)];
+fn a_command_answering_unlike_its_naming_is_told() {
+    let calls: [ExtensionCall; 5] = [
+        ("answers named", &["GL_A"], true),
+        ("answers unnamed", &["GL_B", "GL_C"], true),
+        ("silent unnamed", &["GL_B"], false),
+        ("answers one named", &["GL_C", "GL_A"], true),
+        ("silent named", &["GL_B", "GL_A"], false),
+    ];
     let named = |wanted: &[&str]| wanted.contains(&"GL_A");
-    assert_eq!(answered_unnamed(&calls, &named), ["answers unnamed"]);
+    assert_eq!(answered_unlike_named(&calls, &named), ["answers unnamed", "silent named"]);
+}
+
+/// A refusal names a command where its panic's message holds the command's name as `Debug` writes it; a message
+/// naming another command, a panic of no message and no panic do not.
+#[cfg(test)]
+#[test]
+fn a_refusal_names_its_command() {
+    let panicked = |message: &str| -> std::thread::Result<()> { Err(Box::new(message.to_string())) };
+    assert!(panicked_naming(panicked("commands: [\"clip_control_ext\"]"), "clip_control_ext"));
+    assert!(!panicked_naming(panicked("commands: [\"polygon_offset_clamp_ext\"]"), "clip_control_ext"));
+    assert!(!panicked_naming(panicked("commands: [clip_control_ext]"), "clip_control_ext"));
+    assert!(!panicked_naming(Err(Box::new(7_u8)), "clip_control_ext"));
+    assert!(!panicked_naming(Ok(()), "clip_control_ext"));
+}
+
+/// The hidden extensions' names, by any form `names` reads, become the name of no extension; other answers are kept.
+#[cfg(test)]
+#[test]
+fn hidden_extensions_name_none() {
+    let hide = ["GL_EXT_clip_control", "GL_OES_draw_buffers_indexed"];
+    assert_eq!(hidden(Some(b"GL_EXT_clip_control".to_vec()), &hide), Some(b"GL_WCONTAINERS_hidden".to_vec()));
+    assert_eq!(hidden(Some(b"EXT_clip_control".to_vec()), &hide), Some(b"GL_WCONTAINERS_hidden".to_vec()));
+    assert_eq!(hidden(Some(b"GL_OES_draw_buffers_indexed".to_vec()), &hide), Some(b"GL_WCONTAINERS_hidden".to_vec()));
+    assert_eq!(hidden(Some(b"GL_EXT_polygon_offset_clamp".to_vec()), &hide), Some(b"GL_EXT_polygon_offset_clamp".to_vec()));
+    assert_eq!(hidden(None, &hide), None);
+    assert_eq!(hidden(Some(b"GL_EXT_clip_control".to_vec()), &[]), Some(b"GL_EXT_clip_control".to_vec()));
 }
 
 #[macro_export]
@@ -2590,6 +2661,11 @@ macro_rules! tests {
         /// Counts that lie: the library's own refusals of EGL calls never counted.
         fn no_egl_counts() -> $crate::Counts<$egl, $gl> {
             $crate::Counts { gl: $gl_refusals, egl: |_| 0 }
+        }
+
+        /// Counts that lie: the refusals of every context but the first asked about never counted.
+        fn first_context_counts() -> $crate::Counts<$egl, $gl> {
+            $crate::Counts { gl: |gl| $crate::first_context_only(gl, $gl_refusals), egl: $egl_refusals }
         }
 
         /// Runs `body` (a suite function over a lie) as the test `name` in a process of its own (the runner of the module
@@ -2672,6 +2748,18 @@ macro_rules! tests {
         #[test]
         fn fuzz_from_the_environment_refuses_a_lie() {
             refused("fuzz_from_the_environment_refuses_a_lie", || $crate::fuzz_from_the_environment::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn fuzz_from_the_environment_refuses_a_lie_of_the_second_context() {
+            refused("fuzz_from_the_environment_refuses_a_lie_of_the_second_context", || $crate::fuzz_from_the_environment::<$egl, $gl>($folder.as_deref(), &first_context_counts()));
+        }
+
+        /// Each extension command's own lie (it answers while its extensions are hidden) is refused, by a panic naming
+        /// that command.
+        #[test]
+        fn extensions_answer_only_when_named_refuses_each_commands_lie() {
+            assert_eq!($crate::commands_not_refused::<$egl, $gl>($folder.as_deref()), Vec::<&str>::new());
         }
 
         #[test]
@@ -4884,14 +4972,14 @@ impl<G: OpenGlEs, L: Dropped> OpenGlEs for Dropping<G, L> {
         if L::METHOD == "get_string" {
             return <Option<Vec<u8>>>::default();
         }
-        self.inner.get_string(name)
+        hidden(self.inner.get_string(name), L::HIDDEN)
     }
 
     fn get_stringi(&self, name: u32, index: u32) -> Option<Vec<u8>> {
         if L::METHOD == "get_stringi" {
             return <Option<Vec<u8>>>::default();
         }
-        self.inner.get_stringi(name, index)
+        hidden(self.inner.get_stringi(name, index), L::HIDDEN)
     }
 
     fn get_synciv(&self, sync: &Self::Fence, pname: u32, values: &mut [i32]) -> i32 {
@@ -5302,84 +5390,84 @@ impl<G: OpenGlEs, L: Dropped> OpenGlEs for Dropping<G, L> {
 
     fn blend_equation_separatei_oes(&self, buf: u32, mode_rgb: u32, mode_alpha: u32) -> Option<()> {
         if L::METHOD == "blend_equation_separatei_oes" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.blend_equation_separatei_oes(buf, mode_rgb, mode_alpha)
     }
 
     fn blend_func_separatei_oes(&self, buf: u32, src_rgb: u32, dst_rgb: u32, src_alpha: u32, dst_alpha: u32) -> Option<()> {
         if L::METHOD == "blend_func_separatei_oes" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.blend_func_separatei_oes(buf, src_rgb, dst_rgb, src_alpha, dst_alpha)
     }
 
     fn clip_control_ext(&self, origin: u32, depth: u32) -> Option<()> {
         if L::METHOD == "clip_control_ext" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.clip_control_ext(origin, depth)
     }
 
     fn color_maski_oes(&self, index: u32, r: bool, g: bool, b: bool, a: bool) -> Option<()> {
         if L::METHOD == "color_maski_oes" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.color_maski_oes(index, r, g, b, a)
     }
 
     fn disablei_oes(&self, target: u32, index: u32) -> Option<()> {
         if L::METHOD == "disablei_oes" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.disablei_oes(target, index)
     }
 
     fn enablei_oes(&self, target: u32, index: u32) -> Option<()> {
         if L::METHOD == "enablei_oes" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.enablei_oes(target, index)
     }
 
     fn get_query_objectui64v_ext(&self, id: u32, pname: u32, params: &mut [u64]) -> Option<()> {
         if L::METHOD == "get_query_objectui64v_ext" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.get_query_objectui64v_ext(id, pname, params)
     }
 
     fn get_queryiv_ext(&self, target: u32, pname: u32, params: &mut [i32]) -> Option<()> {
         if L::METHOD == "get_queryiv_ext" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.get_queryiv_ext(target, pname, params)
     }
 
     fn polygon_mode_angle(&self, face: u32, mode: u32) -> Option<()> {
         if L::METHOD == "polygon_mode_angle" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.polygon_mode_angle(face, mode)
     }
 
     fn polygon_offset_clamp_ext(&self, factor: f32, units: f32, clamp: f32) -> Option<()> {
         if L::METHOD == "polygon_offset_clamp_ext" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.polygon_offset_clamp_ext(factor, units, clamp)
     }
 
     fn provoking_vertex_angle(&self, provoke_mode: u32) -> Option<()> {
         if L::METHOD == "provoking_vertex_angle" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.provoking_vertex_angle(provoke_mode)
     }
 
     fn query_counter_ext(&self, id: u32, target: u32) -> Option<()> {
         if L::METHOD == "query_counter_ext" {
-            return <Option<()>>::default();
+            return L::ANSWER;
         }
         self.inner.query_counter_ext(id, target)
     }
@@ -5562,6 +5650,173 @@ fn extension_calls<G: OpenGlEs>(gl: &G) -> Vec<ExtensionCall> {
         calls.push(("query_counter_ext", &["GL_EXT_disjoint_timer_query"], answered));
     }
     calls
+}
+
+/// Each extension command's own lie: the command answers while the context names none of its extensions (they are
+/// hidden).
+pub mod command_lies {
+    /// glBlendEquationSeparateiOES answers while GL_OES_draw_buffers_indexed is hidden.
+    pub struct BlendEquationSeparateiOes;
+
+    impl super::Dropped for BlendEquationSeparateiOes {
+        const METHOD: &'static str = "blend_equation_separatei_oes";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_OES_draw_buffers_indexed"];
+    }
+
+    /// glBlendFuncSeparateiOES answers while GL_OES_draw_buffers_indexed is hidden.
+    pub struct BlendFuncSeparateiOes;
+
+    impl super::Dropped for BlendFuncSeparateiOes {
+        const METHOD: &'static str = "blend_func_separatei_oes";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_OES_draw_buffers_indexed"];
+    }
+
+    /// glClipControlEXT answers while GL_EXT_clip_control is hidden.
+    pub struct ClipControlExt;
+
+    impl super::Dropped for ClipControlExt {
+        const METHOD: &'static str = "clip_control_ext";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_EXT_clip_control"];
+    }
+
+    /// glColorMaskiOES answers while GL_OES_draw_buffers_indexed is hidden.
+    pub struct ColorMaskiOes;
+
+    impl super::Dropped for ColorMaskiOes {
+        const METHOD: &'static str = "color_maski_oes";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_OES_draw_buffers_indexed"];
+    }
+
+    /// glDisableiOES answers while GL_OES_draw_buffers_indexed and GL_OES_viewport_array is hidden.
+    pub struct DisableiOes;
+
+    impl super::Dropped for DisableiOes {
+        const METHOD: &'static str = "disablei_oes";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_OES_draw_buffers_indexed", "GL_OES_viewport_array"];
+    }
+
+    /// glEnableiOES answers while GL_OES_draw_buffers_indexed and GL_OES_viewport_array is hidden.
+    pub struct EnableiOes;
+
+    impl super::Dropped for EnableiOes {
+        const METHOD: &'static str = "enablei_oes";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_OES_draw_buffers_indexed", "GL_OES_viewport_array"];
+    }
+
+    /// glGetQueryObjectui64vEXT answers while GL_EXT_disjoint_timer_query is hidden.
+    pub struct GetQueryObjectui64vExt;
+
+    impl super::Dropped for GetQueryObjectui64vExt {
+        const METHOD: &'static str = "get_query_objectui64v_ext";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_EXT_disjoint_timer_query"];
+    }
+
+    /// glGetQueryivEXT answers while GL_EXT_disjoint_timer_query and GL_EXT_occlusion_query_boolean is hidden.
+    pub struct GetQueryivExt;
+
+    impl super::Dropped for GetQueryivExt {
+        const METHOD: &'static str = "get_queryiv_ext";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_EXT_disjoint_timer_query", "GL_EXT_occlusion_query_boolean"];
+    }
+
+    /// glPolygonModeANGLE answers while GL_ANGLE_polygon_mode is hidden.
+    pub struct PolygonModeAngle;
+
+    impl super::Dropped for PolygonModeAngle {
+        const METHOD: &'static str = "polygon_mode_angle";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_ANGLE_polygon_mode"];
+    }
+
+    /// glPolygonOffsetClampEXT answers while GL_EXT_polygon_offset_clamp is hidden.
+    pub struct PolygonOffsetClampExt;
+
+    impl super::Dropped for PolygonOffsetClampExt {
+        const METHOD: &'static str = "polygon_offset_clamp_ext";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_EXT_polygon_offset_clamp"];
+    }
+
+    /// glProvokingVertexANGLE answers while GL_ANGLE_provoking_vertex is hidden.
+    pub struct ProvokingVertexAngle;
+
+    impl super::Dropped for ProvokingVertexAngle {
+        const METHOD: &'static str = "provoking_vertex_angle";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_ANGLE_provoking_vertex"];
+    }
+
+    /// glQueryCounterEXT answers while GL_EXT_disjoint_timer_query is hidden.
+    pub struct QueryCounterExt;
+
+    impl super::Dropped for QueryCounterExt {
+        const METHOD: &'static str = "query_counter_ext";
+        const ANSWER: Option<()> = Some(());
+        const HIDDEN: &'static [&'static str] = &["GL_EXT_disjoint_timer_query"];
+    }
+}
+
+/// `extensions_answer_only_when_named` over each extension command's own lie (`command_lies`): the commands whose lie
+/// was not refused by a panic naming that command.
+pub fn commands_not_refused<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) -> Vec<&'static str> {
+    let mut left = Vec::new();
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::BlendEquationSeparateiOes>>(folder)));
+    if !panicked_naming(refused, "blend_equation_separatei_oes") {
+        left.push("blend_equation_separatei_oes");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::BlendFuncSeparateiOes>>(folder)));
+    if !panicked_naming(refused, "blend_func_separatei_oes") {
+        left.push("blend_func_separatei_oes");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::ClipControlExt>>(folder)));
+    if !panicked_naming(refused, "clip_control_ext") {
+        left.push("clip_control_ext");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::ColorMaskiOes>>(folder)));
+    if !panicked_naming(refused, "color_maski_oes") {
+        left.push("color_maski_oes");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::DisableiOes>>(folder)));
+    if !panicked_naming(refused, "disablei_oes") {
+        left.push("disablei_oes");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::EnableiOes>>(folder)));
+    if !panicked_naming(refused, "enablei_oes") {
+        left.push("enablei_oes");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::GetQueryObjectui64vExt>>(folder)));
+    if !panicked_naming(refused, "get_query_objectui64v_ext") {
+        left.push("get_query_objectui64v_ext");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::GetQueryivExt>>(folder)));
+    if !panicked_naming(refused, "get_queryiv_ext") {
+        left.push("get_queryiv_ext");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::PolygonModeAngle>>(folder)));
+    if !panicked_naming(refused, "polygon_mode_angle") {
+        left.push("polygon_mode_angle");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::PolygonOffsetClampExt>>(folder)));
+    if !panicked_naming(refused, "polygon_offset_clamp_ext") {
+        left.push("polygon_offset_clamp_ext");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::ProvokingVertexAngle>>(folder)));
+    if !panicked_naming(refused, "provoking_vertex_angle") {
+        left.push("provoking_vertex_angle");
+    }
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::QueryCounterExt>>(folder)));
+    if !panicked_naming(refused, "query_counter_ext") {
+        left.push("query_counter_ext");
+    }
+    left
 }
 
 /// The number of the trait's methods, each of which `call_one` calls (glClientWaitSync with a timeout of 0: a picked one

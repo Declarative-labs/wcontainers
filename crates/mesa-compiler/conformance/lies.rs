@@ -76,6 +76,8 @@ pub enum Lie {
     CommonSetMoved,
     /// `flat_layout_right`: every operation's value of a flat form of 16 bits.
     OperationsNarrowed,
+    /// `flat_layout_right`: every operation's value of a flat form of 1 bit (a boolean's width in NIR).
+    OperationsOfOneBit,
 }
 
 /// `inner`, with every answer `lie` names changed.
@@ -176,6 +178,9 @@ impl<M: MesaCompiler> Lying<M> {
         for instr in &mut flat.instrs {
             if self.is(Lie::OperationsNarrowed) && instr.kind == constants::FLAT_ALU {
                 instr.bits = 16;
+            }
+            if self.is(Lie::OperationsOfOneBit) && instr.kind == constants::FLAT_ALU {
+                instr.bits = 1;
             }
         }
         let images: Vec<bool> = flat.vars.iter().map(|var| usize::try_from(var.type_).ok().and_then(|ty| flat.types.get(ty)).is_some_and(|ty| ty.kind == constants::TYPE_IMAGE)).collect();

@@ -943,9 +943,17 @@ fn write_dropping(set: &Set, classified: &Classified) -> String {
     for kind in kinds_of(classified) {
         let _ = writeln!(text, "    type {kind} = G::{kind};");
     }
+    // A dropped extension command (its answer `Option<()>`) answers the lie's ANSWER; every string answered passes
+    // through `hidden`, which hides the lie's HIDDEN extensions' names.
     let body = |method: &str, arguments: &[String], ret: Option<&str>| {
-        let dropped = ret.map_or_else(|| "return;".to_string(), |ret| format!("return <{ret}>::default();"));
-        format!("{{\n        if L::METHOD == \"{method}\" {{\n            {dropped}\n        }}\n        self.inner.{method}({})\n    }}", arguments.join(", "))
+        let dropped = match ret {
+            None => "return;".to_string(),
+            Some("Option<()>") => "return L::ANSWER;".to_string(),
+            Some(ret) => format!("return <{ret}>::default();"),
+        };
+        let forwarded = format!("self.inner.{method}({})", arguments.join(", "));
+        let forwarded = if ret == Some("Option<Vec<u8>>") { format!("hidden({forwarded}, L::HIDDEN)") } else { forwarded };
+        format!("{{\n        if L::METHOD == \"{method}\" {{\n            {dropped}\n        }}\n        {forwarded}\n    }}")
     };
     for method in &classified.methods {
         let arguments: Vec<String> = method.parts.iter().zip(&method.command.params).filter(|(part, param)| trait_type(part, param).is_some()).map(|(_, param)| param_name(param)).collect();
@@ -975,10 +983,25 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
             composed.name
         );
     }
-    // Each extension's command, called with the context naming none of its extensions, must answer None.
+    // Each extension's command, called with the context naming none of its extensions, must answer None; and each
+    // command's own lie (it answers while its extensions are hidden), with the run that must refuse it by its name.
     let mut gated = String::new();
+    let (mut lies, mut runs) = (String::new(), String::new());
     for method in classified.methods.iter().filter(|m| !m.extensions.is_empty()) {
         let names: Vec<String> = method.extensions.iter().map(|e| format!("\"{e}\"")).collect();
+        let name = method_name(set, &method.command.name);
+        let lie: String = name.split('_').map(|word| word[..1].to_uppercase() + &word[1..]).collect();
+        let _ = writeln!(
+            lies,
+            "\n    /// {} answers while {} is hidden.\n    pub struct {lie};\n\n    impl super::Dropped for {lie} {{\n        const METHOD: &'static str = \"{name}\";\n        const ANSWER: Option<()> = Some(());\n        const HIDDEN: &'static [&'static str] = &[{}];\n    }}",
+            method.command.name,
+            method.extensions.join(" and "),
+            names.join(", ")
+        );
+        let _ = writeln!(
+            runs,
+            "    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::{lie}>>(folder)));\n    if !panicked_naming(refused, \"{name}\") {{\n        left.push(\"{name}\");\n    }}"
+        );
         let call = suite_call(set, method).replace("let _ = gl.", "let answered = gl.").replace(");\n", ").is_some();\n");
         let call = call.trim_end().trim_start_matches(' ').to_string();
         let call = call.strip_prefix('{').and_then(|c| c.strip_suffix('}')).map_or(call.clone(), |inner| inner.trim().to_string());
@@ -1003,6 +1026,10 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
     let _ = writeln!(
         text,
         "\n/// Calls each extension's command: for each, its name, its extensions and whether it answered.\nfn extension_calls<G: OpenGlEs>(gl: &G) -> Vec<ExtensionCall> {{\n    let seed = 0_usize;\n    let mut calls: Vec<ExtensionCall> = Vec::new();\n{gated}    calls\n}}"
+    );
+    let _ = writeln!(
+        text,
+        "\n/// Each extension command's own lie: the command answers while the context names none of its extensions (they are\n/// hidden).\npub mod command_lies {{{lies}}}\n\n/// `extensions_answer_only_when_named` over each extension command's own lie (`command_lies`): the commands whose lie\n/// was not refused by a panic naming that command.\npub fn commands_not_refused<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) -> Vec<&'static str> {{\n    let mut left = Vec::new();\n{runs}    left\n}}"
     );
     let _ = writeln!(
         text,
