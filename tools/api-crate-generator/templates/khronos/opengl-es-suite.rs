@@ -1952,6 +1952,43 @@ fn every_call_is_counted_at_its_place() {
     }
 }
 
+/// A lie naming no method of the trait.
+#[cfg(test)]
+struct DropsNothing;
+
+#[cfg(test)]
+impl Dropped for DropsNothing {
+    const METHOD: &'static str = "no method";
+}
+
+/// A lie naming one method of the trait.
+#[cfg(test)]
+struct DropsAttachShader;
+
+#[cfg(test)]
+impl Dropped for DropsAttachShader {
+    const METHOD: &'static str = "attach_shader";
+}
+
+/// Every call through a lie reaches the wrapped implementation's same method with the same arguments, but those of the
+/// method the lie names, which reach nothing; a lie naming no method drops nothing.
+#[cfg(test)]
+#[test]
+fn a_lie_drops_its_method_alone() {
+    let names = trait_methods(include_str!("../interface.rs"), "pub trait OpenGlEs");
+    let lying = Dropping::<LoggedGl, DropsAttachShader> { inner: LoggedGl::default(), lie: core::marker::PhantomData };
+    let truthful = Dropping::<LoggedGl, DropsNothing> { inner: LoggedGl::default(), lie: core::marker::PhantomData };
+    let bare = LoggedGl::default();
+    for (which, name) in names.iter().enumerate() {
+        call_one(&lying, &FENCE, which, 3);
+        call_one(&truthful, &FENCE, which, 3);
+        call_one(&bare, &FENCE, which, 3);
+        let reached = bare.taken();
+        assert_eq!(truthful.inner().taken(), reached, "{name} reached through a lie naming no method");
+        assert_eq!(lying.inner().taken(), if name == "attach_shader" { Vec::new() } else { reached }, "{name} through a lie naming attach_shader");
+    }
+}
+
 /// An implementation of `Egl` for the suite's own tests: every call logs what it was given; a config chosen, a context
 /// or a pbuffer made is a number of its own (configs 100, 101 and 102 at most; contexts from 300, pbuffers from 400).
 #[cfg(test)]
