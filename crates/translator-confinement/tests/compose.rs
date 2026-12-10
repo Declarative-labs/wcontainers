@@ -4113,7 +4113,8 @@ fn a_piece_of_look_ahead_none_translates_one_guest_instruction() {
 }
 
 /// The statement's row tables, read from their text: (mask, value, kind), kind 0 an integer row, 1 a branch row
-/// (arm_rows.rs `row_patterns`, `row_is_branch`), 2 a load and store row (arm_access_rows.rs `access_patterns`).
+/// (arm_rows.rs `row_patterns`, `row_is_branch`), 2 a load and store row (arm_access_rows.rs `access_patterns`), 3 a
+/// vector entry (arm_vector.rs `vector_patterns`).
 fn census_rows() -> Vec<(u32, u32, u8)> {
     fn patterns(text: &str, function: &str) -> Vec<(u32, u32)> {
         let start = text.find(function).expect("the table's function");
@@ -4135,6 +4136,7 @@ fn census_rows() -> Vec<(u32, u32, u8)> {
     }
     let rows = include_str!("../statement/arm_rows.rs");
     let access = include_str!("../statement/arm_access_rows.rs");
+    let vector = include_str!("../statement/arm_vector.rs");
     let branch_line = rows
         .split("pub open spec fn row_is_branch(j: int) -> bool {\n")
         .nth(1)
@@ -4154,6 +4156,11 @@ fn census_rows() -> Vec<(u32, u32, u8)> {
             .into_iter()
             .map(|(mask, value)| (mask, value, 2)),
     );
+    table.extend(
+        patterns(vector, "pub open spec fn vector_patterns()")
+            .into_iter()
+            .map(|(mask, value)| (mask, value, 3)),
+    );
     table
 }
 
@@ -4166,9 +4173,19 @@ fn census_rows() -> Vec<(u32, u32, u8)> {
 #[test]
 fn census_rows_are_the_tables() {
     let table = census_rows();
-    assert_eq!(table.len(), 315);
+    assert_eq!(table.len(), 405);
     assert_eq!(table.iter().filter(|r| r.2 == 1).count(), 12);
     assert_eq!(table.iter().filter(|r| r.2 == 2).count(), 173);
+    assert_eq!(table.iter().filter(|r| r.2 == 3).count(), 90);
+    // ADD (vector) (C7.2.2: 0 Q 0 01110 size 1 Rm 10000 1 Rn Rd), EOR (vector) (0 Q 1 01110 00 1 Rm 00011 1 Rn Rd)
+    // and AESE (C7.2.4: 01001110 00 10100 00100 10 Rn Rd).
+    for vector in [
+        (0xbf20_fc00, 0x0e20_8400),
+        (0xbfe0_fc00, 0x2e20_1c00),
+        (0xffff_fc00, 0x4e28_4800),
+    ] {
+        assert!(table.contains(&(vector.0, vector.1, 3)), "{vector:x?}");
+    }
     for access in [
         (0xffc0_0000, 0xf900_0000),
         (0xffe0_0c00, 0xf840_0000),
@@ -4289,14 +4306,16 @@ fn census_frame_access_is_the_encodings() {
 }
 
 /// A piece of arm_frame.rs `frame_pieces_are_confined_under_arm`'s shape: integer row words that do not write x28
-/// (Rd<4:0>) and frame loads and stores, then an exit to a guest instruction's slot.
+/// (Rd<4:0>), frame loads and stores and vector words, then an exit to a guest instruction's slot.
 fn census_frame_piece(table: &[(u32, u32, u8)], words: &[u32], displaced: bool) -> bool {
     let Some((body, exit)) = words.split_at_checked(words.len().wrapping_sub(4)) else {
         return false;
     };
     census_exit_to_slot(exit, displaced)
         && body.iter().all(|&w| {
-            (census_kind_of(table, w) == Some(0) && w & 31 != 28) || census_frame_access(w)
+            (census_kind_of(table, w) == Some(0) && w & 31 != 28)
+                || census_frame_access(w)
+                || census_kind_of(table, w) == Some(3)
         })
 }
 
@@ -4343,6 +4362,19 @@ fn census_frame_piece_is_the_theorems_shape() {
         &[0xf940_438f, exit[0], exit[1], exit[2]],
         false
     ));
+    // `add v0.16b, v1.16b, v2.16b` (0x4e228420) and `aese v0.16b, v1.16b` (0x4e284820) are vector words; `fadd v0.4s,
+    // v1.4s, v2.4s` (0x4e22d420) is in no table.
+    for (word, frame) in [
+        (0x4e22_8420, true),
+        (0x4e28_4820, true),
+        (0x4e22_d420, false),
+    ] {
+        assert_eq!(
+            census_frame_piece(&table, &[word, exit[0], exit[1], exit[2], exit[3]], false),
+            frame,
+            "{word:#x}"
+        );
+    }
 }
 
 /// The exit's slot at each bound of copy.rs `in_reach` (`0 <= guest`, `guest + 4 < 2^32`: slot index `guest + 4` from 4
@@ -4461,8 +4493,8 @@ fn census_b_is_the_bound_b() {
 
 /// THE SHARE OF EMITTED PIECES CONFINED UNDER ARM'S MODEL WITH NO HYPOTHESIS ON WHAT THEIR WORDS DO. Over every form,
 /// 64 drawn words, both ways, look-ahead none, a piece counts where a theorem proves it confined under `arm_step`:
-/// arm_frame.rs `frame_pieces_are_confined_under_arm` (integer row words not writing x28 and frame loads and stores,
-/// then an exit: [`census_frame_piece`]; arm_step.rs `copied_register_only_is_confined_under_arm` proves the pieces of
+/// arm_frame.rs `frame_pieces_are_confined_under_arm` (integer row words not writing x28, frame loads and stores and
+/// vector words, then an exit: [`census_frame_piece`]; arm_step.rs `copied_register_only_is_confined_under_arm` proves the pieces of
 /// one integer word among them) or arm_branch.rs `branch_call_pieces_are_confined_under_arm` (every block a `b` whose
 /// word is B with the block's offset, a floor call, or an exit). Every host word is also classed by the rows. Slow: run
 /// with `--ignored` in release.
@@ -4472,7 +4504,7 @@ fn census_confined_with_no_hypothesis() {
     let table = census_rows();
     let mut rng = fastrand::Rng::with_seed(0x2545_f491_4f6c_dd1d);
     let (mut pieces, mut undescribed, mut branch_call, mut frame, mut host) =
-        (0u64, 0u64, 0u64, 0u64, [0u64; 4]);
+        (0u64, 0u64, 0u64, 0u64, [0u64; 5]);
     for form in forms::all() {
         for _ in 0..64 {
             let word = form.word(rng.u32(..));
@@ -4482,7 +4514,7 @@ fn census_confined_with_no_hypothesis() {
                 };
                 pieces += 1;
                 for &w in &words {
-                    host[census_kind_of(&table, w).map_or(3, usize::from)] += 1;
+                    host[census_kind_of(&table, w).map_or(4, usize::from)] += 1;
                 }
                 if census_frame_piece(&table, &words, displaced) {
                     frame += 1;
@@ -4508,13 +4540,13 @@ fn census_confined_with_no_hypothesis() {
         frame + branch_call
     );
     println!(
-        "census: host words integer row {}, branch row {}, load or store row {}, in no row {}",
-        host[0], host[1], host[2], host[3]
+        "census: host words integer row {}, branch row {}, load or store row {}, vector {}, in no row {}",
+        host[0], host[1], host[2], host[3], host[4]
     );
     assert_eq!(pieces, 566_912);
-    assert_eq!(frame, 15_013);
+    assert_eq!(frame, 22_667);
     assert_eq!(branch_call, 424_048);
-    assert_eq!(frame + branch_call, 439_061);
+    assert_eq!(frame + branch_call, 446_715);
     assert_eq!(undescribed, 1);
-    assert_eq!(host, [2_225_692, 1_651_341, 1_132_793, 200_197]);
+    assert_eq!(host, [2_225_692, 1_651_341, 1_132_793, 7_654, 192_543]);
 }
