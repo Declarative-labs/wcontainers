@@ -2,9 +2,9 @@
 //! WORDS: the instructions of the model's list whose documented operation is of its Advanced SIMD `simd` family or
 //! its cryptography family, that no other listed instruction shares a word with, and that no chip runs as a hint.
 //! The model states every word of them: UNDEFINED, or an effect that writes one SIMD and floating-point register at
-//! most and nothing else ([`writes_one_vector`]). Nothing here is trusted: [`lemma_vector`] has Verus prove every
-//! entry is the model's own, and [`lemma_vector_step`] reads [`arm_step`] of a vector word: it goes on to the next
-//! word, or ends the run, and changes no register the machine holds.
+//! most, no general register and no branch target ([`writes_one_vector`]). Nothing here is trusted: [`lemma_vector`]
+//! has Verus prove every entry is the model's own, and [`lemma_vector_step`] reads [`arm_step`] of a vector word: it
+//! goes on to the next word, or ends the run, and changes no register the machine holds.
 
 use super::*;
 use super::model::*;
@@ -515,11 +515,10 @@ pub open spec fn is_vector_word(w: u32) -> bool {
     exists|v: int| 0 <= v < vector_count() && w & vector_fixed(v).mask == vector_fixed(v).value
 }
 
-/// An effect that writes no general register, flags, target, exclusive monitor, FPSR or system register, and one SIMD
-/// and floating-point register below 32 at most.
+/// An effect that writes no general register and no branch target, and one SIMD and floating-point register below 32
+/// at most.
 pub open spec fn writes_one_vector(e: StatedEffect) -> bool {
-    &&& e.write is None && e.flags is None && e.target is None && !e.opens_exclusive_monitor
-    &&& e.status is None && e.system is None
+    &&& e.write is None && e.target is None
     &&& (e.vector matches Some((number, _)) ==> number < 32)
 }
 

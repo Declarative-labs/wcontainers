@@ -147,24 +147,69 @@ proof fn lemma_vector_not_held(w: u32, v: int, a: int)
     }
 }
 
+/// The processor once an effect that [`writes_one_vector`] completed: `completed`, with its SIMD and floating-point
+/// register, its FPSR and its flags written.
+pub open spec fn one_vector_after(p: Processor<Infallible>, effect: StatedEffect) -> Processor<Infallible> {
+    let c = completed(p, effect);
+    Processor {
+        vector_registers: match effect.vector {
+            Some((number, value)) => vstd::array::spec_array_update(c.vector_registers, number as int, value),
+            None => c.vector_registers,
+        },
+        floating_point_status: match effect.status {
+            Some(status) => status,
+            None => c.floating_point_status,
+        },
+        condition_flags: match effect.flags {
+            Some(flags) => flags,
+            None => c.condition_flags,
+        },
+        ..c
+    }
+}
+
+/// [`one_vector_after`] is the step `stated_applied` allows, for an effect that [`writes_one_vector`] and writes no
+/// system register.
+proof fn lemma_one_vector_applied(p: Processor<Infallible>, effect: StatedEffect)
+    requires
+        writes_one_vector(effect),
+        effect.system is None,
+    ensures
+        stated_applied(completed(p, effect), effect, one_vector_after(p, effect)),
+{
+    let c = completed(p, effect);
+    let q = one_vector_after(p, effect);
+    assert(q.vector_registers@ == match effect.vector {
+        Some((number, value)) => c.vector_registers@.update(number as int, value),
+        None => c.vector_registers@,
+    });
+}
+
+/// EVERY STEP `stated_applied` ALLOWS, of an effect that [`writes_one_vector`] and writes no system register, keeps the
+/// general registers, the stack pointer and the unlisted registers, and is at the next instruction with no exception.
+proof fn lemma_one_vector_keeps(p: Processor<Infallible>, effect: StatedEffect, q: Processor<Infallible>)
+    requires
+        writes_one_vector(effect),
+        effect.system is None,
+        stated_applied(completed(p, effect), effect, q),
+    ensures
+        q.general_purpose_registers@ == p.general_purpose_registers@,
+        q.stack_pointer == p.stack_pointer,
+        keeps_unlisted(p, q),
+        q.exception is None,
+        q.program_counter == p.program_counter.wrapping_add(4),
+{
+}
+
 /// The model's processor after a vector entry's step: UNDEFINED where the chip lacks it or the word holds an
-/// unallocated pattern, else its stated effect (its one SIMD register written, at the next instruction) or exception.
+/// unallocated pattern, else its stated effect ([`one_vector_after`]) or exception.
 pub open spec fn vector_after(lacking: Seq<FixedBits>, v: int, p: Processor<Infallible>, w: u32) -> Processor<Infallible> {
     if lacks(lacking, vector_fixed(v), w) || matches_any(vector_reserved(v), w) {
         raised(p, Exception::UndefinedInstruction)
     } else {
         match stated_effect(vector_instruction(v), p, w)->Some_0 {
             Err(exception) => raised(p, exception),
-            Ok(effect) => {
-                let c = completed(p, effect);
-                Processor {
-                    vector_registers: match effect.vector {
-                        Some((number, value)) => vstd::array::spec_array_update(c.vector_registers, number as int, value),
-                        None => c.vector_registers,
-                    },
-                    ..c
-                }
-            },
+            Ok(effect) => one_vector_after(p, effect),
         }
     }
 }
@@ -180,14 +225,9 @@ proof fn lemma_vector_after_applied(lacking: Seq<FixedBits>, v: int, p: Processo
     if !(lacks(lacking, vector_fixed(v), w) || matches_any(vector_reserved(v), w)) {
         match stated_effect(vector_instruction(v), p, w)->Some_0 {
             Ok(effect) => {
-                let c = completed(p, effect);
-                let q = vector_after(lacking, v, p, w);
                 assert(writes_one_vector(effect));
-                assert(q.vector_registers@ == match effect.vector {
-                    Some((number, value)) => c.vector_registers@.update(number as int, value),
-                    None => c.vector_registers@,
-                });
-                assert(stated_applied(c, effect, q));
+                assert(effect.system is None);
+                lemma_one_vector_applied(p, effect);
             },
             Err(_) => {},
         }
@@ -212,6 +252,8 @@ proof fn lemma_vector_applied_keeps(lacking: Seq<FixedBits>, v: int, p: Processo
         match stated_effect(vector_instruction(v), p, w)->Some_0 {
             Ok(effect) => {
                 assert(writes_one_vector(effect));
+                assert(effect.system is None);
+                lemma_one_vector_keeps(p, effect, q);
             },
             Err(_) => {},
         }
