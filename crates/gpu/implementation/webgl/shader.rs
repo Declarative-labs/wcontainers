@@ -2711,7 +2711,10 @@ mod tests {
         assert!(!out.contains("_wc_small_float"), "{out}");
         let out = convert_inputs(&glsl, 3 << 2 | 3 << 6).expect("converts");
         assert_eq!(out.matches("float _wc_small_float(").count(), 1, "{out}");
-        assert!(out.contains("_p2vs_location1 = vec4(vec4(_wc_small_float("), "{out}");
+        assert!(
+            out.contains("_p2vs_location1 = vec4(vec4(_wc_small_float("),
+            "{out}"
+        );
     }
 
     /// The qualifiers given back declare each value as the module qualifies it and require only

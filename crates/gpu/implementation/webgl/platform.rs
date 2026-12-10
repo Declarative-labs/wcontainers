@@ -392,8 +392,14 @@ mod tests {
     fn the_default_framebuffer_is_rgba8_without_samples() {
         let b = crate::kept::recorded();
         b.gl.bind_framebuffer(gles::FRAMEBUFFER, 0);
-        let bits = [gles::RED_BITS, gles::GREEN_BITS, gles::BLUE_BITS, gles::ALPHA_BITS, gles::SAMPLES]
-            .map(|name| integer(&b.gl, name));
+        let bits = [
+            gles::RED_BITS,
+            gles::GREEN_BITS,
+            gles::BLUE_BITS,
+            gles::ALPHA_BITS,
+            gles::SAMPLES,
+        ]
+        .map(|name| integer(&b.gl, name));
         assert_eq!(bits, [8, 8, 8, 8, 0]);
     }
 }

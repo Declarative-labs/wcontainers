@@ -86,7 +86,12 @@ pub(crate) fn texture<O: OpenGlEs>(
     .expect("create_texture")
 }
 
-pub(crate) fn view<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, format: Format, mips: (u32, u32)) -> TextureView {
+pub(crate) fn view<O: OpenGlEs>(
+    b: &mut Gl<O>,
+    t: &Texture,
+    format: Format,
+    mips: (u32, u32),
+) -> TextureView {
     b.create_view(
         t,
         &TextureViewDesc {
@@ -102,7 +107,12 @@ pub(crate) fn view<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, format: Format, mips
     .expect("create_view")
 }
 
-pub(crate) fn shader<O: OpenGlEs>(b: &mut Gl<O>, source: &str, entry: &str, stage: ShaderStage) -> Shader {
+pub(crate) fn shader<O: OpenGlEs>(
+    b: &mut Gl<O>,
+    source: &str,
+    entry: &str,
+    stage: ShaderStage,
+) -> Shader {
     use std::hash::{Hash, Hasher};
     let module = naga::front::wgsl::parse_str(source).expect("the program parses");
     // Immediates need their capability; the back end takes what its caps report.
@@ -293,7 +303,13 @@ pub(crate) fn colour_pass<'a, O: OpenGlEs>(
 }
 
 /// Reads texel (0, 0) of level `mip` (its stencil byte with `stencil`).
-pub(crate) fn texel<O: OpenGlEs>(b: &mut Gl<O>, t: &Texture, mip: u32, stencil: bool, len: usize) -> Vec<u8> {
+pub(crate) fn texel<O: OpenGlEs>(
+    b: &mut Gl<O>,
+    t: &Texture,
+    mip: u32,
+    stencil: bool,
+    len: usize,
+) -> Vec<u8> {
     let rb = b
         .read_back(&ReadSource::Texture {
             region: TextureRegion {

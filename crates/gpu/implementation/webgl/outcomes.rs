@@ -6,7 +6,9 @@ use crate::kept::{
     COVERING, blocks, buffer, calls_of, colour_pass, count, floats, positions, program, recorded,
     shader, texel, texture, view,
 };
-use crate::{Gl, calls};
+use crate::{
+    Blend, Buffer, DepthStencil, Gl, Program, Raster, Texture, TextureView, VertexLayout, calls,
+};
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS,
     caps::*,
@@ -185,7 +187,13 @@ impl Capture {
 
     /// Captures `count` vertices drawn as `topology` into the output buffer's first `size` bytes,
     /// drawing them too with `rasterize`; the calls it made.
-    fn capture(&mut self, topology: Topology, count: u32, size: u64, rasterize: bool) -> Vec<String> {
+    fn capture(
+        &mut self,
+        topology: Topology,
+        count: u32,
+        size: u64,
+        rasterize: bool,
+    ) -> Vec<String> {
         let Capture {
             b,
             program,
@@ -256,7 +264,13 @@ fn draw_modes(calls: &[String]) -> Vec<u32> {
     calls
         .iter()
         .filter_map(|c| c.strip_prefix("draw_arrays("))
-        .map(|args| args.split(", ").next().expect("a mode").parse().expect("a number"))
+        .map(|args| {
+            args.split(", ")
+                .next()
+                .expect("a mode")
+                .parse()
+                .expect("a number")
+        })
         .collect()
 }
 
@@ -295,7 +309,10 @@ fn a_strip_captured_without_rasterising_draws_only_its_points() {
     let mut c = Capture::new(&[-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0]);
     let calls = c.capture(Topology::TriangleStrip, 4, 96, false);
     assert_eq!(draw_modes(&calls), [gles::POINTS; 4], "{calls:?}");
-    assert_eq!(count(&calls, &format!("enable({})", gles::RASTERIZER_DISCARD)), 1);
+    assert_eq!(
+        count(&calls, &format!("enable({})", gles::RASTERIZER_DISCARD)),
+        1
+    );
     assert_eq!(c.b.status(), DeviceStatus::Ok);
 }
 
@@ -318,7 +335,10 @@ fn a_strip_captured_while_drawing_captures_its_points_unseen_then_draws_once() {
         ],
         "{calls:?}"
     );
-    assert_eq!(count(&calls, &format!("enable({})", gles::RASTERIZER_DISCARD)), 1);
+    assert_eq!(
+        count(&calls, &format!("enable({})", gles::RASTERIZER_DISCARD)),
+        1
+    );
     assert_eq!(c.picture(), [255, 0, 0, 255]);
     assert_eq!(c.b.status(), DeviceStatus::Ok);
 }
