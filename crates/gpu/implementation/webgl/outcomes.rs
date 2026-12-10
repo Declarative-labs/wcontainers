@@ -778,7 +778,8 @@ fn a_one_byte_read_back_of_a_buffer_gives_that_byte() {
 }
 
 /// Waiting for query results GL never reports available ends once the device is lost: the read back
-/// is pending while GL says so, and the wait returns with the device lost, rather than spin for ever.
+/// is pending while GL says so, after the work is done, and the wait returns with the device lost,
+/// rather than spin for ever.
 #[test]
 fn a_lost_device_stops_waiting_for_query_results() {
     let mut b = recorded();
@@ -804,7 +805,8 @@ fn a_lost_device_stops_waiting_for_query_results() {
     b.end_query();
     b.end_pass();
     let rb = b.read_queries(&set, 0, 1).expect("read_queries");
-    b.submit();
+    let fence = b.submit();
+    b.wait_fence(&fence);
     b.gl.answers
         .borrow_mut()
         .insert(gles::QUERY_RESULT_AVAILABLE, 0);
