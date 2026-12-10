@@ -2038,6 +2038,18 @@ mod picks_tests {
             let changed = super::changed_sources(sources, &mut picks([0, 0, 0, at(place)]));
             assert_eq!(changed[0].as_deref(), Some(format!("x{digit}").as_str()));
         }
+        // One, two and three changes, each of the next digit of "1111": as many 9s, and every number taken.
+        for (place, nines) in ["9111", "9911", "9991"].into_iter().enumerate() {
+            let mut numbers = vec![at(place)];
+            for change in 0..=place {
+                numbers.extend([0, at(change), 9]);
+            }
+            let mut sources = [None; STAGES];
+            sources[0] = Some("1111");
+            let mut picks = picks_of(numbers);
+            assert_eq!(super::changed_sources(sources, &mut picks)[0].as_deref(), Some(nines));
+            assert!(spent(&mut picks), "{} changes", place + 1);
+        }
         for stage in 0..STAGES {
             let changed = super::changed_sources([Some("a1"); STAGES], &mut picks([0, at(stage), 0, 9]));
             let expected: Vec<&str> = (0..STAGES).map(|other| if other == stage { "a9" } else { "a1" }).collect();
