@@ -66,7 +66,7 @@ pub(crate) fn count(calls: &[String], prefix: &str) -> usize {
 pub(crate) fn texture<O: OpenGlEs>(
     b: &mut Gl<O>,
     format: Format,
-    pub(crate) size: u32,
+    size: u32,
     mips: u32,
     samples: u32,
     usage: TextureUsage,

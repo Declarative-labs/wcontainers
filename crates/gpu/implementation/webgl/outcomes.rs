@@ -259,11 +259,14 @@ impl Capture {
     }
 }
 
-/// GL's mode of each `draw_arrays` call in `calls`.
+/// GL's mode of each `draw_arrays` and `draw_arrays_instanced` call in `calls`.
 fn draw_modes(calls: &[String]) -> Vec<u32> {
     calls
         .iter()
-        .filter_map(|c| c.strip_prefix("draw_arrays("))
+        .filter_map(|c| {
+            c.strip_prefix("draw_arrays(")
+                .or_else(|| c.strip_prefix("draw_arrays_instanced("))
+        })
         .map(|args| {
             args.split(", ")
                 .next()
@@ -809,7 +812,7 @@ fn call<'a>(
     layout: &'a VertexLayout,
     streams: &'a [Option<VertexBinding<'a, Recorded>>],
     topology: Topology,
-    range: DrawRange,
+    range: DrawRange<'a, Recorded>,
 ) -> DrawCall<'a, Recorded> {
     DrawCall {
         program,
@@ -840,7 +843,8 @@ struct Out {
 }
 @vertex fn vs(@location(0) p: vec2<f32>, @location(1) o: f32, @builtin(vertex_index) v: u32,
               @builtin(instance_index) i: u32) -> Out {
-    let q = vec4<f32>(p + vec2<f32>(o, f32(v + i) * 0.0), 0.5, 1.0);
+    let far = f32(v / 1000u + i / 1000u);
+    let q = vec4<f32>(p + vec2<f32>(o + far, 0.0), 0.5, 1.0);
     return Out(q, q);
 }
 @fragment fn fs() -> @location(0) vec4<f32> {
@@ -890,7 +894,7 @@ impl Numbered {
             location: 1,
             stream: 1,
             offset: 0,
-            format: VertexFormat::Float32,
+            format: VertexFormat::Float32x1,
         });
         let layout = b.create_vertex_layout(&desc).expect("create_vertex_layout");
         let corners = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
@@ -969,9 +973,8 @@ fn a_draw_sets_only_bases_and_rectangles_gl_needs() {
 fn later_instances_of_a_capture_rebind_their_streams() {
     use wcontainers_gpu::slow::SlowPath;
     let mut n = Numbered::new();
-    let out = n
-        .b
-        .create_buffer(&BufferDesc {
+    let out =
+        n.b.create_buffer(&BufferDesc {
             size: 256,
             usage: BufferUsage::CAPTURE | BufferUsage::COPY_SRC,
             intent: MapIntent::Rarely,
@@ -1011,4 +1014,449 @@ fn later_instances_of_a_capture_rebind_their_streams() {
         .expect("capture_vertices");
     assert_eq!(n.b.slow_paths().counts[rebind] - before, 4);
     assert_eq!(n.b.status(), DeviceStatus::Ok);
+}
+
+/// A device of the system's EGL library whose context records its calls, leaving the WebGL
+/// extensions `off` unused, its context answering `answers` (GL name, value) from its making on.
+fn recorded_with(off: &[&str], answers: &[(u32, i32)]) -> Recorded {
+    let library = crate::platform::library(None).expect("the system's EGL library");
+    let (gl, held) =
+        crate::platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
+            .expect("an OpenGL ES 3.0 context");
+    let gl = calls::Recorded::new(gl);
+    gl.answers.borrow_mut().extend(answers.iter().copied());
+    let mut b = Gl::new(gl, crate::UNUSABLE_UNIFORM_BLOCKS, off);
+    b.held = Some(held);
+    b.gl.redundant.borrow_mut().clear();
+    b
+}
+
+/// Timestamps are reported only where the GPU writes them: a context with the timer query
+/// extension whose timestamps have zero bits reports no TIMESTAMPS, and one whose have bits does.
+#[test]
+fn timestamps_of_no_bits_are_not_reported() {
+    let none = recorded_with(&[], &[(gles::QUERY_COUNTER_BITS_EXT, 0)]);
+    assert!(none.extensions.contains("EXT_disjoint_timer_query_webgl2"));
+    assert!(!none.caps.features.contains(Features::TIMESTAMPS));
+    let some = recorded_with(&[], &[]);
+    assert!(some.caps.features.contains(Features::TIMESTAMPS));
+}
+
+/// A program's first draw waits for its link (`PipelineMiss`) where the context cannot say without
+/// waiting whether the link is done (no KHR_parallel_shader_compile), or says it is not done yet;
+/// it does not wait where the context says it is done.
+#[test]
+fn a_first_draw_waits_for_a_link_only_where_it_may_not_be_done() {
+    use crate::kept::{Draw, POSITIONS, draw};
+    use wcontainers_gpu::slow::SlowPath;
+    for (off, not_done, misses) in [
+        (&["KHR_parallel_shader_compile"][..], false, 1),
+        (&[][..], true, 1),
+        (&[][..], false, 0),
+    ] {
+        let mut b = recorded_with(off, &[]);
+        let (_t, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+        let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+        let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
+        let p = program(&mut b, &vs, &red);
+        let blocks = blocks(&mut b);
+        let layout = positions(&mut b, 8);
+        let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+        let miss = SlowPath::PipelineMiss as usize;
+        let before = b.slow_paths().counts[miss];
+        if not_done {
+            b.gl.answers
+                .borrow_mut()
+                .insert(gles::COMPLETION_STATUS_KHR, 0);
+        }
+        b.begin_pass(&colour_pass(&tv, None));
+        draw(
+            &mut b,
+            &Draw {
+                program: &p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: None,
+                size: 2,
+            },
+        );
+        b.end_pass();
+        b.gl.answers.borrow_mut().clear();
+        assert_eq!(
+            b.slow_paths().counts[miss] - before,
+            misses,
+            "{off:?}, not done {not_done}"
+        );
+    }
+}
+
+/// A program reading a depth texture plainly and a stencil texture.
+const ASPECTS: &str = "
+@group(0) @binding(32) var d: texture_depth_2d;
+@group(0) @binding(33) var s: texture_2d<u32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    let depth = textureLoad(d, vec2<i32>(0, 0), 0);
+    let stencil = f32(textureLoad(s, vec2<i32>(0, 0), 0).x) / 255.0;
+    return vec4<f32>(depth, stencil, 0.0, 1.0);
+}
+";
+
+/// Without WEBGL_stencil_texturing (the system's EGL library has none) no texture is ever put in
+/// stencil mode: a draw sampling a depth view and a stencil view of a `depth24plus-stencil8`
+/// texture (depth 0.5, stencil 0x5a) reads the stencil through its `r8uint` copy, and a read back
+/// of the stencil counts it by draws. A second draw with the same bindings binds no texture and no
+/// framebuffer again. The draws read depth 0.5 (127 or 128 of 255) and stencil 0x5a.
+#[test]
+fn without_stencil_texturing_no_texture_is_put_in_stencil_mode() {
+    use crate::kept::{Draw, draw};
+    let mut b = recorded();
+    assert!(!b.extensions.contains("WEBGL_stencil_texturing"));
+    let ds = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Depth24PlusStencil8,
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_SRC,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let aspect = |b: &mut Recorded, stencil| {
+        b.create_view(
+            &ds,
+            &TextureViewDesc {
+                format: Format::Depth24PlusStencil8,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil,
+            },
+        )
+        .expect("create_view")
+    };
+    let (depth_view, stencil_view) = (aspect(&mut b, false), aspect(&mut b, true));
+    let clear = PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view: &depth_view,
+            depth: Some(AspectOps {
+                load: LoadOp::Clear(0.5f32.to_bits()),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+            stencil: Some(AspectOps {
+                load: LoadOp::Clear(0x5a),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+        }),
+        empty: None,
+        occlusion: None,
+    };
+    let mut all = calls_of(&mut b, |b| {
+        b.begin_pass(&clear);
+        b.end_pass();
+    });
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&depth_view),
+            },
+            BindingEntry {
+                binding: 33,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&stencil_view),
+            },
+        ])
+        .expect("create_binding_set");
+    let vs = shader(&mut b, ASPECTS, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, ASPECTS, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let (target, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let d = Draw {
+        program: &p,
+        blocks: &blocks,
+        layout: &layout,
+        vertices: &vertices,
+        set: Some(&set),
+        size: 2,
+    };
+    b.begin_pass(&colour_pass(&tv, None));
+    all.extend(calls_of(&mut b, |b| draw(b, &d)));
+    let again = calls_of(&mut b, |b| draw(b, &d));
+    b.end_pass();
+    assert_eq!(count(&again, "bind_texture("), 0, "{again:?}");
+    assert_eq!(count(&again, "bind_framebuffer("), 0, "{again:?}");
+    all.extend(again);
+    let drawn = texel(&mut b, &target, 0, false, 4);
+    assert!(drawn[0] == 127 || drawn[0] == 128, "{drawn:?}");
+    assert_eq!(drawn[1], 0x5a, "{drawn:?}");
+    all.extend(calls_of(&mut b, |b| {
+        assert_eq!(texel(b, &ds, 0, true, 1), [0x5a]);
+    }));
+    let stencil_mode = format!(
+        ", {}, {})",
+        gles::DEPTH_STENCIL_TEXTURE_MODE,
+        gles::STENCIL_INDEX
+    );
+    let switched: Vec<&String> = all
+        .iter()
+        .filter(|c| c.starts_with("tex_parameteri(") && c.ends_with(&stencil_mode))
+        .collect();
+    assert_eq!(switched, Vec::<&String>::new());
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A device that samples every 24-bit depth word as its own (no colliding words) reads 24-bit depth back without the pass deciding colliding words: it builds
+/// no program for that pass.
+#[test]
+fn a_depth_read_without_colliding_words_builds_no_equal_pass() {
+    let mut b = recorded();
+    // The system's EGL library samples one word as another's float; a device that samples every
+    // word as its own has none.
+    assert_eq!(b.depth24_colliding, [0xff_fffe]);
+    b.depth24_colliding.clear();
+    let (depth, dv) = layer_target(&mut b, Format::Depth24Plus, 1);
+    let pass = PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view: &dv,
+            depth: Some(AspectOps {
+                load: LoadOp::Clear(0.25f32.to_bits()),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+            stencil: None,
+        }),
+        empty: None,
+        occlusion: None,
+    };
+    b.begin_pass(&pass);
+    b.end_pass();
+    let got = texel(&mut b, &depth, 0, false, 4);
+    let word = u32::from_le_bytes([got[0], got[1], got[2], got[3]]);
+    assert!(word.abs_diff(0x40_0000) <= 1, "{word:#x}");
+    assert!(b.equal_pass.is_none());
+}
+
+/// A 1 by 1 (or one block) texture of `format` that copies read and write, holding `bytes`.
+fn holding(b: &mut Recorded, format: Format, bytes: &[u8]) -> Texture {
+    let (w, h, _) = FORMAT_FACTS[format as usize].block;
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: w,
+            height: h,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    if !bytes.is_empty() {
+        b.write_texture(
+            &whole(&t),
+            Extent {
+                width: w,
+                height: h,
+                depth_or_layers: 1,
+            },
+            bytes,
+            bytes.len() as u32,
+            1,
+            WriteMode::Ordered,
+        );
+    }
+    t
+}
+
+fn whole(t: &Texture) -> TextureRegion<'_, Recorded> {
+    TextureRegion {
+        texture: t,
+        mip: 0,
+        layer: 0,
+        origin: Origin::default(),
+        stencil: false,
+    }
+}
+
+/// Copies `bytes` of `from` (one block) into a texture of `to` and reads it back: the bytes read,
+/// the calls the copy made and the slow paths it took, as (path, times).
+fn copied(
+    b: &mut Recorded,
+    from: Format,
+    to: Format,
+    bytes: &[u8],
+    len: usize,
+) -> (
+    Vec<u8>,
+    Vec<String>,
+    Vec<(wcontainers_gpu::slow::SlowPath, u64)>,
+) {
+    use wcontainers_gpu::slow::{SLOW_PATHS, SlowPath};
+    let src = holding(b, from, bytes);
+    let dst = holding(b, to, &[]);
+    let (w, h, _) = FORMAT_FACTS[from as usize].block;
+    let extent = Extent {
+        width: w,
+        height: h,
+        depth_or_layers: 1,
+    };
+    let before = b.slow_paths().counts;
+    let calls = calls_of(b, |b| b.copy_texture(&whole(&src), &whole(&dst), extent));
+    let after = b.slow_paths().counts;
+    let taken: Vec<(SlowPath, u64)> = SLOW_PATHS
+        .iter()
+        .filter(|p| after[**p as usize] != before[**p as usize])
+        .map(|p| (*p, after[*p as usize] - before[*p as usize]))
+        .collect();
+    let (tw, th, _) = FORMAT_FACTS[to as usize].block;
+    let mut got = vec![0; len];
+    b.read_back_now(
+        &ReadSource::Texture {
+            region: whole(&dst),
+            extent: Extent {
+                width: tw,
+                height: th,
+                depth_or_layers: 1,
+            },
+        },
+        &mut got,
+    )
+    .expect("read_back_now");
+    (got, calls, taken)
+}
+
+/// Copies between formats of one typeless group or of equal formats take the route
+/// `copy_texture`'s documentation and the back end's give each, and keep every byte:
+/// - equal formats GL copies natively (`rgba8unorm`) take no slow path and no buffer;
+/// - a float into another format of its group keeps its bits (a NaN with a payload): one
+///   `readPixels` reads as stored (`rgba32float` into `rgba32uint`) through a pixel buffer, never
+///   a draw, which may not keep a float's bits; one it reads wider (`r32float` into `r32uint`)
+///   by a draw that writes the bits it fetched, as integers;
+/// - a colour format into a depth one (`r32float` into `depth32float`) is a draw writing depth;
+/// - a format GL cannot attach nor read (`rgb32float`) into itself keeps its bytes;
+/// - a 16-bit packed format GL reads but does not report as a target (`bgra4unorm`) is copied
+///   natively, as `readPixels` reads it, through no buffer.
+#[test]
+fn copies_take_their_routes_and_keep_their_bytes() {
+    use wcontainers_gpu::slow::SlowPath;
+    let mut b = recorded();
+    let (got, calls, taken) = copied(
+        &mut b,
+        Format::Rgba8Unorm,
+        Format::Rgba8Unorm,
+        &[1, 2, 3, 4],
+        4,
+    );
+    assert_eq!(got, [1, 2, 3, 4]);
+    assert_eq!(taken, []);
+    assert_eq!(count(&calls, "read_pixels("), 0, "{calls:?}");
+    let nan = 0x7fc0_0001u32.to_le_bytes();
+    let (got, calls, taken) = copied(&mut b, Format::R32Float, Format::R32Uint, &nan, 4);
+    assert_eq!(got, nan);
+    assert_eq!(taken, [(SlowPath::CopyThroughBuffer, 1)]);
+    assert_eq!(draw_modes(&calls), [gles::TRIANGLES], "{calls:?}");
+    let nans: Vec<u8> = (1..=4u32)
+        .flat_map(|k| (0x7fc0_0000 | k).to_le_bytes())
+        .collect();
+    let (got, calls, taken) = copied(&mut b, Format::Rgba32Float, Format::Rgba32Uint, &nans, 16);
+    assert_eq!(got, nans);
+    assert_eq!(taken, [(SlowPath::CopyThroughBuffer, 1)]);
+    assert_eq!(draw_modes(&calls), [], "{calls:?}");
+    assert_eq!(count(&calls, "read_pixels("), 1, "{calls:?}");
+    let half = 0.5f32.to_le_bytes();
+    let (got, _, taken) = copied(&mut b, Format::R32Float, Format::Depth32Float, &half, 4);
+    assert_eq!(got, half);
+    assert_eq!(taken, [(SlowPath::DepthWrittenByDraw, 1)]);
+    let rgb: Vec<u8> = (1..=12).collect();
+    let (got, _, _) = copied(&mut b, Format::Rgb32Float, Format::Rgb32Float, &rgb, 12);
+    assert_eq!(got, rgb);
+    let (got, calls, taken) = copied(
+        &mut b,
+        Format::Bgra4Unorm,
+        Format::Bgra4Unorm,
+        &[0x12, 0x34],
+        2,
+    );
+    assert_eq!(got, [0x12, 0x34]);
+    assert_eq!(taken, []);
+    assert_eq!(count(&calls, "read_pixels("), 0, "{calls:?}");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A copy from a depth format into a colour one of its group is a draw; where the back end cannot
+/// draw into the colour format it is not built, and the device is lost with that said, rather than
+/// copied another way.
+#[test]
+fn a_depth_copy_into_a_colour_format_not_drawn_into_is_not_built() {
+    let mut b = recorded();
+    b.caps.formats.uses[Format::R32Float as usize] -= FormatUse::RENDER;
+    let src = holding(&mut b, Format::Depth32Float, &0.5f32.to_le_bytes());
+    let dst = holding(&mut b, Format::R32Float, &[]);
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    b.copy_texture(&whole(&src), &whole(&dst), one);
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    assert_eq!(
+        b.last_log,
+        "webgl: not built yet: copies between these depth and colour formats"
+    );
+}
+
+/// A block-compressed texture is GL's compressed format only where the context has its
+/// extension and the texture is not 3D (GL ES compresses no 3D texture); otherwise it is stored
+/// decoded (`BlockDecoded`).
+#[test]
+fn compressed_textures_are_decoded_without_their_extension_or_in_3d() {
+    use wcontainers_gpu::slow::SlowPath;
+    let (_, s3tc, _) = crate::host::compressed(Format::Bc1RgbaUnorm).expect("BC1 is compressed");
+    let decoded = |off: &[&str], dimension, layers| {
+        let mut b = recorded_with(off, &[]);
+        let before = b.slow_paths().counts[SlowPath::BlockDecoded as usize];
+        b.create_texture(&TextureDesc {
+            dimension,
+            format: Format::Bc1RgbaUnorm,
+            width: 4,
+            height: 4,
+            depth_or_layers: layers,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+        assert_eq!(b.extensions.contains(s3tc), off.is_empty());
+        b.slow_paths().counts[SlowPath::BlockDecoded as usize] - before
+    };
+    assert_eq!(decoded(&[], TextureDimension::D2, 1), 0, "2D with {s3tc}");
+    assert_eq!(decoded(&[], TextureDimension::D3, 2), 1, "3D with {s3tc}");
+    assert_eq!(
+        decoded(&[s3tc], TextureDimension::D2, 1),
+        1,
+        "2D without {s3tc}"
+    );
 }
