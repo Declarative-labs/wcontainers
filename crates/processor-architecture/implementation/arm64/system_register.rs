@@ -884,6 +884,158 @@ pub fn to_system_register_write<L>(choices: SystemRegisterChoices, processor: &P
     }
 }
 
+/// op1<18:16> of MSR (immediate).
+pub const PROCESS_STATE_OP1: Field = Field { lowest_bit: 16, width: 3 };
+
+/// CRm<11:8> of MSR (immediate): its bit 0 is the value a PSTATE control takes.
+pub const PROCESS_STATE_CRM: Field = Field { lowest_bit: 8, width: 4 };
+
+/// op2<7:5> of MSR (immediate).
+pub const PROCESS_STATE_OP2: Field = Field { lowest_bit: 5, width: 3 };
+
+/// The PSTATE control an MSR (immediate) word names: op1 3 with op2 1 SSBS, 2 DIT and 4 TCO; none for another.
+pub open spec fn named_process_state_control(word: u32) -> Option<HeldRegister> {
+    let (op1, op2) = (PROCESS_STATE_OP1.value(word), PROCESS_STATE_OP2.value(word));
+    if op1 == 3 && op2 == 1 {
+        Some(HeldRegister::SpeculativeStoreBypassSafe)
+    } else if op1 == 3 && op2 == 2 {
+        Some(HeldRegister::DataIndependentTiming)
+    } else if op1 == 3 && op2 == 4 {
+        Some(HeldRegister::TagCheckOverride)
+    } else {
+        None
+    }
+}
+
+/// The bit of `Processor::process_state_controls` a PSTATE control is: SSBS<12>, DIT<24> and TCO<25>; zero for another
+/// register.
+pub open spec fn process_state_bit(register: HeldRegister) -> u64 {
+    match register {
+        HeldRegister::SpeculativeStoreBypassSafe => 1u64 << 12u64,
+        HeldRegister::DataIndependentTiming => 1u64 << 24u64,
+        HeldRegister::TagCheckOverride => 1u64 << 25u64,
+        _ => 0,
+    }
+}
+
+/// What an [MSR (immediate)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--immediate---Move-immediate-value-to-special-register-)
+/// of the word does at EL0 on a chip with these choices, where its word holds none of CFINV's, XAFLAG's and AXFLAG's
+/// fixed bits (those words decode as them): a PSTATE control takes CRm<0> as MSR (register) writes the control's bit
+/// (`held_write`), undefined where the chip lacks the control's feature; DAIFSet and DAIFClr (op1 3, op2 6 and 7) are
+/// trapped to EL1 with op0 0, op1 3, CRn 4, CRm, op2 and Rt, as SCTLR_EL1.UMA clear makes them; every other encoding,
+/// the PSTATE fields of EL1 and SME's SVCR among them, is undefined.
+pub open spec fn process_state_write<L>(choices: SystemRegisterChoices, processor: Processor<L>, word: u32) -> Result<
+    Written,
+    Exception,
+> {
+    let (op1, op2, crm) = (PROCESS_STATE_OP1.value(word), PROCESS_STATE_OP2.value(word), PROCESS_STATE_CRM.value(word));
+    match named_process_state_control(word) {
+        Some(register) => if !has_held_register(register, choices) {
+            Err(Exception::UndefinedInstruction)
+        } else {
+            Ok(
+                held_write(
+                    register,
+                    choices,
+                    processor,
+                    if crm % 2 == 1 {
+                        process_state_bit(register)
+                    } else {
+                        0
+                    },
+                ),
+            )
+        },
+        None => if op1 == 3 && (op2 == 6 || op2 == 7) {
+            Err(
+                Exception::SystemAccessTrapped(
+                    SystemAccess {
+                        op0: 0,
+                        op1: 3,
+                        crn: 4,
+                        crm: crm as u8,
+                        op2: op2 as u8,
+                        rt: RT.value(word) as u8,
+                        direction: AccessDirection::Write,
+                    },
+                ),
+            )
+        } else {
+            Err(Exception::UndefinedInstruction)
+        },
+    }
+}
+
+/// Gives what an MSR (immediate) of the word does at EL0 on a chip with these choices, as `process_state_write` states.
+pub fn to_process_state_write<L>(choices: SystemRegisterChoices, processor: &Processor<L>, word: u32) -> (written: Result<
+    Written,
+    Exception,
+>)
+    ensures
+        written == process_state_write(choices, *processor, word),
+{
+    proof {
+        PROCESS_STATE_OP1.lemma_value_below(word, 3);
+        PROCESS_STATE_OP2.lemma_value_below(word, 3);
+        PROCESS_STATE_CRM.lemma_value_below(word, 4);
+        RT.lemma_value_below(word, 5);
+        vstd::arithmetic::power2::lemma2_to64();
+    }
+    let (op1, op2, crm) = (PROCESS_STATE_OP1.read(word), PROCESS_STATE_OP2.read(word), PROCESS_STATE_CRM.read(word));
+    // The planted bug takes no PSTATE control: each is undefined.
+    let register = if crate::planted::is(728) {
+        None
+    } else if op1 == 3 && op2 == 1 {
+        Some(HeldRegister::SpeculativeStoreBypassSafe)
+    } else if op1 == 3 && op2 == 2 {
+        Some(HeldRegister::DataIndependentTiming)
+    } else if op1 == 3 && op2 == 4 {
+        Some(HeldRegister::TagCheckOverride)
+    } else {
+        None
+    };
+    match register {
+        Some(register) => {
+            if !has_process_state_control(register, choices) {
+                return Err(Exception::UndefinedInstruction);
+            }
+            let bit: u64 = match register {
+                HeldRegister::SpeculativeStoreBypassSafe => 1u64 << 12u64,
+                HeldRegister::DataIndependentTiming => 1u64 << 24u64,
+                _ => 1u64 << 25u64,
+            };
+            // The planted bug writes the control the opposite of CRm<0>.
+            let set = (crm % 2 == 1) != crate::planted::is(4701);
+            let written = to_held_write(register, choices, processor, if set { bit } else { 0 });
+            // The planted bug clears SSBS with a write of DIT.
+            if crate::planted::is(4704) && matches!(register, HeldRegister::DataIndependentTiming) {
+                if let (flags, status, Some(SystemWrite::ProcessStateControls(controls))) = written {
+                    return Ok((flags, status, Some(SystemWrite::ProcessStateControls(controls & !(1u64 << 12u64)))));
+                }
+            }
+            Ok(written)
+        },
+        // The planted bug makes DAIFSet and DAIFClr undefined, not trapped.
+        None => if op1 == 3 && (op2 == 6 || op2 == 7) && !crate::planted::is(724) {
+            Err(
+                Exception::SystemAccessTrapped(
+                    SystemAccess {
+                        op0: 0,
+                        op1: 3,
+                        crn: 4,
+                        crm: crm as u8,
+                        op2: op2 as u8,
+                        rt: RT.read(word) as u8,
+                        direction: AccessDirection::Write,
+                    },
+                ),
+            )
+        } else {
+            Err(Exception::UndefinedInstruction)
+        },
+    }
+}
+
 } // verus!
 
 /// What a Neoverse V2 under KVM shows, MEASURED by the measured set's `system_registers` survey on a Graviton4: its
@@ -946,20 +1098,6 @@ pub const PRESENTED_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoi
     software_context_number: true,
     identification_trap: true,
 };
-
-/// Sets a PSTATE control to the value's bit at its place, as MSR (immediate) writes it.
-pub(crate) fn write_process_state_control<LevelSpecific>(
-    processor: &mut Processor<LevelSpecific>,
-    register: HeldRegister,
-    value: u64,
-) {
-    let bit = register.to_process_state_bit().unwrap_or(0);
-    processor.process_state_controls = if value & bit != 0 {
-        processor.process_state_controls | bit
-    } else {
-        processor.process_state_controls & !bit
-    };
-}
 
 /// The register a completed MRS or MSR leaves undecided, and whether it leaves NZCV undecided: a read of a random number
 /// register gives either a random value and NZCV clear, or zero and Z set where no random number came in time.

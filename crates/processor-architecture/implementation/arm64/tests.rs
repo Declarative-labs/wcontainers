@@ -7225,3 +7225,104 @@ fn encoding_fields_sit_where_arm_places_them() {
         );
     }
 }
+
+/// Every behavior of MSR (immediate), through the Simulator, on the words of CFINV, XAFLAG and AXFLAG (with CRm 0 and
+/// with CRm 0101, which those encodings leave free) from every mix of NZCV, and on a write of 1 to SSBS, DIT and TCO
+/// from a start with every PSTATE control clear: each flag instruction is undefined without its feature (FEAT_FlagM for
+/// CFINV, FEAT_FlagM2 for the others), else sets NZCV as Arm's pseudocode does (CFINV inverts C; XAFLAG gives N = !C &
+/// !Z, Z = Z & C, C = C | Z, V = !C & Z; AXFLAG Z = Z | V, C = C & !V, N and V clear); each control is set where the
+/// behavior has its feature (TCO only where its write reaches TCO), else undefined:
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/XAFLAG--Convert-floating-point-condition-flags-from-external-format-to-Arm-format-
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/AXFLAG--Convert-floating-point-condition-flags-from-Arm-format-to-external-format-
+#[test]
+fn every_msr_immediate_behavior_steps_the_flag_instructions_and_controls_by_its_features() {
+    use crate::system_instruction::{SystemFeatures as F, SystemInstructionBehavior};
+    // CFINV, XAFLAG, AXFLAG: MSR (immediate) with op1 0 and op2 0, 1, 2.
+    const FLAG_WORDS: [u32; 3] = [0xD500_401F, 0xD500_403F, 0xD500_405F];
+    // SSBS, DIT, TCO set: op1 3, CRm 0001, op2 1, 2, 4.
+    let controls = [
+        (
+            0xD503_413F_u32,
+            1_u64 << 12,
+            F::SPECULATIVE_STORE_BYPASS_SAFE,
+        ),
+        (0xD503_415F, 1 << 24, F::DATA_INDEPENDENT_TIMING),
+        (0xD503_419F, 1 << 25, F::MEMORY_TAGGING),
+    ];
+    let (mut behaviors, mut flag_steps, mut control_steps) = (0, 0, 0);
+    for precise in Arm64::<User>::list_known_behaviors(Instruction::MsrImmediate) {
+        let PreciseInstruction::SystemInstruction(SystemInstructionBehavior::PstateWrite(features)) =
+            precise
+        else {
+            panic!("{precise:?} is no MSR (immediate) behavior");
+        };
+        behaviors += 1;
+        for (index, word) in FLAG_WORDS.into_iter().enumerate() {
+            for crm in [0, 0b0101] {
+                for flags in 0..16_u32 {
+                    let (n, z, c, v) = (
+                        flags & 8 != 0,
+                        flags & 4 != 0,
+                        flags & 2 != 0,
+                        flags & 1 != 0,
+                    );
+                    let mut before = to_state(word | (crm << 8), READ_WRITE, READ_WRITE);
+                    before.processor.condition_flags = Nzcv {
+                        negative: n,
+                        zero: z,
+                        carry: c,
+                        overflow: v,
+                    };
+                    let after = run(precise, before).0;
+                    let feature = if index == 0 {
+                        F::FLAG_MANIPULATION
+                    } else {
+                        F::FLAG_MANIPULATION_2
+                    };
+                    if !features.contains(feature) {
+                        assert_raised(&after, Exception::UndefinedInstruction);
+                        continue;
+                    }
+                    let expected = match index {
+                        0 => (n, z, !c, v),
+                        1 => (!c && !z, z && c, c || z, !c && z),
+                        _ => (false, z || v, c && !v, false),
+                    };
+                    assert_eq!(after.exception, None, "{word:#010x}");
+                    assert_eq!(
+                        after.condition_flags,
+                        Nzcv {
+                            negative: expected.0,
+                            zero: expected.1,
+                            carry: expected.2,
+                            overflow: expected.3,
+                        },
+                        "{word:#010x} crm {crm} flags {flags:04b}"
+                    );
+                    flag_steps += 1;
+                }
+            }
+        }
+        for (word, bit, feature) in controls {
+            let after = run(precise, to_state(word, READ_WRITE, READ_WRITE)).0;
+            if !features.contains(feature) {
+                assert_raised(&after, Exception::UndefinedInstruction);
+                continue;
+            }
+            assert_eq!(after.exception, None, "{word:#010x}");
+            let reaches = bit != 1 << 25 || !features.contains(F::IGNORED_TAG_CHECK_OVERRIDE);
+            assert_eq!(
+                after.process_state_controls,
+                if reaches { bit } else { 0 },
+                "{word:#010x} {features:?}"
+            );
+            control_steps += 1;
+        }
+    }
+    // The behaviors are every set of FEAT_FlagM, FEAT_FlagM2 (which needs FEAT_FlagM), FEAT_SSBS, FEAT_DIT, FEAT_MTE
+    // and an ignored TCO write (which needs FEAT_MTE): 3 * 2 * 2 * 3 = 36. Each flag instruction completes on the 24 with
+    // FEAT_FlagM or the 12 with FEAT_FlagM2, 32 times; SSBS and DIT on 18 each, TCO on 24.
+    assert_eq!(behaviors, 36);
+    assert_eq!(flag_steps, 32 * (24 + 12 + 12));
+    assert_eq!(control_steps, 18 + 18 + 24);
+}

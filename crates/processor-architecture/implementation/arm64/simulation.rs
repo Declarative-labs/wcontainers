@@ -14,8 +14,9 @@ use crate::load_store::scalable_element_access::{
 };
 use crate::operand::RegisterThirtyOne;
 use crate::registers::write_register;
-use crate::step::{ChipChoices, apply_listed, complete, fetch, raise};
+use crate::step::{ChipChoices, apply_listed, complete, fetch, raise, step_word};
 use crate::sve::simulate_scalable;
+use crate::system_instruction::{PROCESS_STATE_TABLE, SystemInstructionBehavior};
 use crate::system_register::to_undecided_registers;
 use crate::{
     AccessDirection, Arm64, ConditionFlags, Exception, Instruction, PagePermission,
@@ -95,7 +96,8 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         // Where the step relation states this instruction's step on the word, its own step is the simulation: it raised
         // or completed the instruction. A behavior of a chip without the instruction is the relation's step on a chip
         // that lacks its encoding; a load or store's, on one that decides its open cases with the behavior's choices; an
-        // MRS's or MSR (register)'s, on one that decides the system registers with the behavior's choices; a behavior without an
+        // MRS's or MSR (register)'s, on one that decides the system registers with the behavior's choices; an MSR
+        // (immediate)'s, on one with the behavior's features; a behavior without an
         // instruction's optional encodings, on one that lacks those; every other behavior's, on one that lacks none and
         // decides no load or store and no system register.
         if let Ok(word) = fetched {
@@ -149,6 +151,23 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                     word,
                     mutation_hook,
                 ),
+                // MSR (immediate): the step of the first of CFINV, XAFLAG, AXFLAG and MSR (immediate) the word decodes
+                // as, on a chip that lacks the flag instructions whose features the behavior lacks and has its PSTATE
+                // controls.
+                Self::SystemInstruction(SystemInstructionBehavior::PstateWrite(features)) => {
+                    step_word(
+                        &ChipChoices {
+                            lacking: &features.to_lacked_flag_encodings(),
+                            decided: &[],
+                            system: Some(features.to_process_state_choices()),
+                        },
+                        processor,
+                        memory,
+                        word,
+                        &PROCESS_STATE_TABLE,
+                        mutation_hook,
+                    )
+                }
                 Self::WithoutOptionalEncodings(documented) => {
                     let instruction = documented.instruction();
                     crate::advanced_simd::to_optional_fixed_bits(instruction).is_some_and(

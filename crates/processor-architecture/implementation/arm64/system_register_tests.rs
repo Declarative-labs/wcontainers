@@ -620,75 +620,96 @@ fn every_system_register_write_does_what_the_register_index_says_on_every_mix_of
     assert_eq!(written, 4 * 2 * 256 + 128 + 2 * 128 + 64);
 }
 
-/// MSR (immediate) of SSBS, DIT and TCO, op1 3 with op2 1, 2 and 4, on a chip with their features: the control takes
-/// CRm<0> and every other control keeps its value, from a start with each control set and from one with each clear:
+/// Every MSR (immediate) word, op1<18:16>, CRm<11:8> and op2<7:5> each of every value, through the step relation on each
+/// of the 256 chips that mix every choice, from a start with every PSTATE control clear and one with each set, against
+/// Arm's text written out here: a word with op1 0 and op2 0 to 2 is CFINV, XAFLAG or AXFLAG whatever CRm, so MSR
+/// (immediate) alone states no step on it; op1 3 with op2 1, 2 and 4 writes CRm<0> to SSBS<12>, DIT<24> and TCO<25>,
+/// undefined without FEAT_SSBS, FEAT_DIT and FEAT_MTE, TCO keeping its value where the chip's write does not reach it;
+/// op1 3 with op2 6 and 7 (DAIFSet, DAIFClr) is trapped to EL1 with SCTLR_EL1.UMA clear (op0 0, op1 3, CRn 4, CRm,
+/// op2, Rt 31); every other encoding is undefined at EL0:
 /// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--immediate---Move-immediate-value-to-special-register-
 #[test]
-fn msr_immediate_sets_each_control_to_crm_bit_zero() {
-    use crate::system_instruction::{SystemFeatures, SystemInstructionBehavior};
-    let features = SystemFeatures::SPECULATIVE_STORE_BYPASS_SAFE
-        .union(SystemFeatures::DATA_INDEPENDENT_TIMING)
-        .union(SystemFeatures::MEMORY_TAGGING);
-    // (op2, the control's bit of the processor state): SSBS<12>, DIT<24>, TCO<25>.
-    let controls: [(u32, u64); 3] = [(1, 1 << 12), (2, 1 << 24), (4, 1 << 25)];
+fn every_msr_immediate_word_on_every_mix_of_choices() {
+    // MSR (immediate): 1101 0101 0000 0 op1<18:16> 0100 CRm<11:8> op2<7:5> 11111.
+    const MSR_IMMEDIATE: u32 = 0xD500_401F;
     let every = (1 << 12) | (1 << 24) | (1 << 25);
-    let memory: &[MemoryDelta<'static, Arm64<User>>] = &[];
-    for (op2, bit) in controls {
-        for (start_controls, crm) in [
-            (0, 1),
-            (every, 0),
-            (0, 0),
-            (every, 1),
-            (0, 0b1111),
-            (every, 0b1110),
-        ] {
-            // MSR (immediate): 1101 0101 0000 0 op1<18:16> 0100 CRm<11:8> op2<7:5> 11111.
-            let word = 0xD500_401F | (3 << 16) | (crm << 8) | (op2 << 5);
-            let mut processor = ZERO_PROCESSOR;
-            processor.process_state_controls = start_controls;
-            let outcome = SystemInstructionBehavior::PstateWrite(features).simulate(
-                &mut processor,
-                memory,
-                word,
-                &mut Vec::new(),
-            );
-            let expected = if crm & 1 == 1 {
-                start_controls | bit
-            } else {
-                start_controls & !bit
-            };
-            assert_eq!(outcome, Ok(()), "{word:#010x}");
-            assert_eq!(processor.process_state_controls, expected, "{word:#010x}");
+    let mut start = ZERO_PROCESSOR;
+    start.program_counter = 0x0040_0000;
+    let (mut written, mut kept, mut trapped, mut undefined, mut not_stated) = (0, 0, 0, 0, 0);
+    for index in 0..256 {
+        let choices = chip(index);
+        for controls in [0, every] {
+            let mut before = start.clone();
+            before.process_state_controls = controls;
+            for (op1, crm, op2) in (0..8)
+                .flat_map(|op1| (0..16).flat_map(move |crm| (0..8).map(move |op2| (op1, crm, op2))))
+            {
+                let word = MSR_IMMEDIATE | (op1 << 16) | (crm << 8) | (op2 << 5);
+                let (stepped, after) = step_one(
+                    &ChipChoices {
+                        lacking: &[],
+                        decided: &[],
+                        system: Some(choices),
+                    },
+                    &before,
+                    word,
+                    Instruction::MsrImmediate,
+                );
+                if op1 == 0 && op2 <= 2 {
+                    assert!(!stepped, "{word:#010x}");
+                    assert_eq!(after, before, "{word:#010x}");
+                    not_stated += 1;
+                    continue;
+                }
+                assert!(stepped, "{word:#010x}");
+                let control = match (op1, op2) {
+                    (3, 1) => Some((1_u64 << 12, choices.speculative_store_bypass_safe)),
+                    (3, 2) => Some((1 << 24, choices.data_independent_timing)),
+                    (3, 4) => Some((1 << 25, choices.memory_tagging)),
+                    _ => None,
+                };
+                let mut expected = before.clone();
+                match control {
+                    Some((bit, true)) => {
+                        expected.program_counter += 4;
+                        if bit == 1 << 25 && !choices.tag_check_override {
+                            kept += 1;
+                        } else {
+                            expected.process_state_controls = if crm & 1 == 1 {
+                                controls | bit
+                            } else {
+                                controls & !bit
+                            };
+                            written += 1;
+                        }
+                    }
+                    None if op1 == 3 && (op2 == 6 || op2 == 7) => {
+                        expected.exception = Some(Exception::SystemAccessTrapped(SystemAccess {
+                            op0: 0,
+                            op1: 3,
+                            crn: 4,
+                            crm: crm as u8,
+                            op2: op2 as u8,
+                            rt: 31,
+                            direction: AccessDirection::Write,
+                        }));
+                        trapped += 1;
+                    }
+                    _ => {
+                        expected.exception = Some(Exception::UndefinedInstruction);
+                        undefined += 1;
+                    }
+                }
+                assert_eq!(after, expected, "{word:#010x} chip {index}");
+            }
         }
     }
-}
-
-/// MSR (register) of NZCV from X5 holding each one bit of the 64 alone, from all four flags set: N takes bit 31, Z bit
-/// 30, C bit 29 and V bit 28, and no other bit sets a flag:
-/// https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/NZCV--Condition-Flags
-#[test]
-fn msr_of_nzcv_takes_bits_31_to_28_and_no_other() {
-    let mut start = ZERO_PROCESSOR;
-    start.condition_flags = Nzcv {
-        negative: true,
-        zero: true,
-        carry: true,
-        overflow: true,
-    };
-    // MSR NZCV, X5: op0 3, op1 3, CRn 4, CRm 2, op2 0.
-    let word = mrs((3, 3, 4, 2, 0), 5) & !(1 << 21);
-    for bit in 0..u64::BITS {
-        let mut processor = start.clone();
-        processor.general_purpose_registers[5] = 1 << bit;
-        let (stepped, after) = step_msr(&chip(0), &processor, word);
-        let mut expected = processor.clone();
-        expected.condition_flags = Nzcv {
-            negative: bit == 31,
-            zero: bit == 30,
-            carry: bit == 29,
-            overflow: bit == 28,
-        };
-        expected.program_counter = 4;
-        assert_eq!((stepped, after), (true, expected), "bit {bit}");
-    }
+    // Per chip and start: 3 * 16 words of op1 0 and op2 0 to 2; 16 of each control; 32 of DAIFSet and DAIFClr; the
+    // rest, 1,024 - 48 - 48 - 32 = 896, undefined. Of the 256 chips 128 have each feature, and of those with FEAT_MTE 64
+    // reach TCO.
+    assert_eq!(not_stated, 256 * 2 * 48);
+    assert_eq!(trapped, 256 * 2 * 32);
+    assert_eq!(written, 2 * 16 * (128 + 128 + 64));
+    assert_eq!(kept, 2 * 16 * 64);
+    assert_eq!(undefined, 256 * 2 * 896 + 2 * 16 * 3 * 128);
 }

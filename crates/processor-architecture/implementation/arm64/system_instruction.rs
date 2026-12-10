@@ -13,15 +13,15 @@ use wcontainers_processor_architecture::{MemoryDelta, MemorySink, ProcessorArchi
 
 use crate::behavior::{FaultAddressTag, WaitForInterruptBehavior};
 use crate::branch::to_untagged_address;
-use crate::encoding::{Field, RT};
+use crate::encoding::{Field, FixedBits, RT};
 use crate::load_store::{find_fault, to_fault_address};
 use crate::operand::RegisterThirtyOne;
 use crate::pointer_authentication::strip;
 use crate::registers::read_register;
-use crate::system_register::{HeldRegister, write_process_state_control};
+use crate::system_register::{HeldRegister, OTHER_SYSTEM_REGISTERS, SystemRegisterChoices};
 use crate::{
-    AccessDirection, DocumentedInstruction, Exception, FaultStatus, Instruction, PagePermission,
-    Processor, SystemAccess, WaitInstruction,
+    AccessDirection, Exception, FaultStatus, Instruction, PagePermission, Processor, SystemAccess,
+    WaitInstruction,
 };
 
 /// The hint number, CRm:op2.
@@ -29,7 +29,6 @@ pub const HINT_NUMBER: Field = Field::new(5, 7);
 /// op1, CRn, CRm and op2 of SYS and SYSL, as one field.
 pub const SYSTEM_INSTRUCTION: Field = Field::new(5, 14);
 const OP1: Field = Field::new(16, 3);
-const CRM: Field = Field::new(8, 4);
 const OP2: Field = Field::new(5, 3);
 /// WFI and XPACLRI, the hints that do something a state shows.
 const WAIT_FOR_INTERRUPT_HINT: u32 = 3;
@@ -389,7 +388,9 @@ impl SystemInstructionBehavior {
                 // hints, and the hints of features the chip lacks.
                 _ => Ok(()),
             },
-            Self::PstateWrite(features) => simulate_pstate_write(processor, word, features),
+            Self::PstateWrite(_) => unreachable!(
+                "the step relation steps every MSR (immediate) on a chip with the behavior's features"
+            ),
             Self::System(tag, restriction, features) => simulate_system(
                 processor,
                 memory,
@@ -424,64 +425,41 @@ pub const fn to_written_process_state_control(word: u32) -> Option<HeldRegister>
     }
 }
 
-/// [MSR (immediate)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--immediate---Move-immediate-value-to-special-register-):
-/// op1 0 with op2 0 to 2 is CFINV, XAFLAG and AXFLAG whatever CRm; op1 3 writes CRm's bit 0 to SSBS, DIT and TCO, and
-/// traps DAIFSet and DAIFClr; each of those is undefined without its feature, and every other encoding, the PSTATE
-/// fields of EL1 and SME's SVCR among them, is undefined.
-fn simulate_pstate_write<LevelSpecific>(
-    processor: &mut Processor<LevelSpecific>,
-    word: u32,
-    features: SystemFeatures,
-) -> Result<(), Exception> {
-    use SystemFeatures as F;
-    let flag_instruction = match (OP1.read(word), OP2.read(word)) {
-        (0, 0) if features.contains(F::FLAG_MANIPULATION) => Instruction::Cfinv,
-        (0, 1) if features.contains(F::FLAG_MANIPULATION_2) => Instruction::Xaflag,
-        (0, 2) if features.contains(F::FLAG_MANIPULATION_2) => Instruction::Axflag,
-        (3, 1 | 2 | 4) if !crate::planted::is(728) => {
-            let Some(register) = to_written_process_state_control(word) else {
-                unreachable!("op1 3 with op2 1, 2 or 4 writes a PSTATE control")
-            };
-            let feature = match register {
-                HeldRegister::SpeculativeStoreBypassSafe => F::SPECULATIVE_STORE_BYPASS_SAFE,
-                HeldRegister::DataIndependentTiming => F::DATA_INDEPENDENT_TIMING,
-                _ => F::MEMORY_TAGGING,
-            };
-            if !features.contains(feature) {
-                return Err(Exception::UndefinedInstruction);
-            }
-            if register == HeldRegister::TagCheckOverride
-                && features.contains(F::IGNORED_TAG_CHECK_OVERRIDE)
-            {
-                return Ok(());
-            }
-            let value = u64::from(CRM.read(word) & 1) != u64::from(crate::planted::is(4701));
-            let bit = register.to_process_state_bit().unwrap_or(0);
-            write_process_state_control(processor, register, if value { bit } else { 0 });
-            if crate::planted::is(4704) && register == HeldRegister::DataIndependentTiming {
-                processor.process_state_controls &= !HeldRegister::SpeculativeStoreBypassSafe
-                    .to_process_state_bit()
-                    .unwrap_or(0);
-            }
-            return Ok(());
+/// The instructions whose encodings lie inside MSR (immediate)'s, CFINV, XAFLAG and AXFLAG (a word holding their fixed
+/// bits is theirs whatever its CRm), then MSR (immediate): the table its behavior steps a word with.
+pub const PROCESS_STATE_TABLE: [Instruction<Infallible>; 4] = [
+    Instruction::Cfinv,
+    Instruction::Xaflag,
+    Instruction::Axflag,
+    Instruction::MsrImmediate,
+];
+
+impl SystemFeatures {
+    /// The fixed bits of the encodings inside MSR (immediate) a chip with these features lacks: CFINV without FEAT_FlagM,
+    /// XAFLAG and AXFLAG without FEAT_FlagM2.
+    pub fn to_lacked_flag_encodings(self) -> Vec<FixedBits> {
+        [
+            (Instruction::Cfinv, Self::FLAG_MANIPULATION),
+            (Instruction::Xaflag, Self::FLAG_MANIPULATION_2),
+            (Instruction::Axflag, Self::FLAG_MANIPULATION_2),
+        ]
+        .into_iter()
+        .filter(|(_, feature)| !self.contains(*feature))
+        .map(|(instruction, _)| instruction.to_fixed_bits())
+        .collect()
+    }
+
+    /// The system register choices of a chip with these features, as MSR (immediate) reads them: FEAT_SSBS, FEAT_DIT
+    /// and FEAT_MTE, and whether a write reaches TCO. MSR (immediate) reads no other choice; those are the other chips'.
+    pub const fn to_process_state_choices(self) -> SystemRegisterChoices {
+        SystemRegisterChoices {
+            speculative_store_bypass_safe: self.contains(Self::SPECULATIVE_STORE_BYPASS_SAFE),
+            data_independent_timing: self.contains(Self::DATA_INDEPENDENT_TIMING),
+            memory_tagging: self.contains(Self::MEMORY_TAGGING),
+            tag_check_override: !self.contains(Self::IGNORED_TAG_CHECK_OVERRIDE),
+            ..OTHER_SYSTEM_REGISTERS
         }
-        (3, op2 @ (6 | 7)) if !crate::planted::is(724) => {
-            return Err(Exception::SystemAccessTrapped(SystemAccess {
-                op0: 0,
-                op1: 3,
-                crn: 4,
-                crm: CRM.read(word) as u8,
-                op2: op2 as u8,
-                rt: RT.read(word) as u8,
-                direction: AccessDirection::Write,
-            }));
-        }
-        _ => return Err(Exception::UndefinedInstruction),
-    };
-    let Some(documented) = DocumentedInstruction::new(flag_instruction) else {
-        unreachable!("CFINV, XAFLAG and AXFLAG are modeled")
-    };
-    documented.simulate(processor, word).map(|_| ())
+    }
 }
 
 /// GCSPOPM and GCSSS2, the SYSL encodings of FEAT_GCS: op1 3, CRn 7, CRm 7 and op2 1 or 3.

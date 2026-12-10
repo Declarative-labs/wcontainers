@@ -74,10 +74,11 @@ use crate::simd::shift::simulate_stated_shift;
 use crate::simd::vector_effect;
 use crate::simd::{VectorOperation, simulate_stated_vector};
 use crate::system_register::{
-    SystemRegisterChoices, SystemWrite, to_system_register_read, to_system_register_write,
+    SystemRegisterChoices, SystemWrite, to_process_state_write, to_system_register_read,
+    to_system_register_write,
 };
 #[cfg(verus_keep_ghost)]
-use crate::system_register::{system_register_read, system_register_write};
+use crate::system_register::{process_state_write, system_register_read, system_register_write};
 use crate::{
     AccessDirection, Exception, ExclusiveMonitor, FaultStatus, INSTRUCTION_SIZE, Instruction,
     InstructionFetch, Nzcv, PagePermission, Processor, WaitInstruction,
@@ -274,8 +275,9 @@ pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processo
 
 /// What the listed instruction does with this word on a chip that decides the system registers with `system`, where its
 /// step is stated: its documented effect, an MRS's read of the register its word names into Rt (31 reads into
-/// nothing), with the chip's choices ([`system_register_read`]), or an MSR (register)'s write of Rt to it
-/// ([`system_register_write`]); none for an MRS or MSR where the chip decides no system register.
+/// nothing), with the chip's choices ([`system_register_read`]), an MSR (register)'s write of Rt to it
+/// ([`system_register_write`]), or an MSR (immediate)'s write of a PSTATE control ([`process_state_write`]); none for
+/// an MRS or MSR where the chip decides no system register.
 pub open spec fn chip_effect<L>(
     system: Option<SystemRegisterChoices>,
     instruction: Instruction<Infallible>,
@@ -302,8 +304,12 @@ pub open spec fn chip_effect<L>(
                 Some(Err(exception)) => Some(Err(exception)),
                 None => None,
             }
-        } else if instruction is MsrRegister && system is Some {
-            match system_register_write(system->Some_0, processor, word) {
+        } else if (instruction is MsrRegister || instruction is MsrImmediate) && system is Some {
+            match if instruction is MsrRegister {
+                system_register_write(system->Some_0, processor, word)
+            } else {
+                process_state_write(system->Some_0, processor, word)
+            } {
                 Ok((flags, status, written)) => Some(
                     Ok(
                         StatedEffect {
@@ -576,8 +582,13 @@ fn simulate_chip<LevelSpecific>(
         return Some(outcome);
     }
     let choices = system?;
-    if matches!(instruction, Instruction::MsrRegister) {
-        return match to_system_register_write(choices, processor, word) {
+    if matches!(instruction, Instruction::MsrRegister | Instruction::MsrImmediate) {
+        let written = if matches!(instruction, Instruction::MsrRegister) {
+            to_system_register_write(choices, processor, word)
+        } else {
+            to_process_state_write(choices, processor, word)
+        };
+        return match written {
             Err(exception) => Some(Err(exception)),
             Ok((flags, status, written)) => {
                 if let Some(flags) = flags {
