@@ -892,6 +892,43 @@ fn write_counted(set: &Set, classified: &Classified, name: &str) -> String {
     text
 }
 
+/// The suite's test implementation `name` of the set's trait, for the suite's own tests: every call logs the method's
+/// name and each argument as the suite's `Shown` writes it, and answers its return type's default. A test of the calls
+/// the fuzzing makes reads what each method was given from it.
+fn write_logged(set: &Set, classified: &Classified, name: &str) -> String {
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "\n/// An implementation of `{}` for the suite's own tests: every call logs the method's name and its arguments (as\n/// `Shown` writes them, each after a bar), and answers its return type's default.\n#[cfg(test)]\n#[derive(Default)]\nstruct {name} {{\n    log: std::cell::RefCell<Vec<String>>,\n}}\n",
+        set.top
+    );
+    let _ = writeln!(
+        text,
+        "#[cfg(test)]\nimpl {name} {{\n    fn logged(&self, method: &str, arguments: &[String]) {{\n        self.log.borrow_mut().push(std::iter::once(method).chain(arguments.iter().map(String::as_str)).collect::<Vec<_>>().join(\" | \"));\n    }}\n\n    /// The calls logged since the last taken, each its method's name and its arguments.\n    fn taken(&self) -> Vec<String> {{\n        self.log.take()\n    }}\n}}\n"
+    );
+    let _ = writeln!(text, "#[cfg(test)]\nimpl {} for {name} {{", set.top);
+    for kind in kinds_of(classified) {
+        // (A number, so that a test tells the handles it gives apart.)
+        let _ = writeln!(text, "    type {kind} = usize;");
+    }
+    let body = |method: &str, arguments: &[String], ret: Option<&str>| {
+        let shown: Vec<String> = arguments.iter().map(|argument| format!("{argument}.shown()")).collect();
+        let answer = ret.map(|ret| format!("\n        <{ret}>::default()")).unwrap_or_default();
+        format!("{{\n        self.logged(\"{method}\", &[{}]);{answer}\n    }}", shown.join(", "))
+    };
+    for method in &classified.methods {
+        let arguments: Vec<String> = method.parts.iter().zip(&method.command.params).filter(|(part, param)| trait_type(part, param).is_some()).map(|(_, param)| param_name(param)).collect();
+        let name = method_name(set, &method.command.name);
+        let _ = writeln!(text, "\n    {} {}", signature(set, method, true), body(&name, &arguments, return_type(method).as_deref()));
+    }
+    for composed in set.composed {
+        let arguments = ["target", "offset", "data"].map(str::to_string);
+        let _ = writeln!(text, "\n    fn {}(&self, target: u32, offset: i64, data: &mut [u8]) -> bool {}", composed.name, body(composed.name, &arguments, Some("bool")));
+    }
+    text.push_str("}\n");
+    text
+}
+
 fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classified)>, template: &str) -> String {
     let mut calls = String::new();
     for (index, method) in classified.methods.iter().enumerate() {
@@ -926,6 +963,7 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
     let mut text = header(set);
     text.push_str(template);
     text.push_str(&write_counted(set, classified, "CountedGl"));
+    text.push_str(&write_logged(set, classified, "LoggedGl"));
     if let Some((egl_set, egl_classified)) = egl {
         text.push_str(&write_counted(egl_set, egl_classified, "CountedEgl"));
         let _ = writeln!(text, "\n/// The EGL methods of the trait (the counting wrapper's places).\npub const EGL_TRAIT_METHODS: usize = {};", method_count(egl_set, egl_classified));

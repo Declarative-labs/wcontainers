@@ -1197,20 +1197,39 @@ pub fn every_method_is_called_on<G: OpenGlEs>(gl: &G, rounds: usize) {
     assert!(gl.get_string(gl::VERSION).is_some_and(|version| version.starts_with(b"OpenGL ES 3")));
 }
 
-/// The next value of a seeded sequence (xorshift): the fuzzing's only source of choice, so a seed replays a run.
-fn next(state: &mut u64) -> u64 {
-    *state ^= *state << 13;
-    *state ^= *state >> 7;
-    *state ^= *state << 17;
-    *state
+/// The numbers the fuzzing picks by: its only source of choice, so that a seed replays a run (`Xorshift64`), and a test
+/// gives numbers of its own.
+type Numbers<'a> = dyn Iterator<Item = u64> + 'a;
+
+/// The xorshift64 sequence (Marsaglia, "Xorshift RNGs", 2003: shifts 13, 7 and 17) from a state that is not zero.
+struct Xorshift64(u64);
+
+impl Iterator for Xorshift64 {
+    type Item = u64;
+
+    fn next(&mut self) -> Option<u64> {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        Some(self.0)
+    }
 }
 
-/// One of the values, picked by the sequence.
-fn chosen<T: Clone>(values: &[T], state: &mut u64) -> Option<T> {
+/// The next of the numbers.
+///
+/// # Panics
+///
+/// Where the numbers have ended (a test's own, too few for its calls).
+fn next(numbers: &mut Numbers<'_>) -> u64 {
+    numbers.next().expect("a number for every choice")
+}
+
+/// One of the values, picked by the next number's remainder by their count; among none, nothing, no number taken.
+fn chosen<T: Clone>(values: &[T], numbers: &mut Numbers<'_>) -> Option<T> {
     if values.is_empty() {
         return None;
     }
-    let at = usize::try_from(next(state) % u64::try_from(values.len()).unwrap_or(1)).unwrap_or(0);
+    let at = usize::try_from(next(numbers) % u64::try_from(values.len()).expect("a count of 64 bits")).expect("a place below the count");
     values.get(at).cloned()
 }
 
@@ -1229,6 +1248,9 @@ const LISTS: [&[i32]; 7] = [
 /// The most contexts and surfaces the fuzzing keeps; past it, it destroys the oldest.
 const KEPT: usize = 8;
 
+/// The rooms for configs a hostile caller gives EGL: 0 to 11.
+const ROOMS: u64 = 12;
+
 /// EGL's handles a hostile caller holds: its own, another library's, and destroyed ones.
 struct Handles<E: Egl> {
     displays: Vec<E::Display>,
@@ -1238,13 +1260,13 @@ struct Handles<E: Egl> {
 }
 
 /// Calls EGL method `which` with handles and lists picked by the sequence; made handles join the pool.
-fn egl_call<E: Egl>(egl: &E, handles: &mut Handles<E>, which: u64, state: &mut u64) {
-    let Some(display) = chosen(&handles.displays, state) else { return };
-    let list = chosen(&LISTS, state).unwrap_or(&[]).to_vec();
-    let room = usize::try_from(next(state) % 12).unwrap_or(0);
+fn egl_call<E: Egl>(egl: &E, handles: &mut Handles<E>, which: u64, numbers: &mut Numbers<'_>) {
+    let Some(display) = chosen(&handles.displays, numbers) else { return };
+    let list = chosen(&LISTS, numbers).unwrap_or(&[]).to_vec();
+    let room = usize::try_from(next(numbers) % ROOMS).expect("a room below ROOMS");
     match which {
         0 => {
-            let _ = egl.bind_api(chosen(&[egl::OPENGL_ES_API.cast_unsigned(), 0, u32::MAX], state).unwrap_or(0));
+            let _ = egl.bind_api(chosen(&[egl::OPENGL_ES_API.cast_unsigned(), 0, u32::MAX], numbers).unwrap_or(0));
         }
         1 => {
             let mut configs = vec![None; room];
@@ -1253,33 +1275,33 @@ fn egl_call<E: Egl>(egl: &E, handles: &mut Handles<E>, which: u64, state: &mut u
             handles.configs.truncate(4 * KEPT);
         }
         2 => {
-            if let Some(config) = chosen(&handles.configs, state) {
-                let share = if next(state).is_multiple_of(2) { chosen(&handles.contexts, state) } else { None };
+            if let Some(config) = chosen(&handles.configs, numbers) {
+                let share = if next(numbers).is_multiple_of(2) { chosen(&handles.contexts, numbers) } else { None };
                 if let Some(context) = egl.create_context(&display, &config, share.as_ref(), &list) {
                     handles.contexts.push(context);
                 }
             }
         }
         3 => {
-            if let Some(config) = chosen(&handles.configs, state)
+            if let Some(config) = chosen(&handles.configs, numbers)
                 && let Some(surface) = egl.create_pbuffer_surface(&display, &config, &list)
             {
                 handles.surfaces.push(surface);
             }
         }
         4 => {
-            if let Some(context) = chosen(&handles.contexts, state) {
+            if let Some(context) = chosen(&handles.contexts, numbers) {
                 let _ = egl.destroy_context(&display, &context);
             }
         }
         5 => {
-            if let Some(surface) = chosen(&handles.surfaces, state) {
+            if let Some(surface) = chosen(&handles.surfaces, numbers) {
                 let _ = egl.destroy_surface(&display, &surface);
             }
         }
         6 => {
-            if let Some(config) = chosen(&handles.configs, state) {
-                let _ = egl.get_config_attrib(&display, &config, chosen(&[egl::RED_SIZE, egl::NONE, 0, -1], state).unwrap_or(0));
+            if let Some(config) = chosen(&handles.configs, numbers) {
+                let _ = egl.get_config_attrib(&display, &config, chosen(&[egl::RED_SIZE, egl::NONE, 0, -1], numbers).unwrap_or(0));
             }
         }
         7 => {
@@ -1292,27 +1314,27 @@ fn egl_call<E: Egl>(egl: &E, handles: &mut Handles<E>, which: u64, state: &mut u
             let _ = egl.initialize(&display);
         }
         10 => {
-            let draw = chosen(&handles.surfaces, state).filter(|_| next(state).is_multiple_of(2));
-            let read = chosen(&handles.surfaces, state).filter(|_| next(state).is_multiple_of(2));
-            let context = chosen(&handles.contexts, state).filter(|_| next(state).is_multiple_of(2));
+            let draw = chosen(&handles.surfaces, numbers).filter(|_| next(numbers).is_multiple_of(2));
+            let read = chosen(&handles.surfaces, numbers).filter(|_| next(numbers).is_multiple_of(2));
+            let context = chosen(&handles.contexts, numbers).filter(|_| next(numbers).is_multiple_of(2));
             let _ = egl.make_current(&display, draw.as_ref(), read.as_ref(), context.as_ref());
         }
         11 => {
-            let given = if next(state).is_multiple_of(2) { Some(&display) } else { None };
-            let _ = egl.query_string(given, chosen(&[egl::VENDOR, egl::EXTENSIONS, 0], state).unwrap_or(0));
+            let given = if next(numbers).is_multiple_of(2) { Some(&display) } else { None };
+            let _ = egl.query_string(given, chosen(&[egl::VENDOR, egl::EXTENSIONS, 0], numbers).unwrap_or(0));
         }
         12 => {
-            if let Some(surface) = chosen(&handles.surfaces, state) {
-                let _ = egl.query_surface(&display, &surface, chosen(&[egl::WIDTH, 0], state).unwrap_or(0));
+            if let Some(surface) = chosen(&handles.surfaces, numbers) {
+                let _ = egl.query_surface(&display, &surface, chosen(&[egl::WIDTH, 0], numbers).unwrap_or(0));
             }
         }
         13 => {
-            if let Some(surface) = chosen(&handles.surfaces, state) {
+            if let Some(surface) = chosen(&handles.surfaces, numbers) {
                 let _ = egl.swap_buffers(&display, &surface);
             }
         }
         _ => {
-            let _ = egl.swap_interval(&display, chosen(&[0, 1, -1], state).unwrap_or(0));
+            let _ = egl.swap_interval(&display, chosen(&[0, 1, -1], numbers).unwrap_or(0));
         }
     }
     // Past the most kept, the oldest are destroyed (and stay in no pool: the destroyed ones kept are those the
@@ -1333,7 +1355,7 @@ fn egl_call<E: Egl>(egl: &E, handles: &mut Handles<E>, which: u64, state: &mut u
 /// another library's, and destroyed ones). Nothing may end the process; returns the calls made, how many of them the
 /// implementation refused itself (OpenGL ES's, EGL's: the rest reached the library), and the calls of each method.
 pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, counts: &Counts<E, G>) -> Fuzzed {
-    let mut state = seed | 1;
+    let mut numbers = Xorshift64(seed | 1);
     let made = reached::<E, G>(folder);
     let other = reached::<E, G>(folder);
     let live = made.gl.fence_sync(gl::SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -1368,26 +1390,35 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
         handles.surfaces.extend(made.egl.create_pbuffer_surface(&made.display, &config, &[egl::WIDTH, 4, egl::HEIGHT, 4, egl::NONE]));
     }
     assert!(!handles.contexts.is_empty() && !handles.surfaces.is_empty(), "the fuzzing starts with a context and a pbuffer of its own");
-    let (egl_count, gl_count) = (u64::try_from(EGL_TRAIT_METHODS).unwrap_or(0), u64::try_from(METHODS).unwrap_or(0));
     let (mut picked_calls, mut gl_calls) = (0, 0);
     for _ in 0..calls {
-        // Every method of both traits as likely as any other: the first EGL_TRAIT_METHODS picks are EGL's methods, the
-        // rest OpenGL ES's in their order, each on either context.
-        let which = next(&mut state) % (egl_count + gl_count);
         picked_calls += 1;
-        if which < egl_count {
-            egl_call(&made_egl, &mut handles, which, &mut state);
-            continue;
+        if fuzz_call(&made_egl, &mut handles, [&made_gl, &other_gl], &fences, &mut numbers) {
+            gl_calls += 1;
         }
-        let gl = if next(&mut state).is_multiple_of(2) { &other_gl } else { &made_gl };
-        let Some(fence) = chosen(&fences, &mut state) else { continue };
-        gl_calls += 1;
-        call_one(gl, &fence, usize::try_from(which - egl_count).unwrap_or(0), usize::try_from(next(&mut state) >> 1).unwrap_or(0));
     }
     let gl_methods = [made_gl.calls(), other_gl.calls()];
     let egl_methods = made_egl.calls();
     let _ = made.egl.make_current(&made.display, None, None, None);
     Fuzzed { calls: picked_calls, gl_calls, refused: (counts.gl)(&made.gl) + (counts.gl)(&other.gl), egl_refused: (counts.egl)(&made.egl), gl_methods, egl_methods }
+}
+
+/// One call of the fuzzing, picked by `numbers`: every method of both traits as likely as any other (the first
+/// EGL_TRAIT_METHODS answers are EGL's methods, called by `egl_call`; the rest OpenGL ES's in their order), an OpenGL ES
+/// call on the second context where the next number is even and the first where it is odd, with a fence picked from
+/// `fences` and its arguments by the next number halved (`call_one`). Whether an OpenGL ES call was made (none where
+/// there is no fence).
+fn fuzz_call<E: Egl, G: OpenGlEs>(egl: &E, handles: &mut Handles<E>, contexts: [&G; 2], fences: &[G::Fence], numbers: &mut Numbers<'_>) -> bool {
+    let (egl_count, gl_count) = (u64::try_from(EGL_TRAIT_METHODS).expect("a count of 64 bits"), u64::try_from(METHODS).expect("a count of 64 bits"));
+    let which = next(numbers) % (egl_count + gl_count);
+    if which < egl_count {
+        egl_call(egl, handles, which, numbers);
+        return false;
+    }
+    let gl = if next(numbers).is_multiple_of(2) { contexts[1] } else { contexts[0] };
+    let Some(fence) = chosen(fences, numbers) else { return false };
+    call_one(gl, &fence, usize::try_from(which - egl_count).expect("a method's place"), usize::try_from(next(numbers) >> 1).expect("a seed of usize"));
+    true
 }
 
 /// What `fuzz` did.
@@ -1520,24 +1551,23 @@ fn every_value_is_picked() {
 }
 
 /// The sequence is xorshift64 with shifts 13, 7 and 17 (Marsaglia, "Xorshift RNGs", 2003), worked by a separate
-/// script: from 1, 1082269761 then 1152992998833853505.
+/// script: from 1, 1082269761, 1152992998833853505, then 11177516664432764457.
 #[cfg(test)]
 #[test]
 fn the_sequence_is_xorshift64s() {
-    let mut state = 1;
-    assert_eq!([next(&mut state), next(&mut state)], [1_082_269_761, 1_152_992_998_833_853_505]);
+    let numbers: Vec<u64> = Xorshift64(1).take(3).collect();
+    assert_eq!(numbers, [1_082_269_761, 1_152_992_998_833_853_505, 11_177_516_664_432_764_457]);
 }
 
-/// A choice takes the sequence's next number's remainder by the count (from 1: the 1st of three, then the 3rd);
-/// among none, nothing, the sequence left as it was.
+/// A choice takes the next number's remainder by the count (4 of three: the 2nd; 2: the 3rd); among none, nothing, no
+/// number taken.
 #[cfg(test)]
 #[test]
 fn a_choice_is_the_next_numbers_place() {
-    let mut state = 1;
-    assert_eq!([chosen(&["a", "b", "c"], &mut state), chosen(&["a", "b", "c"], &mut state)], [Some("a"), Some("c")]);
-    let mut state = 1;
-    assert_eq!(chosen::<u8>(&[], &mut state), None);
-    assert_eq!(state, 1);
+    let mut numbers = [4_u64, 2, 9].into_iter();
+    assert_eq!([chosen(&["a", "b", "c"], &mut numbers), chosen(&["a", "b", "c"], &mut numbers)], [Some("b"), Some("c")]);
+    assert_eq!(chosen::<u8>(&[], &mut numbers), None);
+    assert_eq!(numbers.next(), Some(9), "no number taken among none");
 }
 
 /// The number a variable names, else the default; a value naming no number is refused.
@@ -1573,6 +1603,623 @@ fn an_extensions_suffix_drops_its_vendor() {
     assert_eq!(extension_suffix("GL_EXT_clip_cull_distance"), "clip_cull_distance");
     assert_eq!(extension_suffix("WEBGL_polygon_mode"), "polygon_mode");
     assert_eq!(extension_suffix("single"), "single");
+}
+
+// The fuzzing's calls, each for fixed numbers over implementations that log what they were given.
+
+/// What a call the suite's tests log was given, as each kind of argument writes it: a number with its type, the length
+/// of a slice, the form of pixels given, a fence (the logging implementation's are numbers), a name.
+#[cfg(test)]
+trait Shown {
+    fn shown(&self) -> String;
+}
+
+#[cfg(test)]
+impl Shown for u32 {
+    fn shown(&self) -> String {
+        format!("u32 {self}")
+    }
+}
+
+#[cfg(test)]
+impl Shown for i32 {
+    fn shown(&self) -> String {
+        format!("i32 {self}")
+    }
+}
+
+#[cfg(test)]
+impl Shown for i64 {
+    fn shown(&self) -> String {
+        format!("i64 {self}")
+    }
+}
+
+#[cfg(test)]
+impl Shown for u64 {
+    fn shown(&self) -> String {
+        format!("u64 {self}")
+    }
+}
+
+#[cfg(test)]
+impl Shown for bool {
+    fn shown(&self) -> String {
+        format!("bool {self}")
+    }
+}
+
+#[cfg(test)]
+impl Shown for f32 {
+    fn shown(&self) -> String {
+        format!("f32 {self:?}")
+    }
+}
+
+#[cfg(test)]
+impl Shown for usize {
+    fn shown(&self) -> String {
+        format!("fence {self}")
+    }
+}
+
+#[cfg(test)]
+impl Shown for core::ffi::CStr {
+    fn shown(&self) -> String {
+        "text".to_string()
+    }
+}
+
+#[cfg(test)]
+impl Shown for [&core::ffi::CStr] {
+    fn shown(&self) -> String {
+        "texts".to_string()
+    }
+}
+
+#[cfg(test)]
+impl Shown for [&[u8]] {
+    fn shown(&self) -> String {
+        "texts".to_string()
+    }
+}
+
+/// A slice of values: its length.
+#[cfg(test)]
+macro_rules! shown_by_length {
+    ($($element:ty),*) => {
+        $(
+            impl Shown for [$element] {
+                fn shown(&self) -> String {
+                    format!("len {}", self.len())
+                }
+            }
+        )*
+    };
+}
+
+#[cfg(test)]
+shown_by_length!(u8, u32, i32, i64, u64, f32, bool);
+
+#[cfg(test)]
+impl Shown for Option<&[u8]> {
+    fn shown(&self) -> String {
+        self.map_or_else(|| "maybe none".to_string(), |bytes| format!("maybe len {}", bytes.len()))
+    }
+}
+
+#[cfg(test)]
+impl Shown for PixelUnpack<'_> {
+    fn shown(&self) -> String {
+        match self {
+            PixelUnpack::Bytes(bytes) => format!("pixels len {}", bytes.len()),
+            PixelUnpack::Offset(offset) => format!("pixels offset {offset}"),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Shown for PixelPack<'_> {
+    fn shown(&self) -> String {
+        match self {
+            PixelPack::Bytes(bytes) => format!("pixels len {}", bytes.len()),
+            PixelPack::Offset(offset) => format!("pixels offset {offset}"),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Shown for CompressedPixelUnpack<'_> {
+    fn shown(&self) -> String {
+        match self {
+            CompressedPixelUnpack::Bytes(bytes) => format!("compressed len {}", bytes.len()),
+            CompressedPixelUnpack::Offset { offset, size } => format!("compressed offset {offset} size {size}"),
+        }
+    }
+}
+
+/// The places `pick` takes for the seeds 0 to 31 among 12, 8 and 6 values, worked by a separate script of SplitMix64's
+/// output function (Vigna's splitmix64.c), sharing no code with the suite.
+#[cfg(test)]
+const PLACES_OF_12: [usize; 32] = [0, 1, 10, 8, 8, 0, 4, 4, 4, 3, 5, 5, 4, 1, 9, 1, 5, 6, 9, 11, 10, 1, 3, 1, 8, 4, 7, 8, 2, 10, 2, 9];
+#[cfg(test)]
+const PLACES_OF_8: [usize; 32] = [0, 5, 2, 0, 4, 4, 4, 4, 0, 7, 1, 5, 4, 1, 1, 1, 5, 6, 1, 7, 2, 1, 3, 5, 0, 0, 3, 4, 2, 2, 2, 5];
+#[cfg(test)]
+const PLACES_OF_6: [usize; 32] = [0, 1, 4, 2, 2, 0, 4, 4, 4, 3, 5, 5, 4, 1, 3, 1, 5, 0, 3, 5, 4, 1, 3, 1, 2, 4, 1, 2, 2, 4, 2, 3];
+
+/// The seeds each call is made with in the tests below; an argument's seed is one of these plus an offset below it.
+#[cfg(test)]
+const SEEDS: usize = 16;
+
+/// The fence the tests below give `call_one`.
+#[cfg(test)]
+const FENCE: usize = 7;
+
+/// Every list the calls pick from, value by value: the seeds that pick each place (worked by the separate script)
+/// pick the values each list's doc gives (the OpenGL ES words by the registry's values).
+#[cfg(test)]
+#[test]
+fn every_list_answers_as_written() {
+    let words = [0, 1, 2, 0x0DE1, 0x8892, 0x1908, 0x1401, 0x1406, 0x0004, 0x1800, 0x8D40, u32::MAX];
+    assert_eq!([0, 1, 28, 9, 6, 10, 17, 26, 3, 14, 2, 19].map(|seed| pick(&WORDS, seed)), words);
+    assert_eq!([0, 10, 2, 22, 4, 1, 17, 9].map(|seed| pick(&NUMBERS, seed)), [0, 1, 2, 3, 4, 64, -1, i32::MIN]);
+    let sixes = [0, 1, 3, 9, 2, 10];
+    assert_eq!(sixes.map(|seed| pick(&SIZES, seed)), [0, 1, 4, 16, 256, -1]);
+    assert_eq!(sixes.map(|seed| format!("{:?}", pick(&FLOATS, seed))), ["0.0", "1.0", "-1.0", "0.5", "3.4028235e38", "NaN"]);
+    assert_eq!(sixes.map(length), [0, 1, 3, 4, 16, 1024]);
+}
+
+/// The argument of the kind `kind` the seed `seed` picks, as the logging implementation writes it: a u32 from WORDS, an
+/// i32 from NUMBERS, an i64 from SIZES, a u64 SIZES' magnitude, an f32 from FLOATS, a flag yes on an even seed, a slice
+/// of a length from LENGTHS, pixels at offset 0 on a seed a multiple of three and else bytes of such a length,
+/// optional bytes on an even seed; none for a kind no seed picks.
+#[cfg(test)]
+fn picked(kind: &str, seed: usize) -> Option<String> {
+    let length = LENGTHS[PLACES_OF_6[seed]];
+    Some(match kind {
+        "u32" => format!("u32 {}", WORDS[PLACES_OF_12[seed]]),
+        "i32" => format!("i32 {}", NUMBERS[PLACES_OF_8[seed]]),
+        "i64" => format!("i64 {}", SIZES[PLACES_OF_6[seed]]),
+        "u64" => format!("u64 {}", SIZES[PLACES_OF_6[seed]].unsigned_abs()),
+        "f32" => format!("f32 {:?}", FLOATS[PLACES_OF_6[seed]]),
+        "bool" => format!("bool {}", seed.is_multiple_of(2)),
+        "len" => format!("len {length}"),
+        "pixels" if seed.is_multiple_of(3) => "pixels offset 0".to_string(),
+        "pixels" => format!("pixels len {length}"),
+        "compressed" if seed.is_multiple_of(3) => "compressed offset 0 size 16".to_string(),
+        "compressed" => format!("compressed len {length}"),
+        "maybe" if seed.is_multiple_of(2) => format!("maybe len {length}"),
+        "maybe" => "maybe none".to_string(),
+        _ => return None,
+    })
+}
+
+/// The names of the methods of the trait `head` names that take the implementation (`&self`), in their order, read from
+/// an interface file's own text (each `fn` line inside the trait's block).
+#[cfg(test)]
+fn trait_methods(interface: &str, head: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut inside = false;
+    for line in interface.lines() {
+        if line.starts_with(head) {
+            inside = true;
+        } else if line == "}" {
+            inside = false;
+        } else if inside && let Some(declared) = line.strip_prefix("    fn ") && declared.contains("(&self") {
+            names.push(declared.split('(').next().unwrap_or_default().to_string());
+        }
+    }
+    names
+}
+
+/// Each call `call_one` makes, for every method and the seeds 0 to 15: the method at that place of the trait (read from
+/// the interface file's own text), each argument picked by a seed of its own, the seed plus an offset past the one of
+/// the argument before (`picked`); the fence given and names as they are; glClientWaitSync's timeout 0.
+#[cfg(test)]
+#[test]
+fn every_call_is_its_method_with_its_own_picks() {
+    let names = trait_methods(include_str!("../interface.rs"), "pub trait OpenGlEs");
+    assert_eq!(names.len(), METHODS, "a call for each method of the trait");
+    let gl = LoggedGl::default();
+    for (which, name) in names.iter().enumerate() {
+        let calls: Vec<Vec<String>> = (0..SEEDS)
+            .map(|seed| {
+                call_one(&gl, &FENCE, which, seed);
+                let taken = gl.taken();
+                assert_eq!(taken.len(), 1, "{name}: one call a seed: {taken:?}");
+                taken[0].split(" | ").map(str::to_string).collect()
+            })
+            .collect();
+        assert!(calls.iter().all(|call| call[0] == *name), "call {which} reaches {name}: {:?}", calls[0]);
+        let mut last: Option<usize> = None;
+        for at in 1..calls[0].len() {
+            let column: Vec<&str> = calls.iter().map(|call| call[at].as_str()).collect();
+            let kind = column[0].split(' ').next().unwrap_or_default();
+            let fixed = match kind {
+                "fence" => Some(format!("fence {FENCE}")),
+                "text" | "texts" => Some(kind.to_string()),
+                "u64" if name == "client_wait_sync" => Some("u64 0".to_string()),
+                _ => None,
+            };
+            if let Some(fixed) = fixed {
+                assert!(column.iter().all(|shown| *shown == fixed), "{name}: argument {at} is {fixed}: {column:?}");
+                continue;
+            }
+            let first = last.map_or(0, |last| last + 1);
+            let offset = (first..SEEDS).find(|offset| column.iter().enumerate().all(|(seed, shown)| picked(kind, seed + offset).as_deref() == Some(*shown)));
+            assert!(offset.is_some(), "{name}: argument {at} ({column:?}) is no pick of a seed past the argument before's");
+            last = offset;
+        }
+    }
+}
+
+/// Every call through the counting wrapper reaches the wrapped implementation's same method with the same arguments,
+/// and is counted at that method's place alone.
+#[cfg(test)]
+#[test]
+fn every_call_is_counted_at_its_place() {
+    let (gl, bare) = (LoggedGl::default(), LoggedGl::default());
+    let counted = CountedGl::new(&gl);
+    assert_eq!(counted.calls(), vec![0; METHODS], "no call counted at first");
+    for which in 0..METHODS {
+        call_one(&counted, &FENCE, which, 3);
+        call_one(&bare, &FENCE, which, 3);
+        assert_eq!(gl.taken(), bare.taken(), "call {which} reached its method with its arguments");
+        let counts = counted.calls();
+        let expected: Vec<u64> = (0..METHODS).map(|at| u64::from(at <= which)).collect();
+        assert_eq!(counts, expected, "call {which} counted at its place");
+    }
+}
+
+/// An implementation of `Egl` for the suite's own tests: every call logs what it was given; a config chosen, a context
+/// or a pbuffer made is a number of its own (configs 100, 101 and 102 at most; contexts from 300, pbuffers from 400).
+#[cfg(test)]
+#[derive(Default)]
+struct MakingEgl {
+    log: std::cell::RefCell<Vec<String>>,
+    made: std::cell::Cell<u32>,
+}
+
+#[cfg(test)]
+impl MakingEgl {
+    fn logged(&self, line: String) {
+        self.log.borrow_mut().push(line);
+    }
+
+    /// A number not made before, from `first`.
+    fn make(&self, first: u32) -> u32 {
+        let made = self.made.get();
+        self.made.set(made + 1);
+        first + made
+    }
+}
+
+/// The configs `MakingEgl` chooses at most.
+#[cfg(test)]
+const CHOSEN: usize = 3;
+
+#[cfg(test)]
+impl Egl for MakingEgl {
+    type Config = u32;
+    type Context = u32;
+    type Display = u32;
+    type Surface = u32;
+
+    fn load(_folder: Option<&Path>) -> Option<Self> {
+        None
+    }
+
+    fn bind_api(&self, api: u32) -> bool {
+        self.logged(format!("bind_api {api}"));
+        true
+    }
+
+    fn choose_config(&self, dpy: &u32, attrib_list: &[i32], configs: &mut [Option<u32>]) -> Option<i32> {
+        self.logged(format!("choose_config {dpy} {attrib_list:?} room {}", configs.len()));
+        for (number, config) in (100..).zip(configs.iter_mut().take(CHOSEN)) {
+            *config = Some(number);
+        }
+        i32::try_from(configs.len().min(CHOSEN)).ok()
+    }
+
+    fn create_context(&self, dpy: &u32, config: &u32, share_context: Option<&u32>, attrib_list: &[i32]) -> Option<u32> {
+        self.logged(format!("create_context {dpy} {config} {share_context:?} {attrib_list:?}"));
+        Some(self.make(300))
+    }
+
+    fn create_pbuffer_surface(&self, dpy: &u32, config: &u32, attrib_list: &[i32]) -> Option<u32> {
+        self.logged(format!("create_pbuffer_surface {dpy} {config} {attrib_list:?}"));
+        Some(self.make(400))
+    }
+
+    fn destroy_context(&self, dpy: &u32, ctx: &u32) -> bool {
+        self.logged(format!("destroy_context {dpy} {ctx}"));
+        true
+    }
+
+    fn destroy_surface(&self, dpy: &u32, surface: &u32) -> bool {
+        self.logged(format!("destroy_surface {dpy} {surface}"));
+        true
+    }
+
+    fn get_config_attrib(&self, dpy: &u32, config: &u32, attribute: i32) -> Option<i32> {
+        self.logged(format!("get_config_attrib {dpy} {config} {attribute}"));
+        None
+    }
+
+    fn get_display(&self) -> Option<u32> {
+        self.logged("get_display".to_string());
+        None
+    }
+
+    fn get_error(&self) -> i32 {
+        self.logged("get_error".to_string());
+        0
+    }
+
+    fn initialize(&self, dpy: &u32) -> Option<(i32, i32)> {
+        self.logged(format!("initialize {dpy}"));
+        None
+    }
+
+    fn make_current(&self, dpy: &u32, draw: Option<&u32>, read: Option<&u32>, ctx: Option<&u32>) -> bool {
+        self.logged(format!("make_current {dpy} {draw:?} {read:?} {ctx:?}"));
+        true
+    }
+
+    fn query_string(&self, dpy: Option<&u32>, name: i32) -> Option<Vec<u8>> {
+        self.logged(format!("query_string {dpy:?} {name}"));
+        None
+    }
+
+    fn query_surface(&self, dpy: &u32, surface: &u32, attribute: i32) -> Option<i32> {
+        self.logged(format!("query_surface {dpy} {surface} {attribute}"));
+        None
+    }
+
+    fn swap_buffers(&self, dpy: &u32, surface: &u32) -> bool {
+        self.logged(format!("swap_buffers {dpy} {surface}"));
+        true
+    }
+
+    fn swap_interval(&self, dpy: &u32, interval: i32) -> bool {
+        self.logged(format!("swap_interval {dpy} {interval}"));
+        true
+    }
+}
+
+/// Pools of handles: displays 10 and 11, configs 20 and 21, context 30, surfaces 40 and 41.
+#[cfg(test)]
+fn pools() -> Handles<MakingEgl> {
+    Handles { displays: vec![10, 11], configs: vec![20, 21], contexts: vec![30], surfaces: vec![40, 41] }
+}
+
+/// `egl_call` of `which` with exactly `numbers` (each taken) over `handles`: the calls it made. Every call first takes
+/// three: the display, the attribute list (LISTS) and the room for configs (below 12).
+#[cfg(test)]
+fn egl_called(which: u64, numbers: &[u64], handles: &mut Handles<MakingEgl>) -> Vec<String> {
+    let egl = MakingEgl::default();
+    let mut given = numbers.iter().copied();
+    egl_call(&egl, handles, which, &mut given);
+    assert_eq!(given.next(), None, "every number taken");
+    egl.log.take()
+}
+
+/// EGL call 0 binds the API the number picks: OpenGL ES (0x30A0), none, then u32::MAX.
+#[cfg(test)]
+#[test]
+fn an_egl_call_binds_each_api() {
+    for (number, api) in [(0, 0x30A0), (1, 0), (2, u32::MAX)] {
+        assert_eq!(egl_called(0, &[1, 3, 11, number], &mut pools()), [format!("bind_api {api}")]);
+    }
+}
+
+/// EGL call 1 chooses configs on the display picked (10, then 11) with each attribute list (by the registry's values:
+/// EGL_NONE alone, none, EGL_RED_SIZE alone, a width and height of 1, an OpenGL ES 3 context's, a key EGL refuses,
+/// values out of range followed by more) and each room from 0 to 11 (12 is 0 again); the first two configs made
+/// join the pool, which keeps 32 at most.
+#[cfg(test)]
+#[test]
+fn an_egl_call_chooses_with_each_list_and_room() {
+    let lists: [&[i32]; 7] = [&[0x3038], &[], &[0x3024], &[0x3057, 1, 0x3056, 1], &[0x3098, 3, 0x3038], &[0x7FFF_FFFF, -1, 0x3038], &[0x3057, -1, 0x3056, i32::MAX, 0x3038, 5]];
+    for (number, list) in (0..).zip(lists) {
+        assert_eq!(egl_called(1, &[0, number, 11], &mut pools()), [format!("choose_config 10 {list:?} room 11")]);
+    }
+    for room in 0..12 {
+        assert_eq!(egl_called(1, &[1, 0, room], &mut pools()), [format!("choose_config 11 [12344] room {room}")]);
+    }
+    assert_eq!(egl_called(1, &[1, 0, 12], &mut pools()), ["choose_config 11 [12344] room 0"]);
+    let mut handles = pools();
+    let _ = egl_called(1, &[0, 0, 11], &mut handles);
+    assert_eq!(handles.configs, [20, 21, 100, 101]);
+    let mut handles = pools();
+    let _ = egl_called(1, &[0, 0, 1], &mut handles);
+    assert_eq!(handles.configs, [20, 21, 100]);
+    handles.configs = (0..31).collect();
+    let _ = egl_called(1, &[0, 0, 11], &mut handles);
+    assert_eq!(handles.configs, (0..31).chain([100]).collect::<Vec<u32>>());
+}
+
+/// EGL call 2 makes a context of the config picked, sharing the context picked where the next number is even (and none
+/// where it is odd), which joins the pool; with no config, nothing.
+#[cfg(test)]
+#[test]
+fn an_egl_call_makes_a_context() {
+    let mut handles = pools();
+    assert_eq!(egl_called(2, &[0, 0, 0, 1, 0, 0], &mut handles), ["create_context 10 21 Some(30) [12344]"]);
+    assert_eq!(handles.contexts, [30, 300]);
+    let mut handles = pools();
+    assert_eq!(egl_called(2, &[1, 4, 0, 0, 1], &mut handles), ["create_context 11 20 None [12440, 3, 12344]"]);
+    assert_eq!(handles.contexts, [30, 300]);
+    let mut handles = pools();
+    handles.configs.clear();
+    assert_eq!(egl_called(2, &[0, 0, 0], &mut handles), Vec::<String>::new());
+    assert_eq!(handles.contexts, [30]);
+}
+
+/// EGL call 3 makes a pbuffer of the config picked with the list picked, which joins the pool; calls 4 and 5 destroy
+/// the context and the surface picked (none where there is none to pick).
+#[cfg(test)]
+#[test]
+fn an_egl_call_makes_and_destroys() {
+    let mut handles = pools();
+    assert_eq!(egl_called(3, &[0, 4, 0, 1], &mut handles), ["create_pbuffer_surface 10 21 [12440, 3, 12344]"]);
+    assert_eq!(handles.surfaces, [40, 41, 400]);
+    assert_eq!(egl_called(4, &[1, 0, 0, 0], &mut pools()), ["destroy_context 11 30"]);
+    assert_eq!(egl_called(5, &[0, 0, 0, 1], &mut pools()), ["destroy_surface 10 41"]);
+    let mut handles = pools();
+    handles.surfaces.clear();
+    assert_eq!(egl_called(5, &[0, 0, 0], &mut handles), Vec::<String>::new());
+}
+
+/// EGL call 6 asks the config picked for each attribute (EGL_RED_SIZE, EGL_NONE, 0, -1); calls 7 to 9 ask for the
+/// display, the error and to initialize the display picked.
+#[cfg(test)]
+#[test]
+fn an_egl_call_asks() {
+    for (number, attribute) in [(0, 0x3024), (1, 0x3038), (2, 0), (3, -1)] {
+        assert_eq!(egl_called(6, &[0, 0, 0, 1, number], &mut pools()), [format!("get_config_attrib 10 21 {attribute}")]);
+    }
+    assert_eq!(egl_called(7, &[0, 0, 0], &mut pools()), ["get_display"]);
+    assert_eq!(egl_called(8, &[0, 0, 0], &mut pools()), ["get_error"]);
+    assert_eq!(egl_called(9, &[1, 0, 0], &mut pools()), ["initialize 11"]);
+}
+
+/// EGL call 10 makes current the draw surface, read surface and context picked, each kept where the number after it
+/// is even.
+#[cfg(test)]
+#[test]
+fn an_egl_call_makes_current() {
+    assert_eq!(egl_called(10, &[0, 0, 0, 1, 0, 0, 1, 0, 0], &mut pools()), ["make_current 10 Some(41) None Some(30)"]);
+    assert_eq!(egl_called(10, &[0, 0, 0, 0, 1, 1, 0, 0, 1], &mut pools()), ["make_current 10 None Some(41) None"]);
+}
+
+/// EGL call 11 asks for each string (EGL_VENDOR, EGL_EXTENSIONS, 0) of the display where the next number is even and of
+/// none where it is odd; call 12 asks the surface picked for each attribute (EGL_WIDTH, 0); call 13 swaps the surface
+/// picked; every other number sets each interval (0, 1, -1).
+#[cfg(test)]
+#[test]
+fn an_egl_call_queries_and_swaps() {
+    for (number, name) in [(0, 0x3053), (1, 0x3055), (2, 0)] {
+        assert_eq!(egl_called(11, &[0, 0, 0, 0, number], &mut pools()), [format!("query_string Some(10) {name}")]);
+    }
+    assert_eq!(egl_called(11, &[0, 0, 0, 1, 0], &mut pools()), ["query_string None 12371"]);
+    for (number, attribute) in [(0, 0x3057), (1, 0)] {
+        assert_eq!(egl_called(12, &[0, 0, 0, 1, number], &mut pools()), [format!("query_surface 10 41 {attribute}")]);
+    }
+    assert_eq!(egl_called(13, &[0, 0, 0, 0], &mut pools()), ["swap_buffers 10 40"]);
+    for (which, number, interval) in [(14, 0, 0), (15, 1, 1), (99, 2, -1)] {
+        assert_eq!(egl_called(which, &[1, 0, 0, number], &mut pools()), [format!("swap_interval 11 {interval}")]);
+    }
+}
+
+/// Past KEPT contexts or surfaces, the oldest is destroyed (the context once none is current) and leaves the pool.
+#[cfg(test)]
+#[test]
+fn an_egl_call_keeps_eight_of_each() {
+    let mut handles = pools();
+    handles.contexts = (30..38).collect();
+    let made = egl_called(2, &[0, 0, 0, 0, 1], &mut handles);
+    assert_eq!(made, ["create_context 10 20 None [12344]", "make_current 10 None None None", "destroy_context 10 30"]);
+    assert_eq!(handles.contexts, (31..38).chain([300]).collect::<Vec<u32>>());
+    handles.surfaces = (40..48).collect();
+    let made = egl_called(3, &[1, 0, 0, 0], &mut handles);
+    assert_eq!(made, ["create_pbuffer_surface 11 20 [12344]", "destroy_surface 11 40"]);
+    assert_eq!(handles.surfaces, (41..48).chain([400]).collect::<Vec<u32>>());
+}
+
+/// Every EGL call through the counting wrapper reaches the wrapped implementation with its arguments and is counted at
+/// the method's place in the trait (read from the interface file's own text) alone.
+#[cfg(test)]
+#[test]
+fn every_egl_call_is_counted_at_its_place() {
+    let names = trait_methods(include_str!("../../egl/interface.rs"), "pub trait Egl");
+    assert_eq!(names.len(), EGL_TRAIT_METHODS);
+    let egl = MakingEgl::default();
+    let counted = CountedEgl::new(&egl);
+    let calls: [(&str, &str, &dyn Fn()); 15] = [
+        ("bind_api", "bind_api 5", &|| {
+            let _ = counted.bind_api(5);
+        }),
+        ("choose_config", "choose_config 1 [2] room 3", &|| {
+            let _ = counted.choose_config(&1, &[2], &mut [None; 3]);
+        }),
+        ("create_context", "create_context 1 2 Some(3) [4]", &|| {
+            let _ = counted.create_context(&1, &2, Some(&3), &[4]);
+        }),
+        ("create_pbuffer_surface", "create_pbuffer_surface 1 2 [3]", &|| {
+            let _ = counted.create_pbuffer_surface(&1, &2, &[3]);
+        }),
+        ("destroy_context", "destroy_context 1 2", &|| {
+            let _ = counted.destroy_context(&1, &2);
+        }),
+        ("destroy_surface", "destroy_surface 1 2", &|| {
+            let _ = counted.destroy_surface(&1, &2);
+        }),
+        ("get_config_attrib", "get_config_attrib 1 2 3", &|| {
+            let _ = counted.get_config_attrib(&1, &2, 3);
+        }),
+        ("get_display", "get_display", &|| {
+            let _ = counted.get_display();
+        }),
+        ("get_error", "get_error", &|| {
+            let _ = counted.get_error();
+        }),
+        ("initialize", "initialize 1", &|| {
+            let _ = counted.initialize(&1);
+        }),
+        ("make_current", "make_current 1 Some(2) Some(3) Some(4)", &|| {
+            let _ = counted.make_current(&1, Some(&2), Some(&3), Some(&4));
+        }),
+        ("query_string", "query_string Some(1) 2", &|| {
+            let _ = counted.query_string(Some(&1), 2);
+        }),
+        ("query_surface", "query_surface 1 2 3", &|| {
+            let _ = counted.query_surface(&1, &2, 3);
+        }),
+        ("swap_buffers", "swap_buffers 1 2", &|| {
+            let _ = counted.swap_buffers(&1, &2);
+        }),
+        ("swap_interval", "swap_interval 1 2", &|| {
+            let _ = counted.swap_interval(&1, 2);
+        }),
+    ];
+    for (place, (name, line, call)) in calls.iter().enumerate() {
+        assert_eq!(names[place], *name, "the trait's method at place {place}");
+        call();
+        assert_eq!(egl.log.take(), [*line], "{name} reached with its arguments");
+        let expected: Vec<u64> = (0..EGL_TRAIT_METHODS).map(|at| u64::from(at <= place)).collect();
+        assert_eq!(counted.calls(), expected, "{name} counted at its place");
+    }
+}
+
+/// One call of the fuzzing: number 0 is EGL's first method (and 172, past every method of both traits, is again);
+/// 15 + k OpenGL ES's method k, on the second context for an even next number and the first for an odd one, with the
+/// fence the next picks and the seed the next halves; with no fence, no call.
+#[cfg(test)]
+#[test]
+fn a_fuzz_call_is_the_method_picked() {
+    let names = trait_methods(include_str!("../interface.rs"), "pub trait OpenGlEs");
+    let place = |name: &str| u64::try_from(names.iter().position(|listed| listed == name).expect("a method of the trait")).expect("a place of 64 bits");
+    let egl = MakingEgl::default();
+    let (first, second) = (LoggedGl::default(), LoggedGl::default());
+    let mut handles = pools();
+    let mut call = |numbers: &[u64], fences: &[usize]| {
+        let mut given = numbers.iter().copied();
+        let made = fuzz_call(&egl, &mut handles, [&first, &second], fences, &mut given);
+        assert_eq!(given.next(), None, "every number taken");
+        made
+    };
+    assert!(!call(&[0, 1, 3, 11, 2], &[7, 8]));
+    assert!(!call(&[172, 1, 3, 11, 0], &[7, 8]));
+    assert_eq!(egl.log.take(), ["bind_api 4294967295", "bind_api 12448"]);
+    // Seed 5 picks WORDS' first value (place 0), seed 6 its fifth (place 4, GL_ARRAY_BUFFER).
+    assert!(call(&[15 + place("attach_shader"), 0, 1, 10], &[7, 8]));
+    assert_eq!((first.taken(), second.taken()), (Vec::new(), vec!["attach_shader | u32 0 | u32 34962".to_string()]));
+    assert!(call(&[15 + place("delete_sync"), 1, 1, 0], &[7, 8]));
+    assert_eq!((first.taken(), second.taken()), (vec!["delete_sync | fence 8".to_string()], Vec::new()));
+    assert!(!call(&[15 + place("attach_shader"), 0], &[]));
+    assert_eq!((first.taken(), second.taken(), egl.log.take()), (Vec::new(), Vec::new(), Vec::new()));
 }
 
 /// The nanoseconds each of `times` calls takes, timed together.
