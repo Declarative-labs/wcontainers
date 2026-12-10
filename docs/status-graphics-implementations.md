@@ -4077,3 +4077,56 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   (Windows); the games corpus' 13 records that name the old two-sampler refusal (its programs live outside the
   repository and are not on the rented machine, so the records are not rerun); the host-bound list (ANGLE,
   Chrome, a host whose float blits lose bits, a second EGL library); x86.
+
+## The fifty-fifth run (2026-12-10): the check's three blocking items, buffer views, the survivors
+
+- His main: 12a735520 at the start and before the last commit, an ancestor of the branch; every interface file
+  on it is identical at the tip (MEASURED). Volatile-bytes call sites unchanged (READ at the tip): gpu
+  interface.rs 283, 300 (`data.read` into `data.len()` bytes), 411 (`dst.write` of `dst.len()` bytes); webgpu
+  memory.rs 664 and 821 (`read_at` closures whose callers stay inside the source), 817 (`data.read` into
+  `data.len()` bytes), 2256 (`write_at` clamped to `dst.len() - at`); shader-converters linked
+  implementation.rs 112 (`read` into the stated length).
+- Correction: run 54's "cargo-mutants 0 missed" for shaders was measured at 054ff4de1, before 9b2fdbd65 changed
+  the per-stream code; at the pushed tip the check's run gave 2 missed (`system_of`'s position and viewport
+  arms). From this run on, the mutation claim is a run over the whole diff of the run at the pushed tip.
+- Streams, measured: dxil-spirv declares every stage value of a geometry shader a variable of its own decorated
+  with its stream (a position on each stream, the layer and viewport of the second), and gathers the clip
+  distances, and the cull distances, into one array of no stream (MEASURED: the SPIR-V of `gs_two_streams`,
+  `gs_clip`, `gs_streams` and five more; READ `emit_stage_output_variables`). So run 54's expansion of the
+  position, primitive number, layer and viewport to every stream of their signature was wrong: two positions
+  apart made the second stream stream the first's (`gs_streams_apart` on lavapipe, MEASURED). Only a clip or
+  cull distance takes the streams of its signature now, each once however many registers hold it.
+  - Tests stating the outcome: `each_stream_streams_the_position_it_writes` (tests/geometry_compute.rs, the stage
+    helper's compute route on lavapipe with stream output: stream 0 the vertex positions, stream 1 the same or
+    twice them, worked out from the HLSL); `a_geometry_program_writing_clip_distances_in_two_registers_streams_
+    its_corners` (`gs_clip`, three clip distances over two registers: six corners streamed as written);
+    `values_of_streams_not_drawn_are_not_reflected` takes `gs_streams_apart` (a clip and a cull distance, the
+    layer and the viewport on the second stream: none reflected). The placeholder-position test that caught
+    neither of the check's survivors is gone.
+- Buffer views: dxil-spirv declares a raw or structured buffer once for each element type its analysis finds
+  (words, and vectors where an access could be vectorised), at one binding; with the scalar-aligned binding and
+  conservative vectorisation the converter sets, it accesses every such buffer through its words alone (READ
+  `build_buffer_access`; MEASURED: five candidate programs and `cs_shared`, the one of 337 committed programs
+  with a second view under the default key, all use the words alone). The DXIL route now keeps each storage buffer binding's first view (its words) and drops
+  the rest before the reader; a program using another view is refused by name (`AliasedView`). A constant
+  buffer's second view stays `components`'. Tests: `cs_vector_views` (two float4 structured buffers, read and
+  written whole and by a component) declares each buffer once, lists each binding once, and runs on lavapipe
+  to the values worked out from HLSL; a unit test drops the unused views and refuses the program with a length
+  taken through one. `cs_texture_atomics`' structured buffer now reports the program's element, a word (4).
+- WebGL 2: one copy per pair of a texture and a sampler however many samples (the code already made one): a
+  test samples one texture three times and another twice through a sampler they do not keep, two copies and
+  four combined samplers (the check's M02 CAUGHT). A real program could not run out of texture units by it.
+- The check's survivors: L06 tested (`an_arrays_elements_take_its_own_declaration`); L14's pixel-only guard
+  removed (another stage's inputs have no interpolation mode, so its position is never moved; the guard planted
+  back survives every suite); L03's form is now the side's own signature (an input's stream is read by nothing:
+  the probe planting the output signature survives); L12 stays as judged (no DXIL hull or domain value is a
+  built-in of one value per point).
+- Suites at ae182e72b, fresh clone, ARM64 (MEASURED, gi-r55fin): webgl 760 (502 library), GLES direct 18,
+  recording 764, lavapipe 474 with the known 3 failed and 4 ignored, shaders 211 and 5 ignored, converters 14;
+  clippy, clippy-shaders, both fmt checks and wasm32 exit 0; Cargo.lock e32580e63b04b66a before and after; the
+  33 programs of tests/linux rebuilt from compile.sh byte-identical.
+- Plants at ae182e72b, each alone (MEASURED): 13 under the whole shaders suite, CAUGHT 13; webgl's M02 under its
+  library tests, CAUGHT; the two probes of removed or unobservable choices SURVIVED as they should.
+- cargo-mutants 27.1.0 over the run's whole diff at ae182e72b (MEASURED): shaders, whole suite, 19 mutants: 15
+  caught, 4 unviable, 0 missed (the position and viewport arms are gone with the expansion, the clip and cull
+  arms CAUGHT); webgl's diff is test code alone, no mutant.
