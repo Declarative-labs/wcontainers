@@ -1276,3 +1276,45 @@ fn a_geometry_programs_record_takes_its_position_wherever_it_is_declared() {
         ]
     );
 }
+
+/// Whether `m` builds the position a vertex of a stream writing none records, (0, 0, 0, -1).
+fn builds_the_missing_position(m: &naga::Module) -> bool {
+    use naga::{Expression, Literal};
+    let functions = m.functions.iter().map(|(_, f)| f);
+    functions
+        .chain(m.entry_points.iter().map(|e| &e.function))
+        .any(|f| {
+            f.expressions.iter().any(|(_, e)| {
+                let Expression::Compose { components, .. } = e else {
+                    return false;
+                };
+                let literals: Vec<_> = components
+                    .iter()
+                    .map(|&c| match f.expressions[c] {
+                        Expression::Literal(Literal::F32(v)) => Some(v),
+                        _ => None,
+                    })
+                    .collect();
+                literals == [Some(0.0), Some(0.0), Some(0.0), Some(-1.0)]
+            })
+        })
+}
+
+/// Both streams of `gs_two_streams` write a position, so each stream's vertex records take it: the
+/// DXIL route's program, whose one position variable serves both streams, never builds the position
+/// of a stream writing none. (vkd3d's build of the same program emits stream 0 before it writes any
+/// output, so its DXBC is no witness here.)
+#[test]
+fn each_stream_records_the_position_it_writes() {
+    let c = convert(
+        Source::Dxil(&linux("gs_two_streams.dxil")),
+        &VariantKey::default(),
+        None,
+    )
+    .unwrap();
+    assert!(
+        !builds_the_missing_position(&c.modules[0].module),
+        "{}",
+        wgsl(&c.modules[0])
+    );
+}

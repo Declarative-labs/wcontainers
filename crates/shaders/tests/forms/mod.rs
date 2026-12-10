@@ -180,7 +180,7 @@ pub fn hull(
 }
 
 /// `staged_hull_position.wgsl`: a triangle hull of three control points whose factors are listed
-/// before its control points' position.
+/// before its control points' position, with a patch constant at location 0.
 pub fn hull_factors_first() -> Result<Converted, wcontainers_shaders::ConvertError> {
     let (m, key) = module("staged_hull_position");
     let (domain, partitioning, output) = declarations("tri", "integer", "cw");
@@ -198,6 +198,10 @@ pub fn hull_factors_first() -> Result<Converted, wcontainers_shaders::ConvertErr
             built_in(&m, "point", false, BuiltIn::ControlPointId, false),
             built_in(&m, "position_in", false, BuiltIn::Position, false),
             built_in(&m, "position_out", true, BuiltIn::Position, false),
+            StageVariable {
+                patch: true,
+                ..located(&m, "edge_sum", true, 0)
+            },
         ],
     };
     staged::hull(

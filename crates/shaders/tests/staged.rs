@@ -140,11 +140,22 @@ fn hull_and_domain_programs_from_a_module_take_the_direct3d_routes_forms() {
 
 /// A hull program handed over with its tessellation factors listed before its control points'
 /// position: each control point's record takes the position (the factors are the patch's, after
-/// the control points), so the program converts and its records read `position_out`.
+/// the control points), so the program converts and its records read `position_out`; its patch
+/// constant is the patch's, so the record holds one location per control point (the position) and
+/// one for the patch.
 #[test]
 fn a_hull_programs_records_take_the_position_wherever_it_is_listed() {
     let c = forms::hull_factors_first().unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(stages(&c), [ShaderStage::Compute]);
+    let wcontainers_gpu::reflect::StageExtras::Hull {
+        point_locations,
+        constant_locations,
+        ..
+    } = c.reflection.extras
+    else {
+        panic!("{:?}", c.reflection.extras);
+    };
+    assert_eq!((point_locations, constant_locations), (1, 1));
     let m = &c.modules[0];
     let text =
         naga::back::wgsl::write_string(&m.module, &m.info, naga::back::wgsl::WriterFlags::empty())
