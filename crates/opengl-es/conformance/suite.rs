@@ -1144,6 +1144,7 @@ pub fn query_results_wait_on<G: OpenGlEs>(gl: &G) {
     let corners: [[f32; 6]; 2] = [[-1.0, -2.0, 3.0, -2.0, -1.0, 2.0], [8.0, 1.5, 12.0, 1.5, 8.0, 5.5]];
     for ((query, at), corners) in queries.iter().zip([[-1.0, -2.0], [8.0, 1.5]]).zip(corners) {
         let objects = triangle(gl, at);
+        triangle_made(gl, objects);
         let mut held = [0_u8; 24];
         assert!(gl.map_buffer_range_read(gl::ARRAY_BUFFER, 0, &mut held), "the triangle's buffer is read");
         assert_eq!(held.as_chunks::<4>().0.iter().map(|bytes| f32::from_ne_bytes(*bytes)).collect::<Vec<f32>>(), corners, "the triangle at {at:?}");
@@ -1171,6 +1172,22 @@ pub fn query_results_wait_on<G: OpenGlEs>(gl: &G) {
         gl.delete_shader(fragment);
         triangle_deleted(gl, [program, vertex, fragment, array, buffer]);
     }
+}
+
+/// Asserts that each name `triangle` gave is the object it is said to be: a linked program, a vertex and a fragment
+/// shader, a vertex array, a buffer of the triangle's 24 bytes; each bound again as `triangle` left it.
+fn triangle_made<G: OpenGlEs>(gl: &G, [program, vertex, fragment, array, buffer]: [u32; 5]) {
+    let mut answer = [LEFT_WORD.cast_signed()];
+    gl.get_programiv(program, gl::LINK_STATUS, &mut answer);
+    assert_eq!(answer[0], 1, "the program is linked");
+    for (shader, kind) in [(vertex, gl::VERTEX_SHADER), (fragment, gl::FRAGMENT_SHADER)] {
+        gl.get_shaderiv(shader, gl::SHADER_TYPE, &mut answer);
+        assert_eq!(answer[0].cast_unsigned(), kind, "shader {shader}'s kind");
+    }
+    gl.bind_vertex_array(array);
+    gl.bind_buffer(gl::ARRAY_BUFFER, buffer);
+    assert!(gl.map_buffer_range_read(gl::ARRAY_BUFFER, 0, &mut [0_u8; 24]), "the buffer holds the triangle's 24 bytes");
+    assert_eq!(gl.get_error(), gl::NO_ERROR, "each name is its object");
 }
 
 /// Asserts that each object of a deleted triangle is gone (OpenGL ES 3.0 §2.11, §2.10.1, §2.10.3, §2.9): its vertex
@@ -1639,7 +1656,7 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
     // method, not numbers picked.
     let (made_gl, other_gl, made_egl) = (CountedGl::new(&made.gl), CountedGl::new(&other.gl), CountedEgl::new(&made.egl));
     let mut handles = Handles::<CountedEgl<'_, E>> {
-        displays: vec![made.display.clone(), made.display.clone(), made.display.clone(), second_display],
+        displays: vec![made.display.clone(), made.display.clone(), made.display.clone(), second_display.clone()],
         configs: second_configs.into_iter().flatten().collect(),
         contexts: Vec::new(),
         surfaces: Vec::new(),
@@ -1657,7 +1674,7 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
     }
     assert_eq!((handles.contexts.len(), handles.surfaces.len()), (1, 1), "the fuzzing starts with a context and a pbuffer of its own");
     let (mut picked_calls, mut gl_calls, mut foreign_refused) = (0, 0, 0);
-    let foreign = handles.displays.last().cloned();
+    let foreign = Some(second_display.clone());
     for _ in 0..calls {
         picked_calls += 1;
         let before = (counts.egl)(&made.egl);
