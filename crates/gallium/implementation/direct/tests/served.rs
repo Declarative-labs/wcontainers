@@ -3294,8 +3294,6 @@ fn program_of(stage: i32) -> usize {
 /// The plain data of a program wc_caller_program_create gives.
 #[derive(Clone, Copy)]
 enum Filled {
-    /// All zero but the count of streamed outputs.
-    Zero,
     /// What caller.c fills (`filled_shader_state`, `filled_compute_state`).
     Own,
     /// Zero, with streamed outputs counted and each output numbered by its place.
@@ -3305,7 +3303,6 @@ enum Filled {
 /// Makes a program through the context's maker `which` (wc_caller_program_create's arguments); the state made or 0.
 fn program_made(context: usize, which: i32, given: bool, form: u32, program: usize, filled: Filled, num_outputs: u32) -> usize {
     let filled = match filled {
-        Filled::Zero => 0,
         Filled::Own => 1,
         Filled::Numbered => 2,
     };
@@ -3410,7 +3407,7 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
                         }
                     }
                     if which != COMPUTE {
-                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Zero, STREAMED_OUTPUTS + 1), ("one output past by a 16-bit wrap", true, NIR, program_of(stage), Filled::Zero, (1 << u16::BITS) + STREAMED_OUTPUTS), ("all outputs with the top bit", true, NIR, program_of(stage), Filled::Zero, TOP_BIT_32 + STREAMED_OUTPUTS), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Zero, u32::MAX)]);
+                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Numbered, STREAMED_OUTPUTS + 1), ("one output past by a 16-bit wrap", true, NIR, program_of(stage), Filled::Numbered, (1 << u16::BITS) + STREAMED_OUTPUTS), ("all outputs with the top bit", true, NIR, program_of(stage), Filled::Numbered, TOP_BIT_32 + STREAMED_OUTPUTS), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Numbered, u32::MAX)]);
                     }
                     for (what, given, form, program, filled, outputs) in refused {
                         let before = log.calls().len();
