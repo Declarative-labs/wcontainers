@@ -178,13 +178,14 @@ fn every_stated_family_against_every_unstated_control() {
     // 363 floating-point operations (171 scalar and 192 Advanced SIMD ones: 34 lanewise of a scalar formula, 82 of
     // FMULX, FABD, the compares, the pairwise forms, the reductions across the lanes, FCVTL and FCVTN, 48
     // conversions to and from an integer as wide as the lane, vector and scalar, 20 of FRECPE, FRSQRTE, FRECPS,
-    // FRSQRTS, FRECPX and FCVTXN, and 8 conversions to and from fixed point by an immediate), 405 other
-    // instructions with a stated step (PMULL and the 18 saturating shifts by an immediate among them), 11 the relation
+    // FRSQRTS, FRECPX and FCVTXN, and 8 conversions to and from fixed point by an immediate), 413 other
+    // instructions with a stated step (PMULL, the 18 saturating shifts by an immediate and the 8 adds and subtracts long
+    // and wide among them), 11 the relation
     // only refuses on these words, and the rest of the 4,429 stated elsewhere (loads and stores, and MRS and MSR with a
     // chip's choices) or not at all.
     assert_eq!(
         (floating_point, other, refused, not_stated),
-        (363, 405, 11, 3650)
+        (363, 413, 11, 3642)
     );
 }
 
@@ -927,10 +928,10 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             not_stated += 1;
         }
     }
-    // On the list of 2026-09: 1,348 encodings stated on every try, the 150 structure loads and stores, the 18
+    // On the list of 2026-09: 1,356 encodings stated on every try, the 150 structure loads and stores, the 18
     // saturating shifts by an immediate, the 48 conversions to and from an integer as wide as the lane, the 20
-    // estimates, steps and FCVTXN and the 8 conversions to and from fixed point by an immediate among them; none on only
-    // some; 3,081 on none. 28 encodings overlap another with no
+    // estimates, steps and FCVTXN, the 8 conversions to and from fixed point by an immediate and the 8 adds and
+    // subtracts long and wide among them; none on only some; 3,073 on none. 28 encodings overlap another with no
     // precedence; 1,724 of the 844,892 tries are on such words.
     assert_eq!(
         (
@@ -942,7 +943,7 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             all_tries,
             overlapped_tries
         ),
-        (1348, 0, 3081, 0, 28, 844_892, 1724)
+        (1356, 0, 3073, 0, 28, 844_892, 1724)
     );
 }
 
