@@ -7,7 +7,7 @@
 //! profile setting, RUSTFLAGS, KANIFLAGS, `[profile.dev] overflow-checks = false` and `--no-overflow-checks` all still stop,
 //! measured), so Kani's harnesses cannot see a release build where an index sum wraps around to bytes inside the allocation.
 //! proptest runs that build instead, drawing each number from anywhere in its type and from next to both its ends, where a sum
-//! wraps.
+//! wraps, most often from next to zero, where a call lands inside the allocation but past its view.
 use super::*;
 use proptest::prelude::*;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -15,21 +15,25 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 /// How many bytes the allocation of the views holds; its neighbour in the same block holds as many.
 const ALLOCATION: usize = 4;
 
-/// Any number of the type, or one next to either of its ends.
+/// How many cases each search draws: a call that lands inside the allocation but past its view comes from a few draws in a
+/// hundred, so every run draws it many times.
+const CASES: u32 = 4096;
+
+/// Any number of the type, or one next to either of its ends, most often next to zero.
 fn any_u64() -> impl Strategy<Value = u64> {
     prop_oneof![
-        any::<u64>(),
-        (0..=8u64).prop_map(|step| u64::MAX - step),
-        0..=8u64
+        1 => any::<u64>(),
+        1 => (0..=8u64).prop_map(|step| u64::MAX - step),
+        3 => 0..=8u64
     ]
 }
 
-/// Any length of the type, or one next to either of its ends.
+/// Any length of the type, or one next to either of its ends, most often next to zero.
 fn any_usize() -> impl Strategy<Value = usize> {
     prop_oneof![
-        any::<usize>(),
-        (0..=8usize).prop_map(|step| usize::MAX - step),
-        0..=8usize
+        1 => any::<usize>(),
+        1 => (0..=8usize).prop_map(|step| usize::MAX - step),
+        3 => 0..=8usize
     ]
 }
 
@@ -84,6 +88,8 @@ macro_rules! assert_stops_exactly_outside {
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig::with_cases(CASES))]
+
     #[test]
     fn a_read_or_write_stops_exactly_when_it_does_not_end_inside_the_view(place in any_place(), offset in any_u64()) {
         let (memory, mut view) = view_at(place);

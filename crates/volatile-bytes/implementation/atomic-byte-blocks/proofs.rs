@@ -21,11 +21,8 @@ const ALLOCATION: usize = 4;
 /// How many bytes that block holds: the allocation of the views and, right after it, its neighbour.
 const BLOCK: usize = 2 * ALLOCATION;
 
-/// How many allocations the allocation harnesses make on the first core before they end them all.
+/// How many allocations the allocation harnesses make on the first core.
 const MADE: usize = 3;
-
-/// How many allocations those harnesses make in all: the ones they end, and one made after that.
-const ALL_MADE: usize = MADE + 1;
 
 /// The most bytes each of those allocations holds.
 const MOST: usize = 2;
@@ -270,14 +267,9 @@ fn stops_a_split_past_the_views_end() {
 /// before, when they fit there, else at the start of a new block as large as the allocation and as all its blocks before
 /// together. Gives each allocation's block and place in it (none for one of no bytes before the first block), and each block's
 /// size, none past the last.
-fn placed(
-    lengths: [usize; ALL_MADE],
-) -> (
-    [Option<(usize, usize)>; ALL_MADE],
-    [Option<usize>; ALL_MADE],
-) {
-    let mut places = [None; ALL_MADE];
-    let mut sizes = [None; ALL_MADE];
+fn placed(lengths: [usize; MADE]) -> ([Option<(usize, usize)>; MADE], [Option<usize>; MADE]) {
+    let mut places = [None; MADE];
+    let mut sizes = [None; MADE];
     let (mut blocks, mut taken, mut used) = (0, 0, 0);
     for (made, length) in lengths.into_iter().enumerate() {
         let room = if blocks == 0 {
@@ -301,18 +293,17 @@ fn placed(
 }
 
 /// Checks every run of `MADE` allocations of up to `MOST` bytes, one after another, whose first allocation holds `first` bytes,
-/// made through `make` as every caller makes them, then all ended through `end`, then one more of `MOST` bytes: ending hands no
-/// byte back, so that one lies where the rule puts it after the others. Each run's lengths are known, so Kani follows each
-/// without a length it does not know.
+/// made through `make` as every caller makes them. Each run's lengths are known, so Kani follows each without a length it does
+/// not know.
 fn allocations_lie_where_the_rule_puts_them(first: usize) {
     for (second, third) in
         (0..=MOST).flat_map(|second| (0..=MOST).map(move |third| (second, third)))
     {
-        let lengths = [first, second, third, MOST];
+        let lengths = [first, second, third];
         let (places, sizes) = placed(lengths);
         // The places the rule gives share no byte: two allocations that hold bytes in one block do not overlap.
-        for made in 0..ALL_MADE {
-            for other in made + 1..ALL_MADE {
+        for made in 0..MADE {
+            for other in made + 1..MADE {
                 if let (Some((block, at)), Some((other_block, other_at))) =
                     (places[made], places[other])
                 {
@@ -327,14 +318,11 @@ fn allocations_lie_where_the_rule_puts_them(first: usize) {
             }
         }
         let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
-        let mut make = |length: usize| memory.make(length as u64, Ghost::assume_new()).unwrap();
-        let ended: [StaticBytes; MADE] = core::array::from_fn(|made| make(lengths[made]));
-        for view in ended {
-            memory.end(view, Tracked::assume_new());
-        }
-        let last = memory.make(MOST as u64, Ghost::assume_new()).unwrap();
-        let views: [StaticBytes; ALL_MADE] =
-            core::array::from_fn(|made| if made < MADE { ended[made] } else { last });
+        let views: [StaticBytes; MADE] = core::array::from_fn(|made| {
+            memory
+                .make(lengths[made] as u64, Ghost::assume_new())
+                .unwrap()
+        });
         assert_eq!(memory.chunks.len(), sizes.iter().flatten().count());
         for (chunk, size) in memory.chunks.iter().zip(sizes) {
             assert_eq!(Some(chunk.len()), size);
@@ -373,6 +361,23 @@ fn allocations_after_one_of_one_byte_lie_where_the_rule_puts_them_hold_zeros_and
 #[kani::unwind(12)]
 fn allocations_after_one_of_two_bytes_lie_where_the_rule_puts_them_hold_zeros_and_share_no_byte() {
     allocations_lie_where_the_rule_puts_them(MOST);
+}
+
+#[kani::proof]
+#[kani::unwind(12)]
+fn ending_an_allocation_hands_none_of_its_bytes_out_again() {
+    for (ended, next) in (0..=MOST).flat_map(|ended| (0..=MOST).map(move |next| (ended, next))) {
+        let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
+        let view = memory.make(ended as u64, Ghost::assume_new()).unwrap();
+        memory.end(view, Tracked::assume_new());
+        let made = memory.make(next as u64, Ghost::assume_new()).unwrap();
+        let (from, to) = (
+            view.allocation.as_ptr() as usize,
+            made.allocation.as_ptr() as usize,
+        );
+        assert!(ended == 0 || next == 0 || from + ended <= to || to + next <= from);
+        kani::cover!(ended == MOST && next == MOST, "the end is reached");
+    }
 }
 
 #[kani::proof]
