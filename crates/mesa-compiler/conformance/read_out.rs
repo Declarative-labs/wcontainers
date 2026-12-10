@@ -199,7 +199,9 @@ pub fn stage_values_right<M: MesaCompiler>(compiler: M) {
     let mut outputs: Vec<(u32, u32)> = generic(&vertex, constants::VAR_OUTPUT, |var| var.invariant).into_iter().map(|((_, components, _), invariant)| (components, invariant)).collect();
     outputs.sort_unstable();
     assert_eq!(outputs, [(1, 0), (2, 0), (2, 1), (3, 0), (4, 0), (4, 0)], "the vertex outputs' (components, invariant): {}", declared(&vertex));
-    assert!(vertex.vars.iter().all(|var| var.patch == 0 && var.stream == 0 && var.blend_source == 0), "no patch value, stream or blend source: {}", declared(&vertex));
+    assert!(vertex.vars.iter().all(|var| var.patch == 0), "no patch value: {}", declared(&vertex));
+    assert!(vertex.vars.iter().all(|var| var.stream == 0), "no stream: {}", declared(&vertex));
+    assert!(vertex.vars.iter().all(|var| var.blend_source == 0), "no blend source: {}", declared(&vertex));
     assert_stage_values_plain(&vertex, "the vertex program");
     assert_eq!(position_invariant(&vertex), Some(1), "`invariant gl_Position`: the position is invariant: {}", declared(&vertex));
     let sources: Sources<'_> = [Some(PASSING_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, Some(PATCH_CONTROL_SOURCE), Some(PATCH_EVALUATION_SOURCE)];
@@ -580,7 +582,8 @@ pub fn binding_strides_right<M: MesaCompiler>(compiler: M) {
     assert_eq!((storage, uniform.iter().all(|stride| *stride == 0)), (vec![4], true), "the GLSL blocks' strides: {:?}", variant.bindings);
     let read = compiler.spirv_read(&in_set(KINDS_SPIRV, 2), constants::STAGE_COMPUTE, c"main", false).expect("spirv/kinds.spv read");
     let common = compiler.spirv_to_common_form(read, 0, &settings().ranges);
-    assert!(!common.bindings.is_empty() && common.bindings.iter().all(|binding| binding.set == 2), "every binding at the set the program declares: {:?}", common.bindings);
+    // (That there are bindings is the storage line's below.)
+    assert!(common.bindings.iter().all(|binding| binding.set == 2), "every binding at the set the program declares: {:?}", common.bindings);
     // (The image is of the storage kind too, at binding 1; the block at 2.)
     let storage: Vec<(u32, u32)> = common.bindings.iter().filter(|binding| binding.kind == constants::SLOT_STORAGE).map(|binding| (binding.binding, binding.stride)).collect();
     assert_eq!(storage, [(1, 0), (2, 16)], "spirv/kinds.spv's image (no stride) and storage block (its size): {:?}", common.bindings);
@@ -668,12 +671,13 @@ pub fn flat_layout_right<M: MesaCompiler>(compiler: M) {
     let flat = flat_of!(compiler, program, compute, received_compute_prepare, prepared_compute_variant, 0);
     assert_eq!(flat.stage, constants::FLAT_COMPUTE, "a compute program's stage");
     let numbered = |flat: &Flat| flat.instrs.iter().all(|i| (i.def == u32::MAX || i.def < flat.values) && i.src.iter().take(usize::try_from(i.sources).unwrap_or(0)).all(|source| source.def < flat.values));
-    assert!(flat.values > 0 && numbered(&flat), "every value numbered below {}", flat.values);
+    // (That there are values is the texture instructions' below, each making one.)
+    assert!(numbered(&flat), "every value numbered below {}", flat.values);
     let mut sampled: Vec<(u32, u32, u32, u32)> = flat.instrs.iter().filter(|i| i.kind == constants::FLAT_TEX).map(|i| (i.dim, i.arrayed, i.shadow, i.bits)).collect();
     sampled.sort_unstable();
     let plane = constants::DIM_2D;
     assert_eq!(sampled, [(plane, 0, 0, 32), (plane, 0, 1, 32), (plane, 1, 0, 32), (plane, 1, 1, 32)], "the texture instructions' (dimension, arrayed, shadow, bits)");
-    assert!(flat.instrs.iter().filter(|i| i.kind == constants::FLAT_ALU).all(|i| i.bits == 32 || i.bits == 1), "every operation's value of 32 bits (or a boolean's 1)");
+    assert!(flat.instrs.iter().filter(|i| i.kind == constants::FLAT_ALU).all(|i| i.bits == 32), "every operation's value of 32 bits");
     // (Each program's vector and scalar types but a boolean's: this one's and, below, the stage programs', which hold
     // float ones.)
     let thirty_two = |flat: &Flat| {

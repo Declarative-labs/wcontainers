@@ -1012,7 +1012,8 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     ];
     expected_textures.sort_unstable();
     assert_eq!(textures, expected_textures, "the textures' (dimension, multisampled, sampled scalar): {}", declared(&flat));
-    assert!(flat.types.iter().filter(|ty| ty.kind == constants::TYPE_TEXTURE).all(|ty| ty.arrayed == 0 && ty.shadow == 0), "no texture of layers or compared: {}", declared(&flat));
+    assert!(flat.types.iter().filter(|ty| ty.kind == constants::TYPE_TEXTURE).all(|ty| ty.arrayed == 0), "no texture of layers: {}", declared(&flat));
+    assert!(flat.types.iter().filter(|ty| ty.kind == constants::TYPE_TEXTURE).all(|ty| ty.shadow == 0), "no texture compared: {}", declared(&flat));
     // Layers and comparison (steps.h's common form: each combined image sampler split into a texture and a sampler of
     // the same shape; bridge.c's split_combined_samplers: the texture keeps the dimension and the layers, the bare
     // sampler is a comparison sampler exactly when the combined one compared): each texture's layers as its GLSL type

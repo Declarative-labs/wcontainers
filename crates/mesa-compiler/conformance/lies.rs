@@ -62,6 +62,20 @@ pub enum Lie {
     FloatsNarrowed,
     /// `compiles_and_reads_back`: a prepared program telling it passes through, with none of its pass-through programs.
     PassThroughDropped,
+    /// `declared_kinds_right`: every texture type of a flat form of layers.
+    TexturesLayered,
+    /// `declared_kinds_right`: every texture type of a flat form compared.
+    TexturesCompared,
+    /// `stage_values_right`: every variable of a flat form a patch value.
+    VariablesPatched,
+    /// `stage_values_right`: every variable of a flat form on stream 1.
+    VariablesStreamed,
+    /// `stage_values_right`: every variable of a vertex program's flat form the second blend source.
+    VariablesBlendSourced,
+    /// `binding_strides_right`: every binding of a common form one set past the program's.
+    CommonSetMoved,
+    /// `flat_layout_right`: every operation's value of a flat form of 16 bits.
+    OperationsNarrowed,
 }
 
 /// `inner`, with every answer `lie` names changed.
@@ -119,9 +133,12 @@ impl<M: MesaCompiler> Lying<M> {
     }
 
     fn common<S>(&self, mut form: SpirvCommonForm<S>) -> SpirvCommonForm<S> {
-        if self.is(Lie::StridesGrown) {
-            for binding in &mut form.bindings {
+        for binding in &mut form.bindings {
+            if self.is(Lie::StridesGrown) {
                 binding.stride = u32::MAX;
+            }
+            if self.is(Lie::CommonSetMoved) {
+                binding.set = binding.set.wrapping_add(1);
             }
         }
         form
@@ -145,14 +162,24 @@ impl<M: MesaCompiler> Lying<M> {
         {
             instr.src[0].def = flat.values;
         }
-        if self.is(Lie::FloatsNarrowed) {
-            for ty in &mut flat.types {
-                if let constants::SCALAR_FLOAT = ty.scalar {
-                    ty.bits = 16;
-                }
+        for ty in &mut flat.types {
+            if self.is(Lie::FloatsNarrowed) && ty.scalar == constants::SCALAR_FLOAT {
+                ty.bits = 16;
+            }
+            if self.is(Lie::TexturesLayered) && ty.kind == constants::TYPE_TEXTURE {
+                ty.arrayed = 1;
+            }
+            if self.is(Lie::TexturesCompared) && ty.kind == constants::TYPE_TEXTURE {
+                ty.shadow = 1;
+            }
+        }
+        for instr in &mut flat.instrs {
+            if self.is(Lie::OperationsNarrowed) && instr.kind == constants::FLAT_ALU {
+                instr.bits = 16;
             }
         }
         let images: Vec<bool> = flat.vars.iter().map(|var| usize::try_from(var.type_).ok().and_then(|ty| flat.types.get(ty)).is_some_and(|ty| ty.kind == constants::TYPE_IMAGE)).collect();
+        let vertex = flat.stage == constants::FLAT_VERTEX;
         for (var, is_image) in flat.vars.iter_mut().zip(images) {
             if self.is(Lie::FloatFormatsSwapped) {
                 var.format = match var.format {
@@ -163,6 +190,15 @@ impl<M: MesaCompiler> Lying<M> {
             }
             if self.is(Lie::StageValuesUnreadable) {
                 var.readable = 0;
+            }
+            if self.is(Lie::VariablesPatched) {
+                var.patch = 1;
+            }
+            if self.is(Lie::VariablesStreamed) {
+                var.stream = 1;
+            }
+            if self.is(Lie::VariablesBlendSourced) && vertex {
+                var.blend_source = 1;
             }
             if self.is(Lie::EveryOutputInvariant) && var.mode == constants::VAR_OUTPUT {
                 var.invariant = 1;
