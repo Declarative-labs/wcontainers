@@ -1141,6 +1141,55 @@ mod tests {
         let (outputs, _) = run(&program, &Given::default()).expect("the program runs");
         assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[5, 0, 7, 0]));
         assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 4)), Some(&[5, 0, 7, 0]));
+        // The other two components, the last among them: each stored at its own place, from its own component.
+        let types = vec![ty(constants::TYPE_VECTOR, constants::SCALAR_UINT, 4, 0, 0, 0)];
+        let vars = vec![var(constants::VAR_OUTPUT, 0, constants::BUILTIN_NONE, 3, 0, 0), var(constants::VAR_FUNCTION, 0, constants::BUILTIN_NONE, 0, 0, 0)];
+        let own = instr(constants::FLAT_DEREF, constants::DEREF_VAR, 20, &[], [1, 0, 0, 0], 1, "");
+        let program = flat(
+            types,
+            vars,
+            vec![
+                constant(1, [5, 6, 7, 8]),
+                own,
+                intrinsic("store_deref", u32::MAX, &[20, 1], [0, 0, 0b1010, 0], 4),
+                intrinsic("load_deref", 3, &[20], [0; 4], 4),
+                intrinsic("store_output", u32::MAX, &[3], [0, 0, 0b1111, 0], 4),
+            ],
+        );
+        let (outputs, _) = run(&program, &Given::default()).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[0, 6, 0, 8]));
+    }
+
+    /// A three-source operation reads each component of its third source at its own place, the last among them:
+    /// bcsel of a false condition is its third source, component by component.
+    #[test]
+    fn a_third_source_is_read_component_by_component() {
+        let (types, vars) = one_output();
+        let mut whole = intrinsic("store_output", u32::MAX, &[4], [0, 0, 0b1111, 0], 4);
+        whole.component = 0;
+        let program = flat(types, vars, vec![constant(1, [0; 4]), constant(2, [5, 6, 7, 8]), constant(3, [9, 10, 11, 12]), alu("bcsel", 4, &[1, 2, 3], 4), whole]);
+        let (outputs, _) = run(&program, &Given::default()).expect("the program runs");
+        assert_eq!(outputs.values.get(&(constants::BUILTIN_NONE, 3)), Some(&[9, 10, 11, 12]));
+    }
+
+    /// A structure open at the end of a flat form (its last instruction an if, an else, a loop, or a break or continue
+    /// inside a loop) is refused before any instruction runs: no run reads the partner or loop of a last instruction
+    /// of those kinds.
+    #[test]
+    fn a_structure_open_at_the_end_is_refused() {
+        let condition = constant(1, [1, 0, 0, 0]);
+        let endings: [Vec<wcontainers_mesa_compiler::FlatInstr>; 5] = [
+            vec![condition.clone(), control(constants::FLAT_IF, &[1])],
+            vec![condition.clone(), control(constants::FLAT_IF, &[1]), control(constants::FLAT_ELSE, &[])],
+            vec![control(constants::FLAT_LOOP, &[])],
+            vec![control(constants::FLAT_LOOP, &[]), control(constants::FLAT_BREAK, &[])],
+            vec![control(constants::FLAT_LOOP, &[]), control(constants::FLAT_CONTINUE, &[])],
+        ];
+        for instrs in endings {
+            let (types, vars) = one_output();
+            let last = instrs.last().map(|instr| instr.kind);
+            assert_eq!(run(&flat(types, vars, instrs), &Given::default()).map(|_| ()), Err("an if or loop left open".to_string()), "a flat form ending in {last:?}");
+        }
     }
 
     /// A texel load outside its level, on either axis, is refused (NIR leaves it undefined); inside, the texel.
