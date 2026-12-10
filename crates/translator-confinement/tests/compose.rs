@@ -493,9 +493,9 @@ fn ubfiz_x23(n: i64) -> u32 {
 fn shift_word(c: i64, k: i64) -> u32 {
     let c = c as u32;
     if k >= 0 {
-        0x9100_0000 | ((k as u32) << 10) | (c << 5) | c
+        0x9100_0000 + ((k as u32) << 10) + (c << 5) + c
     } else {
-        0xd100_0000 | (((-k) as u32) << 10) | (c << 5) | c
+        0xd100_0000 + (((-k) as u32) << 10) + (c << 5) + c
     }
 }
 
@@ -4455,7 +4455,7 @@ fn census_rows() -> Vec<(u32, u32, u8)> {
     table
 }
 
-/// The tables as read: 142 integer and branch rows of which 12 are branches, 173 load and store rows, and 90 vector
+/// The tables as read: 142 integer and branch rows of which 12 are branches, 173 load and store rows, and 112 vector
 /// entries. Among them, by Arm's encodings of the 64-bit forms: STR (immediate, unsigned offset; C6.2.360: 11 111 0 01 00 imm12 Rn Rt), and
 /// one of each other class: LDUR (11 111 0 00 01 0 imm9 00 Rn Rt), LDR (immediate) post-indexed (... 01) and pre-indexed
 /// (... 11), LDTR (... 10), LDR (register) (11 111 0 00 01 1 Rm option S 10 Rn Rt, option<1> set), LDP (signed offset;
@@ -4464,16 +4464,20 @@ fn census_rows() -> Vec<(u32, u32, u8)> {
 #[test]
 fn census_rows_are_the_tables() {
     let table = census_rows();
-    assert_eq!(table.len(), 405);
+    assert_eq!(table.len(), 427);
     assert_eq!(table.iter().filter(|r| r.2 == 1).count(), 12);
     assert_eq!(table.iter().filter(|r| r.2 == 2).count(), 173);
-    assert_eq!(table.iter().filter(|r| r.2 == 3).count(), 90);
-    // ADD (vector) (C7.2.2: 0 Q 0 01110 size 1 Rm 10000 1 Rn Rd), EOR (vector) (0 Q 1 01110 00 1 Rm 00011 1 Rn Rd)
-    // and AESE (C7.2.4: 01001110 00 10100 00100 10 Rn Rd).
+    assert_eq!(table.iter().filter(|r| r.2 == 3).count(), 112);
+    // ADD (vector) (C7.2.2: 0 Q 0 01110 size 1 Rm 10000 1 Rn Rd), EOR (vector) (0 Q 1 01110 00 1 Rm 00011 1 Rn Rd),
+    // AESE (C7.2.4: 01001110 00 10100 00100 10 Rn Rd), NOP (11010101 00000011 0010 0000 000 11111), BTI
+    // (11010101 00000011 0010 0100 xx0 11111) and DSB (11010101 00000011 0011 CRm 100 11111).
     for vector in [
         (0xbf20_fc00, 0x0e20_8400),
         (0xbfe0_fc00, 0x2e20_1c00),
         (0xffff_fc00, 0x4e28_4800),
+        (0xffff_ffff, 0xd503_201f),
+        (0xffff_ff3f, 0xd503_241f),
+        (0xffff_f0ff, 0xd503_309f),
     ] {
         assert!(table.contains(&(vector.0, vector.1, 3)), "{vector:x?}");
     }
@@ -4533,7 +4537,7 @@ fn census_exit_to_slot(words: &[u32], displaced: bool) -> bool {
             (u64::from(SLOT) << 33) * 4
         };
     let built = words.iter().take(3).enumerate().fold(0u64, |v, (k, w)| {
-        v | (u64::from((w >> 5) & 0xffff) << (16 * k))
+        v + (u64::from((w >> 5) & 0xffff) << (16 * k))
     });
     census_exit(words)
         && built
@@ -5021,9 +5025,9 @@ fn census_confined_with_no_hypothesis() {
         host[0], host[1], host[2], host[3], host[4]
     );
     assert_eq!(pieces, 566_912);
-    assert_eq!(frame, 22_667);
+    assert_eq!(frame, 28_179);
     assert_eq!(branch_call, 424_048);
-    assert_eq!(frame + branch_call, 446_715);
+    assert_eq!(frame + branch_call, 452_227);
     assert_eq!(undescribed, 1);
-    assert_eq!(host, [2_225_692, 1_651_341, 1_132_793, 7_654, 192_543]);
+    assert_eq!(host, [2_225_692, 1_651_341, 1_132_793, 13_166, 187_031]);
 }

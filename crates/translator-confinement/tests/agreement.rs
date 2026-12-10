@@ -93,6 +93,27 @@ fn written(step: &Step) -> Option<u32> {
     }
 }
 
+/// [`written`] by Arm's encodings: `add x1, x2, #1` (0x91000441) writes x1; `add sp, sp, #16` (0x910043ff) the stack
+/// pointer; `bl .+8` (0x94000002) and `blr x5` (0xd63f00a0) x30; `b .+8` (0x14000002) and `str x1, [x2]` (0xf9000041)
+/// nothing; `ldp x1, x2, [x3]` (0xa9400861) x1 and x2; `ldr x3, [x4], #8` (0xf8408483) x3 and the base x4 it moves;
+/// `svc #0` (0xd4000001) is none the checker lets run.
+#[test]
+fn written_is_the_registers_each_word_writes() {
+    for (word, bits) in [
+        (0x9100_0441, Some(1 << 1)),
+        (0x9100_43ff, Some(1 << 31)),
+        (0x9400_0002, Some(1 << 30)),
+        (0xd63f_00a0, Some(1 << 30)),
+        (0x1400_0002, Some(0)),
+        (0xf900_0041, Some(0)),
+        (0xa940_0861, Some(1 << 1 | 1 << 2)),
+        (0xf840_8483, Some(1 << 3 | 1 << 4)),
+        (0xd400_0001, None),
+    ] {
+        assert_eq!(written(&decode(word)), bits, "{word:#010x}");
+    }
+}
+
 fn words() -> Vec<u32> {
     let mut rng = fastrand::Rng::with_seed(0x5eed_c0f1);
     forms::all()

@@ -103,7 +103,7 @@ fn line(words: &[u32], slot: u64) -> Vec<u32> {
 fn load_store_then(n: u32, t: u32, store: bool, off: u32, after: &[u32], slot: u64) -> Vec<u32> {
     let al = after.len() as u32;
     let cbnz = 0xb500_000f + ((al + 9) << 5);
-    let access = (if store { 0xf900_02e0 } else { 0xf940_02e0 }) | (off / 8) << 10 | t;
+    let access = (if store { 0xf900_02e0 } else { 0xf940_02e0 }) + ((off / 8) << 10) + t;
     let probes = if store {
         vec![0x383f_01ff, 0x9100_1def, 0x383f_01ff, back(al + 17)]
     } else {
@@ -111,10 +111,10 @@ fn load_store_then(n: u32, t: u32, store: bool, off: u32, after: &[u32], slot: u
     };
     [
         vec![
-            0xd360_dc0f | n << 5,
+            0xd360_dc0f + (n << 5),
             cbnz,
-            0x8b20_4317 | n << 16,
-            0x9240_080f | n << 5,
+            0x8b20_4317 + (n << 16),
+            0x9240_080f + (n << 5),
             cbnz,
             access,
         ],
@@ -128,7 +128,7 @@ fn load_store_then(n: u32, t: u32, store: bool, off: u32, after: &[u32], slot: u
             0x927d_21ef,
             0xb400_004f,
             back(al + 11),
-            0xd280_000f | off << 5,
+            0xd280_000f + (off << 5),
             0x8b2f_62ef,
         ],
         probes,

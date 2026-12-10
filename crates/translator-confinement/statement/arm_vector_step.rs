@@ -1,6 +1,6 @@
-//! A VECTOR WORD UNDER [`arm_step`] (arm_vector.rs's entries, the last of the statement's list): it decodes as its own
-//! entry, touches no memory, raises no SVC, keeps every register the machine holds, and goes on to the next word or
-//! ends the run ([`lemma_vector_step`]).
+//! A VECTOR WORD UNDER [`arm_step`] (arm_vector.rs's entries, the last of the statement's list, the hints among them):
+//! it decodes as its own entry, touches no memory, raises no SVC, keeps every register the machine holds, and goes on
+//! to the next word or ends the run ([`lemma_vector_step`]).
 
 use super::*;
 use super::model::*;
@@ -13,7 +13,8 @@ use vstd::pervasive::arbitrary;
 use wcontainers_processor_architecture_arm64::{Exception, Instruction, Processor};
 use wcontainers_processor_architecture_arm64::encoding::FixedBits;
 use wcontainers_processor_architecture_arm64::step::{
-    StatedEffect, completed, decodes_as, first_decoded, is_applied, lacks, matches_any, raised, stated_applied, stated_effect,
+    StatedEffect, completed, decodes_as, finished, first_decoded, is_applied, is_hint_without_feature, lacks, matches_any, raised,
+    stated_applied, stated_effect,
 };
 
 verus! {
@@ -201,10 +202,17 @@ proof fn lemma_one_vector_keeps(p: Processor<Infallible>, effect: StatedEffect, 
 {
 }
 
-/// The model's processor after a vector entry's step: UNDEFINED where the chip lacks it or the word holds an
-/// unallocated pattern, else its stated effect ([`one_vector_after`]) or exception.
+/// The model's processor after a vector entry's step: where the chip lacks it, at the next instruction for a hint and
+/// UNDEFINED for any other; UNDEFINED where the word holds an unallocated pattern; else its stated effect
+/// ([`one_vector_after`]) or exception.
 pub open spec fn vector_after(lacking: Seq<FixedBits>, v: int, p: Processor<Infallible>, w: u32) -> Processor<Infallible> {
-    if lacks(lacking, vector_fixed(v), w) || matches_any(vector_reserved(v), w) {
+    if lacks(lacking, vector_fixed(v), w) {
+        if is_hint_without_feature(vector_instruction(v), vector_fixed(v)) {
+            finished(p, None)
+        } else {
+            raised(p, Exception::UndefinedInstruction)
+        }
+    } else if matches_any(vector_reserved(v), w) {
         raised(p, Exception::UndefinedInstruction)
     } else {
         match stated_effect(vector_instruction(v), p, w)->Some_0 {
@@ -212,6 +220,24 @@ pub open spec fn vector_after(lacking: Seq<FixedBits>, v: int, p: Processor<Infa
             Ok(effect) => one_vector_after(p, effect),
         }
     }
+}
+
+/// [`vector_after`] of a word the chip has, holding no unallocated pattern, whose stated effect is `effect`, is
+/// [`one_vector_after`], a step [`vector_applied`] allows. The model's decode and effect are not opened here.
+proof fn lemma_vector_effect_applied(lacking: Seq<FixedBits>, v: int, p: Processor<Infallible>, w: u32, effect: StatedEffect)
+    requires
+        !(lacks(lacking, vector_fixed(v), w) || matches_any(vector_reserved(v), w)),
+        stated_effect(vector_instruction(v), p, w) == Some(Ok::<StatedEffect, Exception>(effect)),
+        writes_one_vector(effect),
+        effect.system is None,
+    ensures
+        vector_applied(lacking, v, p, w, vector_after(lacking, v, p, w)),
+{
+    hide(stated_effect);
+    hide(lacks);
+    hide(matches_any);
+    assert(vector_after(lacking, v, p, w) == one_vector_after(p, effect));
+    lemma_one_vector_applied(p, effect);
 }
 
 /// [`vector_after`] is a step [`vector_applied`] allows.
@@ -227,7 +253,7 @@ proof fn lemma_vector_after_applied(lacking: Seq<FixedBits>, v: int, p: Processo
             Ok(effect) => {
                 assert(writes_one_vector(effect));
                 assert(effect.system is None);
-                lemma_one_vector_applied(p, effect);
+                lemma_vector_effect_applied(lacking, v, p, w, effect);
             },
             Err(_) => {},
         }

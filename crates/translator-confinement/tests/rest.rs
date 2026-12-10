@@ -9,6 +9,7 @@
 mod one_bit;
 mod shapes;
 
+use one_bit::one_bit_apart;
 use shapes::{around, around_meets, back, exit_slot, exit_words, floor_call, floor_entry};
 use wcontainers_arm64::way::Kept;
 use wcontainers_arm64::{Arm64, Way};
@@ -423,24 +424,24 @@ fn the_stand_in_registers_are_exactly_the_definition_s() {
     }
 }
 
-/// withheld_access.rs `byte_stand_in` and `wide_stand_in`.
-/// The access is (N, T, whether it stores, the offset), the registers (bb, c).
+/// withheld_access.rs `byte_stand_in` and `wide_stand_in`: the access is (N, T, whether it stores) and for the
+/// doubleword the offset, the registers (bb, c).
 type Access = (u32, u32, bool, u32);
 
 fn byte_stand_in(
     before: &[u32],
-    (n, t, store, _): Access,
+    (n, t, store): (u32, u32, bool),
     (bb, c): (u32, u32),
     after: &[u32],
     slot: u64,
 ) -> Vec<u32> {
     let al = after.len() as u32;
-    let cut = (if store { 0x3820_4800 } else { 0x3860_4800 }) | n << 16 | bb << 5 | t;
+    let cut = (if store { 0x3820_4800 } else { 0x3860_4800 }) + (n << 16) + (bb << 5) + t;
     [
         before.to_vec(),
         vec![
-            0xd360_dc00 | n << 5 | c,
-            0xb500_0000 | (al + 6) << 5 | c,
+            0xd360_dc00 + (n << 5) + c,
+            0xb500_0000 + ((al + 6) << 5) + c,
             cut,
         ],
         after.to_vec(),
@@ -457,13 +458,13 @@ fn wide_stand_in(
     slot: u64,
 ) -> Vec<u32> {
     let al = after.len() as u32;
-    let cbnz = 0xb500_0000 | (al + 9) << 5 | c;
-    let access = (if store { 0xf900_02e0 } else { 0xf940_02e0 }) | (off / 8) << 10 | t;
+    let cbnz = 0xb500_0000 + ((al + 9) << 5) + c;
+    let access = (if store { 0xf900_02e0 } else { 0xf940_02e0 }) + ((off / 8) << 10) + t;
     let probes = if store {
         vec![
-            0x383f_001f | c << 5,
-            0x9100_1c00 | c << 5 | c,
-            0x383f_001f | c << 5,
+            0x383f_001f + (c << 5),
+            0x9100_1c00 + (c << 5) + c,
+            0x383f_001f + (c << 5),
             back(al + 17),
         ]
     } else {
@@ -472,81 +473,99 @@ fn wide_stand_in(
     [
         before.to_vec(),
         vec![
-            0xd360_dc00 | n << 5 | c,
+            0xd360_dc00 + (n << 5) + c,
             cbnz,
-            0x8b20_4017 | n << 16 | bb << 5,
-            0x9240_0800 | n << 5 | c,
+            0x8b20_4017 + (n << 16) + (bb << 5),
+            0x9240_0800 + (n << 5) + c,
             cbnz,
             access,
         ],
         after.to_vec(),
         exit_words(slot).to_vec(),
         vec![
-            0xd260_0000 | bb << 5 | c,
-            0x397f_fc1f | c << 5,
+            0xd260_0000 + (bb << 5) + c,
+            0x397f_fc1f + (c << 5),
             0,
-            0x9100_02e0 | (off + 7) << 10 | c,
-            0x927d_2000 | c << 5 | c,
-            0xb400_0040 | c,
+            0x9100_02e0 + ((off + 7) << 10) + c,
+            0x927d_2000 + (c << 5) + c,
+            0xb400_0040 + c,
             back(al + 11),
-            0xd280_0000 | off << 5 | c,
-            0x8b20_62e0 | c << 16 | c,
+            0xd280_0000 + (off << 5) + c,
+            0x8b20_62e0 + (c << 16) + c,
         ],
         probes,
     ]
     .concat()
 }
 
+/// Why [`is_stand_in`] refuses words: no word that is not a word around, no check where the core starts, no exit after
+/// the words after, a word around that breaks withheld.rs's hypotheses, a base that does not reach its register, the
+/// registers, the offset, or the words are not the proof's shape for what they name.
+#[derive(Debug, PartialEq)]
+enum Refusal {
+    NoCore,
+    NoCheck,
+    NoExit,
+    Around,
+    Base,
+    Registers,
+    Offset,
+    Shape,
+}
+
 /// The stand-in piece a load or store's words are, read from them, with its parameters checked against the proof's
 /// hypotheses: the words before, the core (whose check gives N and c, whose cut gives bb, whose access gives T and the
 /// offset), the words after, then the whole piece rebuilt from the proof's shape must equal the words.
-fn is_stand_in(words: &[u32], wide: bool, store: bool, exit: u64) -> Result<(), String> {
+fn is_stand_in(words: &[u32], wide: bool, store: bool, exit: u64) -> Result<(), Refusal> {
     let b = words
         .iter()
         .position(|&w| around(w).is_none())
-        .ok_or("no core")?;
+        .ok_or(Refusal::NoCore)?;
     let (before, rest) = words.split_at(b);
     let check = rest[0];
     if check & 0xffff_fc00 != 0xd360_dc00 {
-        return Err(format!("no check at {b}: {check:#010x}"));
+        return Err(Refusal::NoCheck);
     }
     let (n, c) = ((check >> 5) & 31, check & 31);
-    let (bb, t, off, core) = if wide {
+    // The doubleword's access, word 5 of the core, names T and imm12; the byte's cut, word 2, names T.
+    let (bb, t, imm12, core) = if wide {
         let (cut, access) = (rest[2], rest[5]);
         (
             (cut >> 5) & 31,
             access & 31,
-            ((access >> 10) & 0xfff) * 8,
+            Some((access >> 10) & 0xfff),
             6,
         )
     } else {
         let cut = rest[2];
-        ((cut >> 5) & 31, cut & 31, 0, 3)
+        ((cut >> 5) & 31, cut & 31, None, 3)
     };
     let al = rest[core..]
         .iter()
         .position(|&w| around(w).is_none())
-        .ok_or("no exit")?;
+        .ok_or(Refusal::NoExit)?;
     let after = &rest[core..core + al];
     if !(around_meets(before) && around_meets(after)) {
-        return Err("a word around breaks the hypotheses".into());
+        return Err(Refusal::Around);
     }
     if !base_moved(before, bb) {
-        return Err(format!("the base does not reach x{bb}"));
+        return Err(Refusal::Base);
     }
-    // `off + 7 < 4096` with `off` eight times imm12 (a byte access's `off` is 0): imm12 below 512.
-    if !stand_in_registers(n, t, store, bb, c) || off / 8 >= 512 {
-        return Err(format!("registers n {n} t {t} bb {bb} c {c} off {off}"));
+    if !stand_in_registers(n, t, store, bb, c) {
+        return Err(Refusal::Registers);
     }
-    let shape = if wide {
-        wide_stand_in(before, (n, t, store, off), (bb, c), after, exit)
-    } else {
-        byte_stand_in(before, (n, t, store, 0), (bb, c), after, exit)
+    // `off + 7 < 4096` with `off` eight times imm12: imm12 below 512.
+    if imm12.is_some_and(|i| i >= 512) {
+        return Err(Refusal::Offset);
+    }
+    let shape = match imm12 {
+        Some(i) => wide_stand_in(before, (n, t, store, i * 8), (bb, c), after, exit),
+        None => byte_stand_in(before, (n, t, store), (bb, c), after, exit),
     };
     if shape == words {
         Ok(())
     } else {
-        Err(format!("not the shape: {shape:08x?}"))
+        Err(Refusal::Shape)
     }
 }
 
@@ -576,7 +595,7 @@ fn every_load_and_store_naming_a_withheld_register_is_a_stand_in_piece() {
                             if let Err(why) =
                                 is_stand_in(&words, wide, store, exit_slot(3, GUEST + 4, displaced))
                             {
-                                panic!("{word:#010x} displaced {displaced}: {why}: {words:08x?}");
+                                panic!("{word:#010x} displaced {displaced}: {why:?}: {words:08x?}");
                             }
                             checked += 1;
                         }
@@ -588,16 +607,19 @@ fn every_load_and_store_naming_a_withheld_register_is_a_stand_in_piece() {
     assert_eq!(checked, 5 * 3 * 3 * 2 * 5 * 2);
 }
 
-/// [`is_stand_in`] at each hypothesis of withheld_access.rs's stand-in proofs. The pins `wide_stand_in_store_x24`
-/// (`str x24, [x1, #8]`: N 1, T 24, bb 29, c 15) and `byte_stand_in_load_w23` (`ldrb w23, [x0]` stood in by w1: N 0,
-/// T 1, bb 24, c 15), their words as Verus computes them, are stand-in pieces. Each is refused with one word changed
-/// so that a hypothesis breaks: a word before or after one past the frame (`ldr x24, [x28, #256]` 0xf9408398, `str
-/// x24, [x28, #256]` 0xf9008398); the base not moved (`mov x29, x1` 0xaa0103fd) or the moved base written again
-/// (`ldr x29, [x28, #152]` 0xf9404f9d); the byte cut's load into x28 (`ldrb w28, [x24, w0, uxtw]` 0x38604b1c); the
-/// check register x23 (each word naming c: `ubfx x23, x0, #32, #24` 0xd360dc17, `cbnz x23, .+32` 0xb5000117, `eor
-/// x23, x24, #2^32` 0xd2600317, `ldrb wzr, [x23, #4095]` 0x397ffeff); the store read as a load; a word of the exit
-/// changed; and with every word a word around there is no core. The doubleword piece at offset 4088 is taken and at
-/// 4096 refused (`off + 7 < 4096`).
+/// [`is_stand_in`] at each hypothesis of withheld_access.rs's stand-in proofs, with the refusal each gives. The pins
+/// `wide_stand_in_store_x24` (`str x24, [x1, #8]`: N 1, T 24, bb 29, c 15) and `byte_stand_in_load_w23` (`ldrb w23,
+/// [x0]` stood in by w1: N 0, T 1, bb 24, c 15), their words as Verus computes them, are stand-in pieces. Each is
+/// refused with one word changed so that a hypothesis breaks: a word before or after one past the frame (`ldr x24, [x28,
+/// #256]` 0xf9408398, `str x24, [x28, #256]` 0xf9008398); the base not moved (`mov x29, x1` 0xaa0103fd) or the moved
+/// base written again (`ldr x29, [x28, #152]` 0xf9404f9d); the byte cut's load into x28 (`ldrb w28, [x24, w0, uxtw]`
+/// 0x38604b1c); the check register x23 (each word naming c: `ubfx x23, x0, #32, #24` 0xd360dc17, `cbnz x23, .+32`
+/// 0xb5000117, `eor x23, x24, #2^32` 0xd2600317, `ldrb wzr, [x23, #4095]` 0x397ffeff); the check (`ubfx`, UBFM: bits 31
+/// to 10 fixed) with one bit changed; the store read as a load; a word of the exit changed. With every word a word
+/// around there is no core, and with the byte piece cut before its exit no exit. The doubleword piece at offset 4088
+/// is taken and at 4096 refused (`off + 7 < 4096`). Pieces of the proof's shape with nothing around and the base x24
+/// are taken for N 28, T 2 and c 8 (each field's other bits) and refused for N 23; with `mov x30, x24` (0xaa1803fe)
+/// before, bb 30 is taken.
 #[test]
 fn a_stand_in_piece_is_refused_at_each_hypothesis_broken() {
     let all = pins(WITHHELD_ACCESS);
@@ -620,17 +642,29 @@ fn a_stand_in_piece_is_refused_at_each_hypothesis_broken() {
         }
         words
     };
-    for at in [
-        vec![(2, 0xf940_8398)],
-        vec![(9, 0xf900_8398)],
-        vec![(1, 0xaa01_03fd)],
-        vec![(2, 0xf940_4f9d)],
-        vec![(13, 0xf2a0_2037)],
+    for (at, refusal) in [
+        (vec![(2, 0xf940_8398)], Refusal::Around),
+        (vec![(9, 0xf900_8398)], Refusal::Around),
+        (vec![(1, 0xaa01_03fd)], Refusal::Base),
+        (vec![(2, 0xf940_4f9d)], Refusal::Base),
+        (vec![(13, 0xf2a0_2037)], Refusal::Shape),
     ] {
         let words = changed(&wide, &at);
-        assert!(is_stand_in(&words, true, true, exit).is_err(), "{at:x?}");
+        assert_eq!(
+            is_stand_in(&words, true, true, exit),
+            Err(refusal),
+            "{at:x?}"
+        );
     }
-    assert!(is_stand_in(&wide, true, false, exit).is_err());
+    for w in one_bit_apart(wide[3], 10, 31) {
+        let words = changed(&wide, &[(3, w)]);
+        assert_eq!(
+            is_stand_in(&words, true, true, exit),
+            Err(Refusal::NoCheck),
+            "{w:#x}"
+        );
+    }
+    assert_eq!(is_stand_in(&wide, true, false, exit), Err(Refusal::Shape));
     for at in [
         vec![(4, 0x3860_4b1c)],
         vec![
@@ -641,14 +675,50 @@ fn a_stand_in_piece_is_refused_at_each_hypothesis_broken() {
         ],
     ] {
         let words = changed(&byte, &at);
-        assert!(is_stand_in(&words, false, false, exit).is_err(), "{at:x?}");
+        assert_eq!(
+            is_stand_in(&words, false, false, exit),
+            Err(Refusal::Registers),
+            "{at:x?}"
+        );
     }
     let frame = [0xf900_4f9d, 0xaa18_03fd, 0xf940_4798, 0xf900_4798];
-    assert!(is_stand_in(&frame, true, true, exit).is_err());
+    assert_eq!(is_stand_in(&frame, true, true, exit), Err(Refusal::NoCore));
+    assert_eq!(
+        is_stand_in(&byte[..7], false, false, exit),
+        Err(Refusal::NoExit)
+    );
     let (before, after) = (&wide[..3], &wide[9..12]);
     let at = |off: u32| wide_stand_in(before, (1, 24, true, off), (29, 15), after, exit);
     assert_eq!(is_stand_in(&at(4088), true, true, exit), Ok(()));
-    assert!(is_stand_in(&at(4096), true, true, exit).is_err());
+    assert_eq!(
+        is_stand_in(&at(4096), true, true, exit),
+        Err(Refusal::Offset)
+    );
+    let bare = |(n, t, bb, c): (u32, u32, u32, u32)| {
+        (
+            wide_stand_in(&[], (n, t, false, 8), (bb, c), &[], exit),
+            byte_stand_in(&[], (n, t, false), (bb, c), &[], exit),
+        )
+    };
+    for (registers, holds) in [
+        ((28, 2, 24, 8), Ok(())),
+        ((23, 2, 24, 8), Err(Refusal::Registers)),
+    ] {
+        let (wide, byte) = bare(registers);
+        assert_eq!(
+            is_stand_in(&wide, true, false, exit),
+            holds,
+            "{registers:?}"
+        );
+        assert_eq!(
+            is_stand_in(&byte, false, false, exit),
+            holds,
+            "{registers:?}"
+        );
+    }
+    let moved = [0xaa18_03fe];
+    let bb30 = wide_stand_in(&moved, (28, 2, false, 8), (30, 8), &[], exit);
+    assert_eq!(is_stand_in(&bb30, true, false, exit), Ok(()));
 }
 
 #[test]

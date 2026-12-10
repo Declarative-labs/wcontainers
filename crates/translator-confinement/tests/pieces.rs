@@ -110,106 +110,75 @@ fn translated(word: u32, slot: u16, guest: u64, displaced: bool) -> Vec<u32> {
         .collect()
 }
 
-/// The guest instruction a pin's piece is of, and where: the word, the window's slot, the guest address, displaced.
-fn guest_of(pin: &Pin) -> (u32, u16, u64, bool) {
+/// Where a pin's piece is (the proofs' `at` arguments of its function): the window's slot, the guest address, and
+/// whether the way is displaced.
+fn place_of(pin: &Pin) -> (u16, u64, bool) {
     let a = &pin.arguments;
-    let at = |k: usize| {
+    let slot_of = |k: usize| {
         let base = u64::try_from(number(&a[k])).expect("an address");
         assert_eq!(base % (1 << SLOT_BITS), 0, "a slot's base");
+        u16::try_from(base >> SLOT_BITS).expect("a slot")
+    };
+    let at = |k: usize| {
         (
-            u16::try_from(base >> SLOT_BITS).expect("a slot"),
+            slot_of(k),
             u64::try_from(number(&a[k + 1])).expect("an address"),
             flag(&a[k + 2]),
         )
     };
-    let word = match pin.function.as_str() {
-        "copied_at" => {
-            let (slot, guest, displaced) = at(1);
-            return (word(&a[0]), slot, guest, displaced);
-        }
+    match pin.function.as_str() {
+        "system_call_at" => at(0),
+        "copied_at" | "stepped_at" | "stepped_up_at" => at(1),
+        "literal_at" => at(2),
+        "byte_access_at" | "wide_access_at" | "stack_pair_at" | "register_byte_at" => at(3),
+        "unaligned_access_at" | "register_wide_at" => at(4),
+        "indexed_access_at" => at(5),
+        "exit_words_at" => (slot_of(1), GUEST, flag(&a[2])),
+        "displaced_stack_at" => (
+            slot_of(3),
+            u64::try_from(number(&a[4])).expect("an address"),
+            true,
+        ),
+        "jump" => (3, GUEST, false),
+        "displaced_jump" => (3, GUEST, true),
+        other => panic!("no place for pins of {other}"),
+    }
+}
+
+/// The guest instruction a pin's piece is of: the input the translator is given for it.
+fn guest_of(pin: &Pin) -> u32 {
+    let a = &pin.arguments;
+    let (_, guest, _) = place_of(pin);
+    match pin.function.as_str() {
+        "copied_at" | "stack_pair_at" => word(&a[0]),
         "byte_access_at" => byte_instruction(word(&a[0]), word(&a[1]), flag(&a[2])),
         "wide_access_at" => wide_instruction(word(&a[0]), word(&a[1]), flag(&a[2])),
-        "indexed_access_at" => {
-            let (slot, guest, displaced) = at(5);
-            let instruction = indexed_instruction(
-                word(&a[0]),
-                word(&a[1]),
-                flag(&a[2]),
-                flag(&a[3]),
-                number(&a[4]),
-            );
-            return (instruction, slot, guest, displaced);
-        }
-        "stepped_at" => {
-            let (slot, guest, displaced) = at(1);
-            return (stack_step(number(&a[0])), slot, guest, displaced);
-        }
-        "exit_words_at" => {
-            let base = u64::try_from(number(&a[1])).expect("an address");
-            let slot = u16::try_from(base >> SLOT_BITS).expect("a slot");
-            let target = u64::try_from(number(&a[0])).expect("an address");
-            return (branch(target, GUEST), slot, GUEST, flag(&a[2]));
-        }
-        "system_call_at" => {
-            let (slot, guest, displaced) = at(0);
-            return (0xd400_0001, slot, guest, displaced);
-        }
-        "jump" => return (0xd61f_0000 | word(&a[0]) << 5, 3, GUEST, false),
-        "displaced_jump" => return (0xd61f_0000 | word(&a[0]) << 5, 3, GUEST, true),
+        "indexed_access_at" => indexed_instruction(
+            word(&a[0]),
+            word(&a[1]),
+            flag(&a[2]),
+            flag(&a[3]),
+            number(&a[4]),
+        ),
+        "stepped_at" => stack_step(number(&a[0])),
+        "stepped_up_at" => stack_step_up(number(&a[0])),
+        "exit_words_at" => branch(u64::try_from(number(&a[0])).expect("an address"), GUEST),
+        "system_call_at" => 0xd400_0001,
+        "jump" | "displaced_jump" => 0xd61f_0000 | word(&a[0]) << 5,
         "unaligned_access_at" => {
-            let (slot, guest, displaced) = at(4);
-            let instruction =
-                indexed_instruction(word(&a[0]), word(&a[1]), flag(&a[2]), true, number(&a[3]));
-            return (instruction, slot, guest, displaced);
+            indexed_instruction(word(&a[0]), word(&a[1]), flag(&a[2]), true, number(&a[3]))
         }
-        "stepped_up_at" => {
-            let (slot, guest, displaced) = at(1);
-            return (stack_step_up(number(&a[0])), slot, guest, displaced);
-        }
-        "stack_pair_at" => {
-            let (slot, guest, displaced) = at(3);
-            return (word(&a[0]), slot, guest, displaced);
-        }
-        "displaced_stack_at" => {
-            let base = u64::try_from(number(&a[3])).expect("an address");
-            let guest = u64::try_from(number(&a[4])).expect("an address");
-            let slot = u16::try_from(base >> SLOT_BITS).expect("a slot");
-            // The guest's word is the piece's access with its base the stack pointer again.
-            return (word(&a[0]) | 31 << 5, slot, guest, true);
-        }
-        "register_byte_at" => {
-            let (slot, guest, displaced) = at(3);
-            return (
-                register_byte_instruction(word(&a[0]), word(&a[1]), flag(&a[2])),
-                slot,
-                guest,
-                displaced,
-            );
-        }
-        "register_wide_at" => {
-            let (slot, guest, displaced) = at(4);
-            let t = word(&a[2]) & 31;
-            return (
-                register_wide_instruction(word(&a[0]), t, flag(&a[3])),
-                slot,
-                guest,
-                displaced,
-            );
-        }
-        "literal_at" => {
-            let (slot, guest, displaced) = at(2);
-            let label = u64::try_from(number(&a[0])).expect("an address");
-            return (
-                literal_instruction(label, guest, word(&a[1])),
-                slot,
-                guest,
-                displaced,
-            );
-        }
+        // The guest's word is the piece's access with its base the stack pointer again.
+        "displaced_stack_at" => word(&a[0]) | 31 << 5,
+        "register_byte_at" => register_byte_instruction(word(&a[0]), word(&a[1]), flag(&a[2])),
+        "register_wide_at" => register_wide_instruction(word(&a[0]), word(&a[2]) & 31, flag(&a[3])),
+        "literal_at" => literal_instruction(
+            u64::try_from(number(&a[0])).expect("an address"),
+            guest,
+            word(&a[1]),
+        ),
         other => panic!("no translator call for pins of {other}"),
-    };
-    let (slot, guest, displaced) = at(3);
-    (word, slot, guest, displaced)
+    }
 }
 
 /// `ldrb/strb wT, [xN]` and `ldr/str xT, [xN]` (Arm ARM, load/store register, unsigned immediate, offset 0).
@@ -235,7 +204,7 @@ fn copied(word: u32, slot: u64) -> Vec<u32> {
     [vec![word], exit_words(slot).to_vec()].concat()
 }
 fn byte_access(n: u32, t: u32, store: bool, slot: u64) -> Vec<u32> {
-    let cut = (if store { 0x3820_4b00 } else { 0x3860_4b00 }) | n << 16 | t;
+    let cut = (if store { 0x3820_4b00 } else { 0x3860_4b00 }) + (n << 16) + t;
     [
         vec![0xd360_dc0f | n << 5, 0xb500_00cf, cut],
         exit_words(slot).to_vec(),
@@ -244,7 +213,7 @@ fn byte_access(n: u32, t: u32, store: bool, slot: u64) -> Vec<u32> {
     .concat()
 }
 fn wide_access(n: u32, t: u32, store: bool, slot: u64) -> Vec<u32> {
-    let access = (if store { 0xf900_02e0 } else { 0xf940_02e0 }) | t;
+    let access = (if store { 0xf900_02e0 } else { 0xf940_02e0 }) + t;
     let probes = if store {
         vec![0x383f_01ff, 0x9100_1def, 0x383f_01ff, 0x17ff_ffef]
     } else {
@@ -252,10 +221,10 @@ fn wide_access(n: u32, t: u32, store: bool, slot: u64) -> Vec<u32> {
     };
     [
         vec![
-            0xd360_dc0f | n << 5,
+            0xd360_dc0f + (n << 5),
             0xb500_012f,
-            0x8b20_4317 | n << 16,
-            0x9240_080f | n << 5,
+            0x8b20_4317 + (n << 16),
+            0x9240_080f + (n << 5),
             0xb500_012f,
             access,
         ],
@@ -279,16 +248,16 @@ fn wide_access(n: u32, t: u32, store: bool, slot: u64) -> Vec<u32> {
 fn indexed_access(n: u32, t: u32, store: bool, pre: bool, imm: i64, slot: u64) -> Vec<u32> {
     let off = if pre { imm } else { 0 };
     let new_base = if imm >= 0 {
-        0x9100_000f | (imm as u32) << 10 | n << 5
+        0x9100_000f + ((imm as u32) << 10) + (n << 5)
     } else {
-        0xd100_000f | ((-imm) as u32) << 10 | n << 5
+        0xd100_000f + (((-imm) as u32) << 10) + (n << 5)
     };
     let access = (indexed_instruction(n, t, store, pre, imm) & !(0x1f << 5)) + (23 << 5);
-    let slow_start = 0x9100_02ef | ((off + 7).rem_euclid(4096) as u32) << 10;
+    let slow_start = 0x9100_02ef + (((off + 7).rem_euclid(4096) as u32) << 10);
     let move_offset = if off >= 0 {
-        0xd280_000f | (off as u32) << 5
+        0xd280_000f + ((off as u32) << 5)
     } else {
-        0x9280_000f | ((-off - 1) as u32) << 5
+        0x9280_000f + (((-off - 1) as u32) << 5)
     };
     let probes = if store {
         vec![0x383f_01ff, 0x9100_1def, 0x383f_01ff, 0x17ff_ffed]
@@ -297,14 +266,14 @@ fn indexed_access(n: u32, t: u32, store: bool, pre: bool, imm: i64, slot: u64) -
     };
     [
         vec![
-            0xd360_dc0f | n << 5,
+            0xd360_dc0f + (n << 5),
             0xb500_016f,
-            0x8b20_4317 | n << 16,
-            0x9240_080f | n << 5,
+            0x8b20_4317 + (n << 16),
+            0x9240_080f + (n << 5),
             0xb500_016f,
             new_base,
             access,
-            0xaa0f_03e0 | n,
+            0xaa0f_03e0 + n,
         ],
         exit_words(slot).to_vec(),
         vec![
@@ -419,9 +388,9 @@ fn jump(n: u32) -> Vec<u32> {
     [
         vec![
             0x9100_0652,
-            0xd360_dc17 | n << 5,
+            0xd360_dc17 + (n << 5),
             0xb500_00d7,
-            0x8b20_4317 | n << 16,
+            0x8b20_4317 + (n << 16),
             0xd37e_aef7,
             0xb342_0ef7,
             0xd252_02f7,
@@ -449,9 +418,9 @@ fn displaced_jump(n: u32) -> Vec<u32> {
     [
         vec![
             0x9100_0652,
-            0xd360_dc17 | n << 5,
+            0xd360_dc17 + (n << 5),
             0xb500_00b7,
-            0xd37e_7c17 | n << 5,
+            0xd37e_7c17 + (n << 5),
             0xb342_0ef7,
             0xd252_02f7,
             0xd61f_02e0,
@@ -525,7 +494,7 @@ fn register_wide(address: u32, n: u32, access: u32, store: bool, slot: u64) -> V
             0xd360_deef,
             0xb500_012f,
             0x8b37_4317,
-            0x9240_080f | n << 5,
+            0x9240_080f + (n << 5),
             0xb500_012f,
             access,
         ],
@@ -549,9 +518,9 @@ fn literal(label: u64, load: u32, slot: u64) -> Vec<u32> {
     let half = |k: u32| (((label >> (16 * k)) & 0xffff) as u32) << 5;
     [
         vec![
-            0xd280_0000 | half(0) | 23,
-            0xf280_0000 | 1 << 21 | half(1) | 23,
-            0xf280_0000 | 2 << 21 | half(2) | 23,
+            0xd280_0000 + half(0) + 23,
+            0xf280_0000 + (1 << 21) + half(1) + 23,
+            0xf280_0000 + (2 << 21) + half(2) + 23,
             0x8b37_4317,
             load,
         ],
@@ -560,10 +529,26 @@ fn literal(label: u64, load: u32, slot: u64) -> Vec<u32> {
     .concat()
 }
 
+/// offset.rs `literal`'s moves of the label into x23 for every bit of each half (MOVZ and MOVK: imm16 in bits 20 to 5):
+/// a label of all ones, and one of a 1 in each half; then `add x23, x24, w23, uxtw` (0x8b374317) and the load.
+#[test]
+fn the_literal_moves_carry_every_bit_of_each_half() {
+    for (label, moves) in [
+        (0xffff_ffff_ffff, [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7]),
+        (0x0001_0001_0001, [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037]),
+    ] {
+        assert_eq!(
+            literal(label, 0xb940_02e0, 0)[..5],
+            [moves[0], moves[1], moves[2], 0x8b37_4317, 0xb940_02e0],
+            "{label:#x}"
+        );
+    }
+}
+
 /// The shape the proofs give a pin, from the functions above.
 fn shape_of(pin: &Pin) -> Vec<u32> {
     let a = &pin.arguments;
-    let (_, slot, guest, displaced) = guest_of(pin);
+    let (slot, guest, displaced) = place_of(pin);
     let exit = exit_slot(slot, guest + 4, displaced);
     match pin.function.as_str() {
         "copied_at" => copied(word(&a[0]), exit),
@@ -643,9 +628,9 @@ fn every_pin_of_the_proofs_is_what_the_translator_emits() {
         .concat()
     );
     for pin in &pins {
-        let (word, slot, guest, displaced) = guest_of(pin);
+        let (slot, guest, displaced) = place_of(pin);
         assert_eq!(
-            translated(word, slot, guest, displaced),
+            translated(guest_of(pin), slot, guest, displaced),
             pin.words,
             "{pin:?}"
         );
@@ -1089,7 +1074,8 @@ fn is_stand_in(words: &[u32], guest: u32, exit: u64) -> bool {
 /// (0x8b0101e0) with the exit to 0x4018_0000_0010: a load at the frame's last word (`ldr x15, [x28, #248]`, 0xf9407f8f)
 /// and a store of x28 there (`str x28, [x28, #248]`, 0xf9007f9c) are inside it; one past it (`ldr x15, [x28, #256]`,
 /// 0xf940838f), a load into x28 (`ldr x28, [x28, #8]`, 0xf940079c), another guest word (`sub x0, x15, x1`, 0xcb0101e0)
-/// and the guest word writing x28 (`add x28, x15, x1`, 0x8b0101fc) are not; nor a piece whose exit goes elsewhere.
+/// and the guest word writing x28 (`add x28, x15, x1`, 0x8b0101fc) are not; nor a piece whose exit goes elsewhere. After
+/// the instruction, the load at the frame's last word is inside; one past it and a load into x28 are not.
 #[test]
 fn a_stand_in_holds_exactly_its_hypotheses() {
     let exit = exit_words(0x4018_0000_0010).to_vec();
@@ -1130,6 +1116,18 @@ fn a_stand_in_holds_exactly_its_hypotheses() {
         guest,
         0x4018_0000_0014
     ));
+    // The words after the instruction meet the same hypotheses.
+    assert!(is_stand_in(
+        &piece(&[guest, 0xf940_7f8f]),
+        guest,
+        0x4018_0000_0010
+    ));
+    for after in [0xf940_838f, 0xf940_079c] {
+        assert!(
+            !is_stand_in(&piece(&[guest, after]), guest, 0x4018_0000_0010),
+            "{after:#x}"
+        );
+    }
 }
 
 /// withheld.rs `stand_in` by the fields its words fix, around the pin `stand_in_add_to_x24` (`add x24, x0, x1`,
