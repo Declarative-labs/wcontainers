@@ -772,10 +772,17 @@ mod tests {
             assert_eq!(signature_direction(tag), Some(input));
             assert_eq!(signature_elements(&header, tag).count(), 1, "{tag:?}");
             for other in one_byte_from(tag) {
-                let known = signatures.iter().find(|(t, _)| *t == other).map(|(_, i)| *i);
+                let known = signatures
+                    .iter()
+                    .find(|(t, _)| *t == other)
+                    .map(|(_, i)| *i);
                 assert_eq!(signature_direction(other), known, "{other:?}");
                 let items = usize::from(known.is_some());
-                assert_eq!(signature_elements(&header, other).count(), items, "{other:?}");
+                assert_eq!(
+                    signature_elements(&header, other).count(),
+                    items,
+                    "{other:?}"
+                );
             }
         }
         // A container's chunks are found by every byte of their tag.
