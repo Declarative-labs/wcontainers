@@ -4001,3 +4001,79 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   caught, 25 unviable, 0 missed; webgl's shader.rs, library tests, 6 mutants: 4 caught, 2 unviable, 0 missed.
 - Open, in order: the 37 shader terms above; the DXIL route's stream of a second stream's clip distance; the
   host-bound list (ANGLE, Chrome, a host whose float blits lose bits, a second EGL library); x86.
+
+## The fifty-fourth run (2026-12-10): the open shader terms closed, two defects fixed, the check's items
+
+- His main: 12a735520 at the start and before the last commit, an ancestor of the branch; every interface file
+  on it is identical at the tip (MEASURED). Volatile-bytes call sites unchanged from run 53, each asking exactly
+  its view's length (READ): gpu interface.rs 283, 300, 411; webgpu memory.rs 664 and 821 (read_at closures whose
+  callers stay inside the source), 817 (a vector of `data.len()`), 2256 (clamped to `dst.len() - at`);
+  shader-converters linked implementation.rs 112.
+- The 34 open shader terms (run 53's ledger), each now tested, reshaped or removed (MEASURED at 054ff4de1, gi-r54f,
+  and 9b2fdbd65, gi-r54h, each plant alone under the whole shaders suite):
+  - Tested, CAUGHT: staged 272 (a stand-in after a function giving an integer, built in code); tessellation 186
+    (`ds_factors_none` reads its factors); widths 239 and 358 (built in code: a private struct's member decorated
+    otherwise than by an offset; an instruction of another set numbered as GLSL's unsigned minimum); geometry 732
+    (`gs_layer_first`), 1555 and 1599 (`gs_distances`' IR with one input counted past its triangle); hull 592 (a
+    hull handed to `staged::hull` with its factors listed first); constants 249 (a signed row index through the
+    constants texture); offset 75 (`cs_texture_atomics`' structured buffer gives its 16-byte stride); selected 91
+    (a layer read as signed and a viewport as unsigned, built in code: plant N07 CAUGHT).
+  - Reshaped: the texel atomic stand-ins are keyed by image and operation alone (dxil-spirv gives a texel pointer
+    an unsigned coordinate of the image's dimensions and the image's texel type, READ dxil_buffer.cpp; an atomic
+    of SPIR-V always gives a result): terms 4 to 6 of images 399 are gone, its three left CAUGHT by
+    `cs_buffer_atomics` run on lavapipe (tests/typed_compute.rs, values worked out from HLSL's rules). Typed
+    stores are matched by their place in one traversal (images 1468's three terms gone; the old order's plant
+    CAUGHT by `cs_branch_stores` on lavapipe). Images 193, 204 and 222 compare bindings alone (cpp/dxil.cpp numbers
+    every class's resources in one table; only a counter shares its view's index, and only structured buffers,
+    which declare no image, have counters): their binding terms CAUGHT by `cs_texels_and_images` and
+    `cs_line_arrays`. Evaluate 176 finds the pixel position input once (its plant CAUGHT by
+    `ps_front_then_centroid`). Tessellation 191 takes an array of none in any storage class (naga's reader refuses
+    one anywhere). The per-point flag of tessellation 279 and staged.rs 423 is the patch decoration's opposite
+    (a built-in of one value has no count to split; plants CAUGHT on both routes).
+  - Removed, reached by nothing: walk_struct's run of members (a probe that panics there changed no outcome of
+    any input; dxbc-spirv gives every struct access one member, READ ir_pass_propagate_resource_types.cpp) and its
+    refusal; widths 308's Int16 capability removal (naga's reader is not strict about capabilities).
+  - Left: lower 679, geometry 765 and 787, which need fxc (Windows); SURVIVED as expected.
+- Defects fixed, each with a test stating the right outcome:
+  - Streams: Direct3D 11 draws stream 0 alone, so a second stream's clip distance and layer are not reflected and
+    each stream's position is its own. The DXIL route took no stream for a built-in output (SPIR-V carries none),
+    so it reflected `gs_two_streams`' second-stream clip distance; and both routes gave every element of one
+    system value the first value's stream. Now a DXIL built-in output is a value of each stream whose signature
+    holds it, and each signature element keeps its own stream: both routes reflect [Position 0, Position 1].
+  - WebGL 2: one texture expression sampled through two samplers (dxc loads a texture once) was refused. Each
+    sample through a sampler its texture does not keep is now a call of a function sampling a copy of the
+    texture's variable, through the machinery that read plain depth through a float copy: `ps_pairs` writes with
+    its three texture-sampler pairs, each naming its own slots.
+- The check's other items: `first_free_binding` is tested on a lone variable at 0 and a uniform buffer above every
+  texture (K20, K21 CAUGHT); `named_function`'s test holds names that begin others (K01 CAUGHT); `declared_sizes`'
+  test holds a size above 4096 and a size of 0 (K11, K12 CAUGHT); `entry` takes the one entry point (K08 CAUGHT);
+  the reduced recorder's fixture is tested to blend no 32-bit float (W01, W02 CAUGHT).
+- Found, open: dxil-spirv declares a structured buffer of `uint4` written whole twice at one binding (as words
+  and as vectors; `cs_texture_atomics`, `cs_buffer_atomics`), which WGSL forbids in one entry point.
+- Suites at 054ff4de1, fresh clone, ARM64 (MEASURED, gi-r54f): webgl 759 (501 library), GLES direct 18, recording
+  764, lavapipe 474 with the known 3 failed and 4 ignored, shaders 206 and 5 ignored, converters 14; clippy,
+  clippy-shaders, both fmt checks and wasm32 exit 0; Cargo.lock e32580e63b04b66a before and after; the 31
+  programs of tests/linux rebuilt from compile.sh byte-identical. At 9b2fdbd65 (gi-r54h): shaders 207 and 5
+  ignored, clippy-shaders and fmt 0.
+- Plants, each alone (MEASURED): 31 under the whole shaders suite at 054ff4de1: 26 CAUGHT, 5 SURVIVED (the three
+  fxc ones, and the built-in stream's minimum and the staged per-point flag, then closed: at 9b2fdbd65 seven
+  stream and per-point plants, CAUGHT 7 of 7); webgl's K20, K21 and the shared-expression refusal under its
+  library tests, CAUGHT 3 of 3; recording's W01 and W02 under the reduced recorder's suite, CAUGHT 2 of 2.
+- cargo-mutants 27.1.0 over the run's diff (MEASURED): shaders at 054ff4de1, whole suite, 74 mutants: 60 caught,
+  14 unviable, 0 missed; at 9b2fdbd65 over its own diff, 3: 1 caught, 2 unviable. Webgl's shader.rs, library
+  tests, 16: 12 caught, 3 unviable, 1 missed (the integer-level guard, which no read reaches once depth reads
+  go through their float copy; the guard is removed at 81db2b75e).
+- The linter (`cargo reviewable check`, the copy in gi-linter-src, no model key; MEASURED, gi-r54l): 98,775
+  findings before the run, 98,904 after; in the files the run changed 1,398 and 1,472, all text rules
+  (summary_not_one_line +29, summary_too_long +26, summary_not_one_sentence +8, literal_restates_constant +4,
+  comment_too_long +3, magic_literal +2, summary_without_full_stop +2); no layout rule changed.
+- At 81db2b75e, the last code commit, fresh clone (MEASURED, gi-r54j): webgl 759 (501 library), shaders 207 and 5
+  ignored, webgl clippy, fmt and wasm32 0; webgl's three plants CAUGHT again; cargo-mutants over that commit's
+  diff, 3 mutants: 2 caught, 1 unviable, 0 missed; Cargo.lock unchanged.
+- Unsafe lines (the check's count, `git archive` exports): identical at ee4cc46d8 and 054ff4de1: gpu 19, nir 56,
+  opengl 261, opengl-es 480, shader-converters 5, shaders 71, test-window 12, volatile-bytes 9, whole tree 10096
+  (MEASURED); the later commits add no line naming `unsafe` (READ in the diff).
+- Open, in order: the uint4 structured buffer declared twice at one binding by dxil-spirv; the three fxc terms
+  (Windows); the games corpus' 13 records that name the old two-sampler refusal (its programs live outside the
+  repository and are not on the rented machine, so the records are not rerun); the host-bound list (ANGLE,
+  Chrome, a host whose float blits lose bits, a second EGL library); x86.
