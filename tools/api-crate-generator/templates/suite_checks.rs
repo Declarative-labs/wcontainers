@@ -108,11 +108,11 @@ pub enum Placement {
     Misplaced(String),
 }
 
-/// Where the call of `place` was logged: `received`, the lines of arguments the implementation logged during it, and its
-/// log of calls of `place` before and after it.
+/// Where the call of `place` was logged: `received`, the arguments the implementation logged during it, and its log of
+/// calls of `place` before and after it.
 ///
 /// A call is held when the implementation logged arguments during it, and then misplaced when no line among them is of
-/// its own place, or when its log of calls did not gain exactly one call of it (none, or the call logged twice).
+/// its own place, or when its log of calls did not gain exactly one call of it.
 pub fn placement(place: &str, received: &[String], calls_before: usize, calls_after: usize) -> Placement {
     if received.is_empty() {
         return Placement::NotHeld;

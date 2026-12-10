@@ -615,6 +615,18 @@ fn a_drive_holds_the_process_alone_until_its_guard_is_dropped() {
     drop(guard);
     assert!(!driving(), "no drive runs after the guard is dropped");
     assert!(!elsewhere(), "another thread sees no drive after the guard is dropped");
+    // A drive that panicked holds the guard no more, and the next drive still runs.
+    let panicked = std::thread::spawn(|| {
+        let _guard = alone();
+        panic!("a drive panics while it holds the guard");
+    })
+    .join();
+    assert!(panicked.is_err(), "the drive panicked");
+    assert!(!driving(), "no drive runs after one panicked");
+    let next = alone();
+    assert!(driving(), "the next drive runs");
+    drop(next);
+    assert!(!driving(), "no drive runs after the next one");
 }
 
 #[test]
