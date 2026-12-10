@@ -269,3 +269,60 @@ fn stores_in_either_branch_of_an_if_take_their_own_place_and_value() {
     }
     assert_eq!(got[0], want);
 }
+
+/// `cs_vector_views`, four invocations, on two structured buffers of float4 that dxil-spirv declares
+/// twice each: the program declares each buffer once and lists each binding once, and invocation `i`
+/// writes element `i` of the first as twice element `i` of the second, and the third component of
+/// element `i + 4` as the fourth of element `i + 1`; every other word is as it was.
+#[test]
+fn a_buffer_declared_in_two_views_is_one_variable_and_reads_and_writes_as_hlsl_says() {
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_vector_views.dxil"),
+    )
+    .expect("cs_vector_views");
+    let c = convert(Source::Dxil(&bytes), &VariantKey::default(), None).expect("converts");
+    let mut bound: Vec<(u32, u32)> = c.modules[0]
+        .module
+        .global_variables
+        .iter()
+        .filter_map(|(_, g)| g.binding.map(|b| (b.group, b.binding)))
+        .collect();
+    let listed: Vec<(u32, u32, u32)> = c
+        .reflection
+        .bindings
+        .iter()
+        .map(|r| (r.set, r.binding, r.register))
+        .collect();
+    bound.sort_unstable();
+    // One variable for each binding the reflection lists, one listed for each register.
+    let mut listed_bindings: Vec<(u32, u32)> = listed.iter().map(|l| (l.0, l.1)).collect();
+    listed_bindings.sort_unstable();
+    assert_eq!(bound, listed_bindings, "{listed:?}");
+    let mut registers: Vec<u32> = listed.iter().map(|l| l.2).collect();
+    registers.sort_unstable();
+    assert_eq!(registers, [0, 1], "{listed:?}");
+    let halves: Vec<f32> = (0..32).map(|k| k as f32 * 0.5 + 1.0).collect();
+    let before: Vec<u32> = (0..32).map(|k| 0xcdcd_0000 + k).collect();
+    let views = [
+        View {
+            register: 0,
+            words: before.clone(),
+            typed: false,
+        },
+        View {
+            register: 1,
+            words: halves.iter().map(|h| h.to_bits()).collect(),
+            typed: false,
+        },
+    ];
+    let after = run("cs_vector_views", &[], &views);
+    let mut expected = before;
+    for i in 0..4 {
+        for k in 0..4 {
+            expected[4 * i + k] = (halves[4 * i + k] * 2.0).to_bits();
+        }
+        expected[4 * (i + 4) + 2] = halves[4 * (i + 1) + 3].to_bits();
+    }
+    assert_eq!(after[0], expected);
+    assert_eq!(after[1], views[1].words);
+}

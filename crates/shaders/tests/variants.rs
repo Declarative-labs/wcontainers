@@ -2732,10 +2732,11 @@ fn a_size_at_a_level_past_the_count_asks_for_the_count() {
     assert!(compared, "{}", wgsl(&c));
 }
 
-/// A structured buffer beside storage textures read through their texel buffers gives its element's
-/// size (`uint4`, 16 bytes), as every raw or structured view does: the textures' places come from
+/// A structured buffer beside storage textures read through their texel buffers gives the size of
+/// the program's element of it, as every raw or structured view does: the textures' places come from
 /// their texel layouts, which name their own slots alone. (dxil-spirv declares this buffer twice at
-/// its binding, as words and as `uint4`s; each declaration gives the size.)
+/// its binding, as words and as `uint4`s, and writes it through its words, which the program keeps
+/// alone: its element is a word, 4 bytes.)
 #[test]
 fn a_structured_buffer_beside_textures_through_buffers_gives_its_stride() {
     let key = VariantKey {
@@ -2755,11 +2756,7 @@ fn a_structured_buffer_beside_textures_through_buffers_gives_its_stride() {
         .filter(|b| b.kind == SlotKind::Storage && b.register == 3)
         .map(|b| b.stride)
         .collect();
-    assert!(
-        !seen.is_empty() && seen.iter().all(|&s| s == 16),
-        "{:?}",
-        c.reflection.bindings
-    );
+    assert_eq!(seen, [4], "{:?}", c.reflection.bindings);
 }
 
 /// A typed buffer beside arrays of storage textures, at one register of two spaces and at two

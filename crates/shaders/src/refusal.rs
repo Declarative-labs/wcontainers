@@ -1,5 +1,8 @@
 //! The names `convert` refuses by (`ConvertError::Unsupported`), each defined once.
 
+/// A program using two of the views dxil-spirv declares of one buffer at one binding (one for each
+/// element type it finds the buffer accessed in), which WGSL cannot declare.
+pub const ALIASED_VIEW: &str = "AliasedView";
 pub const ATOMIC_SIGNEDNESS: &str = "AtomicSignedness";
 pub const ATOMIC_TYPE: &str = "AtomicType";
 pub const BINDINGS_BEYOND_LIMIT: &str = "BindingsBeyondLimit";

@@ -1,6 +1,7 @@
 //! DXIL through dxil-spirv (C++, through wcontainers-shader-converters) to SPIR-V, read by naga's SPIR-V reader, then
 //! given the binding rule of plan section 6.4 and stripped of what WGSL cannot express.
 
+mod aliases;
 pub(crate) mod arrays;
 mod buffer_arrays;
 mod components;
@@ -206,6 +207,7 @@ pub(crate) fn lower(
         return Err(ConvertError::Unsupported(name));
     }
     widths::widen(&mut spirv)?;
+    aliases::merge(&mut spirv)?;
     registers::encode(&mut spirv);
     let geometry = geometry::prepare(&mut spirv, dxil)?;
     let tessellation = tessellation::prepare(&mut spirv, dxil)?;
