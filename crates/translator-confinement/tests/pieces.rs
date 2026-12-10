@@ -651,6 +651,21 @@ fn every_pin_of_the_proofs_is_what_the_translator_emits() {
     }
 }
 
+/// [`place_of`] reads a displaced stack pin's place from its own arguments (displaced.rs `displaced_stack_at`: the
+/// word, back, the new stack pointer word, the base, the guest address): base 0x6_0000_0000 is slot 3 (3 << 33), the
+/// guest address 0x40_1000, and the way displaced.
+#[test]
+fn a_displaced_stack_pin_s_place_is_its_base_and_guest() {
+    let pins: Vec<Pin> = pins(DISPLACED)
+        .into_iter()
+        .filter(|p| p.function == "displaced_stack_at")
+        .collect();
+    assert_eq!(pins.len(), 2);
+    for pin in &pins {
+        assert_eq!(place_of(pin), (3, 0x40_1000, true), "{pin:?}");
+    }
+}
+
 #[test]
 fn the_shapes_written_here_are_the_pinned_ones() {
     for pin in &all_pins() {

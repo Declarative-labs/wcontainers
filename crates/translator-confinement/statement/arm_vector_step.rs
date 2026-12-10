@@ -240,6 +240,24 @@ proof fn lemma_vector_effect_applied(lacking: Seq<FixedBits>, v: int, p: Process
     lemma_one_vector_applied(p, effect);
 }
 
+/// [`vector_after`] of a word the chip lacks is the step [`vector_applied`] allows: at the next instruction for a hint,
+/// UNDEFINED for any other. The model's decode and effect are not opened here.
+proof fn lemma_vector_lacked_applied(lacking: Seq<FixedBits>, v: int, p: Processor<Infallible>, w: u32)
+    requires
+        lacks(lacking, vector_fixed(v), w),
+    ensures
+        vector_applied(lacking, v, p, w, vector_after(lacking, v, p, w)),
+{
+    hide(stated_effect);
+    hide(lacks);
+    hide(matches_any);
+    assert(vector_after(lacking, v, p, w) == if is_hint_without_feature(vector_instruction(v), vector_fixed(v)) {
+        finished(p, None)
+    } else {
+        raised(p, Exception::UndefinedInstruction)
+    });
+}
+
 /// [`vector_after`] is a step [`vector_applied`] allows.
 proof fn lemma_vector_after_applied(lacking: Seq<FixedBits>, v: int, p: Processor<Infallible>, w: u32)
     requires
@@ -248,7 +266,9 @@ proof fn lemma_vector_after_applied(lacking: Seq<FixedBits>, v: int, p: Processo
         vector_applied(lacking, v, p, w, vector_after(lacking, v, p, w)),
 {
     assert(stated_effect(vector_instruction(v), p, w) is Some);
-    if !(lacks(lacking, vector_fixed(v), w) || matches_any(vector_reserved(v), w)) {
+    if lacks(lacking, vector_fixed(v), w) {
+        lemma_vector_lacked_applied(lacking, v, p, w);
+    } else if !matches_any(vector_reserved(v), w) {
         match stated_effect(vector_instruction(v), p, w)->Some_0 {
             Ok(effect) => {
                 assert(writes_one_vector(effect));
