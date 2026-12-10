@@ -119,6 +119,11 @@ impl WasmtimeExecutor {
             .or_insert_with(|| ThreadStore::new(space))
     }
 
+    /// Drops this executor's store for the space.
+    fn forget(&mut self, space: &Arc<Space>) {
+        self.threads.remove(&(Arc::as_ptr(space) as usize));
+    }
+
     /// Readies a run from the processor on the space in the mode, and returns the thread and its interrupter's state.
     fn prepare(
         &mut self,
@@ -237,5 +242,11 @@ mod tests {
         drop((gone, gone_table));
         executor.thread_for(&kept.space);
         assert_eq!(stores(&executor), [kept_key], "the store of the space gone");
+        executor.forget(&kept.space);
+        assert_eq!(
+            stores(&executor),
+            Vec::<usize>::new(),
+            "the store of the space forgotten"
+        );
     }
 }
