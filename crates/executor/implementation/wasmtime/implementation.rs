@@ -119,11 +119,6 @@ impl WasmtimeExecutor {
             .or_insert_with(|| ThreadStore::new(space))
     }
 
-    /// Drops this executor's store for the space.
-    fn forget(&mut self, space: &Arc<Space>) {
-        self.threads.remove(&(Arc::as_ptr(space) as usize));
-    }
-
     /// Readies a run from the processor on the space in the mode, and returns the thread and its interrupter's state.
     fn prepare(
         &mut self,
@@ -206,5 +201,41 @@ impl Execution for WasmtimeExecution<'_> {
         let processor = thread.processor(&self.start, exception);
         thread.finish();
         ExecutionStop::Terminated(processor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use wcontainers_executor::Executor;
+
+    use super::{WasmtimeExecutor, WasmtimeTranslatorConfig};
+
+    /// Returns the keys of the executor's stores, in order.
+    fn stores(executor: &WasmtimeExecutor) -> Vec<usize> {
+        let mut keys: Vec<usize> = executor.threads.keys().copied().collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    /// The executor keeps a store for each space it ran on while the space lives, and drops it once the space is gone.
+    #[test]
+    fn a_store_is_kept_for_each_live_space_and_dropped_after_it() {
+        let mut executor = WasmtimeExecutor::new(WasmtimeTranslatorConfig::default());
+        let (kept, _kept_table) = executor.create_guest_memory().expect("a space");
+        let (gone, gone_table) = executor.create_guest_memory().expect("a space");
+        let (kept_key, gone_key) = (
+            Arc::as_ptr(&kept.space) as usize,
+            Arc::as_ptr(&gone.space) as usize,
+        );
+        executor.thread_for(&kept.space);
+        executor.thread_for(&gone.space);
+        let mut both = vec![kept_key, gone_key];
+        both.sort_unstable();
+        assert_eq!(stores(&executor), both, "a store for each live space");
+        drop((gone, gone_table));
+        executor.thread_for(&kept.space);
+        assert_eq!(stores(&executor), [kept_key], "the store of the space gone");
     }
 }

@@ -97,10 +97,7 @@ impl BehaviorSource for WasmtimeExecutor {
             Some(scratch) if reusable(scratch.steps, scratch.memory.space.windows_given()) => {
                 scratch
             }
-            old => {
-                if let Some(old) = old {
-                    self.forget(&old.memory.space);
-                }
+            _ => {
                 let (memory, table) = WasmtimeMemory::create(self.shared.clone())?;
                 Scratch {
                     memory,
@@ -110,13 +107,10 @@ impl BehaviorSource for WasmtimeExecutor {
             }
         };
         let stepped = self.step(&mut scratch, processor, memory, mutation_hook);
-        match stepped {
-            Ok(()) => {
-                scratch.steps += 1;
-                self.scratch = Some(scratch);
-            }
-            // A state refused part way leaves the scratch space holding part of it.
-            Err(_) => self.forget(&scratch.memory.space),
+        // A state refused part way leaves the scratch space holding part of it: it is dropped, its store at the next run.
+        if stepped.is_ok() {
+            scratch.steps += 1;
+            self.scratch = Some(scratch);
         }
         stepped
     }

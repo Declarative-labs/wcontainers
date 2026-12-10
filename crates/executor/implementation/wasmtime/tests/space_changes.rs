@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::num::NonZeroU64;
 use wcontainers_abi::{Access, LOWEST_ADDRESS, PAGE_SIZE, Permissions, SystemCallRequest};
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_byte_sink::ByteSink;
@@ -19,6 +20,7 @@ use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
 use wcontainers_processor_architecture_arm64::{
     DataAccess, Exception, InstructionFetch, PagePermission, Processor, ZERO_PROCESSOR,
 };
+use wcontainers_translator::LookAhead;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// ADD X1, X1, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADD--immediate---Add-immediate-value->).
@@ -41,6 +43,16 @@ const ADD_SINGLES: u32 = 0x1E21_2802;
 const CLEAN_CACHE: u32 = 0xD50B_7A20;
 /// ADD X0, X0, #1, LSL #12 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADD--immediate---Add-immediate-value->): one page on.
 const NEXT_PAGE: u32 = 0x9140_0400;
+/// ADD X1, X1, #4.
+const ADD_FOUR: u32 = 0x9100_1021;
+/// BLR X2 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BLR--Branch-with-link-to-register->).
+const CALL_X2: u32 = 0xD63F_0040;
+/// RET (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/RET--Return-from-subroutine->).
+const RETURN: u32 = 0xD65F_03C0;
+/// SUBS X3, X3, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUBS--immediate---Subtract-immediate-value--setting-flags->).
+const COUNT_DOWN: u32 = 0xF100_0463;
+/// B.NE three instructions back (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/B-cond--Branch-conditionally->).
+const AGAIN: u32 = 0x54FF_FFA1;
 /// SVC #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SVC--Supervisor-call->).
 const SUPERVISOR_CALL: u32 = 0xD400_0001;
 /// The bytes of address one window holds.
@@ -1270,5 +1282,77 @@ fn a_page_mapped_back_at_another_address_unmaps_to_its_own() {
         read_word(&memory, page),
         filled(page, STORED),
         "the page mapped back"
+    );
+}
+
+/// Ends the run at the first system call or the first interrupt, and counts each.
+#[derive(Default)]
+struct FirstStop {
+    system_calls: usize,
+    interrupts: usize,
+}
+
+impl TrapHandler for FirstStop {
+    fn handle_system_call(&mut self, _: SystemCallRequest) -> SystemCallResponse {
+        self.system_calls += 1;
+        SystemCallResponse::Terminate
+    }
+
+    fn handle_memory_fault(&mut self, _: u64, _: Access) -> MemoryFaultResponse {
+        MemoryFaultResponse::Terminate
+    }
+
+    fn handle_interrupt(&mut self) -> InterruptResponse {
+        self.interrupts += 1;
+        InterruptResponse::Terminate
+    }
+}
+
+/// The turns of the loop of the two-load test.
+const TURNS: u64 = 2;
+/// The progress events a slice of the two-load test holds: calls, returns and jumps back, far more than its run makes.
+const LOOSE_SLICE: u64 = 1 << 6;
+
+/// A loop that calls a function only a register names, at look-ahead none: the loop and the function are two loads.
+///
+/// Each turn adds 1 and the function 4, so the run ends at its system call with X1 five times the turns, before its slice.
+#[test]
+fn a_loop_calling_a_function_of_another_load_runs_each_instruction_as_written() {
+    let mut executor = WasmtimeExecutor::new(WasmtimeTranslatorConfig {
+        look_ahead: LookAhead::None,
+        slice: Some(NonZeroU64::new(LOOSE_SLICE).expect("a slice")),
+    });
+    let (memory, mut table) = executor.create_guest_memory().expect("a space");
+    let looped = [ADD_ONE, CALL_X2, COUNT_DOWN, AGAIN, SUPERVISOR_CALL, RETURN];
+    write(&memory, LOWEST_ADDRESS, &code_bytes(&looped));
+    let function = LOWEST_ADDRESS + looped.len() as u64 * INSTRUCTION;
+    write(&memory, function, &code_bytes(&[ADD_FOUR, RETURN]));
+    allow(
+        &mut table,
+        LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,
+        Permissions::READ | Permissions::EXECUTE,
+    );
+    let mut registers = ZERO_PROCESSOR.general_purpose_registers;
+    registers[2] = function;
+    registers[3] = TURNS;
+    let start = Processor {
+        program_counter: LOWEST_ADDRESS,
+        general_purpose_registers: registers,
+        ..ZERO_PROCESSOR
+    };
+    let mut handler = FirstStop::default();
+    let (execution, _interrupter) = executor.prepare_execution(start, &memory);
+    let ExecutionStop::Terminated(processor) = execution.run(&mut handler) else {
+        panic!("the executor waited");
+    };
+    assert_eq!(
+        (handler.system_calls, handler.interrupts),
+        (1, 0),
+        "the system calls and slices the run ended at"
+    );
+    assert_eq!(
+        processor.general_purpose_registers[1..4],
+        [5 * TURNS, function, u64::MIN],
+        "X1, X2 and X3 at the end"
     );
 }

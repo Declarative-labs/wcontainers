@@ -182,14 +182,17 @@ fn probe() -> <Arm64 as Guest>::Host {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use wcontainers_arm64::INSTRUCTION_BYTES;
     use wcontainers_translator::LookAhead;
 
     use super::Shared;
 
-    /// NOP (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/NOP--No-operation->).
-    const NO_OPERATION: u32 = 0xD503_201F;
-    /// The bytes of an instruction.
-    const INSTRUCTION: usize = size_of::<u32>();
+    /// MOV X5, X5 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOV--register---Move-register-value--an-alias-of-ORR--shifted-register-->).
+    ///
+    /// It changes nothing and goes on to the next instruction.
+    const MOVE_IN_PLACE: u32 = 0xAA05_03E5;
 
     /// The same code translated from each of its instructions, at each look-ahead, has the pieces the translator gives.
     ///
@@ -198,12 +201,12 @@ mod tests {
     #[test]
     fn code_translated_from_each_start_has_the_pieces_of_that_start() {
         let shared = Shared::get();
-        let code: Vec<u8> = [NO_OPERATION; 3]
+        let code: Vec<u8> = [MOVE_IN_PLACE; 3]
             .iter()
             .flat_map(|word| word.to_le_bytes())
             .collect();
         for look_ahead in [LookAhead::AT_RUN_TIME, LookAhead::None] {
-            for start in (0..code.len()).step_by(INSTRUCTION) {
+            for start in (0..code.len()).step_by(INSTRUCTION_BYTES) {
                 let translated = shared
                     .translate(&code, start as u64, look_ahead)
                     .expect("the translator takes the code");
@@ -215,7 +218,7 @@ mod tests {
                 pieces.sort_unstable();
                 let expected: Vec<u64> = match look_ahead {
                     LookAhead::None => (start..code.len())
-                        .step_by(INSTRUCTION)
+                        .step_by(INSTRUCTION_BYTES)
                         .map(|offset| offset as u64)
                         .collect(),
                     _ => vec![start as u64],
@@ -226,5 +229,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A translation made is kept: the same code from the same start gives it again after other code was translated.
+    #[test]
+    fn a_translation_is_kept_while_others_are_made() {
+        let shared = Shared::get();
+        let code = MOVE_IN_PLACE.to_le_bytes();
+        let other: Vec<u8> = [MOVE_IN_PLACE; 2]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect();
+        let made = shared.translate(&code, u64::MIN, LookAhead::None);
+        let between = shared.translate(&other, u64::MIN, LookAhead::None);
+        let again = shared.translate(&code, u64::MIN, LookAhead::None);
+        assert!(between.is_some(), "the other code's translation");
+        assert!(
+            made.zip(again)
+                .is_some_and(|(made, again)| Arc::ptr_eq(&made, &again)),
+            "the translation kept"
+        );
     }
 }
