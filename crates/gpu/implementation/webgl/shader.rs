@@ -172,8 +172,9 @@ pub(crate) fn write_glsl(
     )
     .map_err(|e| e.to_string())?;
     let reflection = writer.write().map_err(|e| e.to_string())?;
-    if settings.flip_y && stage == naga::ShaderStage::Vertex {
-        // naga writes each `gl_Position = ...;` on a line of its own, just before the entry returns.
+    if settings.flip_y {
+        // naga writes each `gl_Position = ...;` on a line of its own, just before the entry returns;
+        // only a vertex program writes one.
         let mut flipped = String::with_capacity(out.len() + 64);
         for line in out.lines() {
             flipped.push_str(line);
@@ -2123,7 +2124,7 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
 pub(crate) fn set_immediates(gl: &impl OpenGlEs, linked: &Linked, bytes: &[u8]) {
     use glsl::{GlslScalarKind as Kind, GlslUniformType as Ty};
     let mut held = linked.held.borrow_mut();
-    if linked.immediates.is_empty() || *held == bytes {
+    if *held == bytes {
         return;
     }
     held.clear();
@@ -2206,7 +2207,8 @@ pub(crate) fn set_immediates(gl: &impl OpenGlEs, linked: &Linked, bytes: &[u8]) 
 /// Attributes GL ES cannot read as stored are read as something it can, and turned into what the
 /// program reads at the start of `main`: per location, two bits of `convert` (see
 /// [`crate::state::conversion`]). Attributes the program does not read stay as they are. None when
-/// the source has no `main` as naga writes it.
+/// the source has no `main` as naga writes it, or declares a converted location otherwise than naga
+/// does.
 pub(crate) fn convert_inputs(source: &str, convert: u32) -> Option<String> {
     const SMALL_FLOAT: &str = "float _wc_small_float(uint b, uint m) {
     uint e = b >> m;
@@ -2221,9 +2223,7 @@ pub(crate) fn convert_inputs(source: &str, convert: u32) -> Option<String> {
     let mut starts = String::new();
     for line in source.lines() {
         let declared = (0..16u32).find(|l| {
-            convert >> (2 * l) & 3 != 0
-                && line.starts_with(&format!("layout(location = {l}) in "))
-                && line.ends_with(&format!(" _p2vs_location{l};"))
+            convert >> (2 * l) & 3 != 0 && line.starts_with(&format!("layout(location = {l}) in "))
         });
         let Some(l) = declared else {
             out.push_str(line);
@@ -2499,6 +2499,44 @@ mod tests {
         assert_eq!(glsl.matches("_wc_plain_depth_").count(), 8, "{glsl}");
     }
 
+    /// Plain depth reads nested two blocks deep, in each kind of block: a loop's body inside an
+    /// `if`, an `if`'s two branches inside a loop, and a loop's continuing inside an `else`. Each is
+    /// found and read through the float copy, so the GLSL writes.
+    #[test]
+    fn plain_depth_reads_nested_in_any_block_write_through_a_float_copy() {
+        let wgsl = "
+            @group(0) @binding(17) var c: sampler_comparison;
+            @group(0) @binding(32) var t: texture_depth_2d;
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                var sum = textureSampleCompare(t, c, p.xy, 0.5);
+                if (p.x > 1.0) {
+                    for (var i = 0; i < 2; i++) {
+                        sum += textureLoad(t, vec2<i32>(p.xy) + i, 0);
+                    }
+                } else {
+                    loop {
+                        if (sum > 3.0) {
+                            sum += textureLoad(t, vec2<i32>(p.yx), 0);
+                        } else {
+                            sum += textureLoad(t, vec2<i32>(p.xx), 0);
+                        }
+                        continuing {
+                            sum += textureLoad(t, vec2<i32>(p.yy), 0);
+                            break if sum > 2.0;
+                        }
+                    }
+                }
+                return vec4<f32>(sum);
+            }";
+        let module = ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
+        let (plain, own) = plain_depth_reads(&module)
+            .expect("rewrites")
+            .expect("reads plainly");
+        assert_eq!(own, [((0, 33), (0, 32))]);
+        let (glsl, _, _) = write_glsl(&plain, GlslSettings::default()).expect("writes");
+        assert_eq!(glsl.matches("_wc_plain_depth_").count(), 8, "{glsl}");
+    }
+
     /// The back end's copies are bound past every binding the module declares, in any group: a
     /// texture sampled through two samplers beside a texture at binding 2^20, and a depth texture
     /// read plainly beside a texture at 2^21, take bindings 2^20 + 1 and 2^21 + 1, and a second copy
@@ -2667,6 +2705,63 @@ mod tests {
         assert_eq!(out.matches("float _wc_small_float(").count(), 1);
         let main = out.find("void main() {").expect("main");
         assert!(out[main..].contains("_p2vs_location3 = vec3(vec4(_wc_small_float("));
+        // Swizzled and 10-10-10-2 attributes alone need no small float function; two small float
+        // attributes need it once.
+        let out = convert_inputs(&glsl, 1 << 2 | 2 << 4).expect("converts");
+        assert!(!out.contains("_wc_small_float"), "{out}");
+        let out = convert_inputs(&glsl, 3 << 2 | 3 << 6).expect("converts");
+        assert_eq!(out.matches("float _wc_small_float(").count(), 1, "{out}");
+        assert!(out.contains("_p2vs_location1 = vec4(vec4(_wc_small_float("), "{out}");
+    }
+
+    /// The qualifiers given back declare each value as the module qualifies it and require only
+    /// the extensions they use: `sample` alone requires OES_shader_multisample_interpolation, not
+    /// NV_shader_noperspective_interpolation, even where the context has it; a linear value under
+    /// it requires that one and is declared `noperspective`.
+    #[test]
+    fn given_back_qualifiers_require_only_the_extensions_they_use() {
+        let source = format!(
+            "#version 300 es\nsmooth in vec4 {VARYING}0;\nsmooth in vec4 {VARYING}1;\n{MAIN}\n}}\n"
+        );
+        let sampled = Qualified {
+            location: 0,
+            linear: false,
+            sampling: Some(naga::Sampling::Sample),
+        };
+        let linear = Qualified {
+            location: 1,
+            linear: true,
+            sampling: None,
+        };
+        assert_eq!(
+            qualifiers_written(source.clone(), &[sampled], true),
+            format!(
+                "#version 300 es\n#extension {SAMPLE_QUALIFIER_EXTENSION} : require\n\
+                 smooth sample in vec4 {VARYING}0;\nsmooth in vec4 {VARYING}1;\n{MAIN}\n}}\n"
+            )
+        );
+        assert_eq!(
+            qualifiers_written(source.clone(), &[linear], true),
+            format!(
+                "#version 300 es\n#extension {NOPERSPECTIVE_EXTENSION} : require\n\
+                 smooth in vec4 {VARYING}0;\nnoperspective in vec4 {VARYING}1;\n{MAIN}\n}}\n"
+            )
+        );
+        assert_eq!(qualifiers_written(source.clone(), &[linear], false), source);
+    }
+
+    /// How many uniform blocks the entry point's GLSL declares: one per uniform buffer it reads,
+    /// not a storage buffer, nor a uniform buffer only another entry point reads.
+    #[test]
+    fn uniform_blocks_count_the_uniform_buffers_the_entry_point_reads() {
+        let wgsl = "
+            @group(0) @binding(0) var<uniform> a: vec4<f32>;
+            @group(0) @binding(1) var<uniform> b: vec4<f32>;
+            @group(0) @binding(2) var<storage, read> c: vec4<f32>;
+            @fragment fn fs() -> @location(0) vec4<f32> { return a + c; }
+            @fragment fn other() -> @location(0) vec4<f32> { return b; }";
+        let module = ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
+        assert_eq!(uniform_blocks(&module), 1);
     }
 
     /// Linear values are carried times w beside the values themselves and divided by the w at

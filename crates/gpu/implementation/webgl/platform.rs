@@ -360,3 +360,40 @@ mod native {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// An extension the back end uses is found by its WebGL name (a browser's) or its native one (an
+    /// EGL library's), and not where it is switched off.
+    #[test]
+    fn extensions_are_found_by_either_name_unless_off() {
+        let (web, native) = EXTENSIONS[0];
+        for name in [web, native] {
+            let have = BTreeSet::from([name.to_string()]);
+            assert_eq!(extensions(&have, &[]), BTreeSet::from([web]), "{name}");
+            assert_eq!(extensions(&have, &[web]), BTreeSet::new(), "{name} off");
+        }
+    }
+
+    /// A read of no bytes succeeds and asks GL for nothing.
+    #[test]
+    fn an_empty_buffer_read_asks_gl_for_nothing() {
+        let b = crate::kept::recorded();
+        *b.gl.log.borrow_mut() = Some(Vec::new());
+        assert!(get_buffer_sub_data(&b.gl, gles::ARRAY_BUFFER, 0, &mut []));
+        assert_eq!(b.gl.log.borrow_mut().take(), Some(Vec::new()));
+    }
+
+    /// The context draws by default into an RGBA8 configuration without samples (the pbuffer the
+    /// back end makes current), whatever deeper or multisampled ones EGL lists first.
+    #[test]
+    fn the_default_framebuffer_is_rgba8_without_samples() {
+        let b = crate::kept::recorded();
+        b.gl.bind_framebuffer(gles::FRAMEBUFFER, 0);
+        let bits = [gles::RED_BITS, gles::GREEN_BITS, gles::BLUE_BITS, gles::ALPHA_BITS, gles::SAMPLES]
+            .map(|name| integer(&b.gl, name));
+        assert_eq!(bits, [8, 8, 8, 8, 0]);
+    }
+}

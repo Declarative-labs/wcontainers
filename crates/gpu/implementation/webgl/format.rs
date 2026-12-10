@@ -512,6 +512,25 @@ mod tests {
         }
     }
 
+    /// The host converts what `readPixels` reads (`FormatConverted`) for the packed 16-bit formats,
+    /// read as bytes and packed again, and for BGRA, read as RGBA and swapped; it only keeps part of
+    /// each texel for formats read wider than stored, and nothing for RGBA8.
+    #[test]
+    fn reads_of_packed_and_swapped_formats_convert() {
+        let ext = FormatExtensions::default();
+        for (format, converts) in [
+            (Format::B5g6r5Unorm, true),
+            (Format::Bgr5a1Unorm, true),
+            (Format::Bgra4Unorm, true),
+            (Format::Bgra8Unorm, true),
+            (Format::Rgba8Unorm, false),
+            (Format::R8Uint, false),
+        ] {
+            let read = read_as(format, ext).expect("read back");
+            assert_eq!(read.converts(), converts, "{format:?}");
+        }
+    }
+
     /// 8-bit alpha is stored as (0, 0, 0, a), and read back as its alpha alone.
     #[test]
     fn alpha_texels_widened_and_read_back() {

@@ -334,3 +334,114 @@ fn a_second_capture_outside_a_pass_binds_no_framebuffer() {
     assert_eq!(count(&first, "bind_framebuffer("), 1, "{first:?}");
     assert_eq!(count(&second, "bind_framebuffer("), 0, "{second:?}");
 }
+
+/// Two slices of one level of a 3D texture lie in one subresource, which GL refuses to copy within
+/// (a feedback loop): a copy from slice 0 into slice 1 goes through a buffer (`copy_texture`'s
+/// documentation, `CopyWithinTexture`), and slice 1 then holds slice 0's texel.
+#[test]
+fn a_copy_between_slices_of_one_3d_level_goes_through_a_buffer() {
+    use wcontainers_gpu::slow::SlowPath;
+    let mut b = recorded();
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D3,
+            format: Format::Rgba8Unorm,
+            width: 1,
+            height: 1,
+            depth_or_layers: 2,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let slice = |z| TextureRegion {
+        texture: &t,
+        mip: 0,
+        layer: 0,
+        origin: Origin { x: 0, y: 0, z },
+        stencil: false,
+    };
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    b.write_texture(&slice(0), one, &[1, 2, 3, 4], 4, 1, WriteMode::Ordered);
+    let within = SlowPath::CopyWithinTexture as usize;
+    let before = b.slow_paths().counts[within];
+    b.copy_texture(&slice(0), &slice(1), one);
+    assert_eq!(b.slow_paths().counts[within] - before, 1);
+    let mut got = [0; 4];
+    b.read_back_now(
+        &ReadSource::Texture {
+            region: slice(1),
+            extent: one,
+        },
+        &mut got,
+    )
+    .expect("read_back_now");
+    assert_eq!(got, [1, 2, 3, 4]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A copy of no rows, or of no layers, from a buffer into a texture whose bytes the back end keeps
+/// on the host (`rgba16float`) copies nothing: the texture keeps its texel, nothing is read back
+/// (`HostCopyReadBack`), and the device stays well.
+#[test]
+fn an_empty_copy_into_a_host_kept_texture_copies_nothing() {
+    use wcontainers_gpu::slow::SlowPath;
+    let mut b = recorded();
+    let t = texture(
+        &mut b,
+        Format::Rgba16Float,
+        1,
+        1,
+        1,
+        TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+    );
+    let at = TextureRegion {
+        texture: &t,
+        mip: 0,
+        layer: 0,
+        origin: Origin::default(),
+        stencil: false,
+    };
+    let texel = [1, 2, 3, 4, 5, 6, 7, 8];
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    b.write_texture(&at, one, &texel, 8, 1, WriteMode::Ordered);
+    let source = buffer(&mut b, &[9; 8], BufferUsage::COPY_SRC);
+    let from = CopyBufferTexture {
+        buffer: &source,
+        offset: 0,
+        row_pitch: 8,
+        rows_per_layer: 1,
+    };
+    let read = SlowPath::HostCopyReadBack as usize;
+    let before = b.slow_paths().counts[read];
+    for (height, layers) in [(0, 1), (1, 0)] {
+        let empty = Extent {
+            width: 1,
+            height,
+            depth_or_layers: layers,
+        };
+        b.copy_buffer_to_texture(&from, &at, empty);
+    }
+    assert_eq!(b.slow_paths().counts[read], before);
+    let mut got = [0; 8];
+    b.read_back_now(
+        &ReadSource::Texture {
+            region: at,
+            extent: one,
+        },
+        &mut got,
+    )
+    .expect("read_back_now");
+    assert_eq!(got, texel);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
