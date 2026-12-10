@@ -176,12 +176,13 @@ fn every_stated_family_against_every_unstated_control() {
         not_stated += usize::from(!stated_floating_point && !stated_other && !stated_refused);
     }
     // 287 floating-point operations (171 scalar and 116 Advanced SIMD ones: 34 lanewise of a scalar formula, and 82 of
-    // FMULX, FABD, the compares, the pairwise forms, the reductions across the lanes, FCVTL and FCVTN), 387 other
-    // instructions with a stated step (PMULL among them), 11 the relation only refuses on these words, and the rest of
-    // the 4,429 stated elsewhere (loads and stores, and MRS and MSR with a chip's choices) or not at all.
+    // FMULX, FABD, the compares, the pairwise forms, the reductions across the lanes, FCVTL and FCVTN), 405 other
+    // instructions with a stated step (PMULL and the 18 saturating shifts by an immediate among them), 11 the relation
+    // only refuses on these words, and the rest of the 4,429 stated elsewhere (loads and stores, and MRS and MSR with a
+    // chip's choices) or not at all.
     assert_eq!(
         (floating_point, other, refused, not_stated),
-        (287, 387, 11, 3744)
+        (287, 405, 11, 3726)
     );
 }
 
@@ -872,9 +873,8 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             not_stated += 1;
         }
     }
-    // On the list of 2026-09: 1,254 encodings stated on every try, the 150 structure loads and stores among them; 6 on
-    // some, the saturating shifts by an immediate (SQSHL, SQSHLU, UQSHL, SQSHRN, SQSHRUN, UQSHRN), whose own words the
-    // relation does not state, stated only on their words of immh 0000, which are modified immediates; 3,169 on none. 28 encodings overlap another with no
+    // On the list of 2026-09: 1,272 encodings stated on every try, the 150 structure loads and stores and the 18
+    // saturating shifts by an immediate among them; none on only some; 3,157 on none. 28 encodings overlap another with no
     // precedence; 1,724 of the 844,892 tries are on such words.
     assert_eq!(
         (
@@ -886,7 +886,7 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             all_tries,
             overlapped_tries
         ),
-        (1254, 6, 3169, 0, 28, 844_892, 1724)
+        (1272, 0, 3157, 0, 28, 844_892, 1724)
     );
 }
 
