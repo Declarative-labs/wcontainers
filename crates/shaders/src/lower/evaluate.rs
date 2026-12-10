@@ -157,13 +157,13 @@ impl Lowering<'_> {
         }
     }
 
-    /// A pixel program's position input, which it has at most one of.
+    /// The program's position input, which it has at most one of. Only a pixel program's is
+    /// interpolated: another stage declares its inputs with no interpolation mode, so its position
+    /// is never moved.
     fn position_input(&self) -> Option<&super::Io> {
-        let pixel = self.stage == wcontainers_gpu::reflect::SourceStage::Pixel;
-        pixel
-            .then(|| self.io.iter().map(|(_, io)| io))
-            .into_iter()
-            .flatten()
+        self.io
+            .iter()
+            .map(|(_, io)| io)
             .find(|io| io.builtin == Some(builtin::POSITION))
     }
 

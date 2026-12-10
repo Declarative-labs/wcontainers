@@ -1707,6 +1707,52 @@ const COMPARE_EXCHANGE_RESULT: &str = "CompareExchangeResult";
 mod tests {
     use super::STORAGE;
 
+    /// The elements of an array of views take the array's own declaration, wherever it stands in
+    /// the list: a typed buffer array at binding 2 listed after a storage image at binding 5 gives
+    /// its elements 7 and 8 its own kind and set, never the image's.
+    #[test]
+    fn an_arrays_elements_take_its_own_declaration() {
+        use super::{Declared, declare_elements};
+        let image = Declared {
+            set: 1,
+            binding: 5,
+            storage: true,
+            buffer: false,
+        };
+        let buffers = Declared {
+            set: 3,
+            binding: 2,
+            storage: false,
+            buffer: true,
+        };
+        let mut declared = alloc::vec![image, buffers];
+        let array = naga::ResourceBinding {
+            group: 3,
+            binding: 2,
+        };
+        declare_elements(&mut declared, array, 7..9);
+        let kinds: alloc::vec::Vec<_> = declared
+            .iter()
+            .map(|d| (d.set, d.binding, d.storage, d.buffer))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (1, 5, true, false),
+                (3, 2, false, true),
+                (3, 7, false, true),
+                (3, 8, false, true)
+            ]
+        );
+        // An array no declaration names declares nothing.
+        let none = naga::ResourceBinding {
+            group: 0,
+            binding: 4,
+        };
+        declare_elements(&mut declared, none, 9..10);
+        assert_eq!(declared.len(), 4);
+    }
+
     /// A fragment program sampling a texture through a storage texture in the sampler's place, as
     /// damaged DXIL once made dxil-spirv write: the carried SPIR-V reader refuses it with an error
     /// instead of panicking (which ends a WebAssembly instance).

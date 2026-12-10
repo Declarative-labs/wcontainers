@@ -3112,6 +3112,76 @@ mod tests {
         );
     }
 
+    /// A texture sampled three times through a sampler it does not keep (twice from one expression
+    /// of it, once from another), and a second texture sampled twice so: each pair of a texture and
+    /// a sampler takes one copy however many samples it has, so two copies at the first free
+    /// bindings, and the program's combined samplers are the four pairs once each.
+    #[test]
+    fn one_copy_serves_every_sample_of_a_texture_through_a_sampler() {
+        let wgsl = "
+            @group(0) @binding(16) var a: sampler;
+            @group(0) @binding(17) var b: sampler;
+            @group(0) @binding(32) var t: texture_2d<f32>;
+            @group(0) @binding(33) var u: texture_2d<f32>;
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                let x = textureSample(t, b, p.xy) + textureSample(t, b, p.zw);
+                let y = textureSample(u, b, p.xy) + textureSample(u, b, p.yx);
+                return textureSample(t, a, p.xy) + textureSample(u, a, p.xy) + x + y
+                    + textureSample(t, b, p.wz);
+            }";
+        let mut module =
+            ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
+        // The first two samples of `t` through `b` take one expression of it.
+        let t = module
+            .module
+            .global_variables
+            .iter()
+            .find(|(_, g)| g.name.as_deref() == Some("t"))
+            .map(|(h, _)| h)
+            .expect("t");
+        let f = &mut module.module.entry_points[0].function;
+        let ts: Vec<_> = f
+            .expressions
+            .iter()
+            .filter(|(_, e)| matches!(e, naga::Expression::GlobalVariable(g) if *g == t))
+            .map(|(h, _)| h)
+            .collect();
+        assert_eq!(ts.len(), 4, "the WGSL reader names t once a sample");
+        for (_, e) in f.expressions.iter_mut() {
+            if let naga::Expression::ImageSample { image, .. } = e
+                && *image == ts[1]
+            {
+                *image = ts[0];
+            }
+        }
+        module.info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module.module)
+        .expect("validates with one expression of t for two samples");
+        let copies = split_samplers(&module).map(|s| s.expect("splits").1);
+        assert_eq!(copies, Ok(vec![((0, 34), (0, 32)), ((0, 35), (0, 33))]));
+        let text = write(&module, GlslSettings::default()).expect("writes");
+        let mut pairs: Vec<(Slot, Option<Slot>)> = text
+            .textures
+            .iter()
+            .map(|c| (c.texture, c.sampler))
+            .collect();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            [
+                ((0, 32), Some((0, 16))),
+                ((0, 32), Some((0, 17))),
+                ((0, 33), Some((0, 16))),
+                ((0, 33), Some((0, 17)))
+            ],
+            "{}",
+            text.source
+        );
+    }
+
     /// The first free binding is one past the highest binding of any variable, whatever its kind
     /// and group: one past a lone variable at binding 0, and past a uniform buffer bound above every
     /// texture.
