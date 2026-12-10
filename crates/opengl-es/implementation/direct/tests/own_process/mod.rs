@@ -18,7 +18,8 @@ const STARTED: &str = "WCONTAINERS_OWN_PROCESS";
 /// its value.
 ///
 /// The process leads a process group of its own; one still running at `limit` is ended with every process of that
-/// group. What the process printed, where it ended successfully and printed `mark` (which the test prints once what
+/// group (what went wrong then names the milliseconds after the start at which the end was decided). What the process
+/// printed, where it ended successfully and printed `mark` (which the test prints once what
 /// it ran held: a name no test has runs nothing and prints no mark); otherwise what went wrong, with what it printed.
 /// In a process `held_alone` started, nothing is started.
 pub fn held_alone(test: &str, variables: &[(&str, &str)], mark: &str, limit: Duration) -> Result<String, String> {
@@ -49,22 +50,23 @@ pub fn held_alone(test: &str, variables: &[(&str, &str)], mark: &str, limit: Dur
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|error| format!("{test}: its process is not waited for: {error}"))? {
-            break Some(status);
+            break Ok(status);
         }
-        if start.elapsed() > limit {
+        let elapsed = start.elapsed();
+        if elapsed > limit {
             // The group the process leads (its id is the group's): the process and every process it started.
             let _ = Command::new("kill").args(["-KILL", "--", &format!("-{}", child.id())]).status();
             let _ = child.wait();
-            break None;
+            break Err(elapsed);
         }
         std::thread::sleep(POLL);
     };
     let text = out.join().unwrap_or_default() + &err.join().unwrap_or_default();
     match status {
-        None => Err(format!("{test}: no end within {limit:?}, its process group ended: {text}")),
-        Some(status) if !status.success() => Err(format!("{test}: its process failed ({status}): {text}")),
-        Some(_) if !text.contains(mark) => Err(format!("{test}: its process did not print {mark:?}: {text}")),
-        Some(_) => Ok(text),
+        Err(ended) => Err(format!("{test}: no end within {limit:?}, its process group ended at {} ms: {text}", ended.as_millis())),
+        Ok(status) if !status.success() => Err(format!("{test}: its process failed ({status}): {text}")),
+        Ok(_) if !text.contains(mark) => Err(format!("{test}: its process did not print {mark:?}: {text}")),
+        Ok(_) => Ok(text),
     }
 }
 
@@ -105,7 +107,11 @@ mod tests {
     const SHORT: Duration = Duration::from_secs(2);
 
     /// How long after its limit a hang's test may end: the group ended, the process waited for and its output read.
-    const ENDING: Duration = Duration::from_millis(300);
+    const ENDING: Duration = Duration::from_secs(1);
+
+    /// How long after its limit the end of a hang may be decided: the time between two looks at the process (POLL)
+    /// and the time the looking thread waits to run on a busy machine.
+    const DECIDED: Duration = Duration::from_millis(200);
 
     /// How long the process the hang's process starts sleeps (the hang's process waits for it): longer than any end of the
     /// hang's test where both are ended at its limit.
@@ -138,8 +144,9 @@ mod tests {
                 assert!(started_for(&named("a_child")) && !started_for(&named("a_run_that_prints_its_mark_holds")), "started for a_child alone");
                 println!("{MARK}");
             }
+            // (A process of the group that ends only when killed: it ignores the request to end, SIGTERM.)
             "hangs" => {
-                let mut started = Command::new("sleep").arg(ASLEEP.as_secs().to_string()).spawn().expect("a process of the group starts");
+                let mut started = Command::new("sh").args(["-c", &format!("trap '' TERM; sleep {}", ASLEEP.as_secs())]).spawn().expect("a process of the group starts");
                 println!("STARTED {}", started.id());
                 let _ = started.wait();
             }
@@ -147,11 +154,20 @@ mod tests {
         }
     }
 
-    /// A run that ends successfully and prints its mark holds, with what it printed.
+    /// A test whose name holds `a_child`'s: where WAY is set, it says it ran.
+    #[test]
+    fn a_child_named_alike() {
+        if std::env::var_os(WAY).is_some() {
+            println!("ALIKE RAN");
+        }
+    }
+
+    /// A run that ends successfully and prints its mark holds, with what it printed; it runs its test alone, not the
+    /// test whose name holds its name.
     #[test]
     fn a_run_that_prints_its_mark_holds() {
         let held = held_alone(&named("a_child"), &[(WAY, "holds")], MARK, LONG);
-        assert!(held.as_ref().is_ok_and(|text| text.contains(MARK)), "{held:?}");
+        assert!(held.as_ref().is_ok_and(|text| text.contains(MARK) && !text.contains("ALIKE RAN")), "{held:?}");
     }
 
     /// A name no test has (as a typo would give): its process runs no test and ends successfully, printing no mark; that
@@ -184,15 +200,18 @@ mod tests {
         assert!(held.as_ref().is_err_and(|problem| problem.contains("its process failed")), "{held:?}");
     }
 
-    /// A run still going at its limit is ended with the process it started: the test ends at its limit, within ENDING of
-    /// it, well before either process would have ended by itself (the process it started holds the output open while it
-    /// lives).
+    /// A run still going at its limit is ended with the process it started: the end is decided at its limit, within
+    /// DECIDED of it, and the test ends within ENDING of it, well before either process would have ended by itself (the
+    /// process it started holds the output open while it lives).
     #[test]
     fn a_hang_is_ended_at_its_limit_with_every_process_it_started() {
         let start = Instant::now();
         let held = held_alone(&named("a_child"), &[(WAY, "hangs")], MARK, SHORT);
         let took = start.elapsed();
-        assert!(held.as_ref().is_err_and(|problem| problem.contains("no end within")), "{held:?}");
+        let problem = held.err().unwrap_or_default();
+        let decided: u128 = problem.split(" ended at ").nth(1).and_then(|rest| rest.split(' ').next()).and_then(|ms| ms.parse().ok()).unwrap_or(u128::MAX);
+        assert!(problem.contains("no end within"), "{problem}");
+        assert!(decided >= SHORT.as_millis() && decided < (SHORT + DECIDED).as_millis(), "the end decided at {decided} ms, not at the limit {SHORT:?}: {problem}");
         assert!(took >= SHORT && took < SHORT + ENDING, "the hang ended after {took:?}, not at its limit {SHORT:?}");
     }
 
