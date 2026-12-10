@@ -511,3 +511,47 @@ fn validate(module: &naga::Module) -> Result<naga::valid::ModuleInfo, ConvertErr
             })
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program reading the primitive number needs PRIMITIVE_INDEX, as an argument of its own or a
+    /// member of one; a program reading only locations and other built-ins, plainly or as members,
+    /// does not.
+    #[test]
+    fn only_a_primitive_number_read_needs_primitive_index() {
+        let cases = [
+            (
+                "struct I { @location(0) a: vec4<f32>, @builtin(position) p: vec4<f32> }
+                 @fragment fn fs(i: I) -> @location(0) vec4<f32> { return i.a + i.p; }",
+                false,
+            ),
+            (
+                "enable primitive_index;
+                 struct I { @location(0) a: vec4<f32>, @builtin(primitive_index) n: u32 }
+                 @fragment fn fs(i: I) -> @location(0) vec4<f32> { return i.a + f32(i.n); }",
+                true,
+            ),
+            (
+                "enable primitive_index;
+                 @fragment fn fs(@builtin(primitive_index) n: u32) -> @location(0) vec4<f32> {
+                     return vec4<f32>(f32(n));
+                 }",
+                true,
+            ),
+            (
+                "@fragment fn fs(@location(0) a: vec4<f32>) -> @location(0) vec4<f32> { return a; }",
+                false,
+            ),
+        ];
+        for (wgsl, needed) in cases {
+            let module = naga::front::wgsl::parse_str(wgsl).expect("parses");
+            assert_eq!(
+                capabilities(&module).contains(Capabilities::PRIMITIVE_INDEX),
+                needed,
+                "{wgsl}"
+            );
+        }
+    }
+}
