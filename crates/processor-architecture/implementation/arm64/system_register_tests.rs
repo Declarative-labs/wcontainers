@@ -33,6 +33,8 @@ enum Feature {
     /// [FEAT_IDST](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv8-4-architecture-extension#:~:text=FEAT_IDST):
     /// the trap of a read of the ID registers' space, undefined without it.
     Idst,
+    /// [FEAT_SME](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SVCR--Streaming-Vector-Control-Register): SVCR and TPIDR2_EL0.
+    Sme,
 }
 
 /// Each feature as a table row names it.
@@ -43,6 +45,7 @@ const RNG: Option<Feature> = Some(Feature::Rng);
 const AMU: Option<Feature> = Some(Feature::Amu);
 const CSV2: Option<Feature> = Some(Feature::Csv2);
 const IDST: Option<Feature> = Some(Feature::Idst);
+const SME: Option<Feature> = Some(Feature::Sme);
 
 /// Whether a chip with these choices has the feature: the field whose documentation names it.
 fn has(choices: SystemRegisterChoices, feature: Feature) -> bool {
@@ -54,6 +57,7 @@ fn has(choices: SystemRegisterChoices, feature: Feature) -> bool {
         Feature::Amu => choices.activity_monitors,
         Feature::Csv2 => choices.software_context_number,
         Feature::Idst => choices.identification_trap,
+        Feature::Sme => choices.scalable_matrix,
     }
 }
 
@@ -80,12 +84,15 @@ enum E {
     Trapped,
     /// EL1 traps a read; a write is undefined.
     ReadTrapped,
+    /// A register of FEAT_SME: whether EL1 traps an access is what Linux changes at a program's first use of SME, and
+    /// what the register holds is not in the processor's state, so no step of an MRS or MSR of it is stated.
+    Matrix,
     Undefined,
 }
 
 /// Each register EL0 reaches or EL1 traps there, by name and (op0, op1, CRn, CRm, op2), with the feature the register
 /// index says it is present only with, among those a chip's choices name.
-const REFERENCE: [(&str, (u32, u32, u32, u32, u32), E, Option<Feature>); 50] = [
+const REFERENCE: [(&str, (u32, u32, u32, u32, u32), E, Option<Feature>); 51] = [
     ("NZCV", (3, 3, 4, 2, 0), E::Nzcv, None),
     ("DAIF", (3, 3, 4, 2, 1), E::Trapped, None),
     ("DIT", (3, 3, 4, 2, 5), E::Dit, DIT),
@@ -135,11 +142,12 @@ const REFERENCE: [(&str, (u32, u32, u32, u32, u32), E, Option<Feature>); 50] = [
     ("AMEVTYPER12_EL0", (3, 3, 13, 14, 2), E::ReadTrapped, AMU),
     ("MIDR_EL1", (3, 0, 0, 0, 0), E::ReadTrapped, IDST),
     ("SCTLR_EL1", (3, 0, 1, 0, 0), E::Undefined, None),
-    ("SVCR", (3, 3, 4, 2, 2), E::Undefined, None),
+    ("SVCR", (3, 3, 4, 2, 2), E::Matrix, SME),
+    ("TPIDR2_EL0", (3, 3, 13, 0, 5), E::Matrix, SME),
 ];
 
-/// The choices a chip's features and fields can take, one bit of the index each: the 256 chips hold every mix of them.
-const CHIPS: u32 = 1 << 8;
+/// The choices a chip's features and fields can take, one bit of the index each: the 512 chips hold every mix of them.
+const CHIPS: u32 = 1 << 9;
 
 /// The chip of the index: each feature, and whether MRS and MSR reach PSTATE.TCO, set by one bit of the index; each
 /// value a register reads or a write keeps different from every other field's, and from chip to chip. Every field is
@@ -160,6 +168,7 @@ fn chip(index: u32) -> SystemRegisterChoices {
         activity_monitors: bit(5),
         software_context_number: bit(6),
         identification_trap: bit(7),
+        scalable_matrix: bit(8),
     }
 }
 
@@ -261,7 +270,7 @@ fn expected(
         E::CacheType => Some(Ok(choices.cache_type)),
         E::ZeroBlockSize => Some(Ok(choices.zero_block_size)),
         E::ReadOnlyThreadId => Some(Ok(choices.read_only_thread_id)),
-        E::RandomNumber => None,
+        E::RandomNumber | E::Matrix => None,
         E::Zero | E::ReadOnlyZero => Some(Ok(0)),
         E::Trapped | E::ReadTrapped => trapped,
         E::Undefined => undefined,
@@ -356,10 +365,11 @@ fn step_mrs(chip: &ChipChoices<'_>, start: &Processor<()>, word: u32) -> (bool, 
     (stepped, processor)
 }
 
-/// Every MRS word, into X0, X7 and XZR, on each of the 256 chips that mix every choice: the relation states the step
+/// Every MRS word, into X0, X7 and XZR, on each of the 512 chips that mix every choice: the relation states the step
 /// the reference gives, completing with the value written to Rt (none to XZR) and the next instruction, or raising the
 /// exception, undefined where the chip lacks the feature the register index names for the register; none for a random
-/// number on a chip that has them, whose register and NZCV are left undecided. A register the model states and the
+/// number on a chip that has them, whose register and NZCV are left undecided, and none for a register of FEAT_SME on
+/// a chip that has it. A register the model states and the
 /// table leaves out, a feature gating the wrong register, and a choice read for another all fail here.
 #[test]
 fn every_system_register_read_steps_as_the_register_index_says_on_every_mix_of_choices() {
@@ -413,10 +423,11 @@ fn every_system_register_read_steps_as_the_register_index_says_on_every_mix_of_c
                     }
                 }
                 assert_eq!(processor, after, "{word:#010x} {choices:?}");
-                // Only an MRS the relation leaves undecided leaves its register and NZCV undecided.
+                // Only an MRS of a random number register the chip has leaves its register and NZCV undecided.
                 assert_eq!(
                     to_undecided_registers(word, AccessDirection::Read, choices),
-                    read.is_none().then_some((rt, true)),
+                    matches!(listed(named, choices), Some((E::RandomNumber, true)))
+                        .then_some((rt, true)),
                     "{word:#010x} {choices:?}"
                 );
             }
@@ -424,13 +435,14 @@ fn every_system_register_read_steps_as_the_register_index_says_on_every_mix_of_c
     }
     assert_eq!(
         (listed_registers, identification, undefined),
-        (50, 189, 32768 - 50 - 189)
+        (51, 189, 32768 - 51 - 189)
     );
-    // RNDR and RNDRRS, into three registers, on the 128 chips with FEAT_RNG.
-    assert_eq!(not_stated, 2 * 3 * 128);
-    // SSBS, DIT, TCO, RNDR, RNDRRS, SCXTNUM_EL0, the 21 activity monitors' registers and MIDR_EL1, each absent on the
-    // 128 chips without its feature.
-    assert_eq!(absent, (5 + 1 + 21 + 1) * 128);
+    // RNDR and RNDRRS, into three registers, on the 256 chips with FEAT_RNG; SVCR and TPIDR2_EL0 on the 256 with
+    // FEAT_SME.
+    assert_eq!(not_stated, 2 * 3 * 256 + 2 * 3 * 256);
+    // SSBS, DIT, TCO, RNDR, RNDRRS, SCXTNUM_EL0, the 21 activity monitors' registers, MIDR_EL1, SVCR and TPIDR2_EL0,
+    // each absent on the 256 chips without its feature.
+    assert_eq!(absent, (5 + 1 + 21 + 1 + 2) * 256);
 }
 
 /// The other choices a chip makes change no MRS: without system register choices the relation states no MRS; a chip
@@ -507,8 +519,8 @@ fn every_mrs_steps_as_the_chip_s_other_choices_say() {
     }
 }
 
-/// Every MSR (register) word, from X3 and from XZR, on each of the 256 chips that mix every choice, through the step
-/// relation: the step the register index gives, completing with the next instruction or raising the exception, from a processor whose SP is not zero and whose PSTATE controls differ from the value written at SSBS<12>, DIT<24> and
+/// Every MSR (register) word, from X3 and from XZR, on each of the 512 chips that mix every choice, through the step
+/// relation: none for a register of FEAT_SME on a chip that has it; else the step the register index gives, completing with the next instruction or raising the exception, from a processor whose SP is not zero and whose PSTATE controls differ from the value written at SSBS<12>, DIT<24> and
 /// TCO<25>: undefined where the chip lacks the register's feature; else NZCV takes the value's bits 31 to 28; FPCR and
 /// FPSR the bits the chip holds; TPIDR_EL0 the whole value; a PSTATE control its own bit, TCO only where MSR reaches
 /// it; a write of the debug channel nothing; EL1 traps a trapped register; every other write is undefined.
@@ -528,7 +540,7 @@ fn every_system_register_write_does_what_the_register_index_says_on_every_mix_of
     start.floating_point_status = 0x2;
     start.software_thread_id = 0x3;
     start.process_state_controls = 0x0000_0000_0100_0000;
-    let mut written = 0;
+    let (mut written, mut not_stated) = (0, 0);
     for field in 0..1_u32 << 15 {
         let named = named(field);
         for index in 0..CHIPS {
@@ -549,6 +561,15 @@ fn every_system_register_write_does_what_the_register_index_says_on_every_mix_of
                     Ok(())
                 };
                 let outcome = match listed(named, choices) {
+                    Some((E::Matrix, true)) => {
+                        assert_eq!(
+                            step_msr(&choices, &start, word),
+                            (false, start.clone()),
+                            "{word:#010x} {choices:?}"
+                        );
+                        not_stated += 1;
+                        continue;
+                    }
                     Some((_, false)) => undefined,
                     Some((E::Nzcv, true)) => {
                         after.condition_flags = Nzcv {
@@ -614,20 +635,24 @@ fn every_system_register_write_does_what_the_register_index_says_on_every_mix_of
             }
         }
     }
-    // The writes that change the processor: NZCV, FPCR, FPSR and TPIDR_EL0, from X3 and from XZR, on each of the 256
-    // chips; SSBS from X3 (which sets it) on the 128 chips with FEAT_SSBS; DIT from X3 and from XZR (which clear it) on
-    // the 128 with FEAT_DIT; TCO from X3 on the 64 with FEAT_MTE whose MSR reaches it.
-    assert_eq!(written, 4 * 2 * 256 + 128 + 2 * 128 + 64);
+    // The writes that change the processor: NZCV, FPCR, FPSR and TPIDR_EL0, from X3 and from XZR, on each of the 512
+    // chips; SSBS from X3 (which sets it) on the 256 chips with FEAT_SSBS; DIT from X3 and from XZR (which clear it) on
+    // the 256 with FEAT_DIT; TCO from X3 on the 128 with FEAT_MTE whose MSR reaches it.
+    assert_eq!(written, 4 * 2 * 512 + 256 + 2 * 256 + 128);
+    // SVCR and TPIDR2_EL0, from X3 and from XZR, on the 256 chips with FEAT_SME.
+    assert_eq!(not_stated, 2 * 2 * 256);
 }
 
 /// Every MSR (immediate) word, op1<18:16>, CRm<11:8> and op2<7:5> each of every value, through the step relation on each
-/// of the 256 chips that mix every choice, from a start with every PSTATE control clear and one with each set, against
+/// of the 512 chips that mix every choice, from a start with every PSTATE control clear and one with each set, against
 /// Arm's text written out here: a word with op1 0 and op2 0 to 2 is CFINV, XAFLAG or AXFLAG whatever CRm, so MSR
 /// (immediate) alone states no step on it; op1 3 with op2 1, 2 and 4 writes CRm<0> to SSBS<12>, DIT<24> and TCO<25>,
 /// undefined without FEAT_SSBS, FEAT_DIT and FEAT_MTE, TCO keeping its value where the chip's write does not reach it;
 /// op1 3 with op2 6 and 7 (DAIFSet, DAIFClr) is trapped to EL1 with SCTLR_EL1.UMA clear (op0 0, op1 3, CRn 4, CRm,
-/// op2, Rt 31); every other encoding is undefined at EL0:
+/// op2, Rt 31); op1 3 with op2 3 (SVCR: SMSTART, SMSTOP) is undefined without FEAT_SME, and no step is stated with it;
+/// every other encoding is undefined at EL0:
 /// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--immediate---Move-immediate-value-to-special-register-
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SMSTART--Enables-access-to-Streaming-SVE-mode-and-SME-architectural-state--an-alias-of-MSR--immediate--
 #[test]
 fn every_msr_immediate_word_on_every_mix_of_choices() {
     // MSR (immediate): 1101 0101 0000 0 op1<18:16> 0100 CRm<11:8> op2<7:5> 11111.
@@ -636,7 +661,7 @@ fn every_msr_immediate_word_on_every_mix_of_choices() {
     let mut start = ZERO_PROCESSOR;
     start.program_counter = 0x0040_0000;
     let (mut written, mut kept, mut trapped, mut undefined, mut not_stated) = (0, 0, 0, 0, 0);
-    for index in 0..256 {
+    for index in 0..CHIPS {
         let choices = chip(index);
         for controls in [0, every] {
             let mut before = start.clone();
@@ -655,7 +680,7 @@ fn every_msr_immediate_word_on_every_mix_of_choices() {
                     word,
                     Instruction::MsrImmediate,
                 );
-                if op1 == 0 && op2 <= 2 {
+                if (op1 == 0 && op2 <= 2) || (op1 == 3 && op2 == 3 && choices.scalable_matrix) {
                     assert!(!stepped, "{word:#010x}");
                     assert_eq!(after, before, "{word:#010x}");
                     not_stated += 1;
@@ -704,12 +729,12 @@ fn every_msr_immediate_word_on_every_mix_of_choices() {
             }
         }
     }
-    // Per chip and start: 3 * 16 words of op1 0 and op2 0 to 2; 16 of each control; 32 of DAIFSet and DAIFClr; the
-    // rest, 1,024 - 48 - 48 - 32 = 896, undefined. Of the 256 chips 128 have each feature, and of those with FEAT_MTE 64
-    // reach TCO.
-    assert_eq!(not_stated, 256 * 2 * 48);
-    assert_eq!(trapped, 256 * 2 * 32);
-    assert_eq!(written, 2 * 16 * (128 + 128 + 64));
-    assert_eq!(kept, 2 * 16 * 64);
-    assert_eq!(undefined, 256 * 2 * 896 + 2 * 16 * 3 * 128);
+    // Per chip and start: 3 * 16 words of op1 0 and op2 0 to 2; 16 of each control; 32 of DAIFSet and DAIFClr; 16 of
+    // SVCR; the rest, 1,024 - 48 - 48 - 32 - 16 = 880, undefined. Of the 512 chips 256 have each feature, and of those
+    // with FEAT_MTE 128 reach TCO.
+    assert_eq!(not_stated, 512 * 2 * 48 + 2 * 16 * 256);
+    assert_eq!(trapped, 512 * 2 * 32);
+    assert_eq!(written, 2 * 16 * (256 + 256 + 128));
+    assert_eq!(kept, 2 * 16 * 128);
+    assert_eq!(undefined, 512 * 2 * 880 + 2 * 16 * 3 * 256 + 2 * 16 * 256);
 }

@@ -95,6 +95,11 @@ pub enum SystemRegisterAccess {
     Trapped,
     /// EL1 traps a read; a write is undefined.
     ReadTrapped,
+    /// A register of [FEAT_SME](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv9-2-architecture-extension#:~:text=FEAT_SME),
+    /// SVCR or TPIDR2_EL0: undefined on a chip without it; on a chip with it no step is stated, as whether EL1 traps
+    /// the access (CPACR_EL1.SMEN, SCTLR_EL1.EnTP2) is what Linux changes at a program's first use of SME, and the
+    /// register is state the processor does not hold.
+    MatrixState,
     Undefined,
 }
 
@@ -258,11 +263,14 @@ pub open spec fn listed_access(named: (u32, u32, u32, u32, u32)) -> Option<Syste
         // MIDR_EL1: One of the ID registers, which FEAT_IDST traps as it does every other EL0 cannot read.
         Some(SystemRegisterAccess::ReadTrapped)
     } else if named == (3, 0, 1, 0, 0) {
-        // SCTLR_EL1: An EL1 register, and SVCR and TPIDR2_EL0 of SME, which this chip lacks: undefined, as every encoding the table leaves out is.
+        // SCTLR_EL1: An EL1 register: undefined, as every encoding the table leaves out is.
         Some(SystemRegisterAccess::Undefined)
     } else if named == (3, 3, 4, 2, 2) {
         // SVCR
-        Some(SystemRegisterAccess::Undefined)
+        Some(SystemRegisterAccess::MatrixState)
+    } else if named == (3, 3, 13, 0, 5) {
+        // TPIDR2_EL0
+        Some(SystemRegisterAccess::MatrixState)
     } else {
         None
     }
@@ -334,9 +342,11 @@ fn to_listed_access(named: (u32, u32, u32, u32, u32)) -> (access: Option<SystemR
         || (op0 == 3 && op1 == 3 && crn == 13 && crm == 14 && op2 == 2)
         || (op0 == 3 && op1 == 0 && crn == 0 && crm == 0 && op2 == 0) {
         Some(SystemRegisterAccess::ReadTrapped)
-    } else if (op0 == 3 && op1 == 0 && crn == 1 && crm == 0 && op2 == 0)
-        || (op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 2) {
+    } else if op0 == 3 && op1 == 0 && crn == 1 && crm == 0 && op2 == 0 {
         Some(SystemRegisterAccess::Undefined)
+    } else if (op0 == 3 && op1 == 3 && crn == 4 && crm == 2 && op2 == 2)
+        || (op0 == 3 && op1 == 3 && crn == 13 && crm == 0 && op2 == 5) {
+        Some(SystemRegisterAccess::MatrixState)
     } else {
         None
     }
@@ -427,6 +437,10 @@ pub struct SystemRegisterChoices {
     pub software_context_number: bool,
     /// Whether EL1 traps a read of the ID registers' space at EL0, [FEAT_IDST](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv8-4-architecture-extension#:~:text=FEAT_IDST), without which it is undefined.
     pub identification_trap: bool,
+    /// Whether the chip has [FEAT_SME](https://developer.arm.com/documentation/109697/2025_09/Feature-descriptions/The-Armv9-2-architecture-extension#:~:text=FEAT_SME),
+    /// without which an MRS or MSR of SVCR or TPIDR2_EL0 and an MSR (immediate) of SVCR (SMSTART, SMSTOP) is undefined;
+    /// with it the step of each is not stated.
+    pub scalable_matrix: bool,
 }
 
 /// Whether the chip has the register, false only for a PSTATE control whose feature it lacks.
@@ -463,13 +477,15 @@ pub open spec fn is_activity_monitor_register(named: (u32, u32, u32, u32, u32)) 
 
 /// Whether a chip with these choices has the register of the 15-bit field: false where it lacks the feature the
 /// register index says the register is present only with, FEAT_SSBS, FEAT_DIT and FEAT_MTE for a PSTATE control,
-/// FEAT_RNG for RNDR and RNDRRS, FEAT_CSV2_2 for SCXTNUM_EL0, FEAT_AMUv1 for the activity monitors' registers and
-/// FEAT_IDST for a read EL1 traps in the ID registers' space. An access to a register the chip lacks is undefined.
+/// FEAT_RNG for RNDR and RNDRRS, FEAT_CSV2_2 for SCXTNUM_EL0, FEAT_AMUv1 for the activity monitors' registers,
+/// FEAT_IDST for a read EL1 traps in the ID registers' space and FEAT_SME for SVCR and TPIDR2_EL0. An access to a
+/// register the chip lacks is undefined.
 pub open spec fn has_register(field: u32, choices: SystemRegisterChoices) -> bool {
     let named = register_named(field);
     match system_register_access(field) {
         SystemRegisterAccess::Held(register) => has_held_register(register, choices),
         SystemRegisterAccess::RandomNumber => choices.random_number_registers,
+        SystemRegisterAccess::MatrixState => choices.scalable_matrix,
         SystemRegisterAccess::Trapped => choices.software_context_number || named != (3u32, 3u32, 13u32, 0u32, 7u32),
         SystemRegisterAccess::ReadTrapped => if is_activity_monitor_register(named) {
             choices.activity_monitors
@@ -499,6 +515,7 @@ fn to_has_register(
     match access {
         SystemRegisterAccess::Held(register) => has_process_state_control(register, choices),
         SystemRegisterAccess::RandomNumber => choices.random_number_registers,
+        SystemRegisterAccess::MatrixState => choices.scalable_matrix,
         SystemRegisterAccess::Trapped => choices.software_context_number || !(op0 == 3 && op1 == 3 && crn == 13 && crm == 0
             && op2 == 7),
         SystemRegisterAccess::ReadTrapped => if op0 == 3 && op1 == 3 && crn == 13 && crm >= 2 {
@@ -597,7 +614,7 @@ pub open spec fn fixed_value(value: FixedValue, choices: SystemRegisterChoices) 
 /// of the word does at EL0 on a chip with these choices: the value it writes to Rt, or its exception: undefined for a
 /// register the chip lacks (`has_register`) and for a register EL0 cannot reach, trapped to EL1 with its op0, op1, CRn,
 /// CRm, op2 and Rt where EL1 traps it. None for a random number register the chip has, whose value and NZCV are not
-/// decided.
+/// decided, and for a register of FEAT_SME the chip has.
 pub open spec fn system_register_read<L>(choices: SystemRegisterChoices, processor: Processor<L>, word: u32) -> Option<
     Result<u64, Exception>,
 > {
@@ -610,7 +627,7 @@ pub open spec fn system_register_read<L>(choices: SystemRegisterChoices, process
             SystemRegisterAccess::Held(register) => Some(Ok(held_value(register, choices, processor))),
             SystemRegisterAccess::Fixed(value) => Some(Ok(fixed_value(value, choices))),
             SystemRegisterAccess::ReadsZero | SystemRegisterAccess::ReadOnlyZero => Some(Ok(0)),
-            SystemRegisterAccess::RandomNumber => None,
+            SystemRegisterAccess::RandomNumber | SystemRegisterAccess::MatrixState => None,
             SystemRegisterAccess::Trapped | SystemRegisterAccess::ReadTrapped => Some(
                 Err(
                     Exception::SystemAccessTrapped(
@@ -663,6 +680,7 @@ pub fn to_system_register_read<L>(choices: SystemRegisterChoices, processor: &Pr
         } else {
             Some(Err(Exception::UndefinedInstruction))
         },
+        SystemRegisterAccess::MatrixState => None,
         SystemRegisterAccess::Trapped | SystemRegisterAccess::ReadTrapped => Some(
             Err(
                 Exception::SystemAccessTrapped(
@@ -745,10 +763,10 @@ pub open spec fn held_write<L>(register: HeldRegister, choices: SystemRegisterCh
 /// What an [MSR (register)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--register---Move-general-purpose-register-to-system-register-)
 /// of the word does at EL0 on a chip with these choices, writing `X[t]` (zero for 31): what it changes, or its
 /// exception: undefined for a register the chip lacks (`has_register`) and for one EL0 cannot write, trapped to EL1 with
-/// its op0, op1, CRn, CRm, op2 and Rt where EL1 traps it; a write of the debug channel changes nothing.
-pub open spec fn system_register_write<L>(choices: SystemRegisterChoices, processor: Processor<L>, word: u32) -> Result<
-    Written,
-    Exception,
+/// its op0, op1, CRn, CRm, op2 and Rt where EL1 traps it; a write of the debug channel changes nothing. None for a
+/// register of FEAT_SME the chip has.
+pub open spec fn system_register_write<L>(choices: SystemRegisterChoices, processor: Processor<L>, word: u32) -> Option<
+    Result<Written, Exception>,
 > {
     let field = SYSTEM_REGISTER.value(word) as u32;
     let named = register_named(field);
@@ -759,25 +777,28 @@ pub open spec fn system_register_write<L>(choices: SystemRegisterChoices, proces
         RegisterThirtyOne::ZeroRegister,
     );
     if !has_register(field, choices) {
-        Err(Exception::UndefinedInstruction)
+        Some(Err(Exception::UndefinedInstruction))
     } else {
         match system_register_access(field) {
-            SystemRegisterAccess::Held(register) => Ok(held_write(register, choices, processor, value)),
-            SystemRegisterAccess::ReadsZero => Ok((None, None, None)),
-            SystemRegisterAccess::Trapped => Err(
-                Exception::SystemAccessTrapped(
-                    SystemAccess {
-                        op0: named.0 as u8,
-                        op1: named.1 as u8,
-                        crn: named.2 as u8,
-                        crm: named.3 as u8,
-                        op2: named.4 as u8,
-                        rt: RT.value(word) as u8,
-                        direction: AccessDirection::Write,
-                    },
+            SystemRegisterAccess::Held(register) => Some(Ok(held_write(register, choices, processor, value))),
+            SystemRegisterAccess::ReadsZero => Some(Ok((None, None, None))),
+            SystemRegisterAccess::MatrixState => None,
+            SystemRegisterAccess::Trapped => Some(
+                Err(
+                    Exception::SystemAccessTrapped(
+                        SystemAccess {
+                            op0: named.0 as u8,
+                            op1: named.1 as u8,
+                            crn: named.2 as u8,
+                            crm: named.3 as u8,
+                            op2: named.4 as u8,
+                            rt: RT.value(word) as u8,
+                            direction: AccessDirection::Write,
+                        },
+                    ),
                 ),
             ),
-            _ => Err(Exception::UndefinedInstruction),
+            _ => Some(Err(Exception::UndefinedInstruction)),
         }
     }
 }
@@ -847,9 +868,8 @@ fn to_held_write<L>(register: HeldRegister, choices: SystemRegisterChoices, proc
 
 /// Gives what an MSR (register) of the word does at EL0 on a chip with these choices, as `system_register_write`
 /// states.
-pub fn to_system_register_write<L>(choices: SystemRegisterChoices, processor: &Processor<L>, word: u32) -> (written: Result<
-    Written,
-    Exception,
+pub fn to_system_register_write<L>(choices: SystemRegisterChoices, processor: &Processor<L>, word: u32) -> (written: Option<
+    Result<Written, Exception>,
 >)
     ensures
         written == system_register_write(choices, *processor, word),
@@ -859,28 +879,31 @@ pub fn to_system_register_write<L>(choices: SystemRegisterChoices, processor: &P
     let named = to_register_named(field);
     let access = to_system_register_access(field);
     if !to_has_register(field, access, named, choices) {
-        return Err(Exception::UndefinedInstruction);
+        return Some(Err(Exception::UndefinedInstruction));
     }
     let value = read_register(processor, number, RegisterThirtyOne::ZeroRegister);
     match access {
-        SystemRegisterAccess::Held(register) => Ok(to_held_write(register, choices, processor, value)),
-        SystemRegisterAccess::ReadsZero => Ok((None, None, None)),
+        SystemRegisterAccess::Held(register) => Some(Ok(to_held_write(register, choices, processor, value))),
+        SystemRegisterAccess::ReadsZero => Some(Ok((None, None, None))),
+        SystemRegisterAccess::MatrixState => None,
         // The planted bug lets a write of RNDR or RNDRRS change nothing instead of being undefined.
-        SystemRegisterAccess::RandomNumber if crate::planted::is(510) => Ok((None, None, None)),
-        SystemRegisterAccess::Trapped => Err(
-            Exception::SystemAccessTrapped(
-                SystemAccess {
-                    op0: named.0 as u8,
-                    op1: named.1 as u8,
-                    crn: named.2 as u8,
-                    crm: named.3 as u8,
-                    op2: named.4 as u8,
-                    rt: number as u8,
-                    direction: AccessDirection::Write,
-                },
+        SystemRegisterAccess::RandomNumber if crate::planted::is(510) => Some(Ok((None, None, None))),
+        SystemRegisterAccess::Trapped => Some(
+            Err(
+                Exception::SystemAccessTrapped(
+                    SystemAccess {
+                        op0: named.0 as u8,
+                        op1: named.1 as u8,
+                        crn: named.2 as u8,
+                        crm: named.3 as u8,
+                        op2: named.4 as u8,
+                        rt: number as u8,
+                        direction: AccessDirection::Write,
+                    },
+                ),
             ),
         ),
-        _ => Err(Exception::UndefinedInstruction),
+        _ => Some(Err(Exception::UndefinedInstruction)),
     }
 }
 
@@ -922,54 +945,59 @@ pub open spec fn process_state_bit(register: HeldRegister) -> u64 {
 /// of the word does at EL0 on a chip with these choices, where its word holds none of CFINV's, XAFLAG's and AXFLAG's
 /// fixed bits (those words decode as them): a PSTATE control takes CRm<0> as MSR (register) writes the control's bit
 /// (`held_write`), undefined where the chip lacks the control's feature; DAIFSet and DAIFClr (op1 3, op2 6 and 7) are
-/// trapped to EL1 with op0 0, op1 3, CRn 4, CRm, op2 and Rt, as SCTLR_EL1.UMA clear makes them; every other encoding,
-/// the PSTATE fields of EL1 and SME's SVCR among them, is undefined.
-pub open spec fn process_state_write<L>(choices: SystemRegisterChoices, processor: Processor<L>, word: u32) -> Result<
-    Written,
-    Exception,
+/// trapped to EL1 with op0 0, op1 3, CRn 4, CRm, op2 and Rt, as SCTLR_EL1.UMA clear makes them; SVCR (op1 3, op2 3:
+/// SMSTART and SMSTOP) is undefined without FEAT_SME, and with it no step is stated, as for MSR (register) of SVCR;
+/// every other encoding, the PSTATE fields of EL1 among them, is undefined.
+pub open spec fn process_state_write<L>(choices: SystemRegisterChoices, processor: Processor<L>, word: u32) -> Option<
+    Result<Written, Exception>,
 > {
     let (op1, op2, crm) = (PROCESS_STATE_OP1.value(word), PROCESS_STATE_OP2.value(word), PROCESS_STATE_CRM.value(word));
     match named_process_state_control(word) {
         Some(register) => if !has_held_register(register, choices) {
-            Err(Exception::UndefinedInstruction)
+            Some(Err(Exception::UndefinedInstruction))
         } else {
-            Ok(
-                held_write(
-                    register,
-                    choices,
-                    processor,
-                    if crm % 2 == 1 {
-                        process_state_bit(register)
-                    } else {
-                        0
-                    },
+            Some(
+                Ok(
+                    held_write(
+                        register,
+                        choices,
+                        processor,
+                        if crm % 2 == 1 {
+                            process_state_bit(register)
+                        } else {
+                            0
+                        },
+                    ),
                 ),
             )
         },
-        None => if op1 == 3 && (op2 == 6 || op2 == 7) {
-            Err(
-                Exception::SystemAccessTrapped(
-                    SystemAccess {
-                        op0: 0,
-                        op1: 3,
-                        crn: 4,
-                        crm: crm as u8,
-                        op2: op2 as u8,
-                        rt: RT.value(word) as u8,
-                        direction: AccessDirection::Write,
-                    },
+        None => if op1 == 3 && op2 == 3 && choices.scalable_matrix {
+            None
+        } else if op1 == 3 && (op2 == 6 || op2 == 7) {
+            Some(
+                Err(
+                    Exception::SystemAccessTrapped(
+                        SystemAccess {
+                            op0: 0,
+                            op1: 3,
+                            crn: 4,
+                            crm: crm as u8,
+                            op2: op2 as u8,
+                            rt: RT.value(word) as u8,
+                            direction: AccessDirection::Write,
+                        },
+                    ),
                 ),
             )
         } else {
-            Err(Exception::UndefinedInstruction)
+            Some(Err(Exception::UndefinedInstruction))
         },
     }
 }
 
 /// Gives what an MSR (immediate) of the word does at EL0 on a chip with these choices, as `process_state_write` states.
-pub fn to_process_state_write<L>(choices: SystemRegisterChoices, processor: &Processor<L>, word: u32) -> (written: Result<
-    Written,
-    Exception,
+pub fn to_process_state_write<L>(choices: SystemRegisterChoices, processor: &Processor<L>, word: u32) -> (written: Option<
+    Result<Written, Exception>,
 >)
     ensures
         written == process_state_write(choices, *processor, word),
@@ -997,7 +1025,7 @@ pub fn to_process_state_write<L>(choices: SystemRegisterChoices, processor: &Pro
     match register {
         Some(register) => {
             if !has_process_state_control(register, choices) {
-                return Err(Exception::UndefinedInstruction);
+                return Some(Err(Exception::UndefinedInstruction));
             }
             let bit: u64 = match register {
                 HeldRegister::SpeculativeStoreBypassSafe => 1u64 << 12u64,
@@ -1012,27 +1040,31 @@ pub fn to_process_state_write<L>(choices: SystemRegisterChoices, processor: &Pro
                 (flags, status, Some(SystemWrite::ProcessStateControls(controls))) if crate::planted::is(4704) && matches!(
                     register,
                     HeldRegister::DataIndependentTiming,
-                ) => Ok((flags, status, Some(SystemWrite::ProcessStateControls(controls & !(1u64 << 12u64))))),
-                _ => Ok(written),
+                ) => Some(Ok((flags, status, Some(SystemWrite::ProcessStateControls(controls & !(1u64 << 12u64)))))),
+                _ => Some(Ok(written)),
             }
         },
+        None => if op1 == 3 && op2 == 3 && choices.scalable_matrix {
+            None
         // The planted bug makes DAIFSet and DAIFClr undefined, not trapped.
-        None => if op1 == 3 && (op2 == 6 || op2 == 7) && !crate::planted::is(724) {
-            Err(
-                Exception::SystemAccessTrapped(
-                    SystemAccess {
-                        op0: 0,
-                        op1: 3,
-                        crn: 4,
-                        crm: crm as u8,
-                        op2: op2 as u8,
-                        rt: RT.read(word) as u8,
-                        direction: AccessDirection::Write,
-                    },
+        } else if op1 == 3 && (op2 == 6 || op2 == 7) && !crate::planted::is(724) {
+            Some(
+                Err(
+                    Exception::SystemAccessTrapped(
+                        SystemAccess {
+                            op0: 0,
+                            op1: 3,
+                            crn: 4,
+                            crm: crm as u8,
+                            op2: op2 as u8,
+                            rt: RT.read(word) as u8,
+                            direction: AccessDirection::Write,
+                        },
+                    ),
                 ),
             )
         } else {
-            Err(Exception::UndefinedInstruction)
+            Some(Err(Exception::UndefinedInstruction))
         },
     }
 }
@@ -1044,7 +1076,7 @@ pub fn to_process_state_write<L>(choices: SystemRegisterChoices, processor: &Pro
 /// N, Z, C, V, QC and cumulative flags; and the random number registers, MEASURED by the whole-set run; and TCO, which
 /// KVM's guest cannot reach, MEASURED by the system family's check pass (PSTATE.TCO set before stays set after an MSR
 /// that clears it and reads as zero); and the activity monitors' registers, SCXTNUM_EL0 and the ID registers' space,
-/// which EL1 traps there.
+/// which EL1 traps there; and no FEAT_SME, which the Neoverse V2 does not implement.
 pub const NEOVERSE_V2_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoices {
     cache_type: 0xB444_C004,
     zero_block_size: 0x4,
@@ -1059,6 +1091,7 @@ pub const NEOVERSE_V2_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterCh
     activity_monitors: true,
     software_context_number: true,
     identification_trap: true,
+    scalable_matrix: false,
 };
 
 /// Another chip's choices, every value different, so that each is told apart.
@@ -1076,9 +1109,10 @@ pub const OTHER_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoices 
     activity_monitors: false,
     software_context_number: false,
     identification_trap: false,
+    scalable_matrix: true,
 };
 
-/// What a chip without FEAT_SSBS, FEAT_DIT, FEAT_MTE, FEAT_RNG, FEAT_FP16 and AArch32 shows, as the translator presents it.
+/// What a chip without FEAT_SSBS, FEAT_DIT, FEAT_MTE, FEAT_RNG, FEAT_FP16, FEAT_SME and AArch32 shows, as the translator presents it.
 ///
 /// Its [CTR_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register)
 /// is unicorn's, its zero block 64 bytes, its TPIDRRO_EL0 zero as Linux leaves it for a 64-bit program; FPCR holds AHP,
@@ -1098,6 +1132,7 @@ pub const PRESENTED_SYSTEM_REGISTERS: SystemRegisterChoices = SystemRegisterChoi
     activity_monitors: true,
     software_context_number: true,
     identification_trap: true,
+    scalable_matrix: false,
 };
 
 /// The register a completed MRS or MSR leaves undecided, and whether it leaves NZCV undecided: a read of a random number

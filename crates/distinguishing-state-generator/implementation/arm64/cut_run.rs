@@ -486,7 +486,9 @@ fn a_system_encoding_that_decides_the_outcome_alone_is_in_one_state() {
                 Instruction::Sys => to_system_instruction_bytes(field).is_none(),
                 Instruction::Sysl => true,
                 _ => match to_system_register_access(field) {
-                    SystemRegisterAccess::Undefined | SystemRegisterAccess::Trapped => true,
+                    SystemRegisterAccess::Undefined
+                    | SystemRegisterAccess::MatrixState
+                    | SystemRegisterAccess::Trapped => true,
                     SystemRegisterAccess::Held(_) | SystemRegisterAccess::ReadsZero => false,
                     _ => instruction == Instruction::MsrRegister,
                 },
@@ -2149,7 +2151,9 @@ impl Reference {
                         Instruction::Sysl => true,
                         Instruction::Sys => to_system_instruction_bytes(field).is_none(),
                         _ => match to_system_register_access(field) {
-                            SystemRegisterAccess::Undefined | SystemRegisterAccess::Trapped => true,
+                            SystemRegisterAccess::Undefined
+                            | SystemRegisterAccess::MatrixState
+                            | SystemRegisterAccess::Trapped => true,
                             SystemRegisterAccess::Held(_) | SystemRegisterAccess::ReadsZero => {
                                 false
                             }

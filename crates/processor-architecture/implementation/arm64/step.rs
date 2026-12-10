@@ -277,7 +277,7 @@ pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processo
 /// step is stated: its documented effect, an MRS's read of the register its word names into Rt (31 reads into
 /// nothing), with the chip's choices ([`system_register_read`]), an MSR (register)'s write of Rt to it
 /// ([`system_register_write`]), or an MSR (immediate)'s write of a PSTATE control ([`process_state_write`]); none for
-/// an MRS or MSR where the chip decides no system register.
+/// an MRS or MSR where the chip decides no system register, and where its choices state no step.
 pub open spec fn chip_effect<L>(
     system: Option<SystemRegisterChoices>,
     instruction: Instruction<Infallible>,
@@ -310,7 +310,7 @@ pub open spec fn chip_effect<L>(
             } else {
                 process_state_write(system->Some_0, processor, word)
             } {
-                Ok((flags, status, written)) => Some(
+                Some(Ok((flags, status, written))) => Some(
                     Ok(
                         StatedEffect {
                             write: None,
@@ -323,7 +323,8 @@ pub open spec fn chip_effect<L>(
                         },
                     ),
                 ),
-                Err(exception) => Some(Err(exception)),
+                Some(Err(exception)) => Some(Err(exception)),
+                None => None,
             }
         } else {
             None
@@ -589,8 +590,9 @@ fn simulate_chip<LevelSpecific>(
             to_process_state_write(choices, processor, word)
         };
         return match written {
-            Err(exception) => Some(Err(exception)),
-            Ok((flags, status, written)) => {
+            None => None,
+            Some(Err(exception)) => Some(Err(exception)),
+            Some(Ok((flags, status, written))) => {
                 if let Some(flags) = flags {
                     processor.condition_flags = flags;
                 }

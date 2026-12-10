@@ -450,13 +450,15 @@ impl SystemFeatures {
     }
 
     /// The system register choices of a chip with these features, as MSR (immediate) reads them: FEAT_SSBS, FEAT_DIT
-    /// and FEAT_MTE, and whether a write reaches TCO. MSR (immediate) reads no other choice; those are the other chips'.
+    /// and FEAT_MTE, whether a write reaches TCO, and no FEAT_SME, which no behavior's chip has (the features name
+    /// none). MSR (immediate) reads no other choice; those are the other chips'.
     pub const fn to_process_state_choices(self) -> SystemRegisterChoices {
         SystemRegisterChoices {
             speculative_store_bypass_safe: self.contains(Self::SPECULATIVE_STORE_BYPASS_SAFE),
             data_independent_timing: self.contains(Self::DATA_INDEPENDENT_TIMING),
             memory_tagging: self.contains(Self::MEMORY_TAGGING),
             tag_check_override: !self.contains(Self::IGNORED_TAG_CHECK_OVERRIDE),
+            scalable_matrix: false,
             ..OTHER_SYSTEM_REGISTERS
         }
     }

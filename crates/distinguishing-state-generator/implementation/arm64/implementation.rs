@@ -743,7 +743,9 @@ impl Cut {
                     {
                         let write = self.instruction == Instruction::MsrRegister;
                         facts.undefined |= match to_system_register_access(field as u32) {
-                            SystemRegisterAccess::Undefined | SystemRegisterAccess::Trapped => true,
+                            SystemRegisterAccess::Undefined
+                            | SystemRegisterAccess::MatrixState
+                            | SystemRegisterAccess::Trapped => true,
                             SystemRegisterAccess::Fixed(_)
                             | SystemRegisterAccess::ReadOnlyZero
                             | SystemRegisterAccess::ReadTrapped
