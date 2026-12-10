@@ -1607,8 +1607,8 @@ macro_rules! tests {
             $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_a_source_past_values)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::SourcePastValues)));
         }
         #[test]
-        fn flat_layout_right_refuses_narrowed_floats() {
-            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_narrowed_floats)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::FloatsNarrowed)));
+        fn flat_layout_right_refuses_narrowed_types() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_narrowed_types)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::TypesNarrowed)));
         }
         #[test]
         fn compiles_and_reads_back_refuses_pass_through_dropped() {
@@ -1712,6 +1712,30 @@ mod own_process_tests {
     #[test]
     fn a_refusal_in_the_file_passes() {
         crate::refused_in_own_process(&crate::test_name(module_path!(), "a_refusal_in_the_file_passes"), "suite.rs", || panic!("the body panicked"));
+    }
+
+    /// A refusal in the file named, saying the message asked for, passes `refused_saying`.
+    #[test]
+    fn a_refusal_saying_its_message_passes() {
+        crate::refused_saying(&crate::test_name(module_path!(), "a_refusal_saying_its_message_passes"), "suite.rs", "the one statement", || panic!("the one statement broken"));
+    }
+
+    /// A refusal in the file named by another statement (another message) fails `refused_saying`.
+    #[test]
+    fn a_refusal_saying_another_message_fails() {
+        let name = crate::test_name(module_path!(), "a_refusal_saying_another_message_fails");
+        if let Some(panicked) = panicked_with(&name, || crate::refused_saying(&name, "suite.rs", "the one statement", || panic!("another statement broken"))) {
+            assert!(panicked.contains("saying \"the one statement\""), "{panicked:?}");
+        }
+    }
+
+    /// A lie not refused fails `refused_saying`.
+    #[test]
+    fn a_lie_not_refused_by_its_statement_fails() {
+        let name = crate::test_name(module_path!(), "a_lie_not_refused_by_its_statement_fails");
+        if let Some(panicked) = panicked_with(&name, || crate::refused_saying(&name, "suite.rs", "the one statement", || {})) {
+            assert!(panicked.contains("the lie was not refused"), "{panicked:?}");
+        }
     }
 }
 

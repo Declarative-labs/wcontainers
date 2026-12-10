@@ -58,8 +58,8 @@ pub enum Lie {
     /// `flat_layout_right`: a flat form's first instruction reading a value reading the count of values (one past every
     /// value).
     SourcePastValues,
-    /// `flat_layout_right`: every type of float scalars of a flat form of 16 bits.
-    FloatsNarrowed,
+    /// `flat_layout_right`: every type of a flat form of 16 bits.
+    TypesNarrowed,
     /// `compiles_and_reads_back`: a prepared program telling it passes through, with none of its pass-through programs.
     PassThroughDropped,
     /// `declared_kinds_right`: every texture type of a flat form of layers.
@@ -163,7 +163,7 @@ impl<M: MesaCompiler> Lying<M> {
             instr.src[0].def = flat.values;
         }
         for ty in &mut flat.types {
-            if self.is(Lie::FloatsNarrowed) && ty.scalar == constants::SCALAR_FLOAT {
+            if self.is(Lie::TypesNarrowed) {
                 ty.bits = 16;
             }
             if self.is(Lie::TexturesLayered) && ty.kind == constants::TYPE_TEXTURE {
