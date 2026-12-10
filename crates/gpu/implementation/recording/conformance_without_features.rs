@@ -24,3 +24,14 @@ fn without_features() -> Recorder {
 }
 
 wcontainers_gpu_conformance::tests!(without_features(); StandaloneGpu: yes);
+
+/// The suite takes the route of a device without 32-bit float blending here only (occlusion sums in
+/// 16-bit floats, whose bound a few thousand draws reach): none of the three formats is blendable.
+#[test]
+fn no_32_bit_float_format_is_blended() {
+    let b = without_features();
+    for format in [Format::R32Float, Format::Rg32Float, Format::Rgba32Float] {
+        let uses = b.caps().formats.uses[format as usize];
+        assert!(!uses.contains(FormatUse::BLEND), "{format:?}");
+    }
+}
