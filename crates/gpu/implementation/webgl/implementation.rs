@@ -6160,7 +6160,9 @@ fn copy_texture_held<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, e
             to,
             Format::R16Float | Format::Rg16Float | Format::Rgba16Float
         );
-        if as_stored && FORMAT_FACTS[from as usize].block == FORMAT_FACTS[to as usize].block {
+        // Block-compressed formats are kept on the host, so the two formats here have blocks of
+        // one texel and the same bytes.
+        if as_stored {
             copy_same_bytes(gpu, src, dst, extent);
         } else if half {
             // A draw writes half floats from 32-bit ones, which lose NaN payloads; the host

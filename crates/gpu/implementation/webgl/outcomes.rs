@@ -1354,9 +1354,11 @@ fn copied(
 ///   a draw, which may not keep a float's bits; one it reads wider (`r32float` into `r32uint`)
 ///   by a draw that writes the bits it fetched, as integers;
 /// - a colour format into a depth one (`r32float` into `depth32float`) is a draw writing depth;
-/// - a format GL cannot attach nor read (`rgb32float`) into itself keeps its bytes;
 /// - a 16-bit packed format GL reads but does not report as a target (`bgra4unorm`) is copied
-///   natively, as `readPixels` reads it, through no buffer.
+///   natively, as `readPixels` reads it, through no buffer;
+/// - a format GL renders but does not read (`rg11b10ufloat`) is copied natively too;
+/// - formats the back end keeps on the host (signed normalised, `rgb32*`, block-compressed, a
+///   compressed format and an uncompressed one of its block's size) are copied through that copy.
 #[test]
 fn copies_take_their_routes_and_keep_their_bytes() {
     use wcontainers_gpu::slow::SlowPath;
@@ -1401,7 +1403,12 @@ fn copies_take_their_routes_and_keep_their_bytes() {
     assert_eq!(got, [0x12, 0x34]);
     assert_eq!(taken, []);
     assert_eq!(count(&calls, "read_pixels("), 0, "{calls:?}");
-    let (got, _, taken) = copied(
+    let one = 0x781e_03c0u32.to_le_bytes();
+    let (got, calls, taken) = copied(&mut b, Format::Rg11b10Float, Format::Rg11b10Float, &one, 4);
+    assert_eq!(got, one);
+    assert_eq!(taken, []);
+    assert_eq!(count(&calls, "copy_tex_sub_image_2d("), 1, "{calls:?}");
+    let (got, _, _) = copied(
         &mut b,
         Format::Rgba8Snorm,
         Format::Rgba8Snorm,
@@ -1409,7 +1416,6 @@ fn copies_take_their_routes_and_keep_their_bytes() {
         4,
     );
     assert_eq!(got, [0x81, 0x7f, 0x01, 0xff]);
-    assert_eq!(taken, []);
     let block: Vec<u8> = (1..=8).collect();
     let (got, _, _) = copied(
         &mut b,
@@ -1530,4 +1536,84 @@ fn only_buffers_of_indices_and_more_are_twins() {
         .expect("create_buffer");
         assert_eq!(b.slow_paths().counts[twin] - before, twins, "{usage:?}");
     }
+}
+
+/// Without EXT_color_buffer_float no 32-bit or small float is a target, and none is read back: a
+/// copy of an `r32float` or `rg11b10ufloat` texture into itself is then neither blitted nor copied
+/// by GL from a framebuffer it cannot complete, but not built, and the device is lost saying so.
+#[test]
+fn floats_that_are_no_targets_are_not_copied() {
+    for (format, bytes, why) in [
+        (
+            Format::R32Float,
+            0x7fc0_0001u32,
+            "webgl: not built yet: copies into textures kept on the host from formats GL cannot \
+             read back",
+        ),
+        (
+            Format::Rg11b10Float,
+            0x781e_03c0,
+            "webgl: not built yet: copies of these formats",
+        ),
+    ] {
+        let mut b = recorded_with(&["EXT_color_buffer_float"], &[]);
+        let src = holding(&mut b, format, &bytes.to_le_bytes());
+        let dst = holding(&mut b, format, &[]);
+        let one = Extent {
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+        };
+        assert_eq!(b.status(), DeviceStatus::Ok);
+        b.copy_texture(&whole(&src), &whole(&dst), one);
+        assert_eq!(
+            b.status(),
+            DeviceStatus::Lost(LossReason::Error),
+            "{format:?}"
+        );
+        assert_eq!(b.last_log, why, "{format:?}");
+    }
+}
+
+/// A signed normalised texture drawn since its host copy (a pass cleared it to 1, -1, 0 and 1: no
+/// smallest value) is copied on the GPU; into a format of its group the back end cannot draw into,
+/// through the host instead, keeping the bytes the clear stored (127, -127, 0, 127).
+#[test]
+fn a_drawn_signed_normalised_texture_copied_into_a_format_not_drawn_into_goes_through_the_host() {
+    let mut b = recorded();
+    let (src, sv) = layer_target(&mut b, Format::Rgba8Snorm, 1);
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view: &sv,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([1.0f32, -1.0, 0.0, 1.0].map(f32::to_bits)),
+        store: StoreOp::Store,
+    });
+    b.begin_pass(&pass);
+    b.end_pass();
+    b.caps.formats.uses[Format::Rgba8Unorm as usize] -= FormatUse::RENDER;
+    let dst = holding(&mut b, Format::Rgba8Unorm, &[]);
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    b.copy_texture(&whole(&src), &whole(&dst), one);
+    let mut got = [0; 4];
+    b.read_back_now(
+        &ReadSource::Texture {
+            region: whole(&dst),
+            extent: one,
+        },
+        &mut got,
+    )
+    .expect("read_back_now");
+    assert_eq!(got, [0x7f, 0x81, 0x00, 0x7f]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
