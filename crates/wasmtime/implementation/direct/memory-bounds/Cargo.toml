@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-wasmtime-direct-memory-bounds"
-description = "The bounds of the direct crate's memories, proven: how one grows, which host memory one fits, which bytes it takes."
+description = "The bounds of the direct crate's memories, proven: what one reserves, how one grows, which host memory one fits, which bytes it takes."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

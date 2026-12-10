@@ -1,4 +1,5 @@
-//! The bounds of the memories the direct crate makes: how one grows, which host memory one fits, and which bytes it takes.
+//! The bounds of the memories the direct crate makes: what one reserves, how one grows, which host memory one fits, and
+//! which bytes it takes.
 #![no_std]
 
 use vstd::prelude::*;
@@ -26,6 +27,30 @@ pub open spec fn least_moved_capacity(length: usize, maximum: Option<usize>) -> 
     } else {
         most
     }
+}
+
+/// Returns the bytes a reservation of `length` bytes and a guard of `guard` maps: both, and one host page of `host_page`
+/// bytes at least.
+///
+/// None when the length and the guard together pass the address space.
+pub fn reserved_bytes(length: usize, guard: usize, host_page: usize) -> (reserved: Option<usize>)
+    ensures
+        reserved is Some <==> length + guard <= usize::MAX,
+        reserved matches Some(bytes) ==> length + guard <= bytes && host_page <= bytes && (bytes
+            == length + guard || bytes == host_page),
+{
+    if length > usize::MAX - guard {
+        return None;
+    }
+    Some((length + guard).max(host_page))
+}
+
+/// Returns whether `size` bytes fit a reservation of `length` bytes.
+pub fn fits_reservation(size: usize, length: usize) -> (fits: bool)
+    ensures
+        fits <==> size <= length,
+{
+    size <= length
 }
 
 /// Returns where a memory reserving `length` bytes, of at most `maximum`, grows to `new_size`; none past the maximum.

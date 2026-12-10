@@ -20,8 +20,8 @@ use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 use wcontainers_wasmtime::{Errno, Wasmtime};
 use wcontainers_wasmtime_direct_memory_bounds::{
-    MemoryGrowth, bytes_inside, file_holds, fits_host_memory, memory_growth, offsets_inside,
-    own_memory_capacity, whole_pages,
+    MemoryGrowth, bytes_inside, file_holds, fits_host_memory, fits_reservation, memory_growth,
+    offsets_inside, own_memory_capacity, reserved_bytes, whole_pages,
 };
 
 /// This process's wasmtime: host memories from its own mappings, and the trap handler kept for this thread.
@@ -288,8 +288,8 @@ fn check_file(file: BorrowedFd<'_>, offset: u64, length: usize) -> Result<(), Er
 impl Reservation {
     /// Reserves `length` and `guard` bytes anywhere, all inaccessible; `EINVAL` when together they pass the address space.
     fn new(length: usize, guard: usize) -> Result<Reservation, Errno> {
-        let asked = length.checked_add(guard).ok_or(Errno::INVAL)?;
-        let reserved = asked.max(rustix::param::page_size());
+        let reserved =
+            reserved_bytes(length, guard, rustix::param::page_size()).ok_or(Errno::INVAL)?;
         #[expect(
             unsafe_code,
             reason = "reserves addresses anywhere the kernel chooses, which rustix declares unsafe for the hint it takes"
@@ -365,7 +365,7 @@ impl Reservation {
 
     /// Lets the first `length` bytes be read and written; `EINVAL` for more than the reservation's length.
     fn open(&self, length: usize) -> Result<(), Errno> {
-        if length > self.length {
+        if !fits_reservation(length, self.length) {
             return Err(Errno::INVAL);
         }
         #[expect(
@@ -428,7 +428,10 @@ unsafe impl LinearMemory for StoreMemory {
     }
 
     fn grow_to(&mut self, new_size: usize) -> wasmtime::Result<()> {
-        wasmtime::ensure!(new_size <= self.reservation.length, GROWN_PAST_LENGTH);
+        wasmtime::ensure!(
+            fits_reservation(new_size, self.reservation.length),
+            GROWN_PAST_LENGTH
+        );
         self.size = new_size;
         Ok(())
     }
