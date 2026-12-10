@@ -1198,7 +1198,11 @@ struct Out { @builtin(position) at: vec4<f32>, @location(0) @interpolate(flat) n
             border: BorderColor::TransparentBlack,
         })
         .expect("create_sampler");
-    let uniforms = buffer(&mut b, &floats(&[0.25, 0.5, 0.0, 1.0]), BufferUsage::UNIFORM);
+    let uniforms = buffer(
+        &mut b,
+        &floats(&[0.25, 0.5, 0.0, 1.0]),
+        BufferUsage::UNIFORM,
+    );
     let set = b
         .create_binding_set(&[
             BindingEntry {
@@ -1286,7 +1290,10 @@ struct Out { @builtin(position) at: vec4<f32>, @location(0) @interpolate(flat) n
     );
     let indices = buffer(
         &mut b,
-        &[0u16, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect::<Vec<_>>(),
+        &[0u16, 1, 2]
+            .iter()
+            .flat_map(|i| i.to_le_bytes())
+            .collect::<Vec<_>>(),
         BufferUsage::INDEX,
     );
     let bases = u32::from(b.caps().features.contains(Features::BASE_VERTEX_INSTANCE));
