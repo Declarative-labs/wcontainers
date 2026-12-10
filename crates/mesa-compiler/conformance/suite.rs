@@ -1608,7 +1608,7 @@ macro_rules! tests {
         }
         #[test]
         fn flat_layout_right_refuses_narrowed_types() {
-            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_narrowed_types)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::TypesNarrowed)));
+            $crate::refused_saying(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_narrowed_types)), "read_out.rs", "a 32-bit vector or scalar's bits and columns", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::TypesNarrowed)));
         }
         #[test]
         fn compiles_and_reads_back_refuses_pass_through_dropped() {
