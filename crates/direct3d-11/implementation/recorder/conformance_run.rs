@@ -154,7 +154,7 @@ fn every_answer_not_compared_holds_the_recorders_values() {
         Vec::<String>::new(),
         "an answer not compared is not the recorder's answer"
     );
-    let logged: &[&str] = &[
+    let logged: &[&'static str] = &[
         wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_INSTANCE_NAME,
         wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_TYPE_NAME,
         wcontainers_direct3d_11::names::ID3D11_DEVICE3_READ_FROM_SUBRESOURCE,
@@ -166,20 +166,80 @@ fn every_answer_not_compared_holds_the_recorders_values() {
         wcontainers_direct3d_11::names::ID3D11_MULTITHREAD_ENTER,
         wcontainers_direct3d_11::names::ID3D11_MULTITHREAD_LEAVE,
         wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_CONSTRICTION,];
-    let not_logged =
-        wcontainers_component_object_model_conformance::not_logged(&every, logged, |place| {
-            wcontainers_direct3d_11_recorder::calls(place).len()
+    // Each call of a place logged runs while its drive holds the process alone (`alone`), so that no other test's call
+    // reaches the log it reads.
+    let alone = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    for &place in logged {
+        let seen = std::sync::Arc::clone(&alone);
+        wcontainers_direct3d_11_recorder::during_next(place, move || {
+            seen.fetch_add(
+                usize::from(wcontainers_component_object_model_conformance::driving()),
+                std::sync::atomic::Ordering::SeqCst,
+            );
         });
-    println!(
-        "CALLS OF NO RESULT NOT COMPARED: {} methods, {} not logged",
-        logged.len(),
-        not_logged.len()
-    );
+    }
+    // The log is kept for the whole process, so that a later drive is held as the first is: each call of either drive
+    // gains its place's log exactly one call, during the call (`placement`).
+    for drive in ["first", "second"] {
+        let (lines, held, misplaced) =
+            wcontainers_direct3d_11_conformance::every_answer_and_call_of(
+                wcontainers_direct3d_11_recorder::Recorder,
+                wcontainers_direct3d_11_recorder::arguments_logged,
+                wcontainers_direct3d_11_recorder::arguments_since,
+                wcontainers_direct3d_11_recorder::calls,
+            );
+        let not_logged = wcontainers_component_object_model_conformance::not_logged(
+            &lines, logged, &held, &misplaced,
+        );
+        println!(
+            "CALLS OF NO RESULT NOT COMPARED, {drive} drive: {} methods, {} not logged",
+            logged.len(),
+            not_logged.len()
+        );
+        assert_eq!(
+            not_logged,
+            Vec::<String>::new(),
+            "a call of a method of no result the suite compares no answer of is not its own entry of the recorder's log, exactly once"
+        );
+    }
     assert_eq!(
-        not_logged,
-        Vec::<String>::new(),
-        "a call of a method of no result the suite compares no answer of is not in the recorder's log"
+        alone.load(std::sync::atomic::Ordering::SeqCst),
+        logged.len(),
+        "a call of a place logged ran while no drive held the process alone"
     );
+    // The check reports every call of a place logged where the log of calls gains no call of it during the call, or two.
+    let never: fn(&str) -> Vec<String> = |place| vec![format!("{place}()")];
+    let twice: fn(&str) -> Vec<String> = |place| {
+        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        vec![format!("{place}()"); READS.fetch_add(2, std::sync::atomic::Ordering::SeqCst)]
+    };
+    for (gained, calls) in [("none", never), ("two", twice)] {
+        let (lines, held, misplaced) =
+            wcontainers_direct3d_11_conformance::every_answer_and_call_of(
+                wcontainers_direct3d_11_recorder::Recorder,
+                wcontainers_direct3d_11_recorder::arguments_logged,
+                wcontainers_direct3d_11_recorder::arguments_since,
+                calls,
+            );
+        let answered: Vec<String> = lines
+            .iter()
+            .filter(|line| {
+                line.contains(" -> ")
+                    && logged
+                        .iter()
+                        .any(|place| line.starts_with(&format!("{place} on ")))
+            })
+            .cloned()
+            .collect();
+        assert!(!answered.is_empty(), "no call of a place logged answered");
+        assert_eq!(
+            wcontainers_component_object_model_conformance::not_logged(
+                &lines, logged, &held, &misplaced
+            ),
+            answered,
+            "a log of calls gaining {gained} during each call: the calls the check reports"
+        );
+    }
     let none_makes: &[&str] = &[wcontainers_direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER];
     println!(
         "ANSWERS NOT COMPARED, reached by nothing: {} methods",

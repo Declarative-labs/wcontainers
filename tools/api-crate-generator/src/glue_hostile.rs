@@ -2007,13 +2007,13 @@ impl Shapes {
             return Some("true".to_string());
         }
         if ty.ends_with("CString") {
-            return Some("std::ffi::CString::from(c\"known\")".to_string());
+            return Some(format!("std::ffi::CString::from(c{KNOWN_TEXT:?})"));
         }
         if let Some(element) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
             return self.known(element, salt, valid).map(|value| format!("vec![{value}]"));
         }
         if ty == "Option<std::ffi::CString>" {
-            return Some("Some(std::ffi::CString::from(c\"known\"))".to_string());
+            return Some(format!("Some(std::ffi::CString::from(c{KNOWN_TEXT:?}))"));
         }
         if ty.starts_with("Option<") {
             return Some("None".to_string());
@@ -2203,7 +2203,7 @@ impl Shapes {
             return Some(format!("Some({KNOWN_TEXT:?})"));
         }
         if ty.starts_with("Option<") {
-            return Some(NONE_TEXT.to_string());
+            return Some(none_text());
         }
         if let Some((element, length)) = self.array_of(ty) {
             let items: Option<Vec<String>> = (0..length).map(|_| self.known_text(element, drawn)).collect();
@@ -2242,7 +2242,7 @@ impl Shapes {
             return Some("false".to_string());
         }
         if ty.starts_with("Option<") {
-            return Some(NONE_TEXT.to_string());
+            return Some(none_text());
         }
         if ty.starts_with("Vec<") {
             return Some("[]".to_string());
@@ -2263,11 +2263,13 @@ impl Shapes {
     }
 }
 
-/// What `known_text` shows of a known C string: its `Debug`, the text quoted.
+/// The text of every known C string the recorder answers (`known`); `known_text` shows its `Debug`, the text quoted.
 const KNOWN_TEXT: &str = "known";
 
-/// What an answer's line shows of no value (`NONE` of the suite).
-pub(super) const NONE_TEXT: &str = "None";
+/// What an answer's line shows of no value (`NONE` of the suite): Rust's own `Debug` of none.
+pub(super) fn none_text() -> String {
+    format!("{:?}", Option::<()>::None)
+}
 
 /// What an answer's line shows of an object (`AN_OBJECT` of the suite): its identity is no value to compare.
 pub(super) const AN_OBJECT_TEXT: &str = "an object";
@@ -2674,13 +2676,41 @@ const RECORDER_HELD_LIST: &str = r#"    let places: &[(&str, &str)] = &[@PLACES@
     assert_eq!(report.other, Vec::<String>::new(), "an answer not compared is not the recorder's answer");
 "#;
 
-/// The check of `RECORDER_HELD_ANSWERS` that every call of a place of `@LOGGED@` is in the recorder's log.
+/// The check of `RECORDER_HELD_ANSWERS` that every call of a place of `@LOGGED@` is its own entry of the recorder's log,
+/// exactly once.
 ///
 /// `@LOGGED@`: the places of no result (src/glue_record.rs `Answer::Logged`); `@RECORDER@`: the recorder's crate.
-const RECORDER_LOGGED_LIST: &str = r#"    let logged: &[&str] = &[@LOGGED@];
-    let not_logged = @CHECKS@::not_logged(&every, logged, |place| @RECORDER@::calls(place).len());
-    println!("CALLS OF NO RESULT NOT COMPARED: {} methods, {} not logged", logged.len(), not_logged.len());
-    assert_eq!(not_logged, Vec::<String>::new(), "a call of a method of no result the suite compares no answer of is not in the recorder's log");
+const RECORDER_LOGGED_LIST: &str = r#"    let logged: &[&'static str] = &[@LOGGED@];
+    // Each call of a place logged runs while its drive holds the process alone (`alone`), so that no other test's call
+    // reaches the log it reads.
+    let alone = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    for &place in logged {
+        let seen = std::sync::Arc::clone(&alone);
+        @RECORDER@::during_next(place, move || {
+            seen.fetch_add(usize::from(@CHECKS@::driving()), std::sync::atomic::Ordering::SeqCst);
+        });
+    }
+    // The log is kept for the whole process, so that a later drive is held as the first is: each call of either drive
+    // gains its place's log exactly one call, during the call (`placement`).
+    for drive in ["first", "second"] {
+        let (lines, held, misplaced) = @SUITE@::every_answer_and_call_of(@VALUE@, @RECORDER@::arguments_logged, @RECORDER@::arguments_since, @RECORDER@::calls);
+        let not_logged = @CHECKS@::not_logged(&lines, logged, &held, &misplaced);
+        println!("CALLS OF NO RESULT NOT COMPARED, {drive} drive: {} methods, {} not logged", logged.len(), not_logged.len());
+        assert_eq!(not_logged, Vec::<String>::new(), "a call of a method of no result the suite compares no answer of is not its own entry of the recorder's log, exactly once");
+    }
+    assert_eq!(alone.load(std::sync::atomic::Ordering::SeqCst), logged.len(), "a call of a place logged ran while no drive held the process alone");
+    // The check reports every call of a place logged where the log of calls gains no call of it during the call, or two.
+    let never: fn(&str) -> Vec<String> = |place| vec![format!("{place}()")];
+    let twice: fn(&str) -> Vec<String> = |place| {
+        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        vec![format!("{place}()"); READS.fetch_add(2, std::sync::atomic::Ordering::SeqCst)]
+    };
+    for (gained, calls) in [("none", never), ("two", twice)] {
+        let (lines, held, misplaced) = @SUITE@::every_answer_and_call_of(@VALUE@, @RECORDER@::arguments_logged, @RECORDER@::arguments_since, calls);
+        let answered: Vec<String> = lines.iter().filter(|line| line.contains(" -> ") && logged.iter().any(|place| line.starts_with(&format!("{place} on ")))).cloned().collect();
+        assert!(!answered.is_empty(), "no call of a place logged answered");
+        assert_eq!(@CHECKS@::not_logged(&lines, logged, &held, &misplaced), answered, "a log of calls gaining {gained} during each call: the calls the check reports");
+    }
 "#;
 
 /// The check of `RECORDER_HELD_ANSWERS` that the places of `@NONE_MAKES@` are reached by nothing.
@@ -3002,12 +3032,15 @@ impl Writer<'_, '_> {
         text.push_str(&heap_fields.replace("    pub d", "    d"));
         let (buffer_fields, buffer_empty) = self.address_buffer_fields(api, &generic);
         text.push_str(&buffer_fields.replace("    pub b", "    b"));
+        // Last, so that it is dropped after every object: the implementation's logs are the drive's alone while any lives.
+        text.push_str("    /// No other drive runs in the process while these objects live (`checks::alone`).\n    alone: std::sync::MutexGuard<'static, ()>,\n");
         let _ = writeln!(text, "}}\n\nimpl<A: {top}> Objects<A> {{\n    fn new(api: A) -> Objects<A> {{\n        Objects {{\n            api,");
         for &k in &scope {
             let _ = writeln!(text, "            k{k}: None,\n            s{k}: None,");
         }
         text.push_str(&heap_empty);
         text.push_str(&buffer_empty);
+        text.push_str("            alone: checks::alone(),\n");
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
         let _ = writeln!(text, "        }}\n    }}\n\n    fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", if held.is_empty() { "false".to_string() } else { held.join(", ") });
         let mut calls: Vec<(String, String, String, String)> = Vec::new();
@@ -3331,6 +3364,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// Makes an object of every kind the implementation makes and calls every method of every kind and every export on\n/// them: no method panics, a failure is negative, an object handed out equals its clone.\npub fn every_method_answers<A: {top}>(api: A) {{\n    let mut o = Objects::new(api);\n    let kinds = make_all(&mut o);\n    let driven = drive(&o, &Answers::default());\n    println!(\"SUITE {}: kinds made {{kinds}}, calls {{CALLS}}: called {{}}, skipped {{}}, panicked {{}}\", driven.called, driven.skipped, driven.panicked);\n    assert_eq!(driven.panicked, 0, \"a method panicked\");\n    assert_eq!(driven.called + driven.skipped, CALLS, \"a call was neither made nor skipped\");\n}}\n", spec.folder);
         let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns what each\n/// method both glues carry to the implementation answered, in the order called.\npub fn answers_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.lines()\n}}\n");
         let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns every call's\n/// answer, compared or not, each under its method and the kind of object it was called on (`Interface::Method on Kind`, or\n/// the export's name), in the order called; a call that panicked, or was skipped for want of an object, is noted as such.\npub fn every_answer_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.every_lines()\n}}\n");
+        let _ = writeln!(text, "/// As `every_answer_of`, with the check of each call against the implementation's own logs (`logged`, `since` and `calls`:\n/// of the arguments it received, and of its calls by place): every call's answer, the label of every call the check\n/// held, and every call it found misplaced (`Answers::misplaced_since`).\npub fn every_answer_and_call_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>) -> (Vec<String>, Vec<String>, Vec<(String, String)>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received((logged, since, Some(calls)));\n    drive(&o, &answers);\n    let held = answers.held();\n    let misplaced = answers.misplaced();\n    (answers.every_lines(), held, misplaced)\n}}\n");
         let _ = writeln!(text, "/// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and\n/// `since`: the implementation's own log of the arguments it received).\npub fn answers_received_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {{\n    drive_received(api, (logged, since, None)).0\n}}\n\n/// Returns the drive's lines made with `received`, every call logged as another method's, and every call held.\n///\n/// The lines are what each compared call answered and what the implementation received; a call is held and found\n/// misplaced as `Answers::misplaced_since` says.\nfn drive_received<A: {top}>(api: A, received: Received) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received(received);\n    drive(&o, &answers);\n    let misplaced = answers.misplaced();\n    let held = answers.held();\n    (answers.lines(), misplaced, held)\n}}\n\n/// Drives `api` and `reference` alike and compares, in the order called, every answer noted (field by field: `api` is\n/// `reference` served and called through both glues, so each answer must be what the implementation gave) and every\n/// argument the implementation received through both glues with what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the\n/// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite\n/// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs\n/// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and\n/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.\n//\n// Made directly, every call is logged under its own method in both of the implementation's logs (`calls`: of calls).\npub fn every_answer_and_argument_equals_the_reference<A: {top}, R: {top}>(api: A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>, refused: &[&str], extra: &[(&str, &str)]) {{\n    let (wanted, misplaced, _) = drive_received(reference(), (logged, since, Some(calls)));\n    let got = answers_received_of(api, logged, since);\n    let (differing, accepted) = compare_received(&got, &wanted, refused, extra);\n    println!(\"ANSWERS AND ARGUMENTS {}: {{}} lines directly, {{}} through both glues; {{}} methods differing as src/api.rs SUITE_DIFFERENT states: {{accepted:?}}\", wanted.len(), got.len(), accepted.len());\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    for (label, logged) in &misplaced {{\n        println!(\"MISPLACED {{label}}: {{logged}}\");\n    }}\n    assert_answers_hold(&differing, got.len(), wanted.len());\n    an_answer_changed_through_both_glues_is_reported(&got, &wanted, refused, extra);\n    assert_placed(&misplaced);\n    a_misplaced_call_is_reported(reference, logged, since, calls);\n}}\n", spec.folder);
         let _ = writeln!(text, "/// Runs each suite function above as its own test on the value an implementation gives; given a reference and the\n/// implementation's logs, also compares every answer and argument of the value with the reference's.\n#[macro_export]\nmacro_rules! tests {{\n    ($value:expr) => {{\n        #[test]\n        fn every_method_answers() {{\n            $crate::every_method_answers($value);\n        }}\n    }};\n    ($value:expr, $reference:expr, $logged:expr, $since:expr, $calls:expr, $refused:expr, $extra:expr, $lists:expr) => {{\n        // One test, so that no other drive adds to the implementation's log of arguments while it is read.\n        #[test]\n        fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {{\n            $crate::every_method_answers($value);\n            $crate::every_answer_and_argument_equals_the_reference($value, || $reference, $logged, $since, $calls, $refused, $extra);\n            $crate::every_limit_holds_through_both_glues(|| $value, || $reference, $logged, $since, $lists);\n        }}\n    }};\n}}");
         let mut imports: Vec<String> = Vec::new();

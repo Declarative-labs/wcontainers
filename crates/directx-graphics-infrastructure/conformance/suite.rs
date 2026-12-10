@@ -438,6 +438,8 @@ struct Objects<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure
     s76: Option<
         <A as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::GraphicsAnalysis,
     >,
+    /// No other drive runs in the process while these objects live (`checks::alone`).
+    alone: std::sync::MutexGuard<'static, ()>,
 }
 
 impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<A> {
@@ -476,6 +478,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
             s75: None,
             k76: None,
             s76: None,
+            alone: checks::alone(),
         }
     }
 
@@ -17162,6 +17165,26 @@ pub fn every_answer_of<A: directx_graphics_infrastructure::DirectXGraphicsInfras
     let answers = Answers::default();
     drive(&o, &answers);
     answers.every_lines()
+}
+
+/// As `every_answer_of`, with the check of each call against the implementation's own logs (`logged`, `since` and `calls`:
+/// of the arguments it received, and of its calls by place): every call's answer, the label of every call the check
+/// held, and every call it found misplaced (`Answers::misplaced_since`).
+pub fn every_answer_and_call_of<
+    A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
+>(
+    api: A,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    calls: fn(&str) -> Vec<String>,
+) -> (Vec<String>, Vec<String>, Vec<(String, String)>) {
+    let mut o = Objects::new(api);
+    make_all(&mut o);
+    let answers = Answers::with_received((logged, since, Some(calls)));
+    drive(&o, &answers);
+    let held = answers.held();
+    let misplaced = answers.misplaced();
+    (answers.every_lines(), held, misplaced)
 }
 
 /// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and

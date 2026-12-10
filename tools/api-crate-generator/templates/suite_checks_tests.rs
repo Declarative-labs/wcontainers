@@ -251,25 +251,32 @@ fn a_call_logged_in_both_logs_under_its_own_place_is_placed() {
 #[test]
 fn a_call_whose_arguments_are_of_another_place_is_misplaced() {
     let received = lines(&["J::N(b=1)"]);
-    assert_eq!(placement(PLACE, &received, 3, 4), Placement::Misplaced(format!("received {received:?}, of its own place false, a new call of it logged true")));
+    assert_eq!(placement(PLACE, &received, 3, 4), Placement::Misplaced(format!("received {received:?}, of its own place false, one new call of it logged true")));
 }
 
 #[test]
 fn a_call_whose_arguments_are_of_a_longer_place_is_misplaced() {
     let received = lines(&["I::MLonger(a=1)"]);
-    assert_eq!(placement(PLACE, &received, 3, 4), Placement::Misplaced(format!("received {received:?}, of its own place false, a new call of it logged true")));
+    assert_eq!(placement(PLACE, &received, 3, 4), Placement::Misplaced(format!("received {received:?}, of its own place false, one new call of it logged true")));
 }
 
 #[test]
 fn a_call_with_no_new_call_in_its_log_is_misplaced() {
     let received = lines(&["I::M(a=1)"]);
-    assert_eq!(placement(PLACE, &received, 4, 4), Placement::Misplaced(format!("received {received:?}, of its own place true, a new call of it logged false")));
+    assert_eq!(placement(PLACE, &received, 4, 4), Placement::Misplaced(format!("received {received:?}, of its own place true, one new call of it logged false")));
+}
+
+#[test]
+fn a_call_logged_twice_in_its_log_of_calls_is_misplaced() {
+    let received = lines(&["I::M(a=1)"]);
+    assert_eq!(placement(PLACE, &received, 3, 5), Placement::Misplaced(format!("received {received:?}, of its own place true, one new call of it logged false")));
+    assert_eq!(placement(PLACE, &received, usize::MAX, usize::MAX), Placement::Misplaced(format!("received {received:?}, of its own place true, one new call of it logged false")));
 }
 
 #[test]
 fn a_call_of_neither_log_is_misplaced() {
     let received = lines(&["J::N(b=1)"]);
-    assert_eq!(placement(PLACE, &received, 4, 4), Placement::Misplaced(format!("received {received:?}, of its own place false, a new call of it logged false")));
+    assert_eq!(placement(PLACE, &received, 4, 4), Placement::Misplaced(format!("received {received:?}, of its own place false, one new call of it logged false")));
 }
 
 #[test]
@@ -563,7 +570,7 @@ fn an_answer_holds_only_where_it_is_its_places_text_exactly() {
         "J::N on K -> Ok(Hdc(1)) ",
         "K::O wrote [1]",
     ]);
-    let report = held_answers(&lines, &[("I::M", "(None, [])"), ("J::N", "Ok(Hdc(1))")]);
+    let report = held_answers(&lines, &[(PLACE, "(None, [])"), (OTHER, "Ok(Hdc(1))")]);
     assert_eq!(
         report,
         HeldReport {
@@ -576,23 +583,38 @@ fn an_answer_holds_only_where_it_is_its_places_text_exactly() {
 }
 
 #[test]
-fn a_call_of_no_result_is_logged_where_the_recorders_log_holds_as_many() {
-    let lines = lines(&[
+fn a_call_of_no_result_is_logged_only_where_its_own_call_was_placed() {
+    let answers = lines(&[
         "I::M on K -> nothing",
         "I::M on L -> nothing",
         "J::N on K -> nothing",
         "K::O on K: not called, for want of an object",
         "K::OP on K -> nothing",
+        "L::P on K -> nothing",
     ]);
-    let log = |place: &str| match place {
-        "I::M" => 2,
-        "J::N" => 0,
-        "K::O" => 5,
-        _ => 1,
-    };
-    assert_eq!(not_logged(&lines, &["I::M", "J::N", "K::O", "K::OP"], log), vec!["J::N".to_string(), "K::O".to_string()]);
-    assert_eq!(not_logged(&lines, &["I::M"], |_| 1), vec!["I::M".to_string()]);
-    assert_eq!(not_logged(&lines, &["I::M"], |_| 3), Vec::<String>::new());
+    let held = lines(&["I::M on K", "I::M on L", "J::N on K", "K::OP on K", "L::P on L"]);
+    let misplaced = vec![("J::N on K".to_string(), "logged twice".to_string())];
+    let places = [PLACE, OTHER, "K::O", "K::OP", "L::P"];
+    // K::O is answered by no line; J::N's call was misplaced; L::P's call was not held (another kind's label was).
+    assert_eq!(not_logged(&answers, &places, &held, &misplaced), vec!["K::O".to_string(), answers[2].clone(), answers[5].clone()]);
+    // Every call held and none misplaced.
+    assert_eq!(not_logged(&answers, &[PLACE, "K::OP"], &held, &[]), Vec::<String>::new());
+    // A call held on one kind holds no call of another kind.
+    assert_eq!(not_logged(&answers, &[PLACE], &held[..1], &[]), vec![answers[1].clone()]);
+    // A call of a place not listed is not looked at.
+    assert_eq!(not_logged(&answers, &["K::OP"], &held[3..4], &[]), Vec::<String>::new());
+}
+
+#[test]
+fn a_drive_holds_the_process_alone_until_its_guard_is_dropped() {
+    let elsewhere = || std::thread::scope(|scope| scope.spawn(driving).join().unwrap_or_default());
+    assert!(!driving(), "no drive runs before the guard");
+    let guard = alone();
+    assert!(driving(), "the guard's own thread sees the drive");
+    assert!(elsewhere(), "another thread sees the drive");
+    drop(guard);
+    assert!(!driving(), "no drive runs after the guard is dropped");
+    assert!(!elsewhere(), "another thread sees no drive after the guard is dropped");
 }
 
 #[test]
@@ -603,7 +625,7 @@ fn a_place_no_line_answers_is_unreached() {
         "J::N on K -> Err(HResult(-2147467263))",
         "K::O wrote [1]",
     ]);
-    let report = held_answers(&lines, &[("I::M", "Ok(())"), ("J::N", "Err(HResult(-2147467263))")]);
+    let report = held_answers(&lines, &[(PLACE, "Ok(())"), (OTHER, "Err(HResult(-2147467263))")]);
     assert_eq!(report, HeldReport { answered: 1, unreached: vec!["I::M".to_string()], other: Vec::new() });
     assert_eq!(unreached(&lines, &["I::M", "J::N", "K::O", "I::MN"]), vec!["I::M".to_string(), "K::O".to_string()]);
 }

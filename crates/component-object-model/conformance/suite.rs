@@ -136,7 +136,7 @@ pub enum Placement {
 /// log of calls of `place` before and after it.
 ///
 /// A call is held when the implementation logged arguments during it, and then misplaced when no line among them is of
-/// its own place, or when no new call of it is in its log of calls.
+/// its own place, or when its log of calls did not gain exactly one call of it (none, or the call logged twice).
 pub fn placement(
     place: &str,
     received: &[String],
@@ -147,14 +147,33 @@ pub fn placement(
         return Placement::NotHeld;
     }
     let own = received.iter().any(|line| of_place(line, place));
-    let logged = calls_after > calls_before;
+    let logged = calls_before.checked_add(1) == Some(calls_after);
     if own && logged {
         Placement::Placed
     } else {
         Placement::Misplaced(format!(
-            "received {received:?}, of its own place {own}, a new call of it logged {logged}"
+            "received {received:?}, of its own place {own}, one new call of it logged {logged}"
         ))
     }
+}
+
+/// Held by the drive running now, if any (`alone`).
+static DRIVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other drive of any suite runs in the process, and keeps it so until the guard is dropped.
+///
+/// An implementation's logs are kept for the whole process, so that a drive reading them while another test's drive
+/// runs would take that drive's calls for its own; each drive holds this guard while its objects live (a suite's
+/// `Objects`).
+pub fn alone() -> std::sync::MutexGuard<'static, ()> {
+    DRIVING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether a drive holds `alone`'s guard now, on any thread.
+pub fn driving() -> bool {
+    matches!(DRIVING.try_lock(), Err(std::sync::TryLockError::WouldBlock))
 }
 
 /// The method's place of a line the drive notes: the text before ` -> `, ` wrote `, ` on ` or `: ` (a line of a call
@@ -494,26 +513,32 @@ pub fn held_answers(lines: &[String], places: &[(&str, &str)]) -> HeldReport {
     report
 }
 
-/// Returns each of `places` (methods of no result) that no line of `lines` answers, or that the recorder's log missed.
+/// Returns each of `places` (methods of no result) that no line of `lines` answers, then each line answering one whose
+/// call the drive's check of the implementation's logs did not find placed (`placement`): not held (`held`: the label of
+/// every call it held), or misplaced (`misplaced`: the label of every call it found so, with what was logged).
 ///
-/// A place's log missed a call where the lines answer more calls of it than the log holds (`logged`: how many calls of a
-/// place it holds, of any caller's).
+/// A placed call logged its arguments under its own place and exactly one new call of it, during the call itself.
 pub fn not_logged(
     lines: &[String],
     places: &[&str],
-    logged: impl Fn(&str) -> usize,
+    held: &[String],
+    misplaced: &[(String, String)],
 ) -> Vec<String> {
-    places
+    let mut found = unreached(lines, places);
+    for line in lines
         .iter()
-        .filter(|place| {
-            let called = lines
-                .iter()
-                .filter(|line| answer_place(line) == **place && line.contains(" -> "))
-                .count();
-            called == 0 || logged(place) < called
-        })
-        .map(|place| place.to_string())
-        .collect()
+        .filter(|line| places.contains(&answer_place(line)))
+    {
+        let Some((label, _)) = line.split_once(" -> ") else {
+            continue;
+        };
+        let placed = held.iter().any(|call| call == label)
+            && !misplaced.iter().any(|(call, _)| call == label);
+        if !placed {
+            found.push(line.clone());
+        }
+    }
+    found
 }
 
 /// The place `Change` writes: no method's.

@@ -81,6 +81,37 @@ fn literal_length(number: &str) -> Option<usize> {
     if rest.is_empty() || rest.starts_with('_') { digits.parse().ok() } else { None }
 }
 
+/// Returns the text an answer's line shows of a list whose count is `number`, each element's text drawn in order by
+/// `each`.
+///
+/// None where the count is no literal (`literal_length`) or an element has no one text.
+fn list_text(number: &str, mut each: impl FnMut() -> Option<String>) -> Option<String> {
+    let length = literal_length(number)?;
+    let items: Option<Vec<String>> = (0..length).map(|_| each()).collect();
+    items.map(|items| format!("[{}]", items.join(", ")))
+}
+
+/// How many values a recorder's method draws from its source before its answer: one salt for each of the caller's bytes it
+/// fills (an input of `VolatileBytes`, given or not: recorder.rs `known_fill`) when its answer is known, else none.
+fn drawn_before(known: bool, inputs: &[(String, String)]) -> usize {
+    if known { inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")).count() } else { 0 }
+}
+
+/// Returns the text an answer's line shows of a structure the recorder makes as `value`: `zero`, each field's default,
+/// where `value` is `Default` or zero literals; none where it is decoded from zero bytes (`::decode_`), as a decoder's
+/// value is not worked out here.
+fn made_structure_text(value: &str, zero: Option<String>) -> Option<String> {
+    if value.contains("::decode_") { None } else { zero }
+}
+
+/// Returns a recorder's answer of a getter of a bound object whose result is `result`, `made` the call making the object
+/// (src/api.rs `Exception::BoundObject`), and the answer to note: of no one text, as it answers the object made by the
+/// API value that binds it when a test asked for one (`answer_bound`), else none (E_NOTIMPL, of a `Result`).
+fn bound_object_answer(result: &str, made: String) -> (String, Answer) {
+    let answer = if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made };
+    (answer, Answer::Unknown)
+}
+
 /// The crate alias of an API's recorder.
 pub(super) fn recorder_alias(folder: &str) -> String {
     format!("{}_recorder", folder.replace('-', "_"))
@@ -578,7 +609,7 @@ impl Writer<'_, '_> {
             return Some("[]".to_string());
         }
         if ty.starts_with("Option<") {
-            return Some(super::hostile::NONE_TEXT.to_string());
+            return Some(super::hostile::none_text());
         }
         if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
             let parts: Option<Vec<String>> = split_types(inner).iter().map(|part| self.made_text(part)).collect();
@@ -586,8 +617,7 @@ impl Writer<'_, '_> {
         }
         let shapes = self.shapes.borrow();
         if let Some(value) = self.struct_values.borrow().get(ty) {
-            // `Default`, or zero as literals: each field's default; a decoder's value is not known here.
-            return (!value.contains("::decode_")).then(|| shapes.zero_text(ty)).flatten();
+            return made_structure_text(value, shapes.zero_text(ty));
         }
         if let Some((element, length)) = shapes.array_of(ty) {
             let items: Option<Vec<String>> = (0..length).map(|_| self.made_text(element)).collect();
@@ -1101,10 +1131,8 @@ impl Writer<'_, '_> {
                 Part::BoundOut { .. } if !self.hostile.get() && self.g.bound_object(place).is_some() && (result.starts_with("Result<") || result.starts_with("Option<")) => {
                     // A bound object: the one the API value that binds it makes when a test asked for one, else none.
                     let Some(Exception::BoundObject { name, .. }) = self.g.bound_object(place) else { return text };
-                    let made = format!("A::made_{}()", super::snake(name));
-                    let answer = if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made };
-                    // One made when a test asked for one, else none: no one text, so none is noted (a place of no note
-                    // fails generation where a list would hold it, src/glue_hostile.rs `HeldPlaces`).
+                    let (answer, noted) = bound_object_answer(result, format!("A::made_{}()", super::snake(name)));
+                    self.note_answer(place, noted);
                     let _ = writeln!(text, "        {answer}\n    }}");
                     return text;
                 }
@@ -1123,8 +1151,7 @@ impl Writer<'_, '_> {
                 _ => {}
             }
         }
-        // The values the method's source drew before its answer: one salt for each of the caller's bytes it fills.
-        let mut drawn = if known { inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")).count() } else { 0 };
+        let mut drawn = drawn_before(known, inputs);
         // Each known answer's type: the result's, or its tuple's part.
         if answers.iter().any(|answer| answer.starts_with(KNOWN_MARK)) {
             let types = if answers.len() == 1 { vec![inner.clone()] } else { tuple_types.clone() };
@@ -1136,7 +1163,7 @@ impl Writer<'_, '_> {
                     self.known_text(&ty, &mut drawn)
                 } else {
                     let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
-                    literal_length(number).and_then(|length| (0..length).map(|_| self.known_text(element, &mut drawn)).collect::<Option<Vec<String>>>()).map(|items| format!("[{}]", items.join(", ")))
+                    list_text(number, || self.known_text(element, &mut drawn))
                 };
                 let part_salt = salt + KNOWN_STEP * (at + 1);
                 let made = if number.is_empty() {
@@ -1490,7 +1517,7 @@ fn with_recorder_imports(g: &crate::emit::Generator<'_>, text: &str) -> String {
 
 #[cfg(test)]
 mod answer_tests {
-    use super::{Answer, literal_length, not_implemented_text, shown_answer};
+    use super::{Answer, bound_object_answer, drawn_before, list_text, literal_length, made_structure_text, not_implemented_text, shown_answer};
 
     #[test]
     fn a_method_of_no_result_is_logged_and_any_other_shows_its_text_or_none() {
@@ -1532,5 +1559,40 @@ mod answer_tests {
         assert_eq!(literal_length("num_buffers"), None);
         assert_eq!(literal_length("4x"), None);
         assert_eq!(literal_length(""), None);
+    }
+
+    #[test]
+    fn a_list_shows_each_element_drawn_in_order_only_when_its_count_is_a_literal() {
+        let drawn = |texts: &'static [&'static str]| {
+            let mut next = texts.iter();
+            move || next.next().map(|text| (*text).to_string())
+        };
+        assert_eq!(list_text("2_u32", drawn(&["1", "2", "3"])).as_deref(), Some("[1, 2]"));
+        assert_eq!(list_text("0_u32", drawn(&["1"])).as_deref(), Some("[]"));
+        assert_eq!(list_text("answered_list_length()", drawn(&["1", "2"])), None);
+        assert_eq!(list_text("2_u32", drawn(&["1"])), None);
+    }
+
+    #[test]
+    fn a_known_answer_is_drawn_after_one_salt_for_each_of_the_callers_bytes() {
+        let inputs = |types: &[&str]| -> Vec<(String, String)> { types.iter().enumerate().map(|(at, ty)| (format!("p{at}"), (*ty).to_string())).collect() };
+        let two = inputs(&["&mut VolatileBytes", "u32", "Option<&mut VolatileBytes>"]);
+        assert_eq!(drawn_before(true, &two), 2);
+        assert_eq!(drawn_before(false, &two), 0);
+        assert_eq!(drawn_before(true, &inputs(&["u32"])), 0);
+    }
+
+    #[test]
+    fn a_made_structure_shows_its_zero_text_unless_it_is_decoded() {
+        let zero = || Some("Thing { a: 0 }".to_string());
+        assert_eq!(made_structure_text("Thing::default()", zero()), zero());
+        assert_eq!(made_structure_text("Thing { a: 0 }", zero()), zero());
+        assert_eq!(made_structure_text("layout::decode_thing(&[0; 8])", zero()), None);
+    }
+
+    #[test]
+    fn a_bound_object_is_answered_by_its_maker_and_has_no_one_text() {
+        assert_eq!(bound_object_answer("Result<<Self::Api as A>::Buffer, HResult>", "A::made_buffer()".to_string()), ("A::made_buffer().ok_or(E_NOTIMPL)".to_string(), Answer::Unknown));
+        assert_eq!(bound_object_answer("Option<<Self::Api as A>::Buffer>", "A::made_buffer()".to_string()), ("A::made_buffer()".to_string(), Answer::Unknown));
     }
 }

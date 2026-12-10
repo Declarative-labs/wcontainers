@@ -420,6 +420,8 @@ struct Objects<A: direct3d_12::Direct3D12> {
     d3: Option<<A as direct3d_12::Direct3D12>::DescriptorHeap>,
     /// A buffer (src/api.rs `SUITE_BUFFER`), whose GPU addresses the methods taking them are passed.
     b0: Option<<A as direct3d_12::Direct3D12>::Resource>,
+    /// No other drive runs in the process while these objects live (`checks::alone`).
+    alone: std::sync::MutexGuard<'static, ()>,
 }
 
 impl<A: direct3d_12::Direct3D12> Objects<A> {
@@ -455,6 +457,7 @@ impl<A: direct3d_12::Direct3D12> Objects<A> {
             d2: None,
             d3: None,
             b0: None,
+            alone: checks::alone(),
         }
     }
 
@@ -10386,6 +10389,24 @@ pub fn every_answer_of<A: direct3d_12::Direct3D12>(api: A) -> Vec<String> {
     let answers = Answers::default();
     drive(&o, &answers);
     answers.every_lines()
+}
+
+/// As `every_answer_of`, with the check of each call against the implementation's own logs (`logged`, `since` and `calls`:
+/// of the arguments it received, and of its calls by place): every call's answer, the label of every call the check
+/// held, and every call it found misplaced (`Answers::misplaced_since`).
+pub fn every_answer_and_call_of<A: direct3d_12::Direct3D12>(
+    api: A,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    calls: fn(&str) -> Vec<String>,
+) -> (Vec<String>, Vec<String>, Vec<(String, String)>) {
+    let mut o = Objects::new(api);
+    make_all(&mut o);
+    let answers = Answers::with_received((logged, since, Some(calls)));
+    drive(&o, &answers);
+    let held = answers.held();
+    let misplaced = answers.misplaced();
+    (answers.every_lines(), held, misplaced)
 }
 
 /// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and
