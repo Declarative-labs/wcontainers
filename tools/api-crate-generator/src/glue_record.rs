@@ -11,39 +11,62 @@ use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
 
-/// A method's answer as the recorder's body answers it, the form its documentation states (recorder.rs).
+/// A method's answer as the recorder's body answers it (recorder.rs).
 ///
 /// A recorder test holds the answers of the methods no comparison sees to it (src/glue_hostile.rs
 /// `RECORDER_HELD_ANSWERS`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Answer {
-    /// No result: nothing to hold.
-    Nothing,
-    /// Success: `Ok` and its values.
-    Succeeds,
-    /// E_NOTIMPL: a status whose result the recorder makes no value of.
-    Fails,
-    /// Its values, of a result with no status.
-    Returns,
-    /// Success or failure by what a test asked.
-    Either,
+    /// No result: what follows from a call is the recorder's log of it.
+    Logged,
+    /// The text an answer's line shows of the answer (`answer_summary`'s form), the same at every call.
+    Shown(String),
+    /// No one text: an answer a test sets (`answer_none`, `answer_bound`, `answer_lists_of`, `answer_one_of`,
+    /// `answer_one_short`), one the caller's arguments shape, or one of a value not known here.
+    Unknown,
 }
 
 impl Answer {
-    /// The answer of a body whose last expression is `answer`, of a method whose result is `result`.
-    pub(super) fn of(result: &str, answer: &str) -> Answer {
+    /// The answer of a method whose result is `result` and whose answer shows as `shown`.
+    pub(super) fn of(result: &str, shown: Option<String>) -> Answer {
         if result == "()" {
-            Answer::Nothing
-        } else if answer.starts_with("Ok(") {
-            Answer::Succeeds
-        } else if answer == "Err(E_NOTIMPL)" {
-            Answer::Fails
-        } else if result.starts_with("Result<") {
-            Answer::Either
+            Answer::Logged
         } else {
-            Answer::Returns
+            shown.map_or(Answer::Unknown, Answer::Shown)
         }
     }
+}
+
+/// E_NOTIMPL, 0x80004001 ([Microsoft's COM error codes](https://learn.microsoft.com/windows/win32/com/com-error-codes-1)):
+/// the recorder's failure where it makes no value of a method's result.
+const NOT_IMPLEMENTED_CODE: u32 = 0x8000_4001;
+
+/// The text an answer's line shows of the recorder's `fallback` answer (E_NOTIMPL, none, or the type's made value) of a
+/// method whose result is `result`: a failure by its code where the line summarizes the answer (a result that holds an
+/// object, `answer_summary`), else by the `HResult`'s `Debug`.
+fn fallback_text(writer: &Writer<'_, '_>, result: &str, fallback: &str) -> Option<String> {
+    match fallback {
+        "Err(E_NOTIMPL)" => Some(not_implemented_text(result)),
+        "None" => Some(super::hostile::NONE_TEXT.to_string()),
+        _ => writer.made_text(result),
+    }
+}
+
+/// The text an answer's line shows of E_NOTIMPL answered by a method whose result is `result` (`fallback_text`).
+fn not_implemented_text(result: &str) -> String {
+    if result.contains("Self") {
+        format!("Err({NOT_IMPLEMENTED_CODE:#x})")
+    } else {
+        format!("Err(HResult({}))", i32::from_ne_bytes(NOT_IMPLEMENTED_CODE.to_ne_bytes()))
+    }
+}
+
+/// The length of a list whose count is `number` when it is a literal (`2_u32`); none for a count a test sets or the
+/// caller passes.
+fn literal_length(number: &str) -> Option<usize> {
+    let digits: String = number.chars().take_while(char::is_ascii_digit).collect();
+    let rest = &number[digits.len()..];
+    if rest.is_empty() || rest.starts_with('_') { digits.parse().ok() } else { None }
 }
 
 /// The crate alias of an API's recorder.
@@ -534,6 +557,44 @@ impl Writer<'_, '_> {
         self.made_value(ty)
     }
 
+    /// The text an answer's line shows (`answer_summary`'s form) of `made_value`'s value of type `ty`; none where it is
+    /// not known here (a structure decoded from zero bytes, a C union).
+    pub(super) fn made_text(&self, ty: &str) -> Option<String> {
+        let ty = ty.trim();
+        if ty.starts_with("Vec<") {
+            return Some("[]".to_string());
+        }
+        if ty.starts_with("Option<") {
+            return Some(super::hostile::NONE_TEXT.to_string());
+        }
+        if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+            let parts: Option<Vec<String>> = split_types(inner).iter().map(|part| self.made_text(part)).collect();
+            return parts.map(|parts| format!("({})", parts.join(", ")));
+        }
+        let shapes = self.shapes.borrow();
+        if let Some(value) = self.struct_values.borrow().get(ty) {
+            // `Default`, or zero as literals: each field's default; a decoder's value is not known here.
+            return (!value.contains("::decode_")).then(|| shapes.zero_text(ty)).flatten();
+        }
+        if let Some((element, length)) = shapes.array_of(ty) {
+            let items: Option<Vec<String>> = (0..length).map(|_| self.made_text(element)).collect();
+            return items.map(|items| format!("[{}]", items.join(", ")));
+        }
+        if ty.contains("::structures::") || ty.contains(" as ") || ty.starts_with('<') || ty.starts_with('[') {
+            return None;
+        }
+        shapes.zero_text(ty)
+    }
+
+    /// The text an answer's line shows of `known_value`'s value of type `ty`, `drawn` the values its source drew before it,
+    /// moved past those it draws.
+    fn known_text(&self, ty: &str, drawn: &mut usize) -> Option<String> {
+        if self.shapes.borrow().known(ty, 0, false).is_some() {
+            return self.shapes.borrow().known_text(ty, drawn);
+        }
+        self.made_text(ty)
+    }
+
     /// A value of an array's element the recorder answers with: zero bytes decoded, or zero.
     fn element_value(&self, element: &Part) -> String {
         match element {
@@ -744,7 +805,8 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Notes that the method at `place` of the implementation being written answers `answer`.
+    /// Notes that the method at `place` of the implementation being written answers `answer` (the text a known or made
+    /// value shows, worked out from the type by `known_text` and `made_text`, never from the body's own text).
     ///
     /// The last kind written is noted: a method the recorder answers otherwise on another kind fails the recorder's test
     /// of its answers.
@@ -865,7 +927,7 @@ impl Writer<'_, '_> {
                 }
                 _ => fallback.clone(),
             };
-            self.note_answer(place, Answer::of(result, &none));
+            self.note_answer(place, Answer::of(result, fallback_text(self, result, &fallback)));
             let _ = writeln!(text, "        {none}\n    }}");
             return text;
         };
@@ -893,8 +955,12 @@ impl Writer<'_, '_> {
         // (A tuple has two parts or more: the trait writes no tuple of one.)
         let type_at = |at: usize| if tuple_types.is_empty() { inner.clone() } else { tuple_types.get(at).cloned().unwrap_or_default() };
         let mut answers: Vec<String> = Vec::new();
+        // What an answer's line shows of each answer, where every call shows the same (a known value's is worked out once
+        // the values before it are: `KNOWN_MARK`).
+        let mut texts: Vec<Option<String>> = Vec::new();
         if glued.returned.is_some() {
             answers.push(if known { KNOWN_MARK.to_string() } else { "Default::default()".to_string() });
+            texts.push(None);
         }
         let one_of = self.g.exceptions().find_map(|exception| match exception {
             Exception::OneOf { method: m, value, list, default } if *m == place => Some((*value, *list, *default)),
@@ -909,6 +975,7 @@ impl Writer<'_, '_> {
                     let interface_key = self.out_interface(param).unwrap_or_default();
                     let owner = self.g.interface_api.get(&interface_key).copied().unwrap_or(from);
                     answers.push(format!("{}::{}Object::{}({}::new())", alias(self.g.apis[owner]), self.g.trait_names[&interface_key], self.g.kinds[made].name, self.recorded_type(made, from)));
+                    texts.push(Some(super::hostile::AN_OBJECT_TEXT.to_string()));
                 }
                 Part::ObjectOut { kinds, made } => {
                     let new = format!("{}::new()", self.recorded_type(kinds[0], from));
@@ -920,6 +987,8 @@ impl Writer<'_, '_> {
                     } else {
                         format!("Some({new})")
                     });
+                    // (An object or none, as a test sets, shows no one text.)
+                    texts.push(made.then(|| super::hostile::AN_OBJECT_TEXT.to_string()));
                 }
                 Part::ValueOut { element, .. } => match (one_of, element.as_ref()) {
                     (Some((value, list, default)), Part::Value { rust, .. }) if param.name == value => {
@@ -939,10 +1008,17 @@ impl Writer<'_, '_> {
                             // The recorder answers the value a test sets when the list is empty (`answer_one_of`).
                             format!("if {list}.is_empty() && let Some(set) = answered_one_of() {{ {rust}(set) }} else {{ {first} }}")
                         });
+                        texts.push(None);
                     }
-                    _ => answers.push(if known { KNOWN_MARK.to_string() } else { "Default::default()".to_string() }),
+                    _ => {
+                        answers.push(if known { KNOWN_MARK.to_string() } else { "Default::default()".to_string() });
+                        texts.push(None);
+                    }
                 },
-                Part::MappedOut { .. } => answers.push(if self.hostile.get() { "RecordedBytes::new()".to_string() } else { "RecordedBytes::lent()".to_string() }),
+                Part::MappedOut { .. } => {
+                    answers.push(if self.hostile.get() { "RecordedBytes::new()".to_string() } else { "RecordedBytes::lent()".to_string() });
+                    texts.push(Some(super::hostile::AN_OBJECT_TEXT.to_string()));
+                }
                 Part::LentOut { coded, fields: [data, row, depth], .. } => {
                     let path = coded.path.trim_end_matches("<usize>");
                     if self.hostile.get() {
@@ -950,10 +1026,12 @@ impl Writer<'_, '_> {
                     } else {
                         answers.push(format!("{{ let (row, depth) = RecordedBytes::pitches(); {path} {{ {data}: RecordedBytes::lent(), {row}: row, {depth}: depth }} }}"));
                     }
+                    texts.push(None);
                 }
                 Part::FixedOut { element, .. } => {
                     let value = self.element_value(element);
                     answers.push(if known { KNOWN_MARK.to_string() } else { format!("core::array::from_fn(|_| {value})") });
+                    texts.push(None);
                 }
                 Part::ValuesOut { element, count, by_pointer, .. } => {
                     let value = self.element_value(element);
@@ -961,6 +1039,7 @@ impl Writer<'_, '_> {
                     // A count the trait drops (it is an array in's length) is not the recorder's to read.
                     let number = if *by_pointer && !self.hostile.get() { "answered_list_length()".to_string() } else if *by_pointer || !matches!(glued.parts[*count].1, Part::Value { .. }) { "2_u32".to_string() } else { if self.hostile.get() { format!("{}.min(4)", glued.parts[*count].0) } else { glued.parts[*count].0.clone() } };
                     answers.push(if known { format!("{KNOWN_MARK}{number}") } else { format!("(0..{number}).map(|_| {value}).collect()") });
+                    texts.push(None);
                 }
                 Part::ObjectsOut { kind, count } => {
                     let new = format!("{}::new()", self.recorded_type(*kind, from));
@@ -971,6 +1050,7 @@ impl Writer<'_, '_> {
                     } else {
                         format!("(0..{}.saturating_sub(answered_short_by())).map(|_| if answering_none() {{ None }} else {{ Some({new}) }}).collect()", glued.parts[*count].0)
                     });
+                    texts.push(None);
                 }
                 Part::InterfaceOut { riid } => {
                     // An object of the kind the interface id names, of the API whose interface holds the method.
@@ -984,10 +1064,12 @@ impl Writer<'_, '_> {
                     }
                     let _ = write!(arms, "{{ return Err(E_NOINTERFACE); }}");
                     answers.push(arms);
+                    texts.push(None);
                 }
                 Part::StructOut { .. } if known && self.known_value(&type_at(answers.len()), salt).is_some() => {
                     // A structure out among the answers: a known one.
                     answers.push(KNOWN_MARK.to_string());
+                    texts.push(None);
                     let _ = name;
                 }
                 // (A result the recorder can make is never one whose fallback is an error or none: those are answered
@@ -996,7 +1078,8 @@ impl Writer<'_, '_> {
                     // A structure the recorder can make: known bytes decoded (the hostile implementation: zero bytes), or its
                     // default.
                     let value = if known { self.known_value(result, salt) } else { self.made_value(result) }.unwrap_or_default();
-                    self.note_answer(place, Answer::of(result, &value));
+                    let shown = if known { self.known_text(result, &mut 0) } else { self.made_text(result) };
+                    self.note_answer(place, Answer::of(result, shown));
                     let _ = writeln!(text, "        {value}\n    }}");
                     let _ = name;
                     return text;
@@ -1006,8 +1089,8 @@ impl Writer<'_, '_> {
                     let Some(Exception::BoundObject { name, .. }) = self.g.bound_object(place) else { return text };
                     let made = format!("A::made_{}()", super::snake(name));
                     let answer = if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made };
-                    // One made when a test asked for one, else none.
-                    self.note_answer(place, Answer::Either);
+                    // One made when a test asked for one, else none: no one text, so none is noted (a place of no note
+                    // fails generation where a list would hold it, src/glue_hostile.rs `HeldPlaces`).
                     let _ = writeln!(text, "        {answer}\n    }}");
                     return text;
                 }
@@ -1018,7 +1101,7 @@ impl Writer<'_, '_> {
                     } else {
                         fallback.clone()
                     };
-                    self.note_answer(place, Answer::of(result, &none));
+                    self.note_answer(place, Answer::of(result, fallback_text(self, result, &fallback)));
                     let _ = writeln!(text, "        // A structure or a bound object: the recorder makes none.\n        {none}\n    }}");
                     let _ = name;
                     return text;
@@ -1026,12 +1109,21 @@ impl Writer<'_, '_> {
                 _ => {}
             }
         }
+        // The values the method's source drew before its answer: one salt for each of the caller's bytes it fills.
+        let mut drawn = if known { inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")).count() } else { 0 };
         // Each known answer's type: the result's, or its tuple's part.
         if answers.iter().any(|answer| answer.starts_with(KNOWN_MARK)) {
             let types = if answers.len() == 1 { vec![inner.clone()] } else { tuple_types.clone() };
             for (at, answer) in answers.iter_mut().enumerate() {
                 let Some(number) = answer.strip_prefix(KNOWN_MARK) else { continue };
                 let ty = types.get(at).cloned().unwrap_or_default();
+                // Drawn in order, as the answer's parts are: a list's elements each, when its length is a literal.
+                texts[at] = if number.is_empty() {
+                    self.known_text(&ty, &mut drawn)
+                } else {
+                    let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
+                    literal_length(number).and_then(|length| (0..length).map(|_| self.known_text(element, &mut drawn)).collect::<Option<Vec<String>>>()).map(|items| format!("[{}]", items.join(", ")))
+                };
                 let part_salt = salt + KNOWN_STEP * (at + 1);
                 let made = if number.is_empty() {
                     self.known_value(&ty, part_salt)
@@ -1045,6 +1137,12 @@ impl Writer<'_, '_> {
                 });
             }
         }
+        let shown = match texts.len() {
+            0 if glued.not_yet.is_some() => Some((!self.hostile.get()).to_string()),
+            0 => Some("()".to_string()),
+            1 => texts.remove(0),
+            _ => texts.into_iter().collect::<Option<Vec<String>>>().map(|parts| format!("({})", parts.join(", "))),
+        };
         let value = match answers.len() {
             // A not-yet exception line: the recorder's data is always ready, the hostile implementation's never (it has
             // touched the bytes all the same), so that both answers cross both glues.
@@ -1054,7 +1152,7 @@ impl Writer<'_, '_> {
             _ => format!("({})", answers.join(", ")),
         };
         text.push_str(&fills);
-        self.note_answer(place, Answer::of(result, &if glued.status { format!("Ok({value})") } else { value.clone() }));
+        self.note_answer(place, Answer::of(result, if glued.status { shown.map(|shown| format!("Ok({shown})")) } else { shown }));
         if glued.status {
             let _ = writeln!(text, "        Ok({value})\n    }}");
         } else if value == "()" {
@@ -1383,17 +1481,35 @@ fn with_recorder_imports(g: &crate::emit::Generator<'_>, text: &str) -> String {
 
 #[cfg(test)]
 mod answer_tests {
-    use super::Answer;
+    use super::{Answer, literal_length, not_implemented_text};
 
     #[test]
-    fn a_body_answers_by_its_last_expression_and_the_result() {
-        assert_eq!(Answer::of("()", ""), Answer::Nothing);
-        assert_eq!(Answer::of("Result<Hdc, HResult>", "Ok(Hdc(known.draw()))"), Answer::Succeeds);
-        assert_eq!(Answer::of("Result<(), HResult>", "Ok(())"), Answer::Succeeds);
-        assert_eq!(Answer::of("Result<u32, HResult>", "Err(E_NOTIMPL)"), Answer::Fails);
-        assert_eq!(Answer::of("Result<u32, HResult>", "A::made_x().ok_or(E_NOTIMPL)"), Answer::Either);
-        assert_eq!(Answer::of("Option<u32>", "None"), Answer::Returns);
-        assert_eq!(Answer::of("u32", "Default::default()"), Answer::Returns);
-        assert_eq!(Answer::of("Option<u32>", "Err(E_NOTIMPL)"), Answer::Fails);
+    fn a_method_of_no_result_is_logged_and_any_other_shows_its_text_or_none() {
+        assert_eq!(Answer::of("()", None), Answer::Logged);
+        assert_eq!(Answer::of("()", Some("()".to_string())), Answer::Logged);
+        assert_eq!(Answer::of("Result<Hdc, HResult>", Some("Ok(Hdc(1))".to_string())), Answer::Shown("Ok(Hdc(1))".to_string()));
+        assert_eq!(Answer::of("u32", None), Answer::Unknown);
+    }
+
+    /// The text of E_NOTIMPL is what Rust's `Debug` of an `HResult` newtype shows, or what `{:#x}` of the code shows where
+    /// the line summarizes (a result holding an object): worked out here by Rust's own formatting of 0x80004001.
+    #[test]
+    fn not_implemented_shows_as_the_hresults_debug_or_as_its_code() {
+        #[derive(Debug)]
+        struct HResult(#[allow(dead_code, reason = "shown by Debug only")] i32);
+        let failure: Result<(), HResult> = Err(HResult(-2_147_467_263));
+        assert_eq!(not_implemented_text("Result<u32, HResult>"), format!("{failure:?}"));
+        assert_eq!(not_implemented_text("Result<u32, HResult>"), "Err(HResult(-2147467263))");
+        assert_eq!(not_implemented_text("Result<<Self::Api as A>::Buffer, HResult>"), "Err(0x80004001)");
+    }
+
+    #[test]
+    fn a_list_length_is_known_only_when_its_count_is_a_literal() {
+        assert_eq!(literal_length("2_u32"), Some(2));
+        assert_eq!(literal_length("12"), Some(12));
+        assert_eq!(literal_length("answered_list_length()"), None);
+        assert_eq!(literal_length("num_buffers"), None);
+        assert_eq!(literal_length("4x"), None);
+        assert_eq!(literal_length(""), None);
     }
 }

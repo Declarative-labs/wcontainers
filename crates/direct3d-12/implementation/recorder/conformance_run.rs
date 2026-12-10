@@ -51,33 +51,25 @@ fn every_answer_holds_known_values() {
     );
 }
 
-/// Checks that every answer of a method the suite compares no answer of holds what the recorder documents (recorder.rs):
-/// success or E_NOTIMPL as the method's own answer is (`Answered`), and the values of a method a glue answers from its own
-/// record drawn in order from a new source (`Held::Drawn`), those of a method no glue carries its type's made value
-/// (`Held::Made`); that every such method is reached; and that each method called only on kinds the suite has no maker of
-/// is reached by nothing, so that none is left unheld.
+/// Checks that every answer of a method the suite compares no answer of is the text of the recorder's answer to it
+/// (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in order from a new source), that every call of such a
+/// method of no result is in the recorder's log, that every such method is reached, and that each method called only on
+/// kinds the suite has no maker of is reached by nothing, so that none is left unheld.
 ///
-/// No comparison through both glues sees these answers, so that the recorder failing where it succeeds, succeeding where it
-/// fails, drawing another value first, or answering another value, is seen only here.
+/// No comparison through both glues sees these answers, so that the recorder answering another value of any shape, or
+/// not taking a call, is seen only here.
 #[test]
 fn every_answer_not_compared_holds_the_recorders_values() {
     let every = wcontainers_direct3d_12_conformance::every_answer_of(
         wcontainers_direct3d_12_recorder::Recorder,
     );
-    let places: &[(
-        &str,
-        wcontainers_component_object_model_conformance::Answered,
-    )] = &[(
+    let places: &[(&str, &str)] = &[(
         wcontainers_direct3d_12::names::ID3D12_RESOURCE_MAP,
-        wcontainers_component_object_model_conformance::Answered::Succeeds,
+        "Ok(an object)",
     )];
-    let report = wcontainers_component_object_model_conformance::held_answers(
-        &every,
-        places,
-        wcontainers_component_object_model_conformance::Held::Drawn,
-    );
+    let report = wcontainers_component_object_model_conformance::held_answers(&every, places);
     println!(
-        "ANSWERS NOT COMPARED, Drawn: {} methods, {} answers held, {} unreached, {} other",
+        "ANSWERS NOT COMPARED: {} methods, {} answers held, {} unreached, {} other",
         places.len(),
         report.answered,
         report.unreached.len(),
@@ -91,7 +83,22 @@ fn every_answer_not_compared_holds_the_recorders_values() {
     assert_eq!(
         report.other,
         Vec::<String>::new(),
-        "an answer not compared is not the recorder's documented answer"
+        "an answer not compared is not the recorder's answer"
+    );
+    let logged: &[&str] = &[wcontainers_direct3d_12::names::ID3D12_RESOURCE_UNMAP];
+    let not_logged =
+        wcontainers_component_object_model_conformance::not_logged(&every, logged, |place| {
+            wcontainers_direct3d_12_recorder::calls(place).len()
+        });
+    println!(
+        "CALLS OF NO RESULT NOT COMPARED: {} methods, {} not logged",
+        logged.len(),
+        not_logged.len()
+    );
+    assert_eq!(
+        not_logged,
+        Vec::<String>::new(),
+        "a call of a method of no result the suite compares no answer of is not in the recorder's log"
     );
     let none_makes: &[&str] = &[
         wcontainers_direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER,

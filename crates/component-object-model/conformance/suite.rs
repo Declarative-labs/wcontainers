@@ -446,65 +446,6 @@ pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
     (written, other)
 }
 
-/// The numbers of an answer, in order: each word that starts with a digit and holds only digits and points, between
-/// characters that are none of a letter, a digit, an underscore or a point (so that a name's digits, `ModeDesc1` or
-/// `_11`, are no number).
-pub fn numbers_of(answer: &str) -> Vec<&str> {
-    answer
-        .split(|character: char| {
-            !(character.is_ascii_alphanumeric() || character == '_' || character == '.')
-        })
-        .filter(|word| {
-            word.starts_with(|character: char| character.is_ascii_digit())
-                && word
-                    .chars()
-                    .all(|character| character.is_ascii_digit() || character == '.')
-        })
-        .collect()
-}
-
-/// The value a new source of known values draws `at` values after its first (from 0): 1, 2 and on to `i8::MAX`, then 1
-/// again (recorder.rs `KnownValues`).
-pub fn drawn_value(at: usize) -> usize {
-    at % usize::from(i8::MAX.unsigned_abs()) + 1
-}
-
-/// How the recorder answers a method the suite compares no answer of (recorder.rs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Held {
-    /// Its values drawn in order from a new source: the recorder's answer to a method a glue answers from its own record.
-    ///
-    /// Each value is `drawn_value`'s, a floating-point one as the value and a half, never a type's default (no word of
-    /// `DEFAULT_WORDS`).
-    Drawn,
-    /// Its type's made value, every number zero and no word of `KNOWN_WORDS`: the answer to a method no glue carries.
-    Made,
-}
-
-/// Whether the recorder answers a method success or failure, as recorder.rs documents it for that method.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Answered {
-    /// Success: `Ok` and its values, held as `Held` says.
-    Succeeds,
-    /// The recorder's `NOT_IMPLEMENTED`, its answer where it makes no value of a method's result.
-    Fails,
-    /// Its values alone, held as `Held` says: a method whose result has no status.
-    Returns,
-}
-
-/// The recorder's answer where it makes no value of a method's result: E_NOTIMPL, 0x80004001
-/// ([Microsoft's COM error codes](https://learn.microsoft.com/windows/win32/com/com-error-codes-1)), as an answer's line
-/// shows it: by the `HResult`'s `Debug`, or by its code.
-pub const NOT_IMPLEMENTED: [&str; 2] = ["Err(HResult(-2147467263))", "Err(0x80004001)"];
-
-/// The words of a type's default that an answer shows, no and none, which a known value never holds.
-///
-/// A known value is true, or an optional value given (recorder.rs `KnownValues`).
-pub const DEFAULT_WORDS: &[&str] = &["false", "None"];
-
-/// The words of a known value that an answer shows, yes and one given, which a made value never holds.
-pub const KNOWN_WORDS: &[&str] = &["true", "Some"];
-
 /// What `held_answers` found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct HeldReport {
@@ -512,7 +453,7 @@ pub struct HeldReport {
     pub answered: usize,
     /// Each place no line answers (a line that notes a call not made answers nothing).
     pub unreached: Vec<String>,
-    /// Each line held that is not as its place's `Answered` and `Held` say.
+    /// Each line held whose answer is not its place's text.
     pub other: Vec<String>,
 }
 
@@ -529,57 +470,48 @@ pub fn unreached(lines: &[String], places: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// Whether the values of `answer` are as `held` says.
-pub fn values_hold(answer: &str, held: Held) -> bool {
-    let has_word = |words: &[&str]| {
-        answer
-            .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
-            .any(|word| words.contains(&word))
-    };
-    match held {
-        Held::Drawn => {
-            !has_word(DEFAULT_WORDS)
-                && numbers_of(answer).iter().enumerate().all(|(at, number)| {
-                    let value = drawn_value(at);
-                    *number == value.to_string() || *number == format!("{value}.5")
-                })
-        }
-        Held::Made => {
-            !has_word(KNOWN_WORDS)
-                && numbers_of(answer)
-                    .iter()
-                    .all(|number| number.trim_matches(['0', '.']).is_empty())
-        }
-    }
-}
-
-/// Holds each answer of a method of `places`, of every call's answers (`every_answer_of`), as `Answered` and `held` say.
-///
-/// A failure is the recorder's `NOT_IMPLEMENTED`; a success is `Ok` and values as `held` says.
-pub fn held_answers(lines: &[String], places: &[(&str, Answered)], held: Held) -> HeldReport {
+/// Holds each answer of a method of `places`, of every call's answers (`every_answer_of`), to the text of the recorder's
+/// answer that its place is listed with (recorder.rs: the same at every call).
+pub fn held_answers(lines: &[String], places: &[(&str, &str)]) -> HeldReport {
     let names: Vec<&str> = places.iter().map(|(place, _)| *place).collect();
     let mut report = HeldReport {
         unreached: unreached(lines, &names),
         ..HeldReport::default()
     };
-    for &(place, answered) in places {
+    for &(place, text) in places {
         for (line, answer) in lines
             .iter()
             .filter(|line| answer_place(line) == place)
             .filter_map(|line| line.split_once(" -> ").map(|(_, answer)| (line, answer)))
         {
             report.answered += 1;
-            let holds = match answered {
-                Answered::Fails => NOT_IMPLEMENTED.contains(&answer),
-                Answered::Succeeds => answer.starts_with("Ok(") && values_hold(answer, held),
-                Answered::Returns => values_hold(answer, held),
-            };
-            if !holds {
+            if answer != text {
                 report.other.push(line.clone());
             }
         }
     }
     report
+}
+
+/// Returns each of `places` (methods of no result) that no line of `lines` answers, or whose calls the lines answer are
+/// more than the recorder's log holds (`logged`: how many calls of a place it holds, of any caller's): a call it did not
+/// take.
+pub fn not_logged(
+    lines: &[String],
+    places: &[&str],
+    logged: impl Fn(&str) -> usize,
+) -> Vec<String> {
+    places
+        .iter()
+        .filter(|place| {
+            let called = lines
+                .iter()
+                .filter(|line| answer_place(line) == **place && line.contains(" -> "))
+                .count();
+            called == 0 || logged(place) < called
+        })
+        .map(|place| place.to_string())
+        .collect()
 }
 
 /// The place `Change` writes: no method's.

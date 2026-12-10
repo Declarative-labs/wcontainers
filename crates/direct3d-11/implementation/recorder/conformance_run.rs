@@ -51,52 +51,92 @@ fn every_answer_holds_known_values() {
     );
 }
 
-/// Checks that every answer of a method the suite compares no answer of holds what the recorder documents (recorder.rs):
-/// success or E_NOTIMPL as the method's own answer is (`Answered`), and the values of a method a glue answers from its own
-/// record drawn in order from a new source (`Held::Drawn`), those of a method no glue carries its type's made value
-/// (`Held::Made`); that every such method is reached; and that each method called only on kinds the suite has no maker of
-/// is reached by nothing, so that none is left unheld.
+/// Checks that every answer of a method the suite compares no answer of is the text of the recorder's answer to it
+/// (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in order from a new source), that every call of such a
+/// method of no result is in the recorder's log, that every such method is reached, and that each method called only on
+/// kinds the suite has no maker of is reached by nothing, so that none is left unheld.
 ///
-/// No comparison through both glues sees these answers, so that the recorder failing where it succeeds, succeeding where it
-/// fails, drawing another value first, or answering another value, is seen only here.
+/// No comparison through both glues sees these answers, so that the recorder answering another value of any shape, or
+/// not taking a call, is seen only here.
 #[test]
 fn every_answer_not_compared_holds_the_recorders_values() {
     let every = wcontainers_direct3d_11_conformance::every_answer_of(
         wcontainers_direct3d_11_recorder::Recorder,
     );
-    let places: &[(&str, wcontainers_component_object_model_conformance::Answered)] = &[
-        (wcontainers_direct3d_11::names::ID3D11_ASYNCHRONOUS_GET_DATA_SIZE, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_BUFFER_GET_DESC, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE1_CREATE_DEFERRED_CONTEXT1, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE2_CREATE_DEFERRED_CONTEXT2, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE3_CREATE_DEFERRED_CONTEXT3, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CREATE_DEFERRED_CONTEXT, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_direct3d_11::names::ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_QUERY_GET_DESC, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_RESOURCE_GET_TYPE, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_SWITCH_TO_REF_SET_USE_REF, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_TEXTURE_1D_GET_DESC, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_TEXTURE_2D_GET_DESC, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_TEXTURE_3D_GET_DESC, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC, wcontainers_component_object_model_conformance::Answered::Succeeds),];
-    let report = wcontainers_component_object_model_conformance::held_answers(
-        &every,
-        places,
-        wcontainers_component_object_model_conformance::Held::Drawn,
-    );
+    let places: &[(&str, &str)] = &[
+        (wcontainers_direct3d_11::names::ID3D11_ASYNCHRONOUS_GET_DATA_SIZE, "1"),
+        (wcontainers_direct3d_11::names::ID3D11_BUFFER_GET_DESC, "BufferDesc { byte_width: 1, usage: Usage(2), bind_flags: 3, cpu_access_flags: 4, misc_flags: 5, structure_byte_stride: 6 }"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE1_CREATE_DEFERRED_CONTEXT1, "Ok(an object)"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE2_CREATE_DEFERRED_CONTEXT2, "Ok(an object)"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_RESOURCE_TILING, "(0, PackedMipDesc { num_standard_mips: 0, num_packed_mips: 0, num_tiles_for_packed_mips: 0, start_tile_index_in_overall_resource: 0 }, TileShape { width_in_texels: 0, height_in_texels: 0, depth_in_texels: 0 }, [])"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE3_CREATE_DEFERRED_CONTEXT3, "Ok(an object)"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE3_CREATE_TEXTURE_2D1, "Err(0x80004001)"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE3_CREATE_TEXTURE_3D1, "Err(0x80004001)"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CHECK_COUNTER, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CREATE_DEFERRED_CONTEXT, "Ok(an object)"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_PRIVATE_DATA, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_SHADER, "(None, [])"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_SHADER, "(None, [])"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_SHADER, "(None, [])"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_SHADER, "(None, [])"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_SHADER, "(None, [])"),
+        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_SHADER, "(None, [])"),
+        (wcontainers_direct3d_11::names::ID3D11_FENCE_CREATE_SHARED_HANDLE, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_GET_MESSAGE, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_GET_RETRIEVAL_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_GET_STORAGE_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_RETRIEVAL_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_STORAGE_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED, "true"),
+        (wcontainers_direct3d_11::names::ID3D11_QUERY_GET_DESC, "QueryDesc { query: QueryKind(1), misc_flags: 2 }"),
+        (wcontainers_direct3d_11::names::ID3D11_RESOURCE_GET_TYPE, "ResourceDimension(1)"),
+        (wcontainers_direct3d_11::names::ID3D11_SWITCH_TO_REF_SET_USE_REF, "true"),
+        (wcontainers_direct3d_11::names::ID3D11_TEXTURE_1D_GET_DESC, "Texture1DDesc { width: 1, mip_levels: 2, array_size: 3, format: Format(4), usage: Usage(5), bind_flags: 6, cpu_access_flags: 7, misc_flags: 8 }"),
+        (wcontainers_direct3d_11::names::ID3D11_TEXTURE_2D_GET_DESC, "Texture2DDesc { width: 1, height: 2, mip_levels: 3, array_size: 4, format: Format(5), sample_desc: SampleDesc { count: 6, quality: 7 }, usage: Usage(8), bind_flags: 9, cpu_access_flags: 10, misc_flags: 11 }"),
+        (wcontainers_direct3d_11::names::ID3D11_TEXTURE_3D_GET_DESC, "Texture3DDesc { width: 1, height: 2, depth: 3, mip_levels: 4, format: Format(5), usage: Usage(6), bind_flags: 7, cpu_access_flags: 8, misc_flags: 9 }"),
+        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT1_SUBMIT_DECODER_BUFFERS1, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT3_SUBMIT_DECODER_BUFFERS2, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_EXTENSION, "0"),
+        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_GET_DECODER_BUFFER, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER, "Ok(())"),
+        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_SUBMIT_DECODER_BUFFERS, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_BLT, "Err(HResult(-2147467263))"),
+        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_EXTENSION, "0"),
+        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_EXTENSION, "0"),
+        (wcontainers_direct3d_11::names::ID3D11_VIEW_GET_RESOURCE, "None"),
+        (wcontainers_direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES, "Ok([true, true])"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1, "Ok([ReclaimResourceResults(1), ReclaimResourceResults(2)])"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID, "Err(0x80004001)"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER, "Ok(an object)"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC, "Ok(Hdc(1))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC, "Ok(SurfaceDesc { width: 1, height: 2, format: Format(3), sample_desc: SampleDesc { count: 4, quality: 5 } })"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC, "Ok(SwapChainDesc { buffer_desc: ModeDesc { width: 1, height: 2, refresh_rate: Rational { numerator: 3, denominator: 4 }, format: Format(5), scanline_ordering: ModeScanlineOrder(6), scaling: ModeScaling(7) }, sample_desc: SampleDesc { count: 8, quality: 9 }, buffer_usage: Usage(10), buffer_count: 11, output_window: Hwnd(12), windowed: true, swap_effect: SwapEffect(13), flags: 14 })"),];
+    let report = wcontainers_component_object_model_conformance::held_answers(&every, places);
     println!(
-        "ANSWERS NOT COMPARED, Drawn: {} methods, {} answers held, {} unreached, {} other",
+        "ANSWERS NOT COMPARED: {} methods, {} answers held, {} unreached, {} other",
         places.len(),
         report.answered,
         report.unreached.len(),
@@ -110,75 +150,33 @@ fn every_answer_not_compared_holds_the_recorders_values() {
     assert_eq!(
         report.other,
         Vec::<String>::new(),
-        "an answer not compared is not the recorder's documented answer"
+        "an answer not compared is not the recorder's answer"
     );
-    let places: &[(&str, wcontainers_component_object_model_conformance::Answered)] = &[
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_RESOURCE_TILING, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE3_CREATE_TEXTURE_2D1, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE3_CREATE_TEXTURE_3D1, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CHECK_COUNTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_PRIVATE_DATA, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_SHADER, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_SHADER, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_SHADER, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_SHADER, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_SHADER, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_SHADER, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_FENCE_CREATE_SHARED_HANDLE, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_GET_MESSAGE, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_GET_RETRIEVAL_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_GET_STORAGE_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_RETRIEVAL_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_STORAGE_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT1_SUBMIT_DECODER_BUFFERS1, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT3_SUBMIT_DECODER_BUFFERS2, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_EXTENSION, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_GET_DECODER_BUFFER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_SUBMIT_DECODER_BUFFERS, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_BLT, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_EXTENSION, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_EXTENSION, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_11::names::ID3D11_VIEW_GET_RESOURCE, wcontainers_component_object_model_conformance::Answered::Returns),
-        (wcontainers_direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1, wcontainers_component_object_model_conformance::Answered::Fails),];
-    let report = wcontainers_component_object_model_conformance::held_answers(
-        &every,
-        places,
-        wcontainers_component_object_model_conformance::Held::Made,
-    );
+    let logged: &[&str] = &[
+        wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_INSTANCE_NAME,
+        wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_TYPE_NAME,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE3_READ_FROM_SUBRESOURCE,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE3_WRITE_TO_SUBRESOURCE,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_RESOURCE,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_VIEW,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_VIEW1,
+        wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILES,
+        wcontainers_direct3d_11::names::ID3D11_MULTITHREAD_ENTER,
+        wcontainers_direct3d_11::names::ID3D11_MULTITHREAD_LEAVE,
+        wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_CONSTRICTION,];
+    let not_logged =
+        wcontainers_component_object_model_conformance::not_logged(&every, logged, |place| {
+            wcontainers_direct3d_11_recorder::calls(place).len()
+        });
     println!(
-        "ANSWERS NOT COMPARED, Made: {} methods, {} answers held, {} unreached, {} other",
-        places.len(),
-        report.answered,
-        report.unreached.len(),
-        report.other.len()
+        "CALLS OF NO RESULT NOT COMPARED: {} methods, {} not logged",
+        logged.len(),
+        not_logged.len()
     );
     assert_eq!(
-        report.unreached,
+        not_logged,
         Vec::<String>::new(),
-        "a method the suite compares no answer of is reached by nothing"
-    );
-    assert_eq!(
-        report.other,
-        Vec::<String>::new(),
-        "an answer not compared is not the recorder's documented answer"
+        "a call of a method of no result the suite compares no answer of is not in the recorder's log"
     );
     let none_makes: &[&str] = &[wcontainers_direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER];
     println!(

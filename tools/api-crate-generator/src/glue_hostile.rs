@@ -2103,7 +2103,7 @@ impl Shapes {
     }
 
     /// The element type and length of an array type `[T; N]` (N a literal or a constant of the set).
-    fn array_of<'t>(&self, ty: &'t str) -> Option<(&'t str, usize)> {
+    pub(super) fn array_of<'t>(&self, ty: &'t str) -> Option<(&'t str, usize)> {
         let (element, length) = ty.strip_prefix('[')?.strip_suffix(']')?.rsplit_once(';')?;
         let length = length.trim();
         let length = length.parse().ok().or_else(|| self.lengths.get(length).copied())?;
@@ -2177,6 +2177,116 @@ impl Shapes {
         let parts: Option<Vec<String>> = fields.iter().map(|(name, field)| self.zero(field).map(|value| format!("{name}: {value}"))).collect();
         parts.map(|parts| format!("{ty} {{ {} }}", parts.join(", ")))
     }
+
+    /// The text an answer's line shows (`answer_summary`) of `known`'s value of type `ty` (any enumeration value, as the
+    /// recorder answers), `drawn` the values its source drew before it, moved past those it draws; none where it is not
+    /// known here (a C union).
+    pub(super) fn known_text(&self, ty: &str, drawn: &mut usize) -> Option<String> {
+        let ty = ty.trim();
+        if KNOWN_INTEGERS.contains(&ty) {
+            return Some(next_drawn(drawn).to_string());
+        }
+        if ["f32", "f64"].contains(&ty) {
+            return Some(format!("{}.5", next_drawn(drawn)));
+        }
+        if ty == "bool" {
+            return Some("true".to_string());
+        }
+        if ty.ends_with("CString") {
+            return Some(format!("{KNOWN_TEXT:?}"));
+        }
+        if let Some(element) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
+            return self.known_text(element, drawn).map(|value| format!("[{value}]"));
+        }
+        if ty == "Option<std::ffi::CString>" {
+            return Some(format!("Some({KNOWN_TEXT:?})"));
+        }
+        if ty.starts_with("Option<") {
+            return Some(NONE_TEXT.to_string());
+        }
+        if let Some((element, length)) = self.array_of(ty) {
+            let items: Option<Vec<String>> = (0..length).map(|_| self.known_text(element, drawn)).collect();
+            return items.map(|items| format!("[{}]", items.join(", ")));
+        }
+        if self.values.contains_key(ty) || self.newtypes.contains(ty) {
+            return Some(format!("{}({})", debug_name(ty), next_drawn(drawn)));
+        }
+        let bare = match ty.split_once('<') {
+            Some((bare, "'_, Self::Api>" | "'_, Self>" | "'a, A>")) => bare,
+            _ => ty,
+        };
+        let (fields, union) = self.structs.get(bare)?;
+        if *union {
+            return None;
+        }
+        let parts: Option<Vec<String>> = fields.iter().map(|(name, field)| self.known_text(field, drawn).map(|value| format!("{name}: {value}"))).collect();
+        let shown = struct_text(bare, &parts?);
+        // A structure that holds an object is summarized as one (its values drawn all the same).
+        Some(if ty.contains("Self") { AN_OBJECT_TEXT.to_string() } else { shown })
+    }
+
+    /// The text an answer's line shows of `zero`'s value of type `ty` (a type's default, `Default` of a structure that
+    /// derives it: an optional value none, a list empty); none where it is not known here (a C union).
+    pub(super) fn zero_text(&self, ty: &str) -> Option<String> {
+        let ty = ty.trim();
+        if KNOWN_INTEGERS.contains(&ty) {
+            return Some("0".to_string());
+        }
+        if ["f32", "f64"].contains(&ty) {
+            return Some("0.0".to_string());
+        }
+        if ty == "bool" {
+            return Some("false".to_string());
+        }
+        if ty.starts_with("Option<") {
+            return Some(NONE_TEXT.to_string());
+        }
+        if ty.starts_with("Vec<") {
+            return Some("[]".to_string());
+        }
+        if let Some((element, length)) = self.array_of(ty) {
+            let items: Option<Vec<String>> = (0..length).map(|_| self.zero_text(element)).collect();
+            return items.map(|items| format!("[{}]", items.join(", ")));
+        }
+        if self.newtypes.contains(ty) {
+            return Some(format!("{}(0)", debug_name(ty)));
+        }
+        let (fields, union) = self.structs.get(ty)?;
+        if *union {
+            return None;
+        }
+        let parts: Option<Vec<String>> = fields.iter().map(|(name, field)| self.zero_text(field).map(|value| format!("{name}: {value}"))).collect();
+        Some(struct_text(ty, &parts?))
+    }
+}
+
+/// What `known_text` shows of a known C string: its `Debug`, the text quoted.
+const KNOWN_TEXT: &str = "known";
+
+/// What an answer's line shows of no value (`NONE` of the suite).
+pub(super) const NONE_TEXT: &str = "None";
+
+/// What an answer's line shows of an object (`AN_OBJECT` of the suite): its identity is no value to compare.
+pub(super) const AN_OBJECT_TEXT: &str = "an object";
+
+/// Draws the next value of a source that drew `drawn` before (`KNOWN_VALUES`): 1, 2 and on to `i8::MAX`, then 1 again.
+fn next_drawn(drawn: &mut usize) -> usize {
+    let value = *drawn % usize::from(i8::MAX.unsigned_abs()) + 1;
+    *drawn += 1;
+    value
+}
+
+/// The name `Debug` shows of the structure or newtype at `path`: its last segment.
+fn debug_name(path: &str) -> &str {
+    path.rsplit("::").next().unwrap_or(path)
+}
+
+/// The `Debug` text of the structure at `path` whose fields show as `parts` (`name: value`).
+fn struct_text(path: &str, parts: &[String]) -> String {
+    if parts.is_empty() {
+        return debug_name(path).to_string();
+    }
+    format!("{} {{ {} }}", debug_name(path), parts.join(", "))
 }
 
 /// The shapes of the set's crates' plain data (their structures' fields, enumerations and newtypes), for a writer that
@@ -2532,33 +2642,40 @@ fn every_answer_holds_known_values() {
 ///
 /// `@SUITE@`, `@VALUE@` and `@CHECKS@` as for `RECORDER_KNOWN_ANSWERS`.
 ///
-/// `@CHECKS_OF_LISTS@`: a `RECORDER_HELD_LIST` for each list of places that holds one (those a glue answers from its own
-/// record, those no glue carries, of the places the suite reaches), and a `RECORDER_NONE_MAKES` for those it reaches by
-/// nothing.
+/// `@CHECKS_OF_LISTS@`: a `RECORDER_HELD_LIST` of the places the suite reaches that have an answer, a `RECORDER_LOGGED_LIST`
+/// of those of no result, and a `RECORDER_NONE_MAKES` of those it reaches by nothing, each where it holds a place.
 const RECORDER_HELD_ANSWERS: &str = r#"
-/// Checks that every answer of a method the suite compares no answer of holds what the recorder documents (recorder.rs):
-/// success or E_NOTIMPL as the method's own answer is (`Answered`), and the values of a method a glue answers from its own
-/// record drawn in order from a new source (`Held::Drawn`), those of a method no glue carries its type's made value
-/// (`Held::Made`); that every such method is reached; and that each method called only on kinds the suite has no maker of
-/// is reached by nothing, so that none is left unheld.
+/// Checks that every answer of a method the suite compares no answer of is the text of the recorder's answer to it
+/// (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in order from a new source), that every call of such a
+/// method of no result is in the recorder's log, that every such method is reached, and that each method called only on
+/// kinds the suite has no maker of is reached by nothing, so that none is left unheld.
 ///
-/// No comparison through both glues sees these answers, so that the recorder failing where it succeeds, succeeding where it
-/// fails, drawing another value first, or answering another value, is seen only here.
+/// No comparison through both glues sees these answers, so that the recorder answering another value of any shape, or
+/// not taking a call, is seen only here.
 #[test]
 fn every_answer_not_compared_holds_the_recorders_values() {
     let every = @SUITE@::every_answer_of(@VALUE@);
 @CHECKS_OF_LISTS@}
 "#;
 
-/// The check of one list of places of `RECORDER_HELD_ANSWERS`, held as `@HELD@` says.
+/// The check of `RECORDER_HELD_ANSWERS` that each answer of a place of `@PLACES@` is its text.
 ///
-/// `@PLACES@`: the places, each with the answer the recorder documents (src/glue_record.rs `Answer`; a method of no result,
-/// with no answer to hold, left out).
-const RECORDER_HELD_LIST: &str = r#"    let places: &[(&str, @CHECKS@::Answered)] = &[@PLACES@];
-    let report = @CHECKS@::held_answers(&every, places, @CHECKS@::Held::@HELD@);
-    println!("ANSWERS NOT COMPARED, @HELD@: {} methods, {} answers held, {} unreached, {} other", places.len(), report.answered, report.unreached.len(), report.other.len());
+/// `@PLACES@`: the places, each with the text an answer's line shows of the recorder's answer to it (src/glue_record.rs
+/// `Answer::Shown`).
+const RECORDER_HELD_LIST: &str = r#"    let places: &[(&str, &str)] = &[@PLACES@];
+    let report = @CHECKS@::held_answers(&every, places);
+    println!("ANSWERS NOT COMPARED: {} methods, {} answers held, {} unreached, {} other", places.len(), report.answered, report.unreached.len(), report.other.len());
     assert_eq!(report.unreached, Vec::<String>::new(), "a method the suite compares no answer of is reached by nothing");
-    assert_eq!(report.other, Vec::<String>::new(), "an answer not compared is not the recorder's documented answer");
+    assert_eq!(report.other, Vec::<String>::new(), "an answer not compared is not the recorder's answer");
+"#;
+
+/// The check of `RECORDER_HELD_ANSWERS` that every call of a place of `@LOGGED@` is in the recorder's log.
+///
+/// `@LOGGED@`: the places of no result (src/glue_record.rs `Answer::Logged`); `@RECORDER@`: the recorder's crate.
+const RECORDER_LOGGED_LIST: &str = r#"    let logged: &[&str] = &[@LOGGED@];
+    let not_logged = @CHECKS@::not_logged(&every, logged, |place| @RECORDER@::calls(place).len());
+    println!("CALLS OF NO RESULT NOT COMPARED: {} methods, {} not logged", logged.len(), not_logged.len());
+    assert_eq!(not_logged, Vec::<String>::new(), "a call of a method of no result the suite compares no answer of is not in the recorder's log");
 "#;
 
 /// The check of `RECORDER_HELD_ANSWERS` that the places of `@NONE_MAKES@` are reached by nothing.
@@ -2914,12 +3031,12 @@ impl Writer<'_, '_> {
             let rowed = self.g.exceptions().any(|exception| matches!(exception, Exception::Recorded { getter, .. } | Exception::Derived { getter, .. } if *getter == place));
             if !glued {
                 count("not glued: refused by both glues, nothing asked of the implementation", place);
-                self.not_compared.borrow_mut().push((place.to_string(), false, self.suite_kind.get()));
+                self.not_compared.borrow_mut().push((place.to_string(), self.suite_kind.get()));
                 return call.to_string();
             }
             if !carried || rowed {
                 count("answered by a glue from its own record or row, never asking the implementation", place);
-                self.not_compared.borrow_mut().push((place.to_string(), true, self.suite_kind.get()));
+                self.not_compared.borrow_mut().push((place.to_string(), self.suite_kind.get()));
                 return call.to_string();
             }
             let bytes = prelude.contains("let mut lying = bytes();");
@@ -3297,32 +3414,49 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
 
 /// The places of the methods a suite compares no answer of, split as a recorder's test holds them.
 ///
-/// From `Writer::not_compared` (each with whether a glue carries it and the kind it is called on, none for an export):
-/// those a glue answers from its own record and those no glue carries, of the places the suite reaches (a call of it on an
-/// export, or on a kind of `made_kinds`, those it has a maker of); and those it reaches by nothing.
+/// From `Writer::not_compared` (each with the kind it is called on, none for an export): the places the suite reaches (a
+/// call of it on an export, or on a kind of `made_kinds`, those it has a maker of), and those it reaches by nothing.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct NotCompared {
-    drawn: Vec<String>,
-    made: Vec<String>,
+    reached: Vec<String>,
     none_makes: Vec<String>,
 }
 
 impl NotCompared {
-    fn of(not_compared: &[(String, bool, Option<usize>)], made_kinds: &BTreeSet<usize>) -> NotCompared {
-        let mut reached: BTreeMap<(&str, bool), bool> = BTreeMap::new();
-        for (place, glued, kind) in not_compared {
-            *reached.entry((place.as_str(), *glued)).or_default() |= kind.is_none_or(|kind| made_kinds.contains(&kind));
+    fn of(not_compared: &[(String, Option<usize>)], made_kinds: &BTreeSet<usize>) -> NotCompared {
+        let mut reached: BTreeMap<&str, bool> = BTreeMap::new();
+        for (place, kind) in not_compared {
+            *reached.entry(place.as_str()).or_default() |= kind.is_none_or(|kind| made_kinds.contains(&kind));
         }
         let mut split = NotCompared::default();
-        for ((place, glued), reached) in reached {
-            let list = match (reached, glued) {
-                (false, _) => &mut split.none_makes,
-                (true, true) => &mut split.drawn,
-                (true, false) => &mut split.made,
-            };
-            list.push(place.to_string());
+        for (place, reached) in reached {
+            if reached { &mut split.reached } else { &mut split.none_makes }.push(place.to_string());
         }
         split
+    }
+}
+
+/// The lists of `RECORDER_HELD_ANSWERS` of the places the suite reaches, by what their recorder answers (src/glue_record.rs
+/// `Answer`): each place with the text of its answer, and each of no result; with the generator's failure for each place
+/// of no one text, or none noted.
+struct HeldPlaces;
+
+impl HeldPlaces {
+    /// The lists' text, each place by `constant` (its constant's path), and the failures.
+    fn of(places: &[String], answers: &BTreeMap<String, super::record::Answer>, constant: impl Fn(&str) -> String) -> (String, String, Vec<String>) {
+        let (mut held, mut logged, mut failures) = (String::new(), String::new(), Vec::new());
+        for place in places {
+            match answers.get(place) {
+                Some(super::record::Answer::Shown(text)) => {
+                    let _ = write!(held, "\n        ({}, {text:?}),", constant(place));
+                }
+                Some(super::record::Answer::Logged) => {
+                    let _ = write!(logged, "\n        {},", constant(place));
+                }
+                other => failures.push(format!("HELD ANSWER {place}: the recorder's answer has no one text ({other:?})")),
+            }
+        }
+        (held, logged, failures)
     }
 }
 
@@ -3363,33 +3497,16 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
         }
         let split = NotCompared::of(&writer.not_compared.borrow(), &writer.suite_made.borrow());
         if implementation == "recorder" {
-            let documented = writer.recorders_answers.borrow();
-            // Each place with the answer its recorder documents; a method of no result has none to hold, and one answered
-            // either way is the generator's failure.
-            let held = |places: &[String]| -> String {
-                let mut list = String::new();
-                for place in places {
-                    let answered = match documented.get(place) {
-                        Some(super::record::Answer::Nothing) => continue,
-                        Some(super::record::Answer::Succeeds) => "Succeeds",
-                        Some(super::record::Answer::Fails) => "Fails",
-                        Some(super::record::Answer::Returns) => "Returns",
-                        other => {
-                            writer.failures.borrow_mut().push(format!("HELD ANSWER {place}: the recorder documents no one answer ({other:?})"));
-                            continue;
-                        }
-                    };
-                    let _ = write!(list, "\n        ({}, {checks_crate}::Answered::{answered}),", package_path(&writer.text_constant(place)));
-                }
-                list
-            };
+            let (held, logged, failures) = HeldPlaces::of(&split.reached, &writer.recorders_answers.borrow(), |place| package_path(&writer.text_constant(place)));
+            writer.failures.borrow_mut().extend(failures);
             // A check of each list that holds a place: a list of none would check nothing.
             let mut checks = String::new();
-            for (places, kind) in [(&split.drawn, "Drawn"), (&split.made, "Made")] {
-                let list = held(places);
-                if !list.is_empty() {
-                    checks.push_str(&filled(RECORDER_HELD_LIST).replace("@PLACES@", &list).replace("@HELD@", kind));
-                }
+            if !held.is_empty() {
+                checks.push_str(&filled(RECORDER_HELD_LIST).replace("@PLACES@", &held));
+            }
+            if !logged.is_empty() {
+                let recorder_crate = format!("{}_recorder", package(spec).replace('-', "_"));
+                checks.push_str(&filled(RECORDER_LOGGED_LIST).replace("@LOGGED@", &logged).replace("@RECORDER@", &recorder_crate));
             }
             if !split.none_makes.is_empty() {
                 let none_makes: String = split.none_makes.iter().map(|place| format!("\n        {},", package_path(&writer.text_constant(place)))).collect();
@@ -3730,24 +3847,112 @@ mod limit_drive_tests {
     }
 
     #[test]
-    fn a_method_not_compared_is_held_by_whether_a_glue_carries_it_and_whether_the_suite_reaches_it() {
+    fn a_method_not_compared_is_held_where_the_suite_reaches_it() {
         // Kind 0 has a maker in the suite, kind 1 none; an export is called on no kind.
         let made_kinds = std::collections::BTreeSet::from([0]);
-        let not_compared: Vec<(String, bool, Option<usize>)> = [
-            ("A::Glued", true, Some(0)),
-            ("A::GluedUnmade", true, Some(1)),
-            ("A::Export", false, None),
-            ("A::NotGluedUnmade", false, Some(1)),
-            ("A::Twice", true, Some(1)),
-            ("A::Twice", true, Some(0)),
-        ]
-        .into_iter()
-        .map(|(place, glued, kind)| (place.to_string(), glued, kind))
-        .collect();
+        let not_compared: Vec<(String, Option<usize>)> = [("A::Made", Some(0)), ("A::Unmade", Some(1)), ("A::Export", None), ("A::Twice", Some(1)), ("A::Twice", Some(0))]
+            .into_iter()
+            .map(|(place, kind)| (place.to_string(), kind))
+            .collect();
         let names = |places: &[&str]| places.iter().map(|place| place.to_string()).collect::<Vec<String>>();
+        assert_eq!(super::NotCompared::of(&not_compared, &made_kinds), super::NotCompared { reached: names(&["A::Export", "A::Made", "A::Twice"]), none_makes: names(&["A::Unmade"]) });
+    }
+
+    /// A place of no one text, or of none noted, is the generator's failure, never a place of a list.
+    #[test]
+    fn a_held_place_is_listed_with_its_text_or_logged_or_fails_generation() {
+        use super::super::record::Answer;
+        let places: Vec<String> = ["A::Shown", "A::Logged", "A::Unknown", "A::Unnoted"].map(String::from).to_vec();
+        let answers = std::collections::BTreeMap::from([
+            ("A::Shown".to_string(), Answer::Shown("Ok(\"x\")".to_string())),
+            ("A::Logged".to_string(), Answer::Logged),
+            ("A::Unknown".to_string(), Answer::Unknown),
+        ]);
+        let (held, logged, failures) = super::HeldPlaces::of(&places, &answers, |place| format!("names::{}", place.replace("::", "_")));
+        assert_eq!(held, "\n        (names::A_Shown, \"Ok(\\\"x\\\")\"),");
+        assert_eq!(logged, "\n        names::A_Logged,");
         assert_eq!(
-            super::NotCompared::of(&not_compared, &made_kinds),
-            super::NotCompared { drawn: names(&["A::Glued", "A::Twice"]), made: names(&["A::Export"]), none_makes: names(&["A::GluedUnmade", "A::NotGluedUnmade"]) }
+            failures,
+            vec![
+                "HELD ANSWER A::Unknown: the recorder's answer has no one text (Some(Unknown))".to_string(),
+                "HELD ANSWER A::Unnoted: the recorder's answer has no one text (None)".to_string(),
+            ]
         );
+    }
+}
+
+#[cfg(test)]
+mod answer_text_tests {
+    use super::Shapes;
+
+    /// A shape of `fields` (name, type), C union or not.
+    fn shape(fields: &[(&str, &str)], union: bool) -> (Vec<(String, String)>, bool) {
+        (fields.iter().map(|(name, ty)| (name.to_string(), ty.to_string())).collect(), union)
+    }
+
+    /// Plain data of the test's own: Rust's `Debug` of it is the reference each text is held to.
+    #[derive(Debug)]
+    #[allow(dead_code, reason = "shown by Debug only")]
+    struct Format(i32);
+
+    #[derive(Debug)]
+    #[allow(dead_code, reason = "shown by Debug only")]
+    struct Desc {
+        width: u32,
+        format: Format,
+        wide: bool,
+        scale: f32,
+        pair: [u16; 2],
+        name: Option<u32>,
+        list: Vec<u8>,
+    }
+
+    #[derive(Debug)]
+    struct Empty {}
+
+    fn shapes() -> Shapes {
+        let mut shapes = Shapes::default();
+        shapes.newtypes.insert("a::enumerations::Format".to_string());
+        let desc = [("width", "u32"), ("format", "a::enumerations::Format"), ("wide", "bool"), ("scale", "f32"), ("pair", "[u16; 2]"), ("name", "Option<u32>"), ("list", "Vec<u8>")];
+        shapes.structs.insert("a::structures::Desc".to_string(), shape(&desc, false));
+        shapes.structs.insert("a::structures::Empty".to_string(), shape(&[], false));
+        shapes.structs.insert("a::structures::Held".to_string(), shape(&[("object", "Option<<Self::Api as A>::Buffer>"), ("count", "u32")], false));
+        shapes.structs.insert("a::structures::Either".to_string(), shape(&[("x", "u32"), ("y", "f32")], true));
+        shapes
+    }
+
+    /// Each number is the next of 1, 2 and on to `i8::MAX`, then 1 again, a floating-point one and a half, as recorder.rs
+    /// `KnownValues` documents; the text is Rust's `Debug` of the same values built by hand.
+    #[test]
+    fn a_known_value_shows_as_rusts_debug_of_the_values_drawn_in_order() {
+        let shapes = shapes();
+        let mut drawn = 0;
+        let wanted = Desc { width: 1, format: Format(2), wide: true, scale: 3.5, pair: [4, 5], name: None, list: vec![6] };
+        assert_eq!(shapes.known_text("a::structures::Desc", &mut drawn), Some(format!("{wanted:?}")));
+        assert_eq!(drawn, 6);
+        let mut drawn = 126;
+        assert_eq!(shapes.known_text("u8", &mut drawn).as_deref(), Some("127"));
+        assert_eq!(shapes.known_text("i64", &mut drawn).as_deref(), Some("1"));
+        assert_eq!(shapes.known_text("f64", &mut drawn).as_deref(), Some("2.5"));
+        assert_eq!(drawn, 129);
+        assert_eq!(shapes.known_text("std::ffi::CString", &mut drawn), Some(format!("{:?}", c"known".to_owned())));
+        assert_eq!(shapes.known_text("Option<std::ffi::CString>", &mut drawn), Some(format!("{:?}", Some(c"known".to_owned()))));
+        assert_eq!(shapes.known_text("a::structures::Empty", &mut drawn), Some(format!("{:?}", Empty {})));
+        assert_eq!(drawn, 129);
+        // A structure holding an object shows as one, its values drawn all the same.
+        let mut drawn = 0;
+        assert_eq!(shapes.known_text("a::structures::Held<'_, Self::Api>", &mut drawn).as_deref(), Some("an object"));
+        assert_eq!(drawn, 1);
+        assert_eq!(shapes.known_text("a::structures::Either", &mut 0), None);
+        assert_eq!(shapes.known_text("a::structures::Unknown", &mut 0), None);
+    }
+
+    #[test]
+    fn a_zero_value_shows_as_rusts_debug_of_the_types_default() {
+        let shapes = shapes();
+        let wanted = Desc { width: 0, format: Format(0), wide: false, scale: 0.0, pair: [0, 0], name: None, list: Vec::new() };
+        assert_eq!(shapes.zero_text("a::structures::Desc"), Some(format!("{wanted:?}")));
+        assert_eq!(shapes.zero_text("a::structures::Either"), None);
+        assert_eq!(shapes.zero_text("a::structures::Unknown"), None);
     }
 }

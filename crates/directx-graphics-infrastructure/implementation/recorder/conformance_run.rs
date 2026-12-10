@@ -54,38 +54,48 @@ fn every_answer_holds_known_values() {
     );
 }
 
-/// Checks that every answer of a method the suite compares no answer of holds what the recorder documents (recorder.rs):
-/// success or E_NOTIMPL as the method's own answer is (`Answered`), and the values of a method a glue answers from its own
-/// record drawn in order from a new source (`Held::Drawn`), those of a method no glue carries its type's made value
-/// (`Held::Made`); that every such method is reached; and that each method called only on kinds the suite has no maker of
-/// is reached by nothing, so that none is left unheld.
+/// Checks that every answer of a method the suite compares no answer of is the text of the recorder's answer to it
+/// (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in order from a new source), that every call of such a
+/// method of no result is in the recorder's log, that every such method is reached, and that each method called only on
+/// kinds the suite has no maker of is reached by nothing, so that none is left unheld.
 ///
-/// No comparison through both glues sees these answers, so that the recorder failing where it succeeds, succeeding where it
-/// fails, drawing another value first, or answering another value, is seen only here.
+/// No comparison through both glues sees these answers, so that the recorder answering another value of any shape, or
+/// not taking a call, is seen only here.
 #[test]
 fn every_answer_not_compared_holds_the_recorders_values() {
     let every = wcontainers_directx_graphics_infrastructure_conformance::every_answer_of(
         wcontainers_directx_graphics_infrastructure_recorder::Recorder,
     );
-    let places: &[(&str, wcontainers_component_object_model_conformance::Answered)] = &[
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP, wcontainers_component_object_model_conformance::Answered::Succeeds),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC, wcontainers_component_object_model_conformance::Answered::Succeeds),];
-    let report = wcontainers_component_object_model_conformance::held_answers(
-        &every,
-        places,
-        wcontainers_component_object_model_conformance::Held::Drawn,
-    );
+    let places: &[(&str, &str)] = &[
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES, "Ok([true, true])"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1, "Ok([ReclaimResourceResults(1), ReclaimResourceResults(2)])"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID, "Err(0x80004001)"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER, "Ok(an object)"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC, "Ok(Hdc(1))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC, "Ok(SurfaceDesc { width: 1, height: 2, format: Format(3), sample_desc: SampleDesc { count: 4, quality: 5 } })"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP, "Ok(())"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1, "Err(HResult(-2147467263))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC, "Ok(SwapChainDesc { buffer_desc: ModeDesc { width: 1, height: 2, refresh_rate: Rational { numerator: 3, denominator: 4 }, format: Format(5), scanline_ordering: ModeScanlineOrder(6), scaling: ModeScaling(7) }, sample_desc: SampleDesc { count: 8, quality: 9 }, buffer_usage: Usage(10), buffer_count: 11, output_window: Hwnd(12), windowed: true, swap_effect: SwapEffect(13), flags: 14 })"),];
+    let report = wcontainers_component_object_model_conformance::held_answers(&every, places);
     println!(
-        "ANSWERS NOT COMPARED, Drawn: {} methods, {} answers held, {} unreached, {} other",
+        "ANSWERS NOT COMPARED: {} methods, {} answers held, {} unreached, {} other",
         places.len(),
         report.answered,
         report.unreached.len(),
@@ -99,44 +109,6 @@ fn every_answer_not_compared_holds_the_recorders_values() {
     assert_eq!(
         report.other,
         Vec::<String>::new(),
-        "an answer not compared is not the recorder's documented answer"
-    );
-    let places: &[(&str, wcontainers_component_object_model_conformance::Answered)] = &[
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1, wcontainers_component_object_model_conformance::Answered::Fails),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1, wcontainers_component_object_model_conformance::Answered::Fails),];
-    let report = wcontainers_component_object_model_conformance::held_answers(
-        &every,
-        places,
-        wcontainers_component_object_model_conformance::Held::Made,
-    );
-    println!(
-        "ANSWERS NOT COMPARED, Made: {} methods, {} answers held, {} unreached, {} other",
-        places.len(),
-        report.answered,
-        report.unreached.len(),
-        report.other.len()
-    );
-    assert_eq!(
-        report.unreached,
-        Vec::<String>::new(),
-        "a method the suite compares no answer of is reached by nothing"
-    );
-    assert_eq!(
-        report.other,
-        Vec::<String>::new(),
-        "an answer not compared is not the recorder's documented answer"
+        "an answer not compared is not the recorder's answer"
     );
 }
