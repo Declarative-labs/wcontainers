@@ -179,11 +179,10 @@ fn host_memory_is_readable_writable_and_shared() {
     drop(memory);
 }
 
-/// A file mapping the kernel refuses, of a file sealed against writing, leaves the memory's map as it was.
+/// A refused file mapping, of a file sealed against writing, leaves the memory's map as it was.
 ///
-/// The memory stays one readable, writable and shared mapping of its file, so no byte of it faults. The map is read, not
-/// the bytes, so that a page left inaccessible shows as a failure here rather than as a fault. The kernel refuses a shared
-/// writable mapping of a file sealed against writing with `EPERM`.
+/// One shared, readable and writable mapping stays, so no byte faults. Read from the process's list of mappings, not by
+/// touching bytes, so that a page left closed fails an assert instead of faulting. `EPERM` is the documented answer:
 /// <https://man7.org/linux/man-pages/man2/fcntl.2.html#File_Sealing>
 #[test]
 fn refused_file_mapping_leaves_the_map_as_it_was() {
