@@ -1305,3 +1305,55 @@ fn vector_conversions_to_and_from_integers_are_the_hosts_in_each_lane() {
     // integers, 2 chunks of four and 4 of two.
     assert_eq!(checked, 10 * (3 + 6) + 2 * (2 + 4));
 }
+
+/// Two values the recording alone checked before, stated here from Arm's text. FMULX of an infinity and a denormal that
+/// FZ flushes: FPUnpack gives the denormal as a zero and raises Input Denormal, then FPMulX gives two with the signs'
+/// exclusive or, so the lane is two and IDC is set. FABD of two quiet NaNs: FPProcessNaNs gives the first operand's
+/// NaN (FPSub(op1, op2) with op1 from Vn), and FPAbs clears its sign; with the sources swapped, the other's:
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPUnpackBase.4
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPProcessNaNs.6
+#[test]
+fn fmulx_of_an_infinity_and_a_flushed_denormal_and_fabd_of_two_nans() {
+    // Singles: +inf * the smallest denormal, and -inf * the largest one; under FZ each is 2 with the signs' exclusive
+    // or and Input Denormal.
+    let word = three_same(Instruction::FmulxVectorRegister.to_fixed_bits().value, 1, 0);
+    let first = [0x7F80_0000, 0xFF80_0000, 0x7F80_0000, 0x4040_0000];
+    let second = [0x0000_0001, 0x007F_FFFF, 0x8000_0001, 0x4000_0000];
+    let (outcome, after) = stepped(
+        Instruction::FmulxVectorRegister,
+        word,
+        &[(N, joined(&first, 32)), (M, joined(&second, 32))],
+        FZ,
+    );
+    assert_eq!(outcome, Some(Ok(None)));
+    assert_eq!(
+        after.vector_registers[D as usize],
+        joined(&[0x4000_0000, 0xC000_0000, 0xC000_0000, 0x40C0_0000], 32)
+    );
+    assert_eq!(after.floating_point_status, KEPT | IDC);
+    // Without FZ a denormal is no zero: infinity times it is infinity, and nothing is raised.
+    let (_, after) = stepped(
+        Instruction::FmulxVectorRegister,
+        word,
+        &[(N, joined(&first, 32)), (M, joined(&second, 32))],
+        0,
+    );
+    assert_eq!(
+        after.vector_registers[D as usize],
+        joined(&[0x7F80_0000, 0xFF80_0000, 0xFF80_0000, 0x40C0_0000], 32)
+    );
+    assert_eq!(after.floating_point_status, KEPT);
+    // FABD of two quiet NaNs of sign 1: Vn's NaN, its sign cleared; Vn and Vm swapped, the other's.
+    let word = three_same(Instruction::FabdVectorRegister.to_fixed_bits().value, 1, 0);
+    let (nan_a, nan_b) = (0xFFC0_0011_u64, 0xFFC0_0022_u64);
+    for (first, second, expected) in [(nan_a, nan_b, 0x7FC0_0011), (nan_b, nan_a, 0x7FC0_0022)] {
+        let (_, after) = stepped(
+            Instruction::FabdVectorRegister,
+            word,
+            &[(N, joined(&[first; 4], 32)), (M, joined(&[second; 4], 32))],
+            0,
+        );
+        assert_eq!(after.vector_registers[D as usize], joined(&[expected; 4], 32));
+        assert_eq!(after.floating_point_status, KEPT);
+    }
+}
