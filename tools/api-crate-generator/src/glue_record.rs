@@ -11,6 +11,39 @@ use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
 
+/// A method's answer as the recorder's body answers it, the form its documentation states (recorder.rs): what a
+/// recorder test holds the answers of the methods no comparison sees to (src/glue_hostile.rs `RECORDER_HELD_ANSWERS`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Answer {
+    /// No result: nothing to hold.
+    Nothing,
+    /// Success: `Ok` and its values.
+    Succeeds,
+    /// E_NOTIMPL: a status whose result the recorder makes no value of.
+    Fails,
+    /// Its values, of a result with no status.
+    Returns,
+    /// Success or failure by what a test asked.
+    Either,
+}
+
+impl Answer {
+    /// The answer of a body whose last expression is `answer`, of a method whose result is `result`.
+    pub(super) fn of(result: &str, answer: &str) -> Answer {
+        if result == "()" {
+            Answer::Nothing
+        } else if answer.starts_with("Ok(") {
+            Answer::Succeeds
+        } else if answer == "Err(E_NOTIMPL)" {
+            Answer::Fails
+        } else if result.starts_with("Result<") {
+            Answer::Either
+        } else {
+            Answer::Returns
+        }
+    }
+}
+
 /// The crate alias of an API's recorder.
 pub(super) fn recorder_alias(folder: &str) -> String {
     format!("{}_recorder", folder.replace('-', "_"))
@@ -709,6 +742,12 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// Notes that the method at `place` of the implementation being written answers `answer` (on the last kind written: a
+    /// method the recorder answers otherwise on another kind fails the recorder's test of its answers).
+    fn note_answer(&self, place: &str, answer: Answer) {
+        self.recorded_answers.borrow_mut().insert(place.to_string(), answer);
+    }
+
     /// `recorded_method`'s text before its source of known values is bound.
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
     fn recorded_method_text(&self, method: &Method, glued: Option<&Glued>, rust_name: &str, inputs: &[(String, String)], result: &str, place: &str, from: usize) -> String {
@@ -822,6 +861,7 @@ impl Writer<'_, '_> {
                 }
                 _ => fallback.clone(),
             };
+            self.note_answer(place, Answer::of(result, &none));
             let _ = writeln!(text, "        {none}\n    }}");
             return text;
         };
@@ -952,6 +992,7 @@ impl Writer<'_, '_> {
                     // A structure the recorder can make: known bytes decoded (the hostile implementation: zero bytes), or its
                     // default.
                     let value = if known { self.known_value(result, salt) } else { self.made_value(result) }.unwrap_or_default();
+                    self.note_answer(place, Answer::of(result, &value));
                     let _ = writeln!(text, "        {value}\n    }}");
                     let _ = name;
                     return text;
@@ -961,6 +1002,8 @@ impl Writer<'_, '_> {
                     let Some(Exception::BoundObject { name, .. }) = self.g.bound_object(place) else { return text };
                     let made = format!("A::made_{}()", super::snake(name));
                     let answer = if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made };
+                    // One made when a test asked for one, else none.
+                    self.note_answer(place, Answer::Either);
                     let _ = writeln!(text, "        {answer}\n    }}");
                     return text;
                 }
@@ -971,6 +1014,7 @@ impl Writer<'_, '_> {
                     } else {
                         fallback.clone()
                     };
+                    self.note_answer(place, Answer::of(result, &none));
                     let _ = writeln!(text, "        // A structure or a bound object: the recorder makes none.\n        {none}\n    }}");
                     let _ = name;
                     return text;
@@ -1006,6 +1050,7 @@ impl Writer<'_, '_> {
             _ => format!("({})", answers.join(", ")),
         };
         text.push_str(&fills);
+        self.note_answer(place, Answer::of(result, &if glued.status { format!("Ok({value})") } else { value.clone() }));
         if glued.status {
             let _ = writeln!(text, "        Ok({value})\n    }}");
         } else if value == "()" {
@@ -1258,7 +1303,9 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     let spec = g.apis[api];
     let crates = crate_folder.parent().ok_or("no crates folder")?;
     let modules = super::hostile::struct_values(writer, crates, api);
+    writer.recorded_answers.borrow_mut().clear();
     let text = writer.recorder(api);
+    writer.recorders_answers.borrow_mut().append(&mut writer.recorded_answers.borrow_mut());
     writer.struct_values.borrow_mut().clear();
     let mut text = with_recorder_imports(g, &text);
     // The direct crates' data modules, for the structures the recorder makes from zero bytes.
@@ -1328,4 +1375,21 @@ fn with_recorder_imports(g: &crate::emit::Generator<'_>, text: &str) -> String {
     out.push_str(&lines[at..].join("\n"));
     out.push('\n');
     out
+}
+
+#[cfg(test)]
+mod answer_tests {
+    use super::Answer;
+
+    #[test]
+    fn a_body_answers_by_its_last_expression_and_the_result() {
+        assert_eq!(Answer::of("()", ""), Answer::Nothing);
+        assert_eq!(Answer::of("Result<Hdc, HResult>", "Ok(Hdc(known.draw()))"), Answer::Succeeds);
+        assert_eq!(Answer::of("Result<(), HResult>", "Ok(())"), Answer::Succeeds);
+        assert_eq!(Answer::of("Result<u32, HResult>", "Err(E_NOTIMPL)"), Answer::Fails);
+        assert_eq!(Answer::of("Result<u32, HResult>", "A::made_x().ok_or(E_NOTIMPL)"), Answer::Either);
+        assert_eq!(Answer::of("Option<u32>", "None"), Answer::Returns);
+        assert_eq!(Answer::of("u32", "Default::default()"), Answer::Returns);
+        assert_eq!(Answer::of("Option<u32>", "Err(E_NOTIMPL)"), Answer::Fails);
+    }
 }

@@ -4592,16 +4592,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-direct3d-common-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-component-object-model",
- "wcontainers-component-object-model-conformance",
- "wcontainers-direct3d-common",
- "wcontainers-volatile-bytes",
-]
-
-[[package]]
 name = "wcontainers-direct3d-common-direct"
 version = "0.1.0"
 dependencies = [

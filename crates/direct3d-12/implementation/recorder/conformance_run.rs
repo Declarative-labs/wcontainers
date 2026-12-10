@@ -52,67 +52,57 @@ fn every_answer_holds_known_values() {
 }
 
 /// Checks that every answer of a method the suite compares no answer of holds what the recorder documents (recorder.rs):
-/// a method a glue answers from its own record answers its values drawn in order from a new source (`Held::Drawn`), a
-/// method no glue carries its type's made value (`Held::Made`); that every such method is reached; and that each method
-/// called only on kinds the suite has no maker of is reached by nothing, so that none is left unheld.
+/// success or E_NOTIMPL as the method's own answer is (`Answered`), and the values of a method a glue answers from its own
+/// record drawn in order from a new source (`Held::Drawn`), those of a method no glue carries its type's made value
+/// (`Held::Made`); that every such method is reached; and that each method called only on kinds the suite has no maker of
+/// is reached by nothing, so that none is left unheld.
 ///
-/// No comparison through both glues sees these answers, so that the recorder drawing another value first, or answering
-/// another value, is seen only here.
+/// No comparison through both glues sees these answers, so that the recorder failing where it succeeds, succeeding where it
+/// fails, drawing another value first, or answering another value, is seen only here.
 #[test]
 fn every_answer_not_compared_holds_the_recorders_values() {
     let every = wcontainers_direct3d_12_conformance::every_answer_of(
         wcontainers_direct3d_12_recorder::Recorder,
     );
-    let drawn: &[&str] = &[
+    let places: &[(
+        &str,
+        wcontainers_component_object_model_conformance::Answered,
+    )] = &[(
         wcontainers_direct3d_12::names::ID3D12_RESOURCE_MAP,
-        wcontainers_direct3d_12::names::ID3D12_RESOURCE_UNMAP,
-    ];
-    let made: &[&str] = &[];
-    for (places, held) in [
-        (
-            drawn,
-            wcontainers_component_object_model_conformance::Held::Drawn,
-        ),
-        (
-            made,
-            wcontainers_component_object_model_conformance::Held::Made,
-        ),
-    ] {
-        let report =
-            wcontainers_component_object_model_conformance::held_answers(&every, places, held);
-        println!(
-            "ANSWERS NOT COMPARED, {held:?}: {} methods, {} answers held, {} unreached, {} other",
-            places.len(),
-            report.answered,
-            report.unreached.len(),
-            report.other.len()
-        );
-        assert_eq!(
-            report.unreached,
-            Vec::<String>::new(),
-            "a method the suite compares no answer of is reached by nothing"
-        );
-        assert_eq!(
-            report.other,
-            Vec::<String>::new(),
-            "an answer not compared is not the recorder's documented value"
-        );
-    }
+        wcontainers_component_object_model_conformance::Answered::Succeeds,
+    )];
+    let report = wcontainers_component_object_model_conformance::held_answers(
+        &every,
+        places,
+        wcontainers_component_object_model_conformance::Held::Drawn,
+    );
+    println!(
+        "ANSWERS NOT COMPARED, Drawn: {} methods, {} answers held, {} unreached, {} other",
+        places.len(),
+        report.answered,
+        report.unreached.len(),
+        report.other.len()
+    );
+    assert_eq!(
+        report.unreached,
+        Vec::<String>::new(),
+        "a method the suite compares no answer of is reached by nothing"
+    );
+    assert_eq!(
+        report.other,
+        Vec::<String>::new(),
+        "an answer not compared is not the recorder's documented answer"
+    );
     let none_makes: &[&str] = &[
         wcontainers_direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER,
         wcontainers_direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
     ];
-    let report = wcontainers_component_object_model_conformance::held_answers(
-        &every,
-        none_makes,
-        wcontainers_component_object_model_conformance::Held::Made,
-    );
     println!(
         "ANSWERS NOT COMPARED, reached by nothing: {} methods",
         none_makes.len()
     );
     assert_eq!(
-        report.unreached,
+        wcontainers_component_object_model_conformance::unreached(&every, none_makes),
         none_makes
             .iter()
             .map(|place| place.to_string())

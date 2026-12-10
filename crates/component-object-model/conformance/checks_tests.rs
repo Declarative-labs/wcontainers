@@ -953,31 +953,89 @@ fn a_new_source_draws_one_to_the_largest_i8_then_one_again() {
 #[test]
 fn a_drawn_answer_holds_one_two_three_in_order_and_halves() {
     let lines = lines(&[
-        "I::M on K -> Ok(Desc { a: 1, b: Format(2), c: true, d: 3.5, e: [4, 5] })",
+        "I::M on K -> Desc { a: 1, b: Format(2), c: true, d: 3.5, e: [4, 5] }",
         "I::M on L -> 1",
-        "I::M on K with every object element and optional list none -> Ok([R(1), R(2)])",
-        "I::M on K -> Err(HResult(-2147467263))",
-        "I::M on K -> Ok(Desc { a: 2, b: Format(3) })",
-        "I::M on K -> Ok(Desc { a: 1, b: Format(3) })",
-        "I::M on K -> Ok(Desc { a: 1.25 })",
+        "I::M on K with every object element and optional list none -> [R(1), R(2)]",
+        "I::M on K -> Desc { a: 2, b: Format(3) }",
+        "I::M on K -> Desc { a: 1, b: Format(3) }",
+        "I::M on K -> Desc { a: 1.25 }",
         "I::M on K -> 0",
         "I::M on K -> nothing",
         "I::M on K 7 -> 1",
         "J::N on K -> 7",
         "I::M on K: not called, for want of an object",
+        "I::M on K -> Desc { a: 1, c: false }",
+        "I::M on K -> None",
+        "I::M on K -> Desc { is_false: 1 }",
     ]);
-    let report = held_answers(&lines, &["I::M"], Held::Drawn);
+    let report = held_answers(&lines, &[("I::M", Answered::Returns)], Held::Drawn);
     assert_eq!(
         report,
         HeldReport {
-            answered: 10,
+            answered: 12,
             unreached: Vec::new(),
             other: vec![
+                lines[3].clone(),
                 lines[4].clone(),
                 lines[5].clone(),
                 lines[6].clone(),
-                lines[7].clone()
+                lines[11].clone(),
+                lines[12].clone()
             ]
+        }
+    );
+}
+
+#[test]
+fn an_answer_documented_to_succeed_is_ok_and_one_documented_to_fail_is_not_implemented() {
+    let lines = lines(&[
+        "I::M on K -> Ok(Hdc(1))",
+        "I::M on K -> Err(HResult(-2147467263))",
+        "I::M on K -> Hdc(1)",
+        "I::M on K -> Ok(Hdc(2))",
+        "I::M on K -> Ok(an object)",
+        "I::M on K -> Ok(())",
+        "J::N on K -> Err(HResult(-2147467263))",
+        "J::N on K -> Err(0x80004001)",
+        "J::N on K -> Ok(0)",
+        "J::N on K -> Err(HResult(-1))",
+        "J::N on K -> Err(HResult(-2147467263)) ",
+        "J::N on K -> Err(0x80004002)",
+    ]);
+    let report = held_answers(
+        &lines,
+        &[("I::M", Answered::Succeeds), ("J::N", Answered::Fails)],
+        Held::Drawn,
+    );
+    assert_eq!(
+        report,
+        HeldReport {
+            answered: 12,
+            unreached: Vec::new(),
+            other: vec![
+                lines[1].clone(),
+                lines[2].clone(),
+                lines[3].clone(),
+                lines[8].clone(),
+                lines[9].clone(),
+                lines[10].clone(),
+                lines[11].clone()
+            ]
+        }
+    );
+    // A success of zeros where the method fails, held as a made value.
+    let zero = ["J::N on K -> Ok(0)", "I::M on K -> Ok(0)"].map(String::from);
+    let report = held_answers(
+        &zero,
+        &[("J::N", Answered::Fails), ("I::M", Answered::Succeeds)],
+        Held::Made,
+    );
+    assert_eq!(
+        report,
+        HeldReport {
+            answered: 2,
+            unreached: Vec::new(),
+            other: vec![zero[0].clone()]
         }
     );
 }
@@ -990,44 +1048,52 @@ fn a_drawn_answer_after_the_largest_i8_starts_again_at_one() {
         .collect();
     let line = format!("I::M -> [{}]", numbers.join(", "));
     assert_eq!(
-        held_answers(std::slice::from_ref(&line), &["I::M"], Held::Drawn).other,
+        held_answers(
+            std::slice::from_ref(&line),
+            &[("I::M", Answered::Returns)],
+            Held::Drawn
+        )
+        .other,
         Vec::<String>::new()
     );
     let past: Vec<String> = (1..=129).map(|value: u32| value.to_string()).collect();
     let past_line = format!("I::M -> [{}]", past.join(", "));
     assert_eq!(
-        held_answers(std::slice::from_ref(&past_line), &["I::M"], Held::Drawn).other,
+        held_answers(
+            std::slice::from_ref(&past_line),
+            &[("I::M", Answered::Returns)],
+            Held::Drawn
+        )
+        .other,
         vec![past_line]
     );
 }
 
 #[test]
-fn a_made_answer_holds_only_zeros() {
+fn a_made_answer_holds_only_zeros_no_and_none() {
     let lines = lines(&[
-        "I::M on K -> (0, Desc { a: 0, b: 0.0 }, [])",
+        "I::M on K -> (0, Desc { a: 0, b: 0.0, c: false }, [])",
         "I::M on K -> 1",
         "I::M on K -> 10",
         "I::M on K -> 0.5",
-        "I::M on K -> Err(HResult(-1))",
         "I::M on K -> None",
-        "I::M on K -> Err(HResult(-2147467263))",
-        "I::M on K -> Err(HResult(-2147467263)) ",
-        "I::M on K -> Err(0x80004001)",
-        "I::M on K -> Err(0x80004002)",
+        "I::M on K -> Some(an object)",
+        "I::M on K -> Desc { c: true }",
+        "I::M on K -> (None, [])",
+        "I::M on K -> Desc { is_true: 0, has_Some: 0 }",
     ]);
-    let report = held_answers(&lines, &["I::M"], Held::Made);
+    let report = held_answers(&lines, &[("I::M", Answered::Returns)], Held::Made);
     assert_eq!(
         report,
         HeldReport {
-            answered: 10,
+            answered: 9,
             unreached: Vec::new(),
             other: vec![
                 lines[1].clone(),
                 lines[2].clone(),
                 lines[3].clone(),
-                lines[4].clone(),
-                lines[7].clone(),
-                lines[9].clone()
+                lines[5].clone(),
+                lines[6].clone()
             ]
         }
     );
@@ -1039,8 +1105,13 @@ fn a_place_no_line_answers_is_unreached() {
         "I::M on K: not called, for want of an object",
         "I::MN on K -> 1",
         "J::N on K -> Err(HResult(-2147467263))",
+        "K::O wrote [1]",
     ]);
-    let report = held_answers(&lines, &["I::M", "J::N"], Held::Drawn);
+    let report = held_answers(
+        &lines,
+        &[("I::M", Answered::Succeeds), ("J::N", Answered::Fails)],
+        Held::Drawn,
+    );
     assert_eq!(
         report,
         HeldReport {
@@ -1048,5 +1119,9 @@ fn a_place_no_line_answers_is_unreached() {
             unreached: vec!["I::M".to_string()],
             other: Vec::new()
         }
+    );
+    assert_eq!(
+        unreached(&lines, &["I::M", "J::N", "K::O", "I::MN"]),
+        vec!["I::M".to_string(), "K::O".to_string()]
     );
 }
