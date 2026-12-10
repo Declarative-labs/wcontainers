@@ -220,20 +220,21 @@ fn growth_the_kernel_refuses_gives_minus_one_and_changes_nothing() {
         .call(&mut made_empty.store, empty.grown_pages)
         .expect("a call");
     drop(limited);
-    let size_after_refused = made_empty.memory.data_size(&made_empty.store) as u64;
+    // Checked before the growth lifted, which copies the size the refused growth set out of the old reservation.
+    assert_eq!(
+        (refused, made_empty.memory.data_size(&made_empty.store) as u64),
+        (GROW_FAILED, u64::MIN),
+        "the refused growth and the size after it: {}",
+        empty.name
+    );
     let lifted = made_empty
         .grow
         .call(&mut made_empty.store, empty.grown_pages)
         .expect("a call");
     assert_eq!(
-        (
-            refused,
-            size_after_refused,
-            lifted,
-            made_empty.memory.data_size(&made_empty.store) as u64
-        ),
-        (GROW_FAILED, u64::MIN, u64::MIN, bytes_of(EMPTY_GROWN_PAGES)),
-        "the refused growth, the size after it, then the same growth lifted and the size after it: {}",
+        (lifted, made_empty.memory.data_size(&made_empty.store) as u64),
+        (u64::MIN, bytes_of(EMPTY_GROWN_PAGES)),
+        "the same growth lifted and the size after it: {}",
         empty.name
     );
     drop(made_empty);
