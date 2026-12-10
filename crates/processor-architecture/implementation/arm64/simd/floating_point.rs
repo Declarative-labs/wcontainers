@@ -57,7 +57,8 @@ use crate::floating_point::unrounded::{
     raises_input_denormal, sign_bit, unpacked_type, value_order, width,
 };
 use crate::floating_point::{
-    ALTERNATE_HANDLING, FloatingPointOperation, INPUT_DENORMAL, Precision, TRAP_ENABLES,
+    ALTERNATE_HANDLING, FloatingPointOperation, INPUT_DENORMAL, INVALID_OPERATION, Precision,
+    TRAP_ENABLES,
 };
 #[cfg(verus_keep_ghost)]
 use crate::pseudocode::{sint, uint};
@@ -623,7 +624,13 @@ fn to_lane_operated(operation: LaneOperation, op1: u64, op2: u64, op3: u64, prec
                 Some(rounding) => rounding,
                 None => Rounding::TowardZero,
             };
-            to_fixed(op1, precision, fraction_bits, unsigned, rounding, bits as u32, fpcr)
+            let (result, raised) = to_fixed(op1, precision, fraction_bits, unsigned, rounding, bits as u32, fpcr);
+            // The planted bug raises no Invalid Operation where a lane saturates.
+            if crate::planted::is(3037) {
+                (result, raised & !INVALID_OPERATION)
+            } else {
+                (result, raised)
+            }
         },
         LaneOperation::FromInteger { unsigned, fraction_bits } => to_from_lane(op1, unsigned, fraction_bits, precision, fpcr),
         _ => (0, 0),
@@ -660,7 +667,8 @@ fn to_from_lane(op: u64, unsigned: bool, fraction_bits: u32, precision: Precisio
     }
     let limit = 1u128 << (bits as u128);
     let half = 1u128 << ((bits - 1) as u128);
-    let (negative, magnitude): (bool, u128) = if !unsigned && op as u128 >= half {
+    // The planted bug reads the integer unsigned.
+    let (negative, magnitude): (bool, u128) = if !unsigned && !crate::planted::is(3038) && op as u128 >= half {
         (true, limit - op as u128)
     } else {
         (false, op as u128)
