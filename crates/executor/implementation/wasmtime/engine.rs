@@ -205,10 +205,7 @@ mod tests {
     #[test]
     fn code_translated_from_each_start_has_the_pieces_of_that_start() {
         let shared = Shared::get();
-        let code: Vec<u8> = [MOVE_IN_PLACE; 3]
-            .iter()
-            .flat_map(|word| word.to_le_bytes())
-            .collect();
+        let code = moves(3);
         for look_ahead in [LookAhead::AT_RUN_TIME, LookAhead::None] {
             for start in (0..code.len()).step_by(INSTRUCTION_BYTES) {
                 let translated = shared
@@ -235,24 +232,44 @@ mod tests {
         }
     }
 
+    /// Returns the bytes of the count of [`MOVE_IN_PLACE`].
+    fn moves(count: usize) -> Vec<u8> {
+        vec![MOVE_IN_PLACE; count]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect()
+    }
+
     /// A translation made is kept: the same code from the same start gives it again after other code was translated.
+    ///
+    /// The start, the fourth instruction, is one no other test translates from, and the other code is one longer, so its
+    /// translation at look-ahead none has a piece at the start and the next (the translator's `LookAhead`).
     #[test]
     fn a_translation_is_kept_while_others_are_made() {
         let shared = Shared::get();
-        let code = MOVE_IN_PLACE.to_le_bytes();
-        let other: Vec<u8> = [MOVE_IN_PLACE; 2]
+        let start = 3 * INSTRUCTION_BYTES as u64;
+        let (code, other) = (moves(4), moves(5));
+        let made = shared
+            .translate(&code, start, LookAhead::None)
+            .expect("the translator takes the code");
+        let between = shared
+            .translate(&other, start, LookAhead::None)
+            .expect("the translator takes the other code");
+        let again = shared
+            .translate(&code, start, LookAhead::None)
+            .expect("the translator takes the code again");
+        let mut pieces: Vec<u64> = between
+            .modules
             .iter()
-            .flat_map(|word| word.to_le_bytes())
+            .flat_map(|(_, pieces)| pieces.iter().copied())
             .collect();
-        let made = shared.translate(&code, u64::MIN, LookAhead::None);
-        let between = shared.translate(&other, u64::MIN, LookAhead::None);
-        let again = shared.translate(&code, u64::MIN, LookAhead::None);
-        assert!(between.is_some(), "the other code's translation");
-        assert!(
-            made.zip(again)
-                .is_some_and(|(made, again)| Arc::ptr_eq(&made, &again)),
-            "the translation kept"
+        pieces.sort_unstable();
+        assert_eq!(
+            pieces,
+            [start, start + INSTRUCTION_BYTES as u64],
+            "the other code's pieces"
         );
+        assert!(Arc::ptr_eq(&made, &again), "the translation kept");
     }
 
     /// Two translations placed one after the other give each piece of both a slot of its own, and none the empty slot.
@@ -263,10 +280,7 @@ mod tests {
         let mut slots = BTreeSet::new();
         let mut pieces = usize::MIN;
         for (load_address, instructions) in [(LOWEST_ADDRESS, 3), (LOWEST_ADDRESS + PAGE_SIZE, 2)] {
-            let code: Vec<u8> = vec![MOVE_IN_PLACE; instructions]
-                .iter()
-                .flat_map(|word| word.to_le_bytes())
-                .collect();
+            let code = moves(instructions);
             let translated = shared
                 .translate(&code, u64::MIN, LookAhead::None)
                 .expect("the translator takes the code");
