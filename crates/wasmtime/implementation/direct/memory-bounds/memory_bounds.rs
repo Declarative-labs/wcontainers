@@ -7,13 +7,23 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A place a growing memory's bytes are in once it grows.
+/// A place a growing memory's bytes are in once it grows, and its `size` after: the bytes opened from its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryGrowth {
     /// Its own reservation, which already holds the new size.
-    InPlace,
-    /// A fresh reservation of `capacity` bytes, into which the memory moves.
-    Moved { capacity: usize },
+    InPlace { size: usize },
+    /// A fresh reservation of `capacity` bytes, into which the memory's first `copied` bytes move.
+    Moved { capacity: usize, copied: usize, size: usize },
+}
+
+impl MemoryGrowth {
+    /// The memory's size after the growth.
+    pub open spec fn size_after(self) -> usize {
+        match self {
+            MemoryGrowth::InPlace { size } => size,
+            MemoryGrowth::Moved { size, .. } => size,
+        }
+    }
 }
 
 /// Returns the least capacity a move reserves: twice the reservation's length, inside the maximum.
@@ -53,25 +63,39 @@ pub fn fits_reservation(size: usize, length: usize) -> (fits: bool)
     size <= length
 }
 
-/// Returns where a memory reserving `length` bytes, of at most `maximum`, grows to `new_size`; none past the maximum.
-pub fn memory_growth(length: usize, maximum: Option<usize>, new_size: usize) -> (growth: Option<
-    MemoryGrowth,
->)
+/// Returns how a memory of `size` bytes reserving `length` grows to `new_size`; none past its `maximum`.
+///
+/// A move copies the bytes it has, never more than the new size.
+pub fn memory_growth(
+    length: usize,
+    maximum: Option<usize>,
+    size: usize,
+    new_size: usize,
+) -> (growth: Option<MemoryGrowth>)
     ensures
         growth is None <==> (maximum matches Some(most) && new_size > most),
-        (growth == Some(MemoryGrowth::InPlace)) <==> (growth is Some && new_size <= length),
-        growth matches Some(MemoryGrowth::Moved { capacity }) ==> (new_size <= capacity
+        growth matches Some(grown) ==> grown.size_after() == new_size,
+        (growth matches Some(MemoryGrowth::InPlace { .. })) <==> (growth is Some && new_size
+            <= length),
+        growth matches Some(MemoryGrowth::Moved { capacity, copied, .. }) ==> (new_size <= capacity
             && least_moved_capacity(length, maximum) <= capacity && (capacity == new_size
-            || capacity == least_moved_capacity(length, maximum))),
+            || capacity == least_moved_capacity(length, maximum)) && copied <= new_size && (size
+            <= new_size ==> copied == size)),
 {
     let most = maximum.unwrap_or(usize::MAX);
     if new_size > most {
         None
     } else if new_size <= length {
-        Some(MemoryGrowth::InPlace)
+        Some(MemoryGrowth::InPlace { size: new_size })
     } else {
         let least = length.saturating_add(length).min(most);
-        Some(MemoryGrowth::Moved { capacity: new_size.max(least) })
+        Some(
+            MemoryGrowth::Moved {
+                capacity: new_size.max(least),
+                copied: size.min(new_size),
+                size: new_size,
+            },
+        )
     }
 }
 

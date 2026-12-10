@@ -257,7 +257,7 @@ impl HostMemories {
             minimum: ty.minimum(),
             maximum: ty.maximum(),
             memory64: ty.is_64(),
-            shared: false,
+            shared: ty.is_shared(),
             page_size_log2: (page_size_log2 != DEFAULT_PAGE_SIZE_LOG2)
                 .then_some(u32::from(page_size_log2)),
         });
@@ -458,22 +458,27 @@ unsafe impl LinearMemory for OwnMemory {
     }
 
     fn grow_to(&mut self, new_size: usize) -> wasmtime::Result<()> {
-        let growth = memory_growth(self.reservation.length, self.maximum, new_size)
+        let growth = memory_growth(self.reservation.length, self.maximum, self.size, new_size)
             .ok_or_else(|| wasmtime::Error::msg(GROWN_PAST_MAXIMUM))?;
-        match growth {
-            MemoryGrowth::Moved { capacity } => {
+        self.size = match growth {
+            MemoryGrowth::Moved {
+                capacity,
+                copied,
+                size,
+            } => {
                 self.reservation = self
                     .reservation
-                    .moved(self.size, new_size, capacity)
+                    .moved(copied, size, capacity)
                     .map_err(|error| wasmtime::Error::msg(format!("moving a memory: {error}")))?;
+                size
             }
-            MemoryGrowth::InPlace => {
+            MemoryGrowth::InPlace { size } => {
                 self.reservation
-                    .open(new_size)
+                    .open(size)
                     .map_err(|error| wasmtime::Error::msg(format!("opening a memory: {error}")))?;
+                size
             }
-        }
-        self.size = new_size;
+        };
         Ok(())
     }
 
@@ -916,35 +921,116 @@ mod tests {
         }
     }
 
+    /// Returns a type built from the fields wasmtime compares two types by: 64-bit, minimum, maximum, shared, page size.
+    ///
+    /// <https://docs.rs/wasmtime-environ/50.0.1/wasmtime_environ/struct.Memory.html>
+    fn memory_type(
+        memory64: bool,
+        minimum: u64,
+        maximum: u64,
+        shared: bool,
+        page_size_log2: u8,
+    ) -> MemoryType {
+        MemoryType::builder()
+            .memory64(memory64)
+            .min(minimum)
+            .max(Some(maximum))
+            .shared(shared)
+            .page_size_log2(page_size_log2)
+            .build()
+            .expect("a valid memory type")
+    }
+
+    /// The types that differ from [`one_page`] in one field each, named by that field.
+    fn types_differing_in_one_field() -> [(&'static str, MemoryType); 5] {
+        [
+            (
+                "64-bit",
+                memory_type(false, 1, 1, false, DEFAULT_PAGE_SIZE_LOG2),
+            ),
+            (
+                "minimum",
+                memory_type(true, u64::MIN, 1, false, DEFAULT_PAGE_SIZE_LOG2),
+            ),
+            (
+                "maximum",
+                memory_type(true, 1, 2, false, DEFAULT_PAGE_SIZE_LOG2),
+            ),
+            (
+                "shared",
+                memory_type(true, 1, 1, true, DEFAULT_PAGE_SIZE_LOG2),
+            ),
+            ("page size", memory_type(true, 1, 1, false, u8::MIN)),
+        ]
+    }
+
+    /// A memory whose type differs from the one asked for in any one field makes its own memory and leaves the host memory.
     #[test]
     fn memory_of_another_type_leaves_the_host_memory_to_the_one_asked_for() {
         let reservation = host_reservation();
         let creator = Arc::new(HostMemories::default());
         let page = wasm_page();
-        ask(&creator, &reservation, &one_page());
-        let other = creator
-            .new_memory(
-                one_to_two_pages(),
-                page,
-                Some(2 * page),
-                Some(2 * page),
-                page,
-            )
-            .expect("a memory of its own");
-        assert!(
-            still_asked(),
-            "a memory of another type took the host memory"
-        );
         assert_eq!(
-            other.byte_capacity(),
-            2 * page,
-            "the other memory's own reservation"
+            memory_type(true, 1, 1, false, DEFAULT_PAGE_SIZE_LOG2),
+            one_page(),
+            "the type asked for, built from its fields"
         );
+        ask(&creator, &reservation, &one_page());
+        for (field, ty) in types_differing_in_one_field() {
+            let other = creator
+                .new_memory(ty, page, Some(page), Some(page), page)
+                .unwrap_or_else(|error| panic!("a memory of another {field}: {error}"));
+            assert!(
+                still_asked(),
+                "a memory of another {field} took the host memory"
+            );
+            assert_eq!(
+                other.byte_capacity(),
+                page,
+                "the own reservation of a memory of another {field}"
+            );
+        }
         let asked = creator
             .new_memory(one_page(), page, Some(page), Some(page), page)
             .expect("the host memory");
         assert!(!still_asked(), "the memory asked for left the host memory");
         assert_eq!(asked.as_ptr(), reservation.base(), "the memory asked for");
+    }
+
+    /// The module made for a type defines a memory of exactly that type, for the type asked and each differing in one field.
+    #[test]
+    fn module_of_one_memory_defines_a_memory_of_its_type() {
+        let mut config = Config::new();
+        config
+            .wasm_memory64(true)
+            .wasm_threads(true)
+            .wasm_custom_page_sizes(true);
+        let engine = Engine::new(&config).expect("an engine");
+        let creator = HostMemories::default();
+        let types = types_differing_in_one_field();
+        let asked = [("asked", one_page())];
+        for (field, ty) in asked.iter().chain(&types) {
+            let module = creator
+                .module(&engine, ty)
+                .unwrap_or_else(|error| panic!("the module of the type {field}: {error}"));
+            let defined = module
+                .get_export(super::MEMORY_EXPORT)
+                .and_then(|export| export.memory().cloned());
+            assert_eq!(
+                defined.as_ref(),
+                Some(ty),
+                "the memory the module of the type {field} defines"
+            );
+        }
+        assert_eq!(
+            creator
+                .modules
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .len(),
+            asked.len() + types.len(),
+            "the modules kept: one for each type"
+        );
     }
 
     #[test]
