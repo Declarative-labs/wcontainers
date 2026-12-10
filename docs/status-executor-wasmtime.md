@@ -8,7 +8,40 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-09, run 76: the fit, range, page and file checks proven (newest)
+## X2, 2026-12-10, run 77: a reservation's mapped length and its fit proven (newest)
+
+His main is still `12a735520`, already merged (MEASURED, fetched at the start, before each commit and at the end);
+117 owner files, 0 differ. No executor milestone started: X3 and X4 wait on scheduling.
+
+`memory-bounds` now also proves, in strict mode:
+- `reserved_bytes(length, guard, host_page)`: none exactly when `length + guard` passes `usize::MAX`; else at least
+  `length + guard` and at least `host_page`, and one of the two. `Reservation::new` calls it and gives `EINVAL` for none.
+- `fits_reservation(size, length)`: exactly `size <= length`. `Reservation::open`'s bound and `StoreMemory::grow_to`'s
+  bound call it (the same rule, so one function).
+`reserved_bytes` checks the sum with `usize::MAX - guard`, not `checked_add` (clippy's `manual_map` refuses the match).
+
+The proofs rest on vstd's own specifications of `Option::unwrap_or`, `saturating_add`, `min`, `max`, `checked_rem`
+and `checked_add`, which vstd assumes (READ: the calls in `memory_bounds.rs`). vstd is the library chosen for proofs;
+`crates/standard-library-assumptions` holds only what vstd does not describe.
+
+Results (MEASURED; plants and cargo-mutants at `c49834bea`, the bar at `d2c3fbaae`, which changes only two doc lines
+of `memory_bounds.rs`; fresh clones; jobs `xw77-bar2`, `-rule`, `-e`, `-a1`, `-a2`, `-b`, `-n`, `-mud`, `-mub`;
+evidence in `evidence/run77/`):
+- Proof plants: 58 of 58 refused in strict mode (run 76's 45 kept, 13 new: W30 to W42); 57 by a failed postcondition,
+  the control `assume(false)` by strict mode (accepted normally). Unplanted: 10 verified, 0 errors, before and after.
+- Plain plants: 133 (run 76's 117 less X14, whose line is gone and which E16 replaces, plus E01 to E17 on the new
+  calls): 128 caught, 5 survive (G11, G13, G33, F02, F03, as before), 0 not applied, duplicate or not compiled. F02 was
+  run first again: survives. Unplanted first and last in each job: 190 passed, 0 failed. `resource_limit` alone 20 of 20.
+- Caught only by a SIGSEGV: G25, PD01, PR07, X07 (as before) and E03 (a reservation of the guard twice: shorter than
+  length and guard when the guard is less than the length, so the fixed mapping lands past it and three test binaries
+  crash before an assert reports).
+- cargo-mutants 27.1.0: `implementation.rs` 59 mutants, 50 caught, 0 missed, 0 timed out, 9 unviable (61 before: the
+  two comparisons now in the proven crate); `memory_bounds.rs` 0 found (inside `verus!`).
+- Bar: META, VERUSFMT, VERIFY (normal, strict), FMT (5), CHECK (6), CLIPPY, DIRECT, SUITE all 0. Direct 18, 17, 12, 10
+  (1 ignored), 1, 2, 14; pointer 19; executor 1, 23, 11, 9, 1, 26, 5, 4, 14, 22; all 0 failed. Linter pairs 57, the
+  same set as run 76.
+
+## X2, 2026-12-09, run 76: the fit, range, page and file checks proven
 
 His main is still `12a735520`, already merged (MEASURED, fetched at the start, before each commit and at the end);
 117 owner files, 0 differ. No executor milestone started: X3 and X4 wait on scheduling.
