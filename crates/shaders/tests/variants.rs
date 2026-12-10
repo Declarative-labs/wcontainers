@@ -2697,12 +2697,37 @@ fn a_signed_maximum_of_signed_texels_needs_no_exchange_loop() {
 /// take the level as there, as it may for level 0.
 #[test]
 fn a_size_at_a_level_past_the_count_asks_for_the_count() {
+    use naga::{BinaryOperator, Expression, ImageQuery};
     let c = convert(
         Source::Dxbc(&read("tests/own/ps_levels_past.dxbc")),
         &VariantKey::default(),
         None,
     )
     .unwrap();
-    let text = wgsl(&c);
-    assert!(text.contains("textureNumLevels"), "{text}");
+    let m = &c.modules[0].module;
+    let functions = m
+        .functions
+        .iter()
+        .map(|(_, f)| f)
+        .chain(m.entry_points.iter().map(|e| &e.function));
+    let levels = |f: &naga::Function, e: naga::Handle<Expression>| {
+        matches!(
+            f.expressions[e],
+            Expression::ImageQuery {
+                query: ImageQuery::NumLevels,
+                ..
+            }
+        )
+    };
+    let compared = functions.into_iter().any(|f| {
+        f.expressions.iter().any(|(_, e)| match *e {
+            Expression::Binary {
+                op: BinaryOperator::Less | BinaryOperator::Greater,
+                left,
+                right,
+            } => levels(f, left) || levels(f, right),
+            _ => false,
+        })
+    });
+    assert!(compared, "{}", wgsl(&c));
 }

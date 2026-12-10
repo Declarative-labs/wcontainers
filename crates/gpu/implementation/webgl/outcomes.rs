@@ -808,7 +808,11 @@ fn a_lost_device_stops_waiting_for_query_results() {
     b.gl.answers
         .borrow_mut()
         .insert(gles::QUERY_RESULT_AVAILABLE, 0);
-    assert_eq!(b.read_state(&rb), ReadState::Pending, "GL says not available");
+    assert_eq!(
+        b.read_state(&rb),
+        ReadState::Pending,
+        "GL says not available"
+    );
     b.lost = Some(LossReason::Error);
     b.wait_read(&rb);
     b.gl.answers.borrow_mut().clear();
