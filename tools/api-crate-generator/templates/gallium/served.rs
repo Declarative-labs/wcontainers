@@ -3197,7 +3197,9 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
                         }
                     }
                     if which != COMPUTE {
-                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Numbered, STREAMED_OUTPUTS + 1), ("one output past by a 16-bit wrap", true, NIR, program_of(stage), Filled::Numbered, (1 << u16::BITS) + STREAMED_OUTPUTS), ("all outputs with the top bit", true, NIR, program_of(stage), Filled::Numbered, TOP_BIT_32 + STREAMED_OUTPUTS), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Numbered, u32::MAX)]);
+                        // (The counts as literal numbers: 129, one past the 128; 65,664 = 0x1_0080, which 8 or 16 bits read as 128;
+                        // 0x8000_0080, 128 with the top bit.)
+                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Numbered, 129), ("one output past by a 16-bit wrap", true, NIR, program_of(stage), Filled::Numbered, 0x1_0080), ("all outputs with the top bit", true, NIR, program_of(stage), Filled::Numbered, 0x8000_0080), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Numbered, u32::MAX)]);
                     }
                     for (what, given, form, program, filled, outputs) in refused {
                         let before = log.calls().len();
