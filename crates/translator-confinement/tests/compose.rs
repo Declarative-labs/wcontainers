@@ -493,10 +493,21 @@ fn ubfiz_x23(n: i64) -> u32 {
 fn shift_word(c: i64, k: i64) -> u32 {
     let c = c as u32;
     if k >= 0 {
-        0x9100_0000 + ((k as u32) << 10) + (c << 5) + c
+        0x9100_0000 | ((k as u32) << 10) | (c << 5) | c
     } else {
-        0xd100_0000 + (((-k) as u32) << 10) + (c << 5) + c
+        0xd100_0000 | (((-k) as u32) << 10) | (c << 5) | c
     }
+}
+
+/// compose.rs `shift_word` joins its fields with `|`, as the definition does, also where they meet (k past 12 bits, c
+/// past 5): with c 0x21 and k 0x4001, 0x91000000 | 0x01000400 | 0x420 | 0x21 is 0x91000421, and with k -0x4001,
+/// 0xd1000421.
+#[test]
+fn shift_word_joins_its_fields_as_the_definition_does() {
+    assert_eq!(
+        [shift_word(0x21, 0x4001), shift_word(0x21, -0x4001)],
+        [0x9100_0421, 0xd100_0421]
+    );
 }
 
 /// branch.rs `jump`'s words without the count and its way to the floor: the `cbnz` going `by` bytes.
