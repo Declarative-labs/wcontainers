@@ -621,9 +621,9 @@ fn every_load_and_store_naming_a_withheld_register_is_a_stand_in_piece() {
 /// 0xb5000117, `eor x23, x24, #2^32` 0xd2600317, `ldrb wzr, [x23, #4095]` 0x397ffeff); the check (`ubfx`, UBFM: bits 31
 /// to 10 fixed) with one bit changed; the store read as a load; a word of the exit changed. With every word a word
 /// around there is no core, and with the byte piece cut before its exit no exit. The doubleword piece at offset 4088
-/// is taken and at 4096 refused (`off + 7 < 4096`). Pieces of the proof's shape with nothing around and the base x24
+/// is taken and at 4096, 8192 and 16384 refused (`off + 7 < 4096`; imm12's bits 9, 10 and 11). Pieces of the proof's shape with nothing around and the base x24
 /// are taken for N 28, T 2 and c 8 (each field's other bits) and refused for N 23; with `mov x30, x24` (0xaa1803fe)
-/// before, bb 30 is taken.
+/// before, bb 30 is taken in both pieces.
 #[test]
 fn a_stand_in_piece_is_refused_at_each_hypothesis_broken() {
     let all = pins(WITHHELD_ACCESS);
@@ -694,10 +694,13 @@ fn a_stand_in_piece_is_refused_at_each_hypothesis_broken() {
     let (before, after) = (&wide[..3], &wide[9..12]);
     let at = |off: u32| wide_stand_in(before, (1, 24, true, off), (29, 15), after, exit);
     assert_eq!(is_stand_in(&at(4088), true, true, exit), Ok(()));
-    assert_eq!(
-        is_stand_in(&at(4096), true, true, exit),
-        Err(Refusal::Offset)
-    );
+    for off in [4096, 8192, 16384] {
+        assert_eq!(
+            is_stand_in(&at(off), true, true, exit),
+            Err(Refusal::Offset),
+            "{off}"
+        );
+    }
     let bare = |(n, t, bb, c): (u32, u32, u32, u32)| {
         (
             wide_stand_in(&[], (n, t, false, 8), (bb, c), &[], exit),
@@ -723,6 +726,8 @@ fn a_stand_in_piece_is_refused_at_each_hypothesis_broken() {
     let moved = [0xaa18_03fe];
     let bb30 = wide_stand_in(&moved, (28, 2, false, 8), (30, 8), &[], exit);
     assert_eq!(is_stand_in(&bb30, true, false, exit), Ok(()));
+    let bb30 = byte_stand_in(&moved, (28, 2, false), (30, 8), &[], exit);
+    assert_eq!(is_stand_in(&bb30, false, false, exit), Ok(()));
 }
 
 #[test]
