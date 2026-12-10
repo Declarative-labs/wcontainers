@@ -1123,8 +1123,9 @@ mod helpers_tests {
         assert_eq!(nearest(Some(&sampler([border, clamp], true, 1.0, 2.0)), [1.3, 0.6], 1.0), [11, 22, 33, 44]);
         assert_eq!(nearest(Some(&sampler([clamp, border], true, 1.0, 2.0)), [0.3, -0.4], 1.0), [11, 22, 33, 44]);
         assert_eq!(nearest(Some(&sampler([border, border], true, 1.0, 2.0)), inside, 1.0), Texture::texel(1, 1, 2));
-        // The first texel (0) is inside.
+        // The first texel (0) is inside; the side itself (1.0: texel 4 of 4) is past the last, the border.
         assert_eq!(nearest(Some(&sampler([border, border], true, 1.0, 2.0)), [0.1, 0.6], 1.0), Texture::texel(1, 0, 2));
+        assert_eq!(nearest(Some(&sampler([border, border], true, 1.0, 2.0)), [1.0, 0.6], 1.0), [11, 22, 33, 44]);
         assert_eq!(nearest(None, inside, 1.0), [9999, 9998, 9997, 9996]);
     }
 

@@ -60,6 +60,8 @@ pub enum Lie {
     SourcePastValues,
     /// `flat_layout_right`: every type of float scalars of a flat form of 16 bits.
     FloatsNarrowed,
+    /// `compiles_and_reads_back`: a prepared program telling it passes through, with none of its pass-through programs.
+    PassThroughDropped,
 }
 
 /// `inner`, with every answer `lie` names changed.
@@ -178,6 +180,9 @@ impl<M: MesaCompiler> Lying<M> {
         }
         if self.is(Lie::PointsTurned) {
             form.makes_points = !form.makes_points;
+        }
+        if self.is(Lie::PassThroughDropped) {
+            form.pass_through = form.pass_through.map(|_| None);
         }
         form
     }

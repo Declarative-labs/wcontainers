@@ -1591,6 +1591,10 @@ macro_rules! tests {
             $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(flat_layout_right_refuses_narrowed_floats)), "read_out.rs", || $crate::flat_layout_right($crate::lies::Lying::telling($value, $crate::lies::Lie::FloatsNarrowed)));
         }
         #[test]
+        fn compiles_and_reads_back_refuses_pass_through_dropped() {
+            $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(compiles_and_reads_back_refuses_pass_through_dropped)), "suite.rs", || $crate::compiles_and_reads_back($crate::lies::Lying::telling($value, $crate::lies::Lie::PassThroughDropped)));
+        }
+        #[test]
         fn fuzz_from_the_environment_refuses_a_lie() {
             $crate::refused_in_own_process(&$crate::test_name(module_path!(), stringify!(fuzz_from_the_environment_refuses_a_lie)), "suite.rs", || $crate::fuzz_from_the_environment($crate::lies::Lying::telling($value, $crate::lies::Lie::MadeKeyNone)));
         }
@@ -1815,31 +1819,55 @@ mod picks_tests {
         }
     }
 
-    /// SPIR-V words changed: the count of flips the first number picks (1 picks two), each at the word the next picks
-    /// and the bit the one after picks: bit 0 of word 1 (set: cleared), bit 31 of word 2 (clear: set).
+    /// SPIR-V words changed: the count of flips the first number picks (2 picks three), each at the word the next picks
+    /// (its remainder by the count of words) and the bit the one after picks: bit 0 of word 1 (set: cleared), bit 31 of
+    /// word 2 (clear: set), bit 1 of the last word (clear: set).
     #[test]
     fn the_changed_words_are_the_picked_flips() {
-        let mut picks = picks([1, 5, 0, 2, 31]);
+        let mut picks = picks([2, 5, 0, 2, 31, 3, 1]);
         let changed = super::changed_words(&[0x5555_5555; 4], &mut picks);
-        assert_eq!(changed, [0x5555_5555, 0x5555_5554, 0xD555_5555, 0x5555_5555]);
-        assert!(spent(&mut picks), "five numbers taken");
+        assert_eq!(changed, [0x5555_5555, 0x5555_5554, 0xD555_5555, 0x5555_5557]);
+        assert!(spent(&mut picks), "seven numbers taken");
     }
 
     /// GLSL changed: the count of changes the first number picks (2 picks three), each in the stage the next picks; in
     /// a stage with digits, the digit at the place the next picks (2: the third) becomes the digit the one after picks
-    /// (7); a stage with no digits, or no source, is left as it is and takes no more numbers.
+    /// (7); a stage with no digits, or no source, is left as it is and takes no more numbers. The last stage's source is
+    /// changed as any other's.
     #[test]
     fn the_changed_sources_are_the_picked_digits() {
         let mut sources = [None; STAGES];
         sources[0] = Some("v1 x22");
         sources[2] = Some("no digits");
-        let mut picks = picks([2, 0, 2, 7, 2, 1]);
+        sources[5] = Some("e5");
+        let mut picks = picks([2, 0, 2, 7, 2, 5, 0, 9]);
         let changed = super::changed_sources(sources, &mut picks);
         let mut expected = [None, None, None, None, None, None].map(|text: Option<&str>| text.map(str::to_string));
         expected[0] = Some("v1 x27".to_string());
         expected[2] = Some("no digits".to_string());
+        expected[5] = Some("e9".to_string());
         assert_eq!(changed, expected);
-        assert!(spent(&mut picks), "six numbers taken");
+        assert!(spent(&mut picks), "eight numbers taken");
+    }
+
+    /// The programs the walks pick from, by stage (vertex, fragment, compute, geometry, control, evaluation), as their
+    /// doc lists them.
+    #[test]
+    fn the_programs_are_their_sources() {
+        use super::{
+            COMPUTE_SOURCE, CONTROL_SOURCE, EVALUATION_SOURCE, FRAGMENT_SOURCE, INTEGER_FRAGMENT_SOURCE, INTEGER_VERTEX_SOURCE, OLD_FRAGMENT_SOURCE, OLD_VERTEX_SOURCE, POINT_GEOMETRY_SOURCE,
+            POINT_VERTEX_SOURCE, PROGRAMS, SHADED_FRAGMENT_SOURCE, STORING_VERTEX_SOURCE, Sources, VERTEX_SOURCE,
+        };
+        let expected: [Sources<'static>; 7] = [
+            [Some(VERTEX_SOURCE), Some(FRAGMENT_SOURCE), None, None, None, None],
+            [None, None, Some(COMPUTE_SOURCE), None, None, None],
+            [Some(OLD_VERTEX_SOURCE), Some(OLD_FRAGMENT_SOURCE), None, None, None, None],
+            [Some(STORING_VERTEX_SOURCE), Some(OLD_FRAGMENT_SOURCE), None, None, None, None],
+            [Some(INTEGER_VERTEX_SOURCE), Some(INTEGER_FRAGMENT_SOURCE), None, None, None, None],
+            [Some(POINT_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, Some(POINT_GEOMETRY_SOURCE), None, None],
+            [Some(POINT_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, Some(CONTROL_SOURCE), Some(EVALUATION_SOURCE)],
+        ];
+        assert_eq!(PROGRAMS, expected);
     }
 
     /// No transform where the first pick says none; else each of the four flags picked in turn.
@@ -2322,6 +2350,10 @@ mod walks_tests {
         let compute = super::COMPUTE_SOURCE.replacen("#version 450", "#version 490", 1);
         let expected = compiled_line([None, None, Some(compute.as_str()), None, None, None]);
         assert_eq!(first_of_one_walk(then_zeros([5, 1, 1, 0, 2, 1, 9])), expected);
+        let evaluation = super::EVALUATION_SOURCE.replacen("#version 450", "#version 451", 1);
+        let last = super::PROGRAMS[6];
+        let expected = compiled_line([last[0], last[1], None, None, last[4], Some(evaluation.as_str())]);
+        assert_eq!(first_of_one_walk(then_zeros([5, 6, 0, 5, 2, 1])), expected);
     }
 
     /// The fuzz's walks from a program as it is (picks 6 and 7): the program picked (2, then 6) compiled as it is.
