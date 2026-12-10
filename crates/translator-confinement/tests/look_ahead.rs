@@ -6,11 +6,16 @@
 //! - The same shapes, written here from the proofs' functions, are what it emits for lines, accesses followed by
 //!   instructions of their part, counted loops and tested loops drawn over the registers named directly.
 
+mod one_bit;
+mod shapes;
+
 use wcontainers_arm64::encode::retarget;
-use wcontainers_arm64::way::{Kept, SLOT_BITS};
+use wcontainers_arm64::way::Kept;
 use wcontainers_arm64::{Arm64, Way};
 use wcontainers_guest_cpu::{HostCode, PIECE_BYTES_MOST, Stopping};
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
+
+use shapes::{back, exit_slot, exit_words};
 
 const LOOK_AHEAD: &str = include_str!("../statement/look_ahead.rs");
 
@@ -88,48 +93,9 @@ fn every_pin_of_the_proofs_is_what_the_translator_emits() {
     }
 }
 
-/// The entry slot of guest address `guest` (the proofs' `exit_slot`).
-fn exit_slot(guest: u64, displaced: bool) -> u64 {
-    let table = if displaced {
-        1 << 46
-    } else {
-        (1 << 46) + (u64::from(SLOT) << SLOT_BITS) * 4
-    };
-    table + guest * 4
-}
-
-fn exit_words(slot: u64) -> Vec<u32> {
-    let half = |k: u32| (((slot >> (16 * k)) & 0xffff) as u32) << 5;
-    vec![
-        0xd280_0017 + half(0),
-        0xf2a0_0017 + half(1),
-        0xf2c0_0017 + half(2),
-        0xd61f_02e0,
-    ]
-}
-
-/// The exit's words for every bit of each half (copy.rs `exit_words`; MOVZ and MOVK: imm16 in bits 20 to 5): an
-/// address of all ones, and one of a 1 in each half.
-#[test]
-fn the_exit_moves_carry_every_bit_of_each_half() {
-    assert_eq!(
-        exit_words(0xffff_ffff_ffff),
-        [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7, 0xd61f_02e0]
-    );
-    assert_eq!(
-        exit_words(0x0001_0001_0001),
-        [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037, 0xd61f_02e0]
-    );
-}
-
-/// `b` back by `words` words (C6.2.26: imm26 the negative word count).
-fn back(words: u32) -> u32 {
-    0x1800_0000 - words
-}
-
 /// look_ahead.rs `line`.
 fn line(words: &[u32], slot: u64) -> Vec<u32> {
-    [words.to_vec(), exit_words(slot)].concat()
+    [words.to_vec(), exit_words(slot).to_vec()].concat()
 }
 
 /// withheld_access.rs `wide_stand_in` with no words before, x24 the base and x15 the check, and register-only words
@@ -153,7 +119,7 @@ fn load_store_then(n: u32, t: u32, store: bool, off: u32, after: &[u32], slot: u
             access,
         ],
         after.to_vec(),
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![
             0xd260_030f,
             0x397f_fdff,
@@ -203,7 +169,7 @@ fn every_line_is_the_proof_s_line_with_bounded_and_full_look_ahead() {
                 })
                 .collect();
             for displaced in [false, true] {
-                let slot = exit_slot(GUEST + 4 * k as u64, displaced);
+                let slot = exit_slot(SLOT, GUEST + 4 * k as u64, displaced);
                 // Bounded to the line inside longer code, and the whole line with full look-ahead.
                 let longer = [words.clone(), vec![0xd61f_03c0]].concat();
                 assert_eq!(
@@ -246,7 +212,7 @@ fn every_access_followed_by_its_part_is_the_stand_in_piece_with_those_words_afte
                     .collect();
                 let code = [vec![access], after.clone(), vec![0xd61f_03c0]].concat();
                 for displaced in [false, true] {
-                    let slot = exit_slot(GUEST + 4 * (j as u64 + 1), displaced);
+                    let slot = exit_slot(SLOT, GUEST + 4 * (j as u64 + 1), displaced);
                     assert_eq!(
                         translated(&code, LookAhead::Bounded(j as u32 + 1), displaced),
                         load_store_then(n, t, store, off, &after, slot),

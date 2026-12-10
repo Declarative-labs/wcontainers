@@ -7,9 +7,10 @@
 //!   proof's hypotheses.
 
 mod one_bit;
+mod shapes;
 
-use one_bit::one_bit_apart;
-use wcontainers_arm64::way::{Kept, SLOT_BITS};
+use shapes::{around, around_meets, back, exit_slot, exit_words, floor_call, floor_entry};
+use wcontainers_arm64::way::Kept;
 use wcontainers_arm64::{Arm64, Way};
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
 
@@ -100,45 +101,6 @@ fn every_pin_of_the_proofs_is_what_the_translator_emits() {
     }
 }
 
-/// The entry slot of guest address `guest` (the proofs' `exit_slot`).
-fn exit_slot(slot: u16, guest: u64, displaced: bool) -> u64 {
-    let table = if displaced {
-        1 << 46
-    } else {
-        (1 << 46) + (u64::from(slot) << SLOT_BITS) * 4
-    };
-    table + guest * 4
-}
-
-fn exit_words(slot: u64) -> Vec<u32> {
-    let half = |k: u32| (((slot >> (16 * k)) & 0xffff) as u32) << 5;
-    vec![
-        0xd280_0017 + half(0),
-        0xf2a0_0017 + half(1),
-        0xf2c0_0017 + half(2),
-        0xd61f_02e0,
-    ]
-}
-
-/// The exit's words for every bit of each half (copy.rs `exit_words`; MOVZ and MOVK: imm16 in bits 20 to 5): an
-/// address of all ones, and one of a 1 in each half.
-#[test]
-fn the_exit_moves_carry_every_bit_of_each_half() {
-    assert_eq!(
-        exit_words(0xffff_ffff_ffff),
-        [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7, 0xd61f_02e0]
-    );
-    assert_eq!(
-        exit_words(0x0001_0001_0001),
-        [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037, 0xd61f_02e0]
-    );
-}
-
-/// `b` back by `words` words (C6.2.26: imm26 the negative word count).
-fn back(words: u32) -> u32 {
-    0x1800_0000 - words
-}
-
 /// rest.rs `stack_pair_post`.
 fn stack_pair_post(word: u32, store: bool, slot: u64) -> Vec<u32> {
     let probes = if store {
@@ -148,7 +110,7 @@ fn stack_pair_post(word: u32, store: bool, slot: u64) -> Vec<u32> {
     };
     [
         vec![0x9100_7ff7, 0x927b_1af7, 0xb400_00d7, word],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![
             0x9100_03f7,
             0x9240_0ef7,
@@ -159,18 +121,6 @@ fn stack_pair_post(word: u32, store: bool, slot: u64) -> Vec<u32> {
         probes,
     ]
     .concat()
-}
-
-/// A floor call to call `code`'s entry (branch.rs `floor_call`): `str x30, [x28, #88]`, the entry 2^45 + 2^32 + 16 *
-/// code moved into x30 (`movz x30, #16*code`, `movk x30, #0, lsl 16`, `movk x30, #0x2001, lsl 32`), `blr x30`.
-fn floor_call(code: u32) -> Vec<u32> {
-    vec![
-        0xf900_2f9e,
-        0xd280_001e + ((16 * code) << 5),
-        0xf2a0_001e,
-        0xf2c4_003e,
-        0xd63f_03c0,
-    ]
 }
 
 /// rest.rs `displaced_byte`.
@@ -186,9 +136,9 @@ fn displaced_byte(t: u32, store: bool, slot: u64) -> Vec<u32> {
             0xb500_000f + (7 << 5),
             cut,
         ],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![0x1400_0004, 0xd260_030f, 0x397f_fdff, 0],
-        floor_call(6),
+        floor_call(floor_entry(6)).to_vec(),
         vec![0xf940_2f9e, back(9)],
     ]
     .concat()
@@ -214,7 +164,7 @@ fn register_unscaled(address: u32, access: u32, bytes: u32, store: bool, slot: u
             0xb400_012f,
             access,
         ],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![0xd260_030f, 0x397f_fdff, 0, 0xd280_000f, 0x8b2f_62ef],
         probes,
     ]
@@ -234,7 +184,7 @@ fn literal_crossing(label: u64, load: u32, bytes: u32, slot: u64) -> Vec<u32> {
             0x3940_02ff + ((bytes - 1) << 10),
             load,
         ],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
     ]
     .concat()
 }
@@ -347,95 +297,6 @@ fn every_doubleword_literal_that_crosses_a_page_is_the_proof_s_piece() {
     assert_eq!(checked, 3 * 3 * 26 * 2);
 }
 
-/// A word around a stand-in's access (withheld.rs `FrameAccess`): `ldr/str xT, [x28, #off]` or `mov xT, xN`. The
-/// register it writes (none for a store); for an access, imm12's bits 5 to 11 (zero where its 8 bytes are inside the
-/// frame's 256), for a move its source; whether it moves.
-fn around(w: u32) -> Option<(Option<u32>, u32, bool)> {
-    match w & 0xffc0_03e0 {
-        0xf900_0380 => return Some((None, (w >> 15) & 0x7f, false)),
-        0xf940_0380 => return Some((Some(w & 31), (w >> 15) & 0x7f, false)),
-        _ => {}
-    }
-    (w & 0xffe0_ffe0 == 0xaa00_03e0).then_some((Some(w & 31), (w >> 16) & 31, true))
-}
-
-/// withheld.rs `frame_access_means`'s and withheld_access.rs `base_moved`'s hypotheses on the words before and after.
-fn around_meets(words: &[u32]) -> bool {
-    words.iter().all(|&w| match around(w) {
-        Some((rt, past, false)) => rt != Some(28) && past == 0,
-        Some((Some(rt), n, true)) => rt != 28 && rt < 31 && n < 31,
-        _ => false,
-    })
-}
-
-/// The hypotheses on the words around a stand-in's access at each bound, by Arm's encodings: a load or a store at the
-/// frame's last word (`ldr x1, [x28, #248]` 0xf9407f81, `str x28, [x28, #248]` 0xf9007f9c) and `mov x30, x30`
-/// (0xaa1e03fe) meet them; one past the frame (`str x1, [x28, #256]` 0xf9008381), a load into x28 (`ldr x28, [x28]`
-/// 0xf940039c), a move into x28 (`mov x28, x0` 0xaa0003fc), into the zero register (`mov xzr, x0` 0xaa0003ff) or from
-/// it (`mov x0, xzr` 0xaa1f03e0), and `add x0, x0, #1` (0x91000400), do not.
-#[test]
-fn the_words_around_meet_exactly_the_hypotheses() {
-    for w in [0xf940_7f81, 0xf900_7f9c, 0xaa1e_03fe] {
-        assert!(around_meets(&[w]), "{w:#x}");
-    }
-    for w in [
-        0xf900_8381,
-        0xf940_039c,
-        0xaa00_03fc,
-        0xaa00_03ff,
-        0xaa1f_03e0,
-        0x9100_0400,
-    ] {
-        assert!(!around_meets(&[w]), "{w:#x}");
-    }
-}
-/// The words around by the fields they fix (withheld.rs `frame_word`: LDR and STR (immediate, unsigned offset), 64 bits,
-/// bits 31 to 23 fixed, bit 22 load or store, imm12 in 21 to 10, Rn 28 in 9 to 5, Rt in 4 to 0; `move_word`: ORR
-/// (shifted register), 64 bits, C6.2.255, bits 31 to 21 fixed, Rm in 20 to 16, imm6 in 15 to 10, Rn 31 in 9 to 5, Rd
-/// in 4 to 0). From `ldr x1, [x28, #8]` (0xf940_0781) and `str x1, [x28, #8]` (0xf900_0781), one bit changed in bits
-/// 31 to 23, in Rn or in imm12's bits 5 to 11 does not meet the hypotheses; in bit 22, imm12's bits 0 to 4 or Rt it
-/// does. A load into x28 (0xf940_079c) does not; one into a register one bit from 28 does. From `mov x1, x2`
-/// (0xaa02_03e1), one bit changed in bits 31 to 21 or 15 to 5 does not; in Rm or Rd it does. A move into x28
-/// (0xaa02_03fc) does not; one into a register one bit from 28 does.
-#[test]
-fn the_words_around_refuse_each_fixed_field_changed() {
-    for word in [0xf940_0781u32, 0xf900_0781] {
-        assert!(around_meets(&[word]), "{word:#x}");
-        for w in [
-            one_bit_apart(word, 23, 31),
-            one_bit_apart(word, 15, 21),
-            one_bit_apart(word, 5, 9),
-        ]
-        .concat()
-        {
-            assert!(!around_meets(&[w]), "{w:#x}");
-        }
-        for w in [
-            one_bit_apart(word, 22, 22),
-            one_bit_apart(word, 10, 14),
-            one_bit_apart(word, 0, 4),
-        ]
-        .concat()
-        {
-            assert!(around_meets(&[w]), "{w:#x}");
-        }
-    }
-    let mov = 0xaa02_03e1u32;
-    assert!(around_meets(&[mov]));
-    for w in [one_bit_apart(mov, 21, 31), one_bit_apart(mov, 5, 15)].concat() {
-        assert!(!around_meets(&[w]), "{w:#x}");
-    }
-    for w in [one_bit_apart(mov, 16, 20), one_bit_apart(mov, 0, 4)].concat() {
-        assert!(around_meets(&[w]), "{w:#x}");
-    }
-    for into_28 in [0xf940_079cu32, 0xaa02_03fc] {
-        assert!(!around_meets(&[into_28]), "{into_28:#x}");
-        for w in one_bit_apart(into_28, 0, 4) {
-            assert!(around_meets(&[w]), "{w:#x}");
-        }
-    }
-}
-
 /// rest.rs `literal_crossing`'s moves of the label into x23 for every bit of each half (MOVZ and MOVK: imm16 in bits
 /// 20 to 5): a label of all ones, and one of a 1 in each half.
 #[test]
@@ -452,6 +313,9 @@ fn the_literal_moves_carry_every_bit_of_each_half() {
     }
 }
 
+/// withheld_access.rs `base_moved` over the words before (each a word around): for the base x24, no word before
+/// writes x24; else one word `j` is `mov xbb, x24`, no word before it writes x24 or `bb`, and none after it writes
+/// `bb`.
 fn base_moved(before: &[u32], bb: u32) -> bool {
     let rt = |w: u32| around(w).expect("a word around").0;
     if bb == 24 {
@@ -468,6 +332,45 @@ fn base_moved(before: &[u32], bb: u32) -> bool {
         .all(|&w| rt(w) != Some(24) && rt(w) != Some(bb))
         && before[j + 1..].iter().all(|&w| rt(w) != Some(bb))
 }
+
+/// withheld_access.rs `base_moved` at each of its conjuncts, by Arm's encodings (`str x29, [x28, #152]` 0xf9004f9d,
+/// `str x24, [x28, #136]` 0xf9004798, `ldr x24, [x28, #136]` 0xf9404798, `ldr x29, [x28, #152]` 0xf9404f9d, `mov x29,
+/// x24` 0xaa1803fd, `mov x30, x24` 0xaa1803fe, `mov x29, x1` 0xaa0103fd, `mov x24, x29` 0xaa1d03f8). The base x24:
+/// kept by no words, by stores, not by a load into x24 or a move into it. The base moved to x29: by the move alone, or
+/// with stores before and x24 written after (the pin `wide_stand_in_store_x24`'s words); not with no move, a move from
+/// x1, a move into x30, x24 or x29 written before the move, x29 written after it, or the move twice.
+#[test]
+fn the_base_reaches_its_register_exactly_as_base_moved_says() {
+    let (str29, str24, ldr24, ldr29) = (0xf900_4f9d, 0xf900_4798, 0xf940_4798, 0xf940_4f9d);
+    let (mov29, mov30, mov29_1, mov24_29) = (0xaa18_03fd, 0xaa18_03fe, 0xaa01_03fd, 0xaa1d_03f8);
+    for (before, holds) in [
+        (vec![], true),
+        (vec![str29, str24], true),
+        (vec![ldr24], false),
+        (vec![str29, ldr24], false),
+        (vec![mov24_29], false),
+    ] {
+        assert_eq!(base_moved(&before, 24), holds, "x24 {before:08x?}");
+    }
+    for (before, holds) in [
+        (vec![mov29], true),
+        (vec![str29, mov29, ldr24], true),
+        (vec![str24, mov29, mov24_29], true),
+        (vec![], false),
+        (vec![str29], false),
+        (vec![mov29_1], false),
+        (vec![mov30], false),
+        (vec![ldr24, mov29], false),
+        (vec![ldr29, mov29], false),
+        (vec![mov29, ldr29], false),
+        (vec![mov29, mov29], false),
+    ] {
+        assert_eq!(base_moved(&before, 29), holds, "x29 {before:08x?}");
+    }
+}
+
+/// withheld_access.rs `stand_in_registers`: the registers `c` and `bb` apart and neither x23 nor x28 (`c` not x24
+/// either), the address register `n` neither x23 nor `c`, each below 31, a load into any register but x28.
 fn stand_in_registers(n: u32, t: u32, store: bool, bb: u32, c: u32) -> bool {
     n < 31
         && n != 23
@@ -478,6 +381,46 @@ fn stand_in_registers(n: u32, t: u32, store: bool, bb: u32, c: u32) -> bool {
         && ![23, 24, 28].contains(&c)
         && t < 32
         && (store || t != 28)
+}
+
+/// withheld_access.rs `stand_in_registers` at each conjunct, from x1, a load into x0, the base x24 and the check x15:
+/// refused with `n` 31, 23 or 15 (`c`); `bb` 31, 23, 28 or 15; `c` 31, 23, 24 (the base then x29) or 28; T 32; a load
+/// into x28. Taken with a store of x28, a load into the zero register, and `n`, `bb` or `c` 30.
+#[test]
+fn the_stand_in_registers_are_exactly_the_definition_s() {
+    assert!(stand_in_registers(1, 0, false, 24, 15));
+    for (n, t, store, bb, c) in [
+        (31, 0, false, 24, 15),
+        (23, 0, false, 24, 15),
+        (15, 0, false, 24, 15),
+        (1, 0, false, 31, 15),
+        (1, 0, false, 23, 15),
+        (1, 0, false, 28, 15),
+        (1, 0, false, 15, 15),
+        (1, 0, false, 24, 31),
+        (1, 0, false, 24, 23),
+        (1, 0, false, 29, 24),
+        (1, 0, false, 24, 28),
+        (1, 32, true, 24, 15),
+        (1, 28, false, 24, 15),
+    ] {
+        assert!(
+            !stand_in_registers(n, t, store, bb, c),
+            "n {n} t {t} store {store} bb {bb} c {c}"
+        );
+    }
+    for (n, t, store, bb, c) in [
+        (1, 28, true, 24, 15),
+        (1, 31, false, 24, 15),
+        (30, 0, false, 24, 15),
+        (1, 0, false, 30, 15),
+        (1, 0, false, 24, 30),
+    ] {
+        assert!(
+            stand_in_registers(n, t, store, bb, c),
+            "n {n} t {t} store {store} bb {bb} c {c}"
+        );
+    }
 }
 
 /// withheld_access.rs `byte_stand_in` and `wide_stand_in`.
@@ -501,7 +444,7 @@ fn byte_stand_in(
             cut,
         ],
         after.to_vec(),
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![0xd260_0000 | bb << 5 | c, 0x397f_fc1f | c << 5, 0],
     ]
     .concat()
@@ -537,7 +480,7 @@ fn wide_stand_in(
             access,
         ],
         after.to_vec(),
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![
             0xd260_0000 | bb << 5 | c,
             0x397f_fc1f | c << 5,
@@ -591,7 +534,8 @@ fn is_stand_in(words: &[u32], wide: bool, store: bool, exit: u64) -> Result<(), 
     if !base_moved(before, bb) {
         return Err(format!("the base does not reach x{bb}"));
     }
-    if !stand_in_registers(n, t, store, bb, c) || (wide && off + 7 >= 4096) {
+    // `off + 7 < 4096` with `off` eight times imm12 (a byte access's `off` is 0): imm12 below 512.
+    if !stand_in_registers(n, t, store, bb, c) || off / 8 >= 512 {
         return Err(format!("registers n {n} t {t} bb {bb} c {c} off {off}"));
     }
     let shape = if wide {
@@ -642,6 +586,69 @@ fn every_load_and_store_naming_a_withheld_register_is_a_stand_in_piece() {
         }
     }
     assert_eq!(checked, 5 * 3 * 3 * 2 * 5 * 2);
+}
+
+/// [`is_stand_in`] at each hypothesis of withheld_access.rs's stand-in proofs. The pins `wide_stand_in_store_x24`
+/// (`str x24, [x1, #8]`: N 1, T 24, bb 29, c 15) and `byte_stand_in_load_w23` (`ldrb w23, [x0]` stood in by w1: N 0,
+/// T 1, bb 24, c 15), their words as Verus computes them, are stand-in pieces. Each is refused with one word changed
+/// so that a hypothesis breaks: a word before or after one past the frame (`ldr x24, [x28, #256]` 0xf9408398, `str
+/// x24, [x28, #256]` 0xf9008398); the base not moved (`mov x29, x1` 0xaa0103fd) or the moved base written again
+/// (`ldr x29, [x28, #152]` 0xf9404f9d); the byte cut's load into x28 (`ldrb w28, [x24, w0, uxtw]` 0x38604b1c); the
+/// check register x23 (each word naming c: `ubfx x23, x0, #32, #24` 0xd360dc17, `cbnz x23, .+32` 0xb5000117, `eor
+/// x23, x24, #2^32` 0xd2600317, `ldrb wzr, [x23, #4095]` 0x397ffeff); the store read as a load; a word of the exit
+/// changed; and with every word a word around there is no core. The doubleword piece at offset 4088 is taken and at
+/// 4096 refused (`off + 7 < 4096`).
+#[test]
+fn a_stand_in_piece_is_refused_at_each_hypothesis_broken() {
+    let all = pins(WITHHELD_ACCESS);
+    let pin = |name: &str| {
+        all.iter()
+            .find(|(n, _)| n == name)
+            .expect("the pin")
+            .1
+            .clone()
+    };
+    let exit = exit_slot(3, GUEST + 4, false);
+    let wide = pin("pin_wide_stand_in_store_x24");
+    let byte = pin("pin_byte_stand_in_load_w23");
+    assert_eq!(is_stand_in(&wide, true, true, exit), Ok(()));
+    assert_eq!(is_stand_in(&byte, false, false, exit), Ok(()));
+    let changed = |words: &[u32], at: &[(usize, u32)]| {
+        let mut words = words.to_vec();
+        for &(k, w) in at {
+            words[k] = w;
+        }
+        words
+    };
+    for at in [
+        vec![(2, 0xf940_8398)],
+        vec![(9, 0xf900_8398)],
+        vec![(1, 0xaa01_03fd)],
+        vec![(2, 0xf940_4f9d)],
+        vec![(13, 0xf2a0_2037)],
+    ] {
+        let words = changed(&wide, &at);
+        assert!(is_stand_in(&words, true, true, exit).is_err(), "{at:x?}");
+    }
+    assert!(is_stand_in(&wide, true, false, exit).is_err());
+    for at in [
+        vec![(4, 0x3860_4b1c)],
+        vec![
+            (2, 0xd360_dc17),
+            (3, 0xb500_0117),
+            (11, 0xd260_0317),
+            (12, 0x397f_feff),
+        ],
+    ] {
+        let words = changed(&byte, &at);
+        assert!(is_stand_in(&words, false, false, exit).is_err(), "{at:x?}");
+    }
+    let frame = [0xf900_4f9d, 0xaa18_03fd, 0xf940_4798, 0xf900_4798];
+    assert!(is_stand_in(&frame, true, true, exit).is_err());
+    let (before, after) = (&wide[..3], &wide[9..12]);
+    let at = |off: u32| wide_stand_in(before, (1, 24, true, off), (29, 15), after, exit);
+    assert_eq!(is_stand_in(&at(4088), true, true, exit), Ok(()));
+    assert!(is_stand_in(&at(4096), true, true, exit).is_err());
 }
 
 #[test]

@@ -7,8 +7,10 @@
 //!   directly (all but the withheld x15, x18, x23, x24 and x28), both ways, and match every pin.
 
 mod one_bit;
+mod shapes;
 
 use one_bit::one_bit_apart;
+use shapes::{around, around_meets, exit_slot, exit_words, floor_call, floor_entry};
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64, Way};
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
@@ -228,35 +230,15 @@ fn indexed_instruction(n: u32, t: u32, store: bool, pre: bool, imm: i64) -> u32 
         + t
 }
 
-/// The entry slot of guest address `guest` (the proofs' `exit_slot`).
-fn exit_slot(slot: u16, guest: u64, displaced: bool) -> u64 {
-    let table = if displaced {
-        1 << 46
-    } else {
-        (1 << 46) + (u64::from(slot) << SLOT_BITS) * 4
-    };
-    table + guest * 4
-}
-
-/// The proofs' pieces, written from their functions (copy.rs `copied`, `exit_words`; access.rs `byte_access`,
-/// `wide_access`).
-fn exit_words(slot: u64) -> Vec<u32> {
-    let half = |k: u32| (((slot >> (16 * k)) & 0xffff) as u32) << 5;
-    vec![
-        0xd280_0017 + half(0),
-        0xf2a0_0017 + half(1),
-        0xf2c0_0017 + half(2),
-        0xd61f_02e0,
-    ]
-}
+/// The proofs' pieces, written from their functions (copy.rs `copied`; access.rs `byte_access`, `wide_access`).
 fn copied(word: u32, slot: u64) -> Vec<u32> {
-    [vec![word], exit_words(slot)].concat()
+    [vec![word], exit_words(slot).to_vec()].concat()
 }
 fn byte_access(n: u32, t: u32, store: bool, slot: u64) -> Vec<u32> {
     let cut = (if store { 0x3820_4b00 } else { 0x3860_4b00 }) | n << 16 | t;
     [
         vec![0xd360_dc0f | n << 5, 0xb500_00cf, cut],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![0xd260_030f, 0x397f_fdff, 0],
     ]
     .concat()
@@ -277,7 +259,7 @@ fn wide_access(n: u32, t: u32, store: bool, slot: u64) -> Vec<u32> {
             0xb500_012f,
             access,
         ],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![
             0xd260_030f,
             0x397f_fdff,
@@ -324,7 +306,7 @@ fn indexed_access(n: u32, t: u32, store: bool, pre: bool, imm: i64, slot: u64) -
             access,
             0xaa0f_03e0 | n,
         ],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![
             0xd260_030f,
             0x397f_fdff,
@@ -359,7 +341,7 @@ fn unaligned_access(n: u32, t: u32, store: bool, imm: i64, slot: u64) -> Vec<u32
             0xb400_016f,
         ],
         pieces[5..8].to_vec(),
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![0xd260_030f, 0x397f_fdff, 0, pieces[19], 0x8b2f_62ef],
         probes,
     ]
@@ -382,7 +364,7 @@ fn stack_pair(word: u32, off: i64, store: bool, slot: u64) -> Vec<u32> {
     };
     [
         vec![page_test, 0x927b_1af7, 0xb400_00d7, word],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![
             0x9100_03f7,
             0x9240_0ef7,
@@ -416,30 +398,19 @@ fn the_stack_step_is_the_arm_encoding() {
 }
 /// The step's piece (stack.rs `stepped`): the step, the probe `ldr wzr, [sp]`, the exit.
 fn stepped(k: i64, slot: u64) -> Vec<u32> {
-    [vec![stack_step(k), 0xb940_03ff], exit_words(slot)].concat()
+    [vec![stack_step(k), 0xb940_03ff], exit_words(slot).to_vec()].concat()
 }
 
 /// `b target` from `guest` (Arm ARM, unconditional branch immediate).
 fn branch(target: u64, guest: u64) -> u32 {
     0x1400_0000 | ((target.wrapping_sub(guest) / 4) as u32 & 0x3ff_ffff)
 }
-/// A floor call to call `code`'s entry (branch.rs `floor_call`): `str x30, [x28, #88]`, the entry 2^45 + 2^32 + 16 *
-/// code moved into x30 (`movz x30, #16*code`, `movk x30, #0, lsl 16`, `movk x30, #0x2001, lsl 32`), `blr x30`.
-fn floor_call(code: u32) -> Vec<u32> {
-    vec![
-        0xf900_2f9e,
-        0xd280_001e + ((16 * code) << 5),
-        0xf2a0_001e,
-        0xf2c4_003e,
-        0xd63f_03c0,
-    ]
-}
 /// branch.rs `system_call` and `jump`.
 fn system_call(slot: u64) -> Vec<u32> {
     [
         vec![0x1400_0005],
-        exit_words(slot),
-        floor_call(2),
+        exit_words(slot).to_vec(),
+        floor_call(floor_entry(2)).to_vec(),
         vec![0xf940_2f9e, 0x17ff_fff6],
     ]
     .concat()
@@ -457,7 +428,7 @@ fn jump(n: u32) -> Vec<u32> {
             0xd61f_02e0,
             0x1400_0001,
         ],
-        floor_call(7),
+        floor_call(floor_entry(7)).to_vec(),
         vec![0xf940_2f9e, 0x17ff_fffa],
     ]
     .concat()
@@ -470,7 +441,7 @@ fn self_loop(slot: u64) -> Vec<u32> {
     [
         vec![0xf940_7f97, 0xb500_00d7, 0x9100_0652, 0x17ff_fffd],
         exit_words(slot)[1..].to_vec(),
-        exit_words(slot),
+        exit_words(slot).to_vec(),
     ]
     .concat()
 }
@@ -486,7 +457,7 @@ fn displaced_jump(n: u32) -> Vec<u32> {
             0xd61f_02e0,
             0x1400_0001,
         ],
-        floor_call(7),
+        floor_call(floor_entry(7)).to_vec(),
         vec![0xf940_2f9e, 0x17ff_fffa],
     ]
     .concat()
@@ -513,9 +484,9 @@ fn displaced_stack(word: u32, back: bool, new_sp: u32, slot: u64) -> Vec<u32> {
         } else {
             vec![word]
         },
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![0x1400_0004, 0xd260_030f, 0x397f_fdff, 0],
-        floor_call(6),
+        floor_call(floor_entry(6)).to_vec(),
         vec![0xf940_2f9e, 0x17ff_fff7],
     ]
     .concat()
@@ -558,7 +529,7 @@ fn register_wide(address: u32, n: u32, access: u32, store: bool, slot: u64) -> V
             0xb500_012f,
             access,
         ],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![
             0xd260_030f,
             0x397f_fdff,
@@ -584,7 +555,7 @@ fn literal(label: u64, load: u32, slot: u64) -> Vec<u32> {
             0x8b37_4317,
             load,
         ],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
     ]
     .concat()
 }
@@ -607,7 +578,7 @@ fn shape_of(pin: &Pin) -> Vec<u32> {
             exit,
         ),
         "stepped_at" => stepped(number(&a[0]), exit),
-        "exit_words_at" => exit_words(exit_slot(slot, number(&a[0]) as u64, displaced)),
+        "exit_words_at" => exit_words(exit_slot(slot, number(&a[0]) as u64, displaced)).to_vec(),
         "system_call_at" => system_call(exit),
         "jump" => jump(word(&a[0])),
         "displaced_jump" => displaced_jump(word(&a[0])),
@@ -823,7 +794,11 @@ fn stack_step_up(k: i64) -> u32 {
 }
 /// An upward step's piece: the step, the probe `ldur wzr, [sp, #-4]` (the freed frame's last word), the exit.
 fn stepped_up(k: i64, slot: u64) -> Vec<u32> {
-    [vec![stack_step_up(k), 0xb85f_c3ff], exit_words(slot)].concat()
+    [
+        vec![stack_step_up(k), 0xb85f_c3ff],
+        exit_words(slot).to_vec(),
+    ]
+    .concat()
 }
 /// The checked piece of a step `step` (an `add` or `sub` of `sp` by an immediate) past what a probe alone keeps in
 /// reach: `sub x23, sp, x24` (the guest's stack pointer), the step into x15 from x23, the test of x15's top half
@@ -839,7 +814,7 @@ fn checked_step(step: u32, slot: u64) -> Vec<u32> {
             0xb500_00d7,
             0x8b2f_431f,
         ],
-        exit_words(slot),
+        exit_words(slot).to_vec(),
         vec![0xd260_030f, 0x397f_fdff, 0],
     ]
     .concat()
@@ -897,7 +872,11 @@ fn branches_system_calls_and_jumps_are_the_proofs_pieces() {
                 let count = if by < 0 { vec![0x9100_0652] } else { vec![] };
                 assert_eq!(
                     translated(branch(target, GUEST), slot, GUEST, displaced),
-                    [count, exit_words(exit_slot(slot, target, displaced))].concat(),
+                    [
+                        count,
+                        exit_words(exit_slot(slot, target, displaced)).to_vec()
+                    ]
+                    .concat(),
                     "b {by:+} slot {slot} displaced {displaced}"
                 );
             }
@@ -1082,19 +1061,9 @@ fn the_register_offset_and_literal_pieces_are_the_proofs_for_every_register_name
 
 const WITHHELD: &str = include_str!("../statement/withheld.rs");
 
-/// `ldr/str xT, [x28, #off]`: whether it stores, T, and imm12's bits 5 to 11 (zero where its 8 bytes are inside the
-/// frame's 256).
-fn frame_access(w: u32) -> Option<(bool, u32, u32)> {
-    let store = match w & 0xffc0_03e0 {
-        0xf900_0380 => true,
-        0xf940_0380 => false,
-        _ => return None,
-    };
-    Some((store, w & 31, (w >> 15) & 0x7f))
-}
-
-/// withheld.rs `stand_in`'s shape and hypotheses: frame accesses inside the frame's 256 bytes loading no x28 and moves
-/// to no x28, one word that is `guest` with its registers stood in for and writing no x28, more of them, the exit.
+/// withheld.rs `stand_in`'s shape and hypotheses: words around ([`around`]) that meet withheld.rs `frame_access_means`
+/// ([`around_meets`]), one word that is `guest` with its registers stood in for and writing no x28 (copy.rs
+/// `copied_means`), more words around, the exit.
 fn is_stand_in(words: &[u32], guest: u32, exit: u64) -> bool {
     let Some((body, tail)) = words.split_at_checked(words.len().wrapping_sub(4)) else {
         return false;
@@ -1102,19 +1071,16 @@ fn is_stand_in(words: &[u32], guest: u32, exit: u64) -> bool {
     if tail != exit_words(exit) {
         return false;
     }
-    // `mov xT, xN` (`orr xT, xzr, xN`) to any register but x28.
-    let moves = |w: u32| w & 0xffe0_ffe0 == 0xaa00_03e0 && w & 31 != 28;
     let middle: Vec<usize> = (0..body.len())
-        .filter(|&k| frame_access(body[k]).is_none() && !moves(body[k]))
+        .filter(|&k| around(body[k]).is_none())
         .collect();
     let [m] = middle[..] else {
         return false;
     };
     // Rm (bits 20 to 16), Rn (9 to 5) and Rd (4 to 0).
     let registers = 0x001f_03ff;
-    body.iter()
-        .filter_map(|&w| frame_access(w))
-        .all(|(store, t, past)| past == 0 && (store || t != 28))
+    around_meets(&body[..m])
+        && around_meets(&body[m + 1..])
         && body[m] & !registers == guest & !registers
         && body[m] & 31 != 28
 }
@@ -1126,7 +1092,7 @@ fn is_stand_in(words: &[u32], guest: u32, exit: u64) -> bool {
 /// and the guest word writing x28 (`add x28, x15, x1`, 0x8b0101fc) are not; nor a piece whose exit goes elsewhere.
 #[test]
 fn a_stand_in_holds_exactly_its_hypotheses() {
-    let exit = exit_words(0x4018_0000_0010);
+    let exit = exit_words(0x4018_0000_0010).to_vec();
     let piece = |words: &[u32]| [words, &exit[..]].concat();
     let guest = 0x8b01_01e0;
     assert!(is_stand_in(
@@ -1174,7 +1140,8 @@ fn a_stand_in_holds_exactly_its_hypotheses() {
 ///   loaded Rt but to 28;
 /// - a move (`move_word`: ORR (shifted register), 64 bits, C6.2.255: bits 31 to 21 fixed, Rm in 20 to 16, imm6 in 15
 ///   to 10, Rn 31 in 9 to 5, Rd in 4 to 0) with one bit changed in bits 31 to 21 (`mov w29, w24` 0x2a18_03fd among
-///   them) or 15 to 5 is refused; in Rm it is not, nor in Rd but to 28;
+///   them) or 15 to 5 is refused; in Rm it is not (none is 31), nor in Rd but to 28 or to the zero register 31
+///   (`frame_access_means`: a move's `rt < 31 && off < 31`), and from the zero register it is;
 /// - the instruction with one bit changed outside its registers (ADD (shifted register), C6.2.5: bits 31 to 21, bit 21
 ///   among them, and imm6 in 15 to 10) is not the guest's; with a register changed it is, but for Rd 28.
 #[test]
@@ -1193,7 +1160,7 @@ fn a_stand_in_refuses_each_fixed_field_changed() {
     let with = |k: usize, w: u32| {
         let mut words = body.to_vec();
         words[k] = w;
-        [words, exit_words(slot)].concat()
+        [words, exit_words(slot).to_vec()].concat()
     };
     let holds = |k: usize, w: u32| is_stand_in(&with(k, w), guest, slot);
     assert!(holds(3, guest));
@@ -1224,7 +1191,7 @@ fn a_stand_in_refuses_each_fixed_field_changed() {
         assert!(holds(2, w), "{w:#x}");
     }
     assert!(!holds(2, 0xf940_479c));
-    // The move `mov x29, x24` (Rd 29: its bit 0 makes 28).
+    // The move `mov x29, x24` (Rd 29: its bit 0 makes 28, its bit 1 the zero register).
     for w in [
         one_bit_apart(body[1], 21, 31),
         one_bit_apart(body[1], 5, 15),
@@ -1234,10 +1201,13 @@ fn a_stand_in_refuses_each_fixed_field_changed() {
         assert!(!holds(1, w), "{w:#x}");
     }
     assert!(!holds(1, 0x2a18_03fd));
-    for w in [one_bit_apart(body[1], 16, 20), one_bit_apart(body[1], 1, 4)].concat() {
+    for w in [one_bit_apart(body[1], 16, 20), one_bit_apart(body[1], 2, 4)].concat() {
         assert!(holds(1, w), "{w:#x}");
     }
-    assert!(!holds(1, 0xaa18_03fc));
+    // `mov x28, x24`, `mov xzr, x24` (Rd 31) and `mov x29, xzr` (Rm 31).
+    for w in [0xaa18_03fc, 0xaa18_03ff, 0xaa1f_03fd] {
+        assert!(!holds(1, w), "{w:#x}");
+    }
     // The instruction (Rd 24: its bit 2 makes 28).
     for w in [one_bit_apart(guest, 21, 31), one_bit_apart(guest, 10, 15)].concat() {
         assert!(!holds(3, w), "{w:#x}");
@@ -1259,20 +1229,6 @@ fn a_stand_in_refuses_each_fixed_field_changed() {
         assert!(holds(1, 0xaa18_03e0 + rt), "mov x{rt}, x24");
         assert!(holds(3, 0x8b01_0000 + rt), "add x{rt}, x0, x1");
     }
-}
-
-/// The exit's words for every bit of each half (copy.rs `exit_words`; MOVZ and MOVK: imm16 in bits 20 to 5): an
-/// address of all ones, and one of a 1 in each half.
-#[test]
-fn the_exit_moves_carry_every_bit_of_each_half() {
-    assert_eq!(
-        exit_words(0xffff_ffff_ffff),
-        [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7, 0xd61f_02e0]
-    );
-    assert_eq!(
-        exit_words(0x0001_0001_0001),
-        [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037, 0xd61f_02e0]
-    );
 }
 
 #[test]

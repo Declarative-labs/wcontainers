@@ -8,7 +8,12 @@
 //!   `process_described_is_confined` proves every such piece confined as the process way can be.
 //! - Over every form of the instruction list, the pieces are counted described or not, at look-ahead none and full.
 
+mod one_bit;
+mod shapes;
+
 use std::collections::{BTreeMap, BTreeSet};
+
+use shapes::{LOOK, add_x23_index, exit_words, floor_call, looks, resumes};
 
 use wcontainers_arm64::{Arm64, Way, forms};
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
@@ -90,34 +95,6 @@ impl Desc {
     }
 }
 
-/// copy.rs `exit_words`: `movz x23, #h0`, `movk x23, #h1, lsl #16`, `movk x23, #h2, lsl #32`, `br x23`.
-fn exit_words(slot: u64) -> [u32; 4] {
-    let half = |k: u32| (((slot >> (16 * k)) & 0xffff) as u32) << 5;
-    [
-        0xd280_0000 + half(0) + 23,
-        0xf280_0000 + (1 << 21) + half(1) + 23,
-        0xf280_0000 + (2 << 21) + half(2) + 23,
-        BR_X23,
-    ]
-}
-
-/// branch.rs `floor_call`: `str x30, [x28, #88]`, `movz/movk/movk x30, entry`, `blr x30`.
-fn floor_call(entry: u64) -> [u32; 5] {
-    let half = |k: u32| (((entry >> (16 * k)) & 0xffff) as u32) << 5;
-    [
-        0xf900_2f9e,
-        0xd280_001e + half(0),
-        0xf280_001e + (1 << 21) + half(1),
-        0xf280_001e + (2 << 21) + half(2),
-        0xd63f_03c0,
-    ]
-}
-
-/// branch.rs `resumes`: FloatBefore, FloatAfter and LastTarget, as the floor's entries number them.
-fn resumes(e: i64) -> bool {
-    e == 3 || e == 4 || e == 8
-}
-
 /// process_compose.rs `process_entry`: entry `e` of the floor in a host process.
 fn process_entry(e: i64) -> u64 {
     ENTRIES_PAGE + 16 * e as u64
@@ -128,17 +105,13 @@ fn ubfiz44(n: i64) -> u32 {
     0xd37e_ac17 + ((n as u32) << 5)
 }
 
-/// compose.rs `BFXIL_X23`, `EOR_X23_TABLE`, `ADR_X23_12`, `add_x23_index`; copy.rs `BR_X23`.
+/// compose.rs `BFXIL_X23`, `EOR_X23_TABLE`, `ADR_X23_12`; copy.rs `BR_X23`.
 const BFXIL_X23: u32 = 0xb342_0ef7;
 const EOR_X23_TABLE: u32 = 0xd252_02f7;
 const BR_X23: u32 = 0xd61f_02e0;
 /// branch.rs `floor_call`'s last word, `blr x30`.
 const BLR_X30: u32 = 0xd63f_03c0;
 const ADR_X23_12: u32 = 0x1000_0077;
-
-fn add_x23_index(t: i64) -> u32 {
-    0x8b20_6af7 + ((t as u32) << 16)
-}
 
 /// The frame's register, x28 (statement.rs `frame_register`).
 const FRAME: u8 = 28;
@@ -1303,40 +1276,6 @@ fn the_walk_finds_a_loop_past_the_first_word_and_ranks_a_joined_word_once() {
     assert_eq!(rank_looking(&joined, 3, &[]), Ok(vec![0, 1, 2]));
 }
 
-/// The exit's and the floor call's words for every bit of each half (C6.2.239, C6.2.238: imm16 in bits 20 to 5): an
-/// address of all ones, and one of a 1 in each half.
-#[test]
-fn the_moves_carry_every_bit_of_each_half() {
-    assert_eq!(
-        exit_words(0xffff_ffff_ffff),
-        [0xd29f_fff7, 0xf2bf_fff7, 0xf2df_fff7, BR_X23]
-    );
-    assert_eq!(
-        exit_words(0x0001_0001_0001),
-        [0xd280_0037, 0xf2a0_0037, 0xf2c0_0037, BR_X23]
-    );
-    assert_eq!(
-        floor_call(0xffff_ffff_ffff),
-        [
-            0xf900_2f9e,
-            0xd29f_fffe,
-            0xf2bf_fffe,
-            0xf2df_fffe,
-            0xd63f_03c0
-        ]
-    );
-    assert_eq!(
-        floor_call(0x0001_0001_0001),
-        [
-            0xf900_2f9e,
-            0xd280_003e,
-            0xf2a0_003e,
-            0xf2c0_003e,
-            0xd63f_03c0
-        ]
-    );
-}
-
 /// An exit's slot lies in the slot table (process_compose.rs: `PROCESS_SLOTS <= slot < PROCESS_SLOTS +
 /// PROCESS_SLOT_TABLE_BYTES`, 2^46 up to 2^47): exits to its first slot (0x4000_0000_0000) and its last
 /// (0x7fff_ffff_fffc) are exits; ones to the word below it (0x3fff_ffff_fffc) and to 2^47 are not, their first word
@@ -1407,22 +1346,8 @@ fn a_switch_and_a_straight_word_keep_x28() {
     assert!(block(&[0x9100_079c, 0x9100_0400], 0).is_err());
 }
 
-/// statement.rs `look_load`: `ldr x23, [x28, #248]`.
-const LOOK: u32 = 0xf940_7f97;
 /// `cbnz x23, .+24`.
 const CBNZ_X23: u32 = 0xb500_00d7;
-
-/// statement.rs `looks_at`: the words where a look in the code starts, its load and then `cbnz x23`.
-fn looks(words: &[u32]) -> Vec<bool> {
-    (0..words.len())
-        .map(|i| {
-            words[i] == LOOK
-                && words
-                    .get(i + 1)
-                    .is_some_and(|&w| w & 0xff00_001f == 0xb500_0017)
-        })
-        .collect()
-}
 
 /// process_looks.rs `process_ranked_looking`: a rank for each word that every move inside the piece raises, except a
 /// move onto a word of `looks`, which ranks -1 (the order in which a depth-first walk leaves the words, reversed);

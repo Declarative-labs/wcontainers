@@ -8,10 +8,14 @@
 //! - Over every form of the instruction list, the pieces of look-ahead none are counted described or not, by form.
 
 mod one_bit;
+mod shapes;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use one_bit::one_bit_apart;
+use shapes::{
+    FLOOR_PAGE, LOOK, add_x23_index, exit_words, floor_call, floor_entry, looks, resumes,
+};
 
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64, Way, forms};
@@ -23,7 +27,6 @@ use wcontainers_translator_confinement::{
 const COMPOSE: &str = include_str!("../statement/compose.rs");
 const GUEST: u64 = 0x40_1000;
 const SLOT: u16 = 3;
-const FLOOR_PAGE: u64 = (1 << 45) + (1 << 32);
 
 fn translated(code: &[u32], look_ahead: LookAhead, displaced: bool) -> Option<Vec<u32>> {
     let request = NativeRequest {
@@ -457,16 +460,6 @@ fn table(displaced: bool) -> u64 {
     }
 }
 
-fn exit_words(slot: u64) -> [u32; 4] {
-    let half = |k: u32| (((slot >> (16 * k)) & 0xffff) as u32) << 5;
-    [
-        0xd280_0000 + half(0) + 23,
-        0xf280_0000 + (1 << 21) + half(1) + 23,
-        0xf280_0000 + (2 << 21) + half(2) + 23,
-        0xd61f_02e0,
-    ]
-}
-
 fn b_by(by: i64) -> u32 {
     (0x1400_0000 + if by >= 0 { by / 4 } else { 0x400_0000 + by / 4 }) as u32
 }
@@ -488,12 +481,8 @@ const UBFIZ_X23: u32 = 0xd37e_aef7;
 const BFXIL_X23: u32 = 0xb342_0ef7;
 const EOR_X23_TABLE: u32 = 0xd252_02f7;
 const BR_X23: u32 = 0xd61f_02e0;
-/// compose.rs `ADR_X23_12` and `add_x23_index`: `adr x23, #12`, `add x23, x23, xT, uxtx #2`.
+/// compose.rs `ADR_X23_12`: `adr x23, #12`.
 const ADR_X23_12: u32 = 0x1000_0077;
-
-fn add_x23_index(t: i64) -> u32 {
-    0x8b20_6af7 + ((t as u32) << 16)
-}
 
 /// branch.rs `ubfiz_x23`: `ubfiz x23, xN, #2, #32` (31: the zero register).
 fn ubfiz_x23(n: i64) -> u32 {
@@ -622,28 +611,6 @@ fn through_cut(cut: i64, rt: i64, rt2: i64, back: bool) -> i64 {
     }
 }
 
-/// branch.rs `resumes`: FloatBefore, FloatAfter and LastTarget, as the floor's entries number them.
-fn resumes(code: i64) -> bool {
-    code == 3 || code == 4 || code == 8
-}
-
-/// branch.rs `floor_call` of `floor_entry(code)`.
-fn floor_call(code: u64) -> [u32; 5] {
-    floor_call_at(FLOOR_PAGE + 16 * code)
-}
-
-/// branch.rs `floor_call`.
-fn floor_call_at(entry: u64) -> [u32; 5] {
-    let half = |k: u32| (((entry >> (16 * k)) & 0xffff) as u32) << 5;
-    [
-        0xf900_2f9e,
-        0xd280_001e + half(0),
-        0xf280_001e + (1 << 21) + half(1),
-        0xf280_001e + (2 << 21) + half(2),
-        0xd63f_03c0,
-    ]
-}
-
 /// compose.rs `probes_words`.
 fn probes_words(c: i64, from: i64, off: i64, bytes: i64, store: bool) -> Vec<u32> {
     [
@@ -764,7 +731,7 @@ fn describe_with(
         // whole.
         if let Some(code) = at(j + 1).map(|w1| imm16_of(w1) / 16)
             && code < 256
-            && holds(j, &floor_call(code))
+            && holds(j, &floor_call(floor_entry(code)))
         {
             let code = code as i64;
             // The executor goes on from these in the middle of the piece (branch.rs `resumes`): the call returns to
@@ -1500,27 +1467,6 @@ fn the_word_builders_are_the_arm_encodings() {
         [shift_word(0, 0), shift_word(0, -1), shift_word(0, -2)],
         [0x9100_0000, 0xd100_0400, 0xd100_0800]
     );
-    // str x30, [x28, #88]; the moves of x30 for an entry of all ones, and of a 1 in each half; blr x30.
-    assert_eq!(
-        floor_call_at(0xffff_ffff_ffff),
-        [
-            0xf900_2f9e,
-            0xd29f_fffe,
-            0xf2bf_fffe,
-            0xf2df_fffe,
-            0xd63f_03c0
-        ]
-    );
-    assert_eq!(
-        floor_call_at(0x0001_0001_0001),
-        [
-            0xf900_2f9e,
-            0xd280_003e,
-            0xf2a0_003e,
-            0xf2c0_003e,
-            0xd63f_03c0
-        ]
-    );
     assert_eq!(
         jump_words(1, 24),
         [
@@ -1577,22 +1523,12 @@ fn the_word_builders_are_the_arm_encodings() {
         [0x9280_26ef, 0x8b2f_62ef, 0x3940_01ff, 0x3940_3dff]
     );
     assert_eq!(
-        floor_call_at(0x2_0003_0004),
+        floor_call(0x2_0003_0004),
         [
             0xf900_2f9e,
             0xd280_009e,
             0xf2a0_007e,
             0xf2c0_005e,
-            0xd63f_03c0
-        ]
-    );
-    assert_eq!(
-        floor_call(7),
-        [
-            0xf900_2f9e,
-            0xd280_0e1e,
-            0xf2a0_001e,
-            0xf2c4_003e,
             0xd63f_03c0
         ]
     );
@@ -1620,7 +1556,7 @@ fn the_word_builders_are_the_arm_encodings() {
 fn a_floor_call_is_resumed_exactly_at_entries_3_4_and_8() {
     let exit = exit_words(table(false) + (GUEST + 4) * 4);
     for code in 0..256i64 {
-        let words = [&floor_call(code as u64)[..], &exit[..]].concat();
+        let words = [&floor_call(floor_entry(code as u64))[..], &exit[..]].concat();
         let want = if [3, 4, 8].contains(&code) {
             vec![
                 Desc::Resume {
@@ -2052,25 +1988,37 @@ fn each_condition_of_compose_is_refused() {
     w("Exit: iface bb == 24", &[AWAY], false);
     w(
         "Call: iface true, any base",
-        &cat(&[&[AWAY], &floor_call(0)]),
+        &cat(&[&[AWAY], &floor_call(floor_entry(0))]),
         true,
     );
-    w("Resume: described, LastTarget", &floor_call(8), true);
-    w("Resume: resumes(code), FloatBefore", &floor_call(3), true);
-    w("Resume: resumes(code), FloatAfter", &floor_call(4), true);
+    w(
+        "Resume: described, LastTarget",
+        &floor_call(floor_entry(8)),
+        true,
+    );
+    w(
+        "Resume: resumes(code), FloatBefore",
+        &floor_call(floor_entry(3)),
+        true,
+    );
+    w(
+        "Resume: resumes(code), FloatAfter",
+        &floor_call(floor_entry(4)),
+        true,
+    );
     w(
         "Resume: accepts(j + 5, bb, after_cut(cut, 30)): the next word described",
-        &cat(&[&floor_call(8), &[LOAD]]),
+        &cat(&[&floor_call(floor_entry(8)), &[LOAD]]),
         false,
     );
     w(
         "Resume: accepts(j + 5, bb, after_cut(cut, 30)): the cut kept",
-        &cat(&[&[CUT], &floor_call(8), &[LOAD]]),
+        &cat(&[&[CUT], &floor_call(floor_entry(8)), &[LOAD]]),
         true,
     );
     w(
         "Resume: accepts(j + 5, bb, after_cut(cut, 30)): the base kept",
-        &cat(&[&[AWAY], &floor_call(8), &[BACK]]),
+        &cat(&[&[AWAY], &floor_call(floor_entry(8)), &[BACK]]),
         true,
     );
     w(
@@ -2080,12 +2028,12 @@ fn each_condition_of_compose_is_refused() {
     );
     w(
         "Resume: accepts(j + 5, bb, after_cut(cut, 30)): a cut in x30 lost",
-        &cat(&[&[0x8b21_431e], &floor_call(8), &[0xf940_03c0]]),
+        &cat(&[&[0x8b21_431e], &floor_call(floor_entry(8)), &[0xf940_03c0]]),
         false,
     );
     w(
         "Resume: bb != 30",
-        &cat(&[&[0xaa18_03fe], &floor_call(8), &[0xaa1e_03f8]]),
+        &cat(&[&[0xaa18_03fe], &floor_call(floor_entry(8)), &[0xaa1e_03f8]]),
         false,
     );
 
@@ -2709,25 +2657,45 @@ fn each_condition_of_compose_is_refused() {
         false,
         false,
     );
-    whole("Call: described", floor_call(0).to_vec(), false, true);
-    whole("Resume: j + 5 < len", floor_call(8).to_vec(), false, false);
-    whole("Call: !resumes(code)", floor_call(3).to_vec(), false, false);
+    whole(
+        "Call: described",
+        floor_call(floor_entry(0)).to_vec(),
+        false,
+        true,
+    );
+    whole(
+        "Resume: j + 5 < len",
+        floor_call(floor_entry(8)).to_vec(),
+        false,
+        false,
+    );
+    whole(
+        "Call: !resumes(code)",
+        floor_call(floor_entry(3)).to_vec(),
+        false,
+        false,
+    );
     whole(
         "Call: !resumes(code), FloatAfter",
-        floor_call(4).to_vec(),
+        floor_call(floor_entry(4)).to_vec(),
         false,
         false,
     );
     whole(
         "Call: code < 256, at the edge",
-        floor_call(255).to_vec(),
+        floor_call(floor_entry(255)).to_vec(),
         false,
         true,
     );
-    whole("Call: code < 256", floor_call(256).to_vec(), false, false);
+    whole(
+        "Call: code < 256",
+        floor_call(floor_entry(256)).to_vec(),
+        false,
+        false,
+    );
     whole(
         "Call: floor_entry(code)",
-        floor_call_at(FLOOR_PAGE + 8).to_vec(),
+        floor_call(FLOOR_PAGE + 8).to_vec(),
         false,
         false,
     );
@@ -3679,21 +3647,6 @@ fn rank(descs: &[Desc], len: usize) -> Result<Vec<i64>, usize> {
     rank_looking(descs, len, &[])
 }
 
-/// statement.rs `look_load`: `ldr x23, [x28, #248]`.
-const LOOK: u32 = 0xf940_7f97;
-
-/// statement.rs `looks_at`: the words where a look in the code starts, its load and then `cbnz x23`.
-fn looks(words: &[u32]) -> Vec<bool> {
-    (0..words.len())
-        .map(|i| {
-            words[i] == LOOK
-                && words
-                    .get(i + 1)
-                    .is_some_and(|&w| w & 0xff00_001f == 0xb500_0017)
-        })
-        .collect()
-}
-
 /// interrupt.rs `ranked_looking`: [`rank`] where a move onto a word of `looks` need not raise the rank, and those
 /// words rank -1.
 fn rank_looking(descs: &[Desc], len: usize, looks: &[bool]) -> Result<Vec<i64>, usize> {
@@ -3848,23 +3801,6 @@ fn each_block_goes_where_interrupt_rs_says() {
         goes(&Desc::StackMove { j: 1, bb, cut: 23 }),
         on(1, 1, false)
     );
-}
-
-/// statement.rs `looks_at` by the fields it fixes, as [`looks`] reads them: the load `ldr x23, [x28, #248]`
-/// (0xf940_7f97) whole, and of `cbnz x23` (C6.2.47: bits 31 to 24 and Rt in 4 to 0) all but imm19.
-#[test]
-fn a_look_refuses_each_fixed_field_changed() {
-    let (load, cbnz) = (0xf940_7f97u32, 0xb500_00d7u32);
-    assert_eq!(looks(&[load, cbnz]), vec![true, false]);
-    for w in one_bit_apart(load, 0, 31) {
-        assert_eq!(looks(&[w, cbnz]), vec![false, false], "{w:#x}");
-    }
-    for w in [one_bit_apart(cbnz, 24, 31), one_bit_apart(cbnz, 0, 4)].concat() {
-        assert_eq!(looks(&[load, w]), vec![false, false], "{w:#x}");
-    }
-    for w in one_bit_apart(cbnz, 5, 23) {
-        assert_eq!(looks(&[load, w]), vec![true, false], "{w:#x}");
-    }
 }
 
 /// A loop that does not pass the first word is found where it closes, at the word it goes back to; and a word two

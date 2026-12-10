@@ -31,6 +31,9 @@
 //! case Arm leaves open, the stack pointer's alignment checked): only a fault address's top four bits may differ. So no
 //! translated word is CONSTRAINED UNPREDICTABLE, such as a load pair naming one register twice, whichever way it ran.
 
+mod one_bit;
+mod shapes;
+
 use std::borrow::Cow;
 use std::cmp::Reverse;
 
@@ -47,6 +50,8 @@ use wcontainers_processor_architecture_arm64::{
     StoreAcrossFault, User, ZERO_PROCESSOR,
 };
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
+
+use shapes::is_event;
 
 const GUEST: u64 = 0x40_1000;
 const SLOT: u16 = 3;
@@ -876,25 +881,6 @@ struct State {
     /// The last bytes of the data, before an unmapped page.
     end: [u8; 16],
     stack: [u8; 64],
-}
-
-/// Whether the guest word at `at` is an event the count counts, from the Arm ARM's encodings: `bl`, `blr`, `br`, `ret`,
-/// and `b`, `b.cond`, `cbz`, `cbnz`, `tbz` and `tbnz` whose target is at or below `at`.
-fn is_event(word: u32, at: u64) -> bool {
-    let signed =
-        |field: u32, bits: u32| i64::from(((field << (32 - bits)) as i32) >> (32 - bits)) * 4;
-    let back = |by: i64| at.wrapping_add_signed(by) <= at;
-    match word {
-        w if w & 0xfc00_0000 == 0x9400_0000 => true,
-        w if w & 0xffff_fc1f == 0xd63f_0000 || w & 0xffff_fc1f == 0xd61f_0000 => true,
-        w if w & 0xffff_fc1f == 0xd65f_0000 => true,
-        w if w & 0xfc00_0000 == 0x1400_0000 => back(signed(w & 0x03ff_ffff, 26)),
-        w if w & 0xff00_0010 == 0x5400_0000 || w & 0x7e00_0000 == 0x3400_0000 => {
-            back(signed(w >> 5 & 0x7_ffff, 19))
-        }
-        w if w & 0x7e00_0000 == 0x3600_0000 => back(signed(w >> 5 & 0x3fff, 14)),
-        _ => false,
-    }
 }
 
 /// One guest program and the state it starts from.
@@ -3113,27 +3099,6 @@ fn an_id_register_reads_as_linux_shows_it_for_the_cpu_we_present() {
                 }
             }
         }
-    }
-}
-
-/// [`is_event`] at the targets that tell its rule from its neighbours: a branch to its own word counts, to the next
-/// does not; `b` forward by 2 to the 24th words (bit 24 of imm26 set, bit 25 clear) from 0x10000000 does not; `b` back 2 words from
-/// address 8 reaches address 0 and counts; `b.eq` and `tbz` back one word count, forward one do not.
-#[test]
-fn an_event_is_a_branch_to_its_own_word_or_below() {
-    for (word, at, event) in [
-        (0x1400_0000, GUEST, true),
-        (0x1400_0001, GUEST, false),
-        (0x1500_0000, 0x1000_0000, false),
-        (0x17ff_ffff, GUEST, true),
-        (0x17ff_fffe, 8, true),
-        (0x54ff_ffe0, GUEST, true),
-        (0x5400_0020, GUEST, false),
-        (0x3607_ffe0, GUEST, true),
-        (0x3600_0020, GUEST, false),
-        (0x9400_0001, GUEST, true),
-    ] {
-        assert_eq!(is_event(word, at), event, "{word:#010x} at {at:#x}");
     }
 }
 

@@ -9,6 +9,7 @@
 //! fetch of the slot.
 
 mod one_bit;
+mod shapes;
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
@@ -24,7 +25,7 @@ use wcontainers_processor_architecture_arm64::{
 };
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
 
-use one_bit::one_bit_apart;
+use shapes::{is_event, looks};
 
 const GUEST: u64 = 0x40_1000;
 const SLOT: u16 = 3;
@@ -32,8 +33,6 @@ const SLOT: u16 = 3;
 const CODE: u64 = 0x7000_0000;
 const FLAG_PAGE: u64 = 0x7100_0000;
 const PAGE_BYTES: u64 = 4096;
-/// statement.rs `look_load`: `ldr x23, [x28, #248]`.
-const LOOK: u32 = 0xf940_7f97;
 
 /// The three ways that write looks, and the slot table each one's exits branch into (way.rs `slot_table`:
 /// `PROCESS_SLOTS` = 2^46, and in process with the window's slot above it unless displaced).
@@ -75,55 +74,6 @@ fn translated(code: &[u32], look_ahead: LookAhead, way: &Way) -> Vec<u32> {
         .iter()
         .map(|w| u32::from_le_bytes(*w))
         .collect()
-}
-
-/// The words where a look starts: the flag's load, then `cbnz x23` (statement.rs `looks_at`, written again here).
-fn looks(words: &[u32]) -> Vec<usize> {
-    (0..words.len())
-        .filter(|&i| {
-            words[i] == LOOK
-                && words
-                    .get(i + 1)
-                    .is_some_and(|&w| w & 0xff00_001f == 0xb500_0017)
-        })
-        .collect()
-}
-
-/// statement.rs `looks_at` by hand-written words: `ldr x23, [x28, #248]` (0xf9407f97) then `cbnz x23, .+24`
-/// (0xb50000d7) starts a look; the load before `cbz x23` (0xb40000d7) or `add x0, x0, #1` (0x91000400), `cbnz x23`
-/// after another word, and the load last, do not.
-#[test]
-fn a_look_is_the_flags_load_then_cbnz_x23() {
-    assert_eq!(looks(&[0xf940_7f97, 0xb500_00d7]), vec![0]);
-    assert_eq!(looks(&[0x9100_0400, 0xf940_7f97, 0xb500_00d7]), vec![1]);
-    assert!(looks(&[0xf940_7f97, 0xb400_00d7]).is_empty());
-    assert!(looks(&[0xf940_7f97, 0x9100_0400]).is_empty());
-    assert!(looks(&[0x9100_0400, 0xb500_00d7]).is_empty());
-    assert!(looks(&[0xf940_7f97]).is_empty());
-}
-
-/// statement.rs `looks_at` by the fields it fixes: `ldr x23, [x28, #248]` (0xf940_7f97) whole, and of `cbnz x23`
-/// (C6.2.47: sf, 011010 and op in bits 31 to 24, imm19 in 23 to 5, Rt in 4 to 0) all but imm19. With any one bit of
-/// the load changed, or one of the `cbnz`'s bits 31 to 24 (`cbnz w23` 0x3500_00d7, `cbz x23`) or of its Rt (`cbnz x22`
-/// 0xb500_00d6), there is no look; with one bit of imm19 changed there is.
-#[test]
-fn a_look_refuses_each_fixed_field_changed() {
-    let (load, cbnz) = (0xf940_7f97u32, 0xb500_00d7u32);
-    for w in one_bit_apart(load, 0, 31) {
-        assert!(looks(&[w, cbnz]).is_empty(), "{w:#x}");
-    }
-    for w in [
-        one_bit_apart(cbnz, 24, 31),
-        one_bit_apart(cbnz, 0, 4),
-        vec![0x3500_00d7, 0xb500_00d6],
-    ]
-    .concat()
-    {
-        assert!(looks(&[load, w]).is_empty(), "{w:#x}");
-    }
-    for w in one_bit_apart(cbnz, 5, 23) {
-        assert_eq!(looks(&[load, w]), vec![0], "{w:#x}");
-    }
 }
 
 /// A model chip: each listed instruction's fixed bits, those that fix most bits first, and its first known behavior.
@@ -322,7 +272,8 @@ fn every_loop_of_every_way_holds_one_look_and_leaves_there_once_the_flag_is_set(
             let what = format!("{way_name} {}", shape.name);
             let words = translated(shape.code, shape.look_ahead, &way);
             // One look, at the piece's first word, where the loop's part starts.
-            assert_eq!(looks(&words), vec![0], "{what}: {words:08x?}");
+            let first_only: Vec<bool> = (0..words.len()).map(|i| i == 0).collect();
+            assert_eq!(looks(&words), first_only, "{what}: {words:08x?}");
             // Flag clear: the words loop, passing the look again and again, and never leave.
             let mut processor = start(shape);
             let mut memory = memory_of(&words);
@@ -518,25 +469,6 @@ fn runs_as_the_guest(
         events,
         "{what}: the count"
     );
-}
-
-/// Whether the guest word at `at` is an event the count counts, from the Arm ARM's encodings: `bl`, `blr`, `br`, `ret`,
-/// and `b`, `b.cond`, `cbz`, `cbnz`, `tbz` and `tbnz` whose target is at or below `at`.
-fn is_event(word: u32, at: u64) -> bool {
-    let signed =
-        |field: u32, bits: u32| i64::from(((field << (32 - bits)) as i32) >> (32 - bits)) * 4;
-    let back = |by: i64| at.wrapping_add_signed(by) <= at;
-    match word {
-        w if w & 0xfc00_0000 == 0x9400_0000 => true,
-        w if w & 0xffff_fc1f == 0xd63f_0000 || w & 0xffff_fc1f == 0xd61f_0000 => true,
-        w if w & 0xffff_fc1f == 0xd65f_0000 => true,
-        w if w & 0xfc00_0000 == 0x1400_0000 => back(signed(w & 0x03ff_ffff, 26)),
-        w if w & 0xff00_0010 == 0x5400_0000 || w & 0x7e00_0000 == 0x3400_0000 => {
-            back(signed(w >> 5 & 0x7_ffff, 19))
-        }
-        w if w & 0x7e00_0000 == 0x3600_0000 => back(signed(w >> 5 & 0x3fff, 14)),
-        _ => false,
-    }
 }
 
 /// A part that branches into a loop written for another way enters the loop through the words that move u and the
