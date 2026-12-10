@@ -346,6 +346,19 @@ fn reads(row: &Row<'_>, word: u32) -> Option<Reads> {
                 default_nan: false,
                 ..lanes(flush(format))
             }),
+            // FPToFixed of each lane in the instruction's rounding, to an integer as wide as the lane: FPUnpack only;
+            // a lane is an integer, never a NaN.
+            "fcvtns" | "fcvtnu" | "fcvtps" | "fcvtpu" | "fcvtms" | "fcvtmu" | "fcvtzs" | "fcvtzu"
+            | "fcvtas" | "fcvtau" => Some(Reads {
+                default_nan: false,
+                ..lanes(flush(format))
+            }),
+            // FixedToFP of each lane, an integer as wide as the lane: FPRound in FPCR's mode; an integer is never a
+            // NaN.
+            "scvtf" | "ucvtf" => Some(Reads {
+                default_nan: false,
+                ..lanes(flush(format) | RMODE)
+            }),
             _ => None,
         };
     }
