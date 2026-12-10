@@ -387,6 +387,8 @@ pub fn refuses_pixels_past_what_was_given_on<G: OpenGlEs>(gl: &G, refusals: Refu
         // Rows of 5 pixels, one skipped: the last row's pixels start 3 rows of 20 bytes and one pixel in, 16 long.
         (&[(gl::UNPACK_ROW_LENGTH, 5), (gl::UNPACK_SKIP_PIXELS, 1)], 79, 80),
     ];
+    // (Each row's store values its own: a row twice would leave one untried.)
+    assert_eq!(stores.iter().map(|(values, ..)| *values).collect::<std::collections::BTreeSet<_>>().len(), 3, "each row of stores once");
     for (values, short, needed) in stores {
         for &(name, value) in values {
             gl.pixel_storei(name, value);
@@ -467,6 +469,7 @@ pub fn refuses_pixels_past_what_was_given_on<G: OpenGlEs>(gl: &G, refusals: Refu
     assert!(kept[64..].iter().all(|&byte| byte == LEFT_WORD.to_ne_bytes()[0]), "a read wrote past its bytes");
     // Rows of 8 pixels (the last 3 rows of 32 bytes in), a row skipped (16 bytes), a pixel skipped (4 bytes).
     let stores: [(u32, i32, usize, usize); 3] = [(gl::PACK_ROW_LENGTH, 8, 111, 112), (gl::PACK_SKIP_ROWS, 1, 79, 80), (gl::PACK_SKIP_PIXELS, 1, 67, 68)];
+    assert_eq!(stores.iter().map(|(name, ..)| *name).collect::<std::collections::BTreeSet<_>>().len(), 3, "each pack store value once");
     for (name, value, short, needed) in stores {
         gl.pixel_storei(name, value);
         glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("a read short of the store value {name:#x}"), || read(&mut unpack(short)));
@@ -1260,6 +1263,9 @@ pub fn stencil_faces_are_separate_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>)
         (gl::STENCIL_BACK_PASS_DEPTH_FAIL, gl::REPLACE.cast_signed()),
         (gl::STENCIL_BACK_PASS_DEPTH_PASS, gl::ZERO.cast_signed()),
     ];
+    // The twelve values of OpenGL ES 3.0's stencil state (each face's function, reference, value mask and three
+    // operations), each read once.
+    assert_eq!(expected.iter().map(|(name, _)| *name).collect::<std::collections::BTreeSet<_>>().len(), 12, "each stencil value once");
     for (name, value) in expected {
         assert_eq!(read(name), value, "stencil state {name:#x}");
     }
