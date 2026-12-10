@@ -156,4 +156,32 @@ fn typed_buffers_of_a_module_are_refused_by_name() {
             "{kind:?} {store:?}"
         );
     }
+    // A load stand-in whose result is the function's but whose index is signed.
+    let (mut m, _) = forms::module("typed_texels");
+    let mut reflection = forms::typed_texels_reflection();
+    let mut signed = m.functions[forms::function(&m, "floats_load")].clone();
+    signed.arguments[0].ty = m.types.insert(
+        naga::Type {
+            name: None,
+            inner: TypeInner::Scalar(naga::Scalar::I32),
+        },
+        naga::Span::UNDEFINED,
+    );
+    signed.name = Some("floats_load_signed".into());
+    let signed = m.functions.append(signed, naga::Span::UNDEFINED);
+    let buffer = TypedBuffer {
+        global: forms::variable(&m, "floats"),
+        kind: naga::ScalarKind::Float,
+        load: Some(signed),
+        store: None,
+        length: None,
+        atomics: Vec::new(),
+    };
+    assert!(
+        matches!(
+            typed::buffers(&mut m, &mut reflection, &plain, &[buffer]),
+            Err(ConvertError::Malformed(_))
+        ),
+        "a load taking a signed index"
+    );
 }

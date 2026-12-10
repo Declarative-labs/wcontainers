@@ -2228,3 +2228,466 @@ fn centroid_positions_move_or_are_refused_by_name_on_both_routes() {
     };
     both(&code, &key);
 }
+
+/// Depth and stencil tests run before a pixel program only where it forces them
+/// (`[earlydepthstencil]`); conservative depth outputs (`SV_DepthGreaterEqual`,
+/// `SV_DepthLessEqual`) are a hint and force nothing, on both routes.
+#[test]
+fn only_forced_early_tests_run_before_the_program() {
+    use wcontainers_gpu::reflect::StageExtras;
+    let early = |c: &wcontainers_shaders::Converted| match c.reflection.extras {
+        StageExtras::Pixel { early_tests, .. } => early_tests,
+        ref other => panic!("{other:?}"),
+    };
+    for (name, code, forced) in [
+        (
+            "depth.ps_greater",
+            [
+                rig("dxbc/depth.ps_greater.dxbc"),
+                rig("dxil/depth.ps_greater.dxil"),
+            ],
+            false,
+        ),
+        (
+            "depth.ps_less",
+            [
+                rig("dxbc/depth.ps_less.dxbc"),
+                rig("dxil/depth.ps_less.dxil"),
+            ],
+            false,
+        ),
+        ("ps_early", own_pair("ps_early"), true),
+    ] {
+        let key = VariantKey {
+            samples: 1,
+            ..Default::default()
+        };
+        for (c, route) in both(&code, &key).iter().zip(["dxbc", "dxil"]) {
+            assert_eq!(early(c), forced, "{name} {route}");
+        }
+    }
+}
+
+/// Only the constant buffer the key names is read another way: of fourteen buffers, with buffer 5
+/// read as storage or through a texture, the other thirteen stay uniform buffers at their slots'
+/// bindings, on both routes.
+#[test]
+fn the_named_constant_buffer_alone_is_read_another_way() {
+    let code = [
+        rig("dxbc/constants.ps_slots.dxbc"),
+        rig("dxil/constants.ps_slots.dxil"),
+    ];
+    let first = SLOT_KINDS[SlotKind::Uniform as usize].first_binding;
+    for key in [
+        VariantKey {
+            constants_as_storage: 1 << 5,
+            ..Default::default()
+        },
+        VariantKey {
+            constants_as_texture: 1 << 5,
+            ..Default::default()
+        },
+    ] {
+        for (c, route) in both(&code, &key).iter().zip(["dxbc", "dxil"]) {
+            let m = &c.modules[0].module;
+            let mut uniform: Vec<u32> = m
+                .global_variables
+                .iter()
+                .filter(|(_, g)| g.space == naga::AddressSpace::Uniform)
+                .filter_map(|(_, g)| g.binding)
+                .filter(|b| b.group != wcontainers_gpu::reflect::HELPER_SET)
+                .map(|b| b.binding - first)
+                .collect();
+            uniform.sort_unstable();
+            let others: Vec<u32> = (0..14).filter(|&r| r != 5).collect();
+            assert_eq!(uniform, others, "{route} {key:?}");
+        }
+    }
+}
+
+/// The components a program's `swizzled` read composes, in order: `c<i>` for the read's component
+/// i, or the constant.
+fn swizzled_components(c: &wcontainers_shaders::Converted) -> Vec<String> {
+    use naga::{Expression, Literal, Statement};
+    let m = &c.modules[0].module;
+    let (_, f) = m
+        .functions
+        .iter()
+        .find(|(_, f)| f.name.as_deref() == Some("swizzled"))
+        .expect("a swizzled read");
+    let returned = f
+        .body
+        .iter()
+        .find_map(|s| match s {
+            Statement::Return { value: Some(v) } => Some(*v),
+            _ => None,
+        })
+        .expect("a returned value");
+    let Expression::Compose { components, .. } = &f.expressions[returned] else {
+        panic!("{:?}", f.expressions[returned]);
+    };
+    components
+        .iter()
+        .map(|&e| match f.expressions[e] {
+            Expression::AccessIndex { index, .. } => format!("c{index}"),
+            Expression::Literal(Literal::F32(x)) => format!("{x}"),
+            ref other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+/// A mapping that moves one component alone is applied: the read keeps the other three and gives
+/// the constant in that one, on both routes.
+#[test]
+fn a_mapping_of_one_component_is_applied() {
+    use wcontainers_gpu::reflect::ViewComponent as C;
+    let code = own_pair("ps_textured");
+    for (map, expected) in [
+        ([C::Zero, C::G, C::B, C::A], ["0", "c1", "c2", "c3"]),
+        ([C::R, C::Zero, C::B, C::A], ["c0", "0", "c2", "c3"]),
+        ([C::R, C::G, C::One, C::A], ["c0", "c1", "1", "c3"]),
+        ([C::R, C::G, C::B, C::One], ["c0", "c1", "c2", "1"]),
+    ] {
+        let key = VariantKey {
+            swizzled: vec![(0, map)],
+            ..VariantKey::default()
+        };
+        for (c, route) in both(&code, &key).iter().zip(["dxbc", "dxil"]) {
+            assert_eq!(swizzled_components(c), expected, "{route} {map:?}");
+        }
+    }
+}
+
+/// A comparison gather of green through a mapping that differs from the identity in one component
+/// alone is refused as a mapped depth view (`SwizzledDepth`), not as a gather of another component
+/// through no mapping, on both routes.
+#[test]
+fn a_depth_view_mapped_in_one_component_is_refused_as_mapped() {
+    use wcontainers_gpu::reflect::ViewComponent as C;
+    let code = own_pair("ps_shadow_compared_green");
+    for map in [
+        [C::Zero, C::G, C::B, C::A],
+        [C::R, C::One, C::B, C::A],
+        [C::R, C::G, C::Zero, C::A],
+        [C::R, C::G, C::B, C::One],
+    ] {
+        let key = VariantKey {
+            swizzled: vec![(0, map)],
+            ..VariantKey::default()
+        };
+        for (source, route) in [
+            (Source::Dxbc(&code[0]), "dxbc"),
+            (Source::Dxil(&code[1]), "dxil"),
+        ] {
+            assert_eq!(
+                convert(source, &key, None).err(),
+                Some(ConvertError::Unsupported(
+                    wcontainers_shaders::refusal::SWIZZLED_DEPTH
+                )),
+                "{route} {map:?}"
+            );
+        }
+    }
+}
+
+/// One of `linux/dxil.hlsl`'s programs, converted under `key`.
+fn linux(name: &str, key: &VariantKey) -> Result<wcontainers_shaders::Converted, ConvertError> {
+    convert(
+        Source::Dxil(&read(&format!("tests/linux/{name}.dxil"))),
+        key,
+        None,
+    )
+}
+
+/// A position read at its sample has no centroid to be moved to: it converts whatever the targets'
+/// sample count, unknown (0) included, and nothing is added to the program's inputs to find one.
+#[test]
+fn a_position_read_at_its_sample_needs_no_centroid() {
+    for samples in [0, 1, 4] {
+        let key = VariantKey {
+            samples,
+            ..Default::default()
+        };
+        let c = linux("ps_sample_position", &key).unwrap_or_else(|e| panic!("{samples}: {e}"));
+        let ep = &c.modules[0].module.entry_points[0];
+        let inputs: Vec<_> = ep
+            .function
+            .arguments
+            .iter()
+            .map(|a| a.binding.clone())
+            .collect();
+        assert_eq!(
+            inputs,
+            [Some(naga::Binding::BuiltIn(naga::BuiltIn::Position {
+                invariant: false
+            }))],
+            "{samples}"
+        );
+    }
+}
+
+/// A 16-bit float converted to an integer is refused by name.
+#[test]
+fn a_half_converted_to_an_integer_is_refused_by_name() {
+    assert_eq!(
+        linux("ps_half_to_int", &VariantKey::default()).err(),
+        Some(ConvertError::Unsupported(
+            wcontainers_shaders::refusal::FLOAT_TO_INT_WIDTH
+        ))
+    );
+}
+
+/// A program the SPIR-V reader does not take, and which declares no 64-bit type, is refused with the
+/// reader's own words (a load with its residency status), not as a program of 64-bit types.
+#[test]
+fn a_program_the_reader_does_not_take_is_refused_with_its_words() {
+    match linux("ps_sparse_load", &VariantKey::default()) {
+        Err(ConvertError::Reader(words)) => {
+            assert!(words.contains("ImageSparseFetch"), "{words}")
+        }
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}
+
+/// A component of the second of two constant buffers picked at run time is read from that buffer:
+/// a function reads the global at the second buffer's binding (the program reads the second buffer
+/// only through that component).
+#[test]
+fn a_component_picked_at_run_time_is_read_from_its_own_buffer() {
+    let c = linux("ps_component_of_second", &VariantKey::default()).unwrap();
+    let m = &c.modules[0].module;
+    let uniform = |binding: u32| {
+        m.global_variables
+            .iter()
+            .find(|(_, g)| {
+                g.space == naga::AddressSpace::Uniform
+                    && g.binding.is_some_and(|b| b.binding == binding)
+            })
+            .map(|(h, _)| h)
+            .unwrap_or_else(|| panic!("a uniform buffer at {binding}"))
+    };
+    let first = SLOT_KINDS[SlotKind::Uniform as usize].first_binding;
+    let second = uniform(first + 1);
+    uniform(first);
+    let read: Vec<_> = m
+        .functions
+        .iter()
+        .flat_map(|(_, f)| f.expressions.iter())
+        .filter_map(|(_, e)| match *e {
+            naga::Expression::GlobalVariable(g)
+                if m.global_variables[g].space == naga::AddressSpace::Uniform =>
+            {
+                Some(g)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(read.contains(&second), "{read:?}");
+}
+
+/// Each sample of a texture under a minimum level-of-detail clamp samples through the merged sampler
+/// of its own texture and sampler pair, bound at `CLAMPED_SAMPLER_BINDING` plus the pair's place in
+/// the reflection's sampled pairs: with two textures read through one sampler and one texture read
+/// through two, the clamped texture's pairs alone.
+#[test]
+fn clamped_samples_take_the_merged_sampler_of_their_own_pair() {
+    use wcontainers_gpu::reflect::{CLAMPED_SAMPLER_BINDING, HELPER_SET};
+    for texture in [0u32, 1] {
+        let key = VariantKey {
+            min_lod_clamped: 1 << texture,
+            ..Default::default()
+        };
+        let c = linux("ps_pairs", &key).unwrap();
+        let pairs = &c.reflection.sampled_pairs;
+        let mut expected: Vec<u32> = pairs
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.0 == texture)
+            .map(|(i, _)| CLAMPED_SAMPLER_BINDING + i as u32)
+            .collect();
+        expected.sort_unstable();
+        let m = &c.modules[0].module;
+        let mut merged: Vec<u32> = m
+            .global_variables
+            .iter()
+            .filter_map(|(_, g)| g.binding)
+            .filter(|b| b.group == HELPER_SET && b.binding >= CLAMPED_SAMPLER_BINDING)
+            .filter(|b| b.binding < CLAMPED_SAMPLER_BINDING + pairs.len() as u32)
+            .map(|b| b.binding)
+            .collect();
+        merged.sort_unstable();
+        assert_eq!(pairs.len(), 3, "{pairs:?}");
+        assert_eq!(merged, expected, "texture {texture}: pairs {pairs:?}");
+    }
+}
+
+/// Filtering in the program converts textures of several shapes in one program (2D, 3D and a 2D
+/// array), and two 2D textures stored as integers of two kinds (a 16-bit unsigned and a signed
+/// normalised format), each through its own library function.
+#[test]
+fn filtering_in_the_program_serves_each_texture_its_own_function() {
+    let filtered = VariantKey {
+        filter_in_shader: u128::MAX,
+        ..Default::default()
+    };
+    linux("ps_shapes", &filtered).unwrap_or_else(|e| panic!("shapes: {e}"));
+    let decoded = VariantKey {
+        decoded: vec![(0, Format::Rgba16Unorm), (1, Format::Rgba16Snorm)],
+        ..filtered
+    };
+    linux("ps_pairs", &decoded).unwrap_or_else(|e| panic!("decoded: {e}"));
+}
+
+/// Target 0 combined in the program beside an unsigned integer target 1 converts: target 1 is no
+/// second source of blending for a float target.
+#[test]
+fn a_combined_target_beside_an_integer_target_converts() {
+    let key = VariantKey {
+        samples: 1,
+        targets_in_shader: vec![TargetInShader {
+            target: 0,
+            format: Format::Rgba8Unorm,
+            combine: true,
+        }],
+        ..Default::default()
+    };
+    linux("ps_float_and_uint", &key).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// A target written in another stored format takes that format's kind in the reflection; the
+/// program's other outputs (here its depth) keep theirs.
+#[test]
+fn a_retyped_target_alone_takes_the_stored_kind() {
+    let key = VariantKey {
+        targets_in_shader: vec![TargetInShader {
+            target: 0,
+            format: Format::Rgba8Uint,
+            combine: false,
+        }],
+        ..Default::default()
+    };
+    let c = linux("ps_colour_and_depth", &key).unwrap();
+    let mut kinds: Vec<_> = c
+        .reflection
+        .outputs
+        .iter()
+        .map(|o| (format!("{:?}", o.system), o.scalar))
+        .collect();
+    kinds.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        kinds,
+        [
+            ("Some(Depth)".to_string(), ScalarKind::Float),
+            ("Some(Target(0))".to_string(), ScalarKind::Uint)
+        ]
+    );
+}
+
+/// One of `linux/dxbc.hlsl`'s programs, converted under `key`.
+fn linux_dxbc(
+    name: &str,
+    key: &VariantKey,
+) -> Result<wcontainers_shaders::Converted, ConvertError> {
+    convert(
+        Source::Dxbc(&read(&format!("tests/linux/{name}.dxbc"))),
+        key,
+        None,
+    )
+}
+
+/// Below shader model 5.1 a register is its slot (Direct3D 11's numbering, not 12's): shader model
+/// 4.1's one texture, at register 3, is bound at slot 3 of the texture range.
+#[test]
+fn registers_below_shader_model_5_1_are_their_slots() {
+    let c = linux_dxbc("ps_lone_texture", &VariantKey::default()).unwrap();
+    let t = c
+        .reflection
+        .bindings
+        .iter()
+        .find(|b| b.kind == SlotKind::Texture)
+        .expect("the texture's binding");
+    assert_eq!(
+        (t.register, t.binding),
+        (3, SLOT_KINDS[SlotKind::Texture as usize].first_binding + 3)
+    );
+}
+
+/// A pixel program reading the position and then two clip distances takes the distances from the
+/// linked values: both are reflected as read.
+#[test]
+fn clip_distances_read_after_the_position_come_from_the_linked_values() {
+    let key = VariantKey {
+        flags: VariantFlags::CLIP_DISTANCE,
+        linked: LinkedValues {
+            location: 0,
+            clip_distances: 2,
+        },
+        samples: 1,
+        ..Default::default()
+    };
+    let c = linux_dxbc("ps_position_and_clip", &key).unwrap_or_else(|e| panic!("{e}"));
+    let read: u32 = c
+        .reflection
+        .inputs
+        .iter()
+        .filter(|v| v.system == Some(SystemValue::ClipDistance))
+        .map(|v| v.mask.count_ones())
+        .sum();
+    assert_eq!(read, 2);
+}
+
+/// The position read at the centroid after the front face converts where the targets' sample count
+/// is known, and is refused by name where it is not, on both routes; the position read plainly
+/// beside texture coordinates read at the centroid needs no sample count.
+#[test]
+fn a_centroid_position_after_another_system_value_converts() {
+    type Route = fn(&str, &VariantKey) -> Result<wcontainers_shaders::Converted, ConvertError>;
+    let routes: [Route; 2] = [linux_dxbc, linux];
+    for route in routes {
+        for samples in [1, 4] {
+            let key = VariantKey {
+                samples,
+                ..Default::default()
+            };
+            route("ps_front_then_centroid", &key).unwrap_or_else(|e| panic!("{samples}: {e}"));
+        }
+        assert_eq!(
+            route("ps_front_then_centroid", &VariantKey::default()).err(),
+            Some(ConvertError::Unsupported(
+                wcontainers_shaders::refusal::SAMPLE_COUNT
+            ))
+        );
+    }
+    linux("ps_centroid_uv", &VariantKey::default()).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// A vertex program choosing the viewport, which WebGPU lacks, is refused as that, not as one
+/// choosing the layer.
+#[test]
+fn a_vertex_program_choosing_the_viewport_is_refused_by_that_name() {
+    assert_eq!(
+        linux("vs_viewport", &VariantKey::default()).err(),
+        Some(ConvertError::Unsupported(
+            wcontainers_shaders::refusal::VIEWPORT_ARRAY_INDEX
+        ))
+    );
+}
+
+/// A signed image's maximum, kept as a buffer of its texels, is an atomic of its own signedness: no
+/// compare-exchange loop.
+#[test]
+fn a_signed_maximum_of_signed_texels_needs_no_exchange_loop() {
+    let key = VariantKey {
+        storage_formats: vec![(0, Format::R32Sint)],
+        texels_through_buffer: u64::MAX,
+        ..Default::default()
+    };
+    let c = linux("cs_signed_texel_max", &key).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        !c.reflection
+            .slow_paths
+            .contains(&wcontainers_gpu::slow::SlowPath::AtomicExchangeLoop),
+        "{:?}",
+        c.reflection.slow_paths
+    );
+}

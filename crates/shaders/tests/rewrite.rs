@@ -211,7 +211,9 @@ fn immediates_are_taken_and_named_as_a_capability() {
 }
 
 /// A fragment program forcing early tests is rewritten with them in its pixel extras, as the DXIL
-/// route gives them, and validates without naga's early-test capability.
+/// route gives them, and validates without naga's early-test capability. Conservative depth
+/// (`greater_equal`, `less_equal`, `unchanged`) is only a hint: no early tests, and the module keeps
+/// no mode.
 #[test]
 fn a_fragment_program_forcing_early_tests_carries_them_in_its_pixel_extras() {
     let pixel = |early_tests| StageExtras::Pixel {
@@ -220,7 +222,13 @@ fn a_fragment_program_forcing_early_tests_carries_them_in_its_pixel_extras() {
         discards: false,
         per_sample: false,
     };
-    for (mode, forced) in [("@early_depth_test(force)", true), ("", false)] {
+    for (mode, forced) in [
+        ("@early_depth_test(force)", true),
+        ("@early_depth_test(greater_equal)", false),
+        ("@early_depth_test(less_equal)", false),
+        ("@early_depth_test(unchanged)", false),
+        ("", false),
+    ] {
         let module = parse(&format!(
             "@fragment {mode} fn ENTRY() -> @location(0) vec4<f32> {{ return vec4<f32>(1.0); }}"
         ));

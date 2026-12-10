@@ -17,6 +17,16 @@ fn own(name: &str) -> Vec<u8> {
     .unwrap()
 }
 
+/// One of the programs built on Linux (`tests/linux`).
+fn linux(name: &str) -> Vec<u8> {
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/linux")
+            .join(name),
+    )
+    .unwrap()
+}
+
 fn wgsl(m: &wcontainers_gpu::shader::ShaderModule) -> String {
     naga::back::wgsl::write_string(&m.module, &m.info, naga::back::wgsl::WriterFlags::empty())
         .unwrap()
@@ -1128,4 +1138,54 @@ fn print_geometry_programs() {
         println!("{}", wgsl(m));
     }
     println!("{}", wgsl(&stage::vertex_program(&vertex(), &c).unwrap()));
+}
+
+/// A geometry program reading two clip distances, or two cull distances, alone, after a vertex
+/// program writing as many of them: the stage helper's vertex program and the capture program are
+/// made. After one writing one, or the other kind, both are refused by name.
+#[test]
+fn distances_read_alone_take_a_vertex_program_writing_as_many() {
+    let program = |name: &str| {
+        convert(
+            Source::Dxil(&linux(&format!("{name}.dxil"))),
+            &VariantKey::default(),
+            None,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+    };
+    for (vs, gs, made) in [
+        ("vs_clip_two", "gs_clip_two", true),
+        ("vs_cull_two", "gs_cull_two", true),
+        ("vs_clip_one", "gs_clip_two", false),
+        ("vs_cull_one", "gs_cull_two", false),
+        ("vs_cull_two", "gs_clip_two", false),
+        ("vs_clip_two", "gs_cull_two", false),
+    ] {
+        let (v, g) = (program(vs), program(gs));
+        let expected = (!made).then_some(ConvertError::Unsupported(stage::DISTANCES_READ));
+        assert_eq!(stage::vertex_program(&v, &g).err(), expected, "{vs} {gs}");
+        assert_eq!(stage::capture_program(&v, &g).err(), expected, "{vs} {gs}");
+    }
+}
+
+/// The layer, the viewport and the clip and cull distances are the drawn stream's (stream 0's)
+/// alone: a geometry program writing a clip distance and the layer on its second stream reflects
+/// neither (DXBC; the DXIL route's reflection of the same program is not checked here).
+#[test]
+fn values_of_streams_not_drawn_are_not_reflected() {
+    let c = convert(
+        Source::Dxbc(&linux("gs_two_streams.dxbc")),
+        &VariantKey::default(),
+        None,
+    )
+    .unwrap();
+    let systems: Vec<_> = c.reflection.outputs.iter().map(|o| o.system).collect();
+    assert!(
+        !systems.contains(&Some(SystemValue::ClipDistance)),
+        "{systems:?}"
+    );
+    assert!(
+        !systems.contains(&Some(SystemValue::RenderTargetArrayIndex)),
+        "{systems:?}"
+    );
 }
