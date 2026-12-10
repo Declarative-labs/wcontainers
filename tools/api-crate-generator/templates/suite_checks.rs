@@ -304,26 +304,24 @@ pub fn one_number(line: &str) -> Option<u64> {
 }
 
 /// Of the lines `answers_of` notes, how many answers are one number (`one_number`), and each such answer that is not
-/// the method's first known value: 1, or 2 when the method writes caller's bytes (its line is followed by the method's
-/// `wrote` line), whose salt is the first value it draws (recorder.rs `KnownValues`).
+/// the method's first known value, 1: a method draws its answer from a new source of its own (recorder.rs
+/// `KnownValues`), apart from the salts of the caller's bytes it writes.
 pub fn not_first_known_values(lines: &[String]) -> (usize, Vec<String>) {
     let mut numbers = 0;
     let mut other = Vec::new();
-    for (at, line) in lines.iter().enumerate() {
+    for line in lines {
         let Some(number) = one_number(line) else { continue };
         numbers += 1;
-        let wrote = format!("{} wrote ", answer_place(line));
-        let salted = lines.get(at + 1).is_some_and(|next| next.starts_with(&wrote));
-        if number != 1 + u64::from(salted) {
+        if usize::try_from(number).ok() != Some(FIRST_KNOWN_VALUE) {
             other.push(line.clone());
         }
     }
     (numbers, other)
 }
 
-/// The salt of a method's first caller's bytes: the first value a new source of known values draws (recorder.rs
-/// `KnownValues`), drawn before the method's answer.
-const FIRST_SALT: usize = 1;
+/// The first value a new source of known values draws (recorder.rs `KnownValues`): a method's first known answer, and
+/// the salt of its first caller's bytes, which it draws from a source of its own.
+const FIRST_KNOWN_VALUE: usize = 1;
 
 /// How many values a known byte of the recorder's is one of, from 1 (recorder.rs `known_byte`).
 const RECORDER_BYTE_SPAN: usize = 126;
@@ -338,15 +336,15 @@ pub fn known_byte(salt: usize, at: usize) -> usize {
 }
 
 /// Of the lines `answers_of` notes, how many hold the caller's bytes a method wrote (`{place} wrote [..]`), and each whose
-/// bytes are not the recorder's known bytes of salt `FIRST_SALT`: only a call's first caller's bytes are noted, and their
-/// salt is the first value the method draws (recorder.rs `known_fill`).
+/// bytes are not the recorder's known bytes of salt `FIRST_KNOWN_VALUE`: only a call's first caller's bytes are noted, and their
+/// salt is the first value of the method's source of salts (recorder.rs `known_fill`).
 pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
     let mut written = 0;
     let mut other = Vec::new();
     for line in lines {
         let Some((_, bytes)) = line.split_once(" wrote ") else { continue };
         written += 1;
-        let known: Vec<usize> = (0..bytes.split(',').count()).map(|at| known_byte(FIRST_SALT, at)).collect();
+        let known: Vec<usize> = (0..bytes.split(',').count()).map(|at| known_byte(FIRST_KNOWN_VALUE, at)).collect();
         if bytes != format!("{known:?}") {
             other.push(line.clone());
         }

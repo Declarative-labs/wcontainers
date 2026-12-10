@@ -72,47 +72,25 @@ fn not_implemented_text(result: &str) -> String {
     }
 }
 
-/// Returns the length of a list whose count is `number` when it is a literal (`2_u32`).
+/// Returns the text an answer's line shows of a list of `length` elements, each element's text drawn by `each`.
 ///
-/// None for a count a test sets or the caller passes.
-fn literal_length(number: &str) -> Option<usize> {
-    let digits: String = number.chars().take_while(char::is_ascii_digit).collect();
-    let rest = &number[digits.len()..];
-    if rest.is_empty() || rest.starts_with('_') { digits.parse().ok() } else { None }
-}
-
-/// Returns the text an answer's line shows of a list of `number` elements, each element's text drawn by `each`.
-///
-/// None where the count is no literal (`literal_length`) or an element has no one text.
-fn list_text(number: &str, mut each: impl FnMut() -> Option<String>) -> Option<String> {
-    let length = literal_length(number)?;
+/// None where an element has no one text.
+fn list_text(length: usize, mut each: impl FnMut() -> Option<String>) -> Option<String> {
     let items: Option<Vec<String>> = (0..length).map(|_| each()).collect();
     items.map(|items| format!("[{}]", items.join(", ")))
 }
 
-/// How many values a recorder's method draws from its source before its answer (each fill's salt).
-///
-/// One for each of the caller's bytes it fills (an input of `VolatileBytes`, given or not: recorder.rs `known_fill`)
-/// when its answer is known, else none.
-fn drawn_before(known: bool, inputs: &[(String, String)]) -> usize {
-    if known { inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")).count() } else { 0 }
-}
+/// The name of the source a recorder's method draws the salts of the caller's bytes it fills from (recorder.rs
+/// `known_fill`), apart from the source of its answer's values (src/glue_hostile.rs `KNOWN_SOURCE`).
+const FILL_SOURCE: &str = "filled";
 
-/// Returns the text an answer's line shows of a structure the recorder makes as `value`.
-///
-/// `zero` (each field's default) where `value` is `Default` or zero literals; none where it is decoded from zero bytes
-/// (`::decode_`), as a decoder's value is not worked out here.
-fn made_structure_text(value: &str, zero: Option<String>) -> Option<String> {
-    if value.contains("::decode_") { None } else { zero }
-}
-
-/// Returns a recorder's answer to a getter of a bound object, and the answer to note: of no one text.
+/// Returns a recorder's answer to a getter of a bound object.
 ///
 /// `result` is the getter's result, `made` the call making the object (src/api.rs `Exception::BoundObject`). It answers
-/// the object the API value that binds it made when a test asked for one (`answer_bound`), else none (E_NOTIMPL).
-fn bound_object_answer(result: &str, made: String) -> (String, Answer) {
-    let answer = if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made };
-    (answer, Answer::Unknown)
+/// the object the API value that binds it made when a test asked for one (`answer_bound`), else none (E_NOTIMPL). No
+/// answer of it is noted: it has no one text, so a held place of it fails generation (`HeldPlaces`).
+fn bound_object_answer(result: &str, made: String) -> String {
+    if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made }
 }
 
 /// The crate alias of an API's recorder.
@@ -131,9 +109,13 @@ const NOT_ASKED: i32 = 1;
 const PAST_DEFAULTS: i32 = 0x100;
 /// What a known answer's salt moves by from one part of an answer to the next.
 const KNOWN_STEP: usize = 7;
-/// Stands in the recorder's answer list for a known value of the answer's type, until the types are split (followed
-/// by the element count of a list).
+/// Stands in the recorder's answer list for a known value of the answer's type, until the types are split.
 const KNOWN_MARK: &str = "@KNOWN@";
+/// Stands in the recorder's answer list for a known list of `LIST_LENGTH` elements, until the types are split.
+const KNOWN_LIST_MARK: &str = "@KNOWN LIST@";
+/// How many elements a list answers whose length neither the caller nor a test sets (the room C gave, or the count the
+/// trait drops as an array in's length, is the glue's to respect, not the recorder's).
+const LIST_LENGTH: usize = 2;
 /// The path the hostile implementation counts an object at that is a list's element itself (its `ELEMENT`).
 const ELEMENT_PATH: &str = "element";
 
@@ -605,23 +587,22 @@ impl Writer<'_, '_> {
 
     /// Returns the text an answer's line shows (`answer_summary`'s form) of `made_value`'s value of type `ty`.
     ///
-    /// None where it is not known here (a structure decoded from zero bytes, a C union).
+    /// None where it is not known here (a C union).
     pub(super) fn made_text(&self, ty: &str) -> Option<String> {
         let ty = ty.trim();
         if ty.starts_with("Vec<") {
             return Some("[]".to_string());
         }
         if ty.starts_with("Option<") {
-            return Some(super::hostile::none_text());
+            return Some(super::hostile::NONE_TEXT.to_string());
         }
         if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
             let parts: Option<Vec<String>> = split_types(inner).iter().map(|part| self.made_text(part)).collect();
             return parts.map(|parts| format!("({})", parts.join(", ")));
         }
+        // A structure the recorder makes, of `Default` or decoded from zero bytes, shows each field's zero (`zero_text`):
+        // zero bytes are each field's zero, whatever the field.
         let shapes = self.shapes.borrow();
-        if let Some(value) = self.struct_values.borrow().get(ty) {
-            return made_structure_text(value, shapes.zero_text(ty));
-        }
         if let Some((element, length)) = shapes.array_of(ty) {
             let items: Option<Vec<String>> = (0..length).map(|_| self.made_text(element)).collect();
             return items.map(|items| format!("[{}]", items.join(", ")));
@@ -984,11 +965,13 @@ impl Writer<'_, '_> {
         // The caller's bytes are written only where the recorder answers success (on failure COM promises nothing of
         // them, and the calling glue gives nothing back).
         let mut fills = String::new();
-        if known {
+        if known && inputs.iter().any(|(_, ty)| ty.contains("VolatileBytes")) {
+            let _ = writeln!(fills, "        let mut {FILL_SOURCE} = KnownValues::new();");
             for (name, ty) in inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")) {
-                // The bytes' salt is the method's next known value, drawn whether or not the bytes are given, so that the
-                // values the method answers after it are the same either way.
-                let salt = format!("{}.draw::<usize>()", super::hostile::KNOWN_SOURCE);
+                // The bytes' salt is the next value of the method's own source of salts (`FILL_SOURCE`), drawn whether or
+                // not the bytes are given, so that each of the caller's bytes has a salt of its own and the method's
+                // answer draws from its own source as every other method's does.
+                let salt = format!("{FILL_SOURCE}.draw::<usize>()");
                 if ty.trim_start().starts_with("Option<") {
                     let _ = writeln!(fills, "        let {name}_salt = {salt};\n        if let Some(bytes) = {name} {{ known_fill(bytes, {name}_salt); }}");
                 } else {
@@ -1084,8 +1067,32 @@ impl Writer<'_, '_> {
                     let value = self.element_value(element);
                     // A few elements: the room C gave (or asked how many of) is the glue's to respect, not the recorder's.
                     // A count the trait drops (it is an array in's length) is not the recorder's to read.
-                    let number = if *by_pointer && !self.hostile.get() { "answered_list_length()".to_string() } else if *by_pointer || !matches!(glued.parts[*count].1, Part::Value { .. }) { "2_u32".to_string() } else { if self.hostile.get() { format!("{}.min(4)", glued.parts[*count].0) } else { glued.parts[*count].0.clone() } };
-                    answers.push(if known { format!("{KNOWN_MARK}{number}") } else { format!("(0..{number}).map(|_| {value}).collect()") });
+                    let hostile = self.hostile.get();
+                    let fixed = !(*by_pointer && !hostile) && (*by_pointer || !matches!(glued.parts[*count].1, Part::Value { .. }));
+                    let number = if *by_pointer && !hostile {
+                        "answered_list_length()".to_string()
+                    } else if fixed {
+                        format!("{LIST_LENGTH}_u32")
+                    } else if hostile {
+                        format!("{}.min(4)", glued.parts[*count].0)
+                    } else {
+                        glued.parts[*count].0.clone()
+                    };
+                    if !known {
+                        answers.push(format!("(0..{number}).map(|_| {value}).collect()"));
+                    } else if fixed {
+                        // Its values and its text are worked out once the types are split.
+                        answers.push(KNOWN_LIST_MARK.to_string());
+                    } else {
+                        // A length the caller or a test sets: known values, of no one text.
+                        let ty = type_at(answers.len());
+                        let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default().to_string();
+                        let made = self.known_value(&element, salt + KNOWN_STEP * (answers.len() + 1)).map(|value| format!("(0..{number}).map(|_| {value}).collect()"));
+                        answers.push(made.unwrap_or_else(|| {
+                            self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
+                            "Default::default()".to_string()
+                        }));
+                    }
                     texts.push(None);
                 }
                 Part::ObjectsOut { kind, count } => {
@@ -1134,8 +1141,7 @@ impl Writer<'_, '_> {
                 Part::BoundOut { .. } if !self.hostile.get() && self.g.bound_object(place).is_some() && (result.starts_with("Result<") || result.starts_with("Option<")) => {
                     // A bound object: the one the API value that binds it makes when a test asked for one, else none.
                     let Some(Exception::BoundObject { name, .. }) = self.g.bound_object(place) else { return text };
-                    let (answer, noted) = bound_object_answer(result, format!("A::made_{}()", super::snake(name)));
-                    self.note_answer(place, noted);
+                    let answer = bound_object_answer(result, format!("A::made_{}()", super::snake(name)));
                     let _ = writeln!(text, "        {answer}\n    }}");
                     return text;
                 }
@@ -1154,26 +1160,26 @@ impl Writer<'_, '_> {
                 _ => {}
             }
         }
-        let mut drawn = drawn_before(known, inputs);
+        // The answer's values are its source's first (the caller's bytes take their salts from `FILL_SOURCE`).
+        let mut drawn = 0;
         // Each known answer's type: the result's, or its tuple's part.
-        if answers.iter().any(|answer| answer.starts_with(KNOWN_MARK)) {
+        if answers.iter().any(|answer| answer == KNOWN_MARK || answer == KNOWN_LIST_MARK) {
             let types = if answers.len() == 1 { vec![inner.clone()] } else { tuple_types.clone() };
             for (at, answer) in answers.iter_mut().enumerate() {
-                let Some(number) = answer.strip_prefix(KNOWN_MARK) else { continue };
+                let listed = answer == KNOWN_LIST_MARK;
+                if !listed && answer != KNOWN_MARK {
+                    continue;
+                }
                 let ty = types.get(at).cloned().unwrap_or_default();
-                // Drawn in order, as the answer's parts are: a list's elements each, when its length is a literal.
-                texts[at] = if number.is_empty() {
-                    self.known_text(&ty, &mut drawn)
-                } else {
-                    let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
-                    list_text(number, || self.known_text(element, &mut drawn))
-                };
                 let part_salt = salt + KNOWN_STEP * (at + 1);
-                let made = if number.is_empty() {
-                    self.known_value(&ty, part_salt)
+                // Drawn in order, as the answer's parts are: a list's elements each.
+                let made = if listed {
+                    let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
+                    texts[at] = list_text(LIST_LENGTH, || self.known_text(element, &mut drawn));
+                    self.known_value(element, part_salt).map(|value| format!("(0..{LIST_LENGTH}_u32).map(|_| {value}).collect()"))
                 } else {
-                    let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default().to_string();
-                    self.known_value(&element, part_salt).map(|value| format!("(0..{number}).map(|_| {value}).collect()"))
+                    texts[at] = self.known_text(&ty, &mut drawn);
+                    self.known_value(&ty, part_salt)
                 };
                 *answer = made.unwrap_or_else(|| {
                     self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
@@ -1520,7 +1526,7 @@ fn with_recorder_imports(g: &crate::emit::Generator<'_>, text: &str) -> String {
 
 #[cfg(test)]
 mod answer_tests {
-    use super::{Answer, bound_object_answer, drawn_before, list_text, literal_length, made_structure_text, not_implemented_text, shown_answer};
+    use super::{Answer, bound_object_answer, list_text, not_implemented_text, shown_answer};
 
     #[test]
     fn a_method_of_no_result_is_logged_and_any_other_shows_its_text_or_none() {
@@ -1555,47 +1561,19 @@ mod answer_tests {
     }
 
     #[test]
-    fn a_list_length_is_known_only_when_its_count_is_a_literal() {
-        assert_eq!(literal_length("2_u32"), Some(2));
-        assert_eq!(literal_length("12"), Some(12));
-        assert_eq!(literal_length("answered_list_length()"), None);
-        assert_eq!(literal_length("num_buffers"), None);
-        assert_eq!(literal_length("4x"), None);
-        assert_eq!(literal_length(""), None);
-    }
-
-    #[test]
-    fn a_list_shows_each_element_drawn_in_order_only_when_its_count_is_a_literal() {
+    fn a_list_shows_each_element_drawn_in_order() {
         let drawn = |texts: &'static [&'static str]| {
             let mut next = texts.iter();
             move || next.next().map(|text| (*text).to_string())
         };
-        assert_eq!(list_text("2_u32", drawn(&["1", "2", "3"])).as_deref(), Some("[1, 2]"));
-        assert_eq!(list_text("0_u32", drawn(&["1"])).as_deref(), Some("[]"));
-        assert_eq!(list_text("answered_list_length()", drawn(&["1", "2"])), None);
-        assert_eq!(list_text("2_u32", drawn(&["1"])), None);
+        assert_eq!(list_text(2, drawn(&["1", "2", "3"])).as_deref(), Some("[1, 2]"));
+        assert_eq!(list_text(0, drawn(&["1"])).as_deref(), Some("[]"));
+        assert_eq!(list_text(2, drawn(&["1"])), None);
     }
 
     #[test]
-    fn a_known_answer_is_drawn_after_one_salt_for_each_of_the_callers_bytes() {
-        let inputs = |types: &[&str]| -> Vec<(String, String)> { types.iter().enumerate().map(|(at, ty)| (format!("p{at}"), (*ty).to_string())).collect() };
-        let two = inputs(&["&mut VolatileBytes", "u32", "Option<&mut VolatileBytes>"]);
-        assert_eq!(drawn_before(true, &two), 2);
-        assert_eq!(drawn_before(false, &two), 0);
-        assert_eq!(drawn_before(true, &inputs(&["u32"])), 0);
-    }
-
-    #[test]
-    fn a_made_structure_shows_its_zero_text_unless_it_is_decoded() {
-        let zero = || Some("Thing { a: 0 }".to_string());
-        assert_eq!(made_structure_text("Thing::default()", zero()), zero());
-        assert_eq!(made_structure_text("Thing { a: 0 }", zero()), zero());
-        assert_eq!(made_structure_text("layout::decode_thing(&[0; 8])", zero()), None);
-    }
-
-    #[test]
-    fn a_bound_object_is_answered_by_its_maker_and_has_no_one_text() {
-        assert_eq!(bound_object_answer("Result<<Self::Api as A>::Buffer, HResult>", "A::made_buffer()".to_string()), ("A::made_buffer().ok_or(E_NOTIMPL)".to_string(), Answer::Unknown));
-        assert_eq!(bound_object_answer("Option<<Self::Api as A>::Buffer>", "A::made_buffer()".to_string()), ("A::made_buffer()".to_string(), Answer::Unknown));
+    fn a_bound_object_is_answered_by_its_maker() {
+        assert_eq!(bound_object_answer("Result<<Self::Api as A>::Buffer, HResult>", "A::made_buffer()".to_string()), "A::made_buffer().ok_or(E_NOTIMPL)");
+        assert_eq!(bound_object_answer("Option<<Self::Api as A>::Buffer>", "A::made_buffer()".to_string()), "A::made_buffer()");
     }
 }

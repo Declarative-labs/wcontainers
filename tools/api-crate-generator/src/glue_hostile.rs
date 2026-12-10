@@ -2203,7 +2203,7 @@ impl Shapes {
             return Some(format!("Some({KNOWN_TEXT:?})"));
         }
         if ty.starts_with("Option<") {
-            return Some(none_text());
+            return Some(NONE_TEXT.to_string());
         }
         if let Some((element, length)) = self.array_of(ty) {
             let items: Option<Vec<String>> = (0..length).map(|_| self.known_text(element, drawn)).collect();
@@ -2242,7 +2242,7 @@ impl Shapes {
             return Some("false".to_string());
         }
         if ty.starts_with("Option<") {
-            return Some(none_text());
+            return Some(NONE_TEXT.to_string());
         }
         if ty.starts_with("Vec<") {
             return Some("[]".to_string());
@@ -2267,9 +2267,7 @@ impl Shapes {
 const KNOWN_TEXT: &str = "known";
 
 /// What an answer's line shows of no value (`NONE` of the suite): Rust's own `Debug` of none.
-pub(super) fn none_text() -> String {
-    format!("{:?}", Option::<()>::None)
-}
+pub(super) const NONE_TEXT: &str = "None";
 
 /// What an answer's line shows of an object (`AN_OBJECT` of the suite): its identity is no value to compare.
 pub(super) const AN_OBJECT_TEXT: &str = "an object";
@@ -2622,9 +2620,8 @@ fn a_changed_line_of_the_limit_drive_is_reported(wanted: &[String], got: &[Strin
 /// `@SUITE@` is the suite's crate, `@VALUE@` the recorder's value, `@CHECKS@` the crate of the suites' checks.
 const RECORDER_KNOWN_ANSWERS: &str = r#"
 /// Checks that every answer of the recorder's that both glues carry holds known values: no number in it is zero
-/// (`holds_a_zero`), an answer of one number is the method's first known value after the salt of the caller's bytes it
-/// writes (`not_first_known_values`), and the caller's bytes it wrote are the known bytes of that salt
-/// (`not_known_bytes`).
+/// (`holds_a_zero`), an answer of one number is the method's first known value (`not_first_known_values`), and the
+/// caller's bytes it wrote are the known bytes of the first salt (`not_known_bytes`).
 ///
 /// Every such answer holds known values, never a type's default (recorder.rs `KnownValues`), so that a glue zeroing one
 /// is seen, and a method draws them from a new source, so that one that drew another value first is seen; a method the
@@ -3634,7 +3631,7 @@ fn refused_answer(ty: &str) -> Option<String> {
         return Some("[]".to_string());
     }
     if ty.starts_with("Option<") {
-        return Some("None".to_string());
+        return Some(NONE_TEXT.to_string());
     }
     None
 }
@@ -3649,7 +3646,7 @@ fn refused_debug(ty: &str) -> Option<String> {
         return Some("[]".to_string());
     }
     if ty.starts_with("Option<") {
-        return Some("None".to_string());
+        return Some(NONE_TEXT.to_string());
     }
     if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
         let parts: Option<Vec<String>> = super::record::split_types(inner).iter().map(|part| refused_debug(part)).collect();

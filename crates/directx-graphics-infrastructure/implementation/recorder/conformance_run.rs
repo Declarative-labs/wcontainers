@@ -7,9 +7,8 @@ wcontainers_directx_graphics_infrastructure_conformance::tests!(
 );
 
 /// Checks that every answer of the recorder's that both glues carry holds known values: no number in it is zero
-/// (`holds_a_zero`), an answer of one number is the method's first known value after the salt of the caller's bytes it
-/// writes (`not_first_known_values`), and the caller's bytes it wrote are the known bytes of that salt
-/// (`not_known_bytes`).
+/// (`holds_a_zero`), an answer of one number is the method's first known value (`not_first_known_values`), and the
+/// caller's bytes it wrote are the known bytes of the first salt (`not_known_bytes`).
 ///
 /// Every such answer holds known values, never a type's default (recorder.rs `KnownValues`), so that a glue zeroing one
 /// is seen, and a method draws them from a new source, so that one that drew another value first is seen; a method the

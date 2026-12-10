@@ -2820,7 +2820,6 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory5 for RecordedFactory<
         feature: directx_graphics_infrastructure::enumerations::Feature,
         feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<(), component_object_model::structures::HResult> {
-        let mut drawn = KnownValues::new();
         let _ = &feature;
         let _ = &feature_support_data;
         record(format!(
@@ -2833,7 +2832,8 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory5 for RecordedFactory<
             directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
             feature
         ));
-        known_fill(feature_support_data, drawn.draw::<usize>());
+        let mut filled = KnownValues::new();
+        known_fill(feature_support_data, filled.draw::<usize>());
         Ok(())
     }
 }
@@ -6319,7 +6319,8 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
             "{}(dirty_rects_buffer=an object or the caller's bytes)",
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS
         ));
-        known_fill(dirty_rects_buffer, drawn.draw::<usize>());
+        let mut filled = KnownValues::new();
+        known_fill(dirty_rects_buffer, filled.draw::<usize>());
         Ok(drawn.draw::<u32>())
     }
     fn get_frame_move_rects(
@@ -6335,7 +6336,8 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
             "{}(move_rect_buffer=an object or the caller's bytes)",
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS
         ));
-        known_fill(move_rect_buffer, drawn.draw::<usize>());
+        let mut filled = KnownValues::new();
+        known_fill(move_rect_buffer, filled.draw::<usize>());
         Ok(drawn.draw::<u32>())
     }
     fn get_frame_pointer_shape(
@@ -6352,7 +6354,8 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         let _ = &pointer_shape_buffer;
         record(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE));
         record_arguments(format!("{}(pointer_shape_buffer=an object or the caller's bytes)", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE));
-        known_fill(pointer_shape_buffer, drawn.draw::<usize>());
+        let mut filled = KnownValues::new();
+        known_fill(pointer_shape_buffer, filled.draw::<usize>());
         Ok((
             drawn.draw::<u32>(),
             directx_graphics_infrastructure::structures::OutduplPointerShapeInfo {

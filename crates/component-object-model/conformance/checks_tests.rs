@@ -890,7 +890,7 @@ fn no_other_answer_is_one_number() {
 }
 
 #[test]
-fn an_answer_of_one_number_is_the_first_known_value_after_any_salt() {
+fn an_answer_of_one_number_is_the_first_known_value_whatever_bytes_the_method_wrote() {
     let lines = lines(&[
         "I::M -> Ok(1)",
         "J::N -> 2",
@@ -900,13 +900,13 @@ fn an_answer_of_one_number_is_the_first_known_value_after_any_salt() {
         "I::M wrote [1]",
         "J::N -> 1",
         "I::M wrote [1]",
-        "J::N -> 3",
+        "J::N -> Ok(Hdc(1))",
     ]);
     assert_eq!(
         not_first_known_values(&lines),
         (
             5,
-            vec!["I::M -> Ok(Hdc(2))".to_string(), "J::N -> 3".to_string()]
+            vec!["J::N -> 2".to_string(), "I::M -> Ok(Hdc(2))".to_string()]
         )
     );
     assert_eq!(not_first_known_values(&[]), (0, Vec::new()));
