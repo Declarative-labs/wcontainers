@@ -26,8 +26,9 @@ pub(crate) struct Recorded<O> {
     pub(crate) redundant: RefCell<Vec<String>>,
     /// While Some, every call made, as `name(arguments)`, in order (for tests counting calls).
     pub(crate) log: RefCell<Option<Vec<String>>>,
-    /// GL names whose first integer `get_integerv` answers in place of the wrapped context's answer
-    /// (for tests of what reads GL's values, standing for a value no call of the trait can set).
+    /// GL names whose first integer `get_integerv` and `get_query_objectuiv` answer in place of the
+    /// wrapped context's answer (for tests of what reads GL's values, standing for a value no call of
+    /// the trait can set).
     pub(crate) answers: RefCell<BTreeMap<u32, i32>>,
 }
 
@@ -901,7 +902,11 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             "get_query_objectuiv",
             vec![format!("{id:?}"), format!("{pname:?}")],
         );
-        self.inner.get_query_objectuiv(id, pname, params)
+        self.inner.get_query_objectuiv(id, pname, params);
+        let answers = self.answers.borrow();
+        if let (Some(answer), Some(first)) = (answers.get(&pname), params.first_mut()) {
+            *first = *answer as u32;
+        }
     }
 
     fn get_shader_info_log(&self, shader: u32, info_log: &mut [u8]) -> i32 {

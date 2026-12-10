@@ -5503,13 +5503,12 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let targets = &held_targets[..];
         let outputs = &drawn.program.stages.0.outputs;
         let separate = targets.len() > 1;
-        if outputs.is_empty()
-            || outputs.iter().any(|(_, bytes)| *bytes == 0)
-            || (separate && outputs.len() != targets.len())
-        {
+        // An output of other than 32-bit components needs a feature the back end lacks
+        // (SHADER_F16, SHADER_I64), so no program it made has one.
+        if outputs.is_empty() || (separate && outputs.len() != targets.len()) {
             return Err(GpuError::Invalid(
-                "capture_vertices of a program with no location outputs, outputs that are not \
-                 32-bit, or other than one target per output",
+                "capture_vertices of a program with no location outputs, or other than one \
+                 target per output",
             ));
         }
         let native = match (call.topology, &call.range) {

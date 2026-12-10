@@ -66,7 +66,7 @@ pub(crate) fn count(calls: &[String], prefix: &str) -> usize {
 pub(crate) fn texture<O: OpenGlEs>(
     b: &mut Gl<O>,
     format: Format,
-    size: u32,
+    pub(crate) size: u32,
     mips: u32,
     samples: u32,
     usage: TextureUsage,
@@ -228,17 +228,17 @@ pub(crate) fn floats(v: &[f32]) -> Vec<u8> {
 /// The triangle covering the whole target.
 pub(crate) const COVERING: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
 
-struct Draw<'a> {
-    program: &'a Program,
-    blocks: &'a (Blend, DepthStencil, Raster),
-    layout: &'a VertexLayout,
-    vertices: &'a Buffer,
-    set: Option<&'a BindingSet>,
-    size: u32,
+pub(crate) struct Draw<'a> {
+    pub(crate) program: &'a Program,
+    pub(crate) blocks: &'a (Blend, DepthStencil, Raster),
+    pub(crate) layout: &'a VertexLayout,
+    pub(crate) vertices: &'a Buffer,
+    pub(crate) set: Option<&'a BindingSet>,
+    pub(crate) size: u32,
 }
 
 /// Draws three vertices with what `d` names.
-fn draw<O: OpenGlEs>(b: &mut Gl<O>, d: &Draw<'_>) {
+pub(crate) fn draw<O: OpenGlEs>(b: &mut Gl<O>, d: &Draw<'_>) {
     let streams = [Some(VertexBinding {
         buffer: d.vertices,
         offset: 0,
