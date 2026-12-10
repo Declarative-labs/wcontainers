@@ -1116,3 +1116,192 @@ fn fcvtl_and_fcvtn_convert_each_lane_as_fpconvert_does() {
     );
     assert_eq!(after.floating_point_status, KEPT | IOC);
 }
+
+/// The vector conversions to an integer as wide as the lane (FCVTNS, FCVTNU, FCVTPS, FCVTPU, FCVTMS, FCVTMU, FCVTZS,
+/// FCVTZU, FCVTAS, FCVTAU) and from one (SCVTF, UCVTF), of singles and doubles, in each lane against the host: the
+/// value rounded to an integral one as the instruction names (ties to even, toward plus infinity, toward minus
+/// infinity, toward zero, ties away) and saturated as Rust's `as` saturates, a NaN zero; FPSR's IOC where the lane is
+/// a NaN or saturates, else IXC where the rounding was inexact; and Rust's integer to float `as`, which rounds to
+/// nearest with ties to even as FPCR zero asks, IXC where inexact:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCVTZS--vector--integer---Floating-point-convert-to-signed-integer--rounding-toward-zero--vector--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SCVTF--vector--integer---Signed-integer-convert-to-floating-point--vector--
+#[test]
+fn vector_conversions_to_and_from_integers_are_the_hosts_in_each_lane() {
+    use Instruction as I;
+    type Round = fn(f64) -> f64;
+    let to_integer: [(Instruction<Infallible>, u32, bool, Round); 10] = [
+        (
+            I::FcvtnsVectorRegister,
+            0x0e21_a800,
+            false,
+            f64::round_ties_even,
+        ),
+        (
+            I::FcvtnuVectorRegister,
+            0x2e21_a800,
+            true,
+            f64::round_ties_even,
+        ),
+        (I::FcvtpsVectorRegister, 0x0ea1_a800, false, f64::ceil),
+        (I::FcvtpuVectorRegister, 0x2ea1_a800, true, f64::ceil),
+        (I::FcvtmsVectorRegister, 0x0e21_b800, false, f64::floor),
+        (I::FcvtmuVectorRegister, 0x2e21_b800, true, f64::floor),
+        (I::FcvtzsVectorRegister, 0x0ea1_b800, false, f64::trunc),
+        (I::FcvtzuVectorRegister, 0x2ea1_b800, true, f64::trunc),
+        (I::FcvtasVectorRegister, 0x0e21_c800, false, f64::round),
+        (I::FcvtauVectorRegister, 0x2e21_c800, true, f64::round),
+    ];
+    let values = [
+        1.5,
+        -2.5,
+        2.5,
+        -0.4,
+        0.0,
+        7.0,
+        3.0e9,
+        -3.0e9,
+        1.0e19,
+        -1.0e19,
+        4.0e20,
+        f64::NAN,
+    ];
+    let mut checked = 0;
+    for (instruction, fixed, unsigned, round) in to_integer {
+        for double in [false, true] {
+            let (esize, lanes) = if double { (64, 2) } else { (32, 4) };
+            for chunk in values.chunks(lanes) {
+                let bits: Vec<u64> = chunk
+                    .iter()
+                    .map(|&x| {
+                        if double {
+                            x.to_bits()
+                        } else {
+                            u64::from((x as f32).to_bits())
+                        }
+                    })
+                    .collect();
+                let (minimum, maximum): (f64, f64) = match (unsigned, double) {
+                    (true, false) => (0.0, f64::from(u32::MAX)),
+                    (true, true) => (0.0, u64::MAX as f64),
+                    (false, false) => (f64::from(i32::MIN), f64::from(i32::MAX)),
+                    (false, true) => (i64::MIN as f64, i64::MAX as f64),
+                };
+                let mut flags = 0;
+                let expected: Vec<u64> = chunk
+                    .iter()
+                    .map(|&x| {
+                        let x = if double { x } else { f64::from(x as f32) };
+                        let rounded = round(x);
+                        // A double rounded to an integer of 64 bits saturates from 2^63 (2^64 unsigned) on.
+                        let saturated = x.is_nan()
+                            || rounded < minimum
+                            || rounded > maximum
+                            || (double && rounded >= maximum);
+                        if saturated {
+                            flags |= IOC;
+                        } else if rounded != x {
+                            flags |= IXC;
+                        }
+                        match (unsigned, double) {
+                            (true, false) => u64::from(rounded as u32),
+                            (true, true) => rounded as u64,
+                            (false, false) => u64::from((rounded as i32) as u32),
+                            (false, true) => (rounded as i64) as u64,
+                        }
+                    })
+                    .collect();
+                if chunk.len() < lanes {
+                    continue;
+                }
+                let word = fixed | (1 << 30) | (u32::from(double) << 22) | (N << 5) | D;
+                let (outcome, after) = stepped(instruction, word, &[(N, joined(&bits, esize))], 0);
+                assert_eq!(outcome, Some(Ok(None)), "{instruction:?} {chunk:?}");
+                assert_eq!(
+                    after.vector_registers[D as usize],
+                    joined(&expected, esize),
+                    "{instruction:?} {chunk:?}"
+                );
+                assert_eq!(
+                    after.floating_point_status,
+                    KEPT | flags,
+                    "{instruction:?} {chunk:?}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    let from_integer = [
+        (I::ScvtfVectorRegister, 0x0e21_d800, false),
+        (I::UcvtfVectorRegister, 0x2e21_d800, true),
+    ];
+    let integers: [u64; 8] = [
+        0,
+        1,
+        0xFFFF_FFFF_FFFF_FFFF,
+        0x8000_0000_0000_0001,
+        0x0000_0001_0000_0001,
+        0x7FFF_FFFF,
+        0x8000_0001,
+        0x1234_5678_9ABC_DEF1,
+    ];
+    for (instruction, fixed, unsigned) in from_integer {
+        for double in [false, true] {
+            let (esize, lanes) = if double { (64, 2) } else { (32, 4) };
+            for chunk in integers.chunks(lanes) {
+                let source: Vec<u64> = chunk
+                    .iter()
+                    .map(|&value| if double { value } else { value & 0xFFFF_FFFF })
+                    .collect();
+                let mut flags = 0;
+                let expected: Vec<u64> = source
+                    .iter()
+                    .map(|&value| {
+                        let (bits, exact) = match (unsigned, double) {
+                            (true, false) => {
+                                let r = value as u32 as f32;
+                                (u64::from(r.to_bits()), f64::from(r) == value as u32 as f64)
+                            }
+                            (false, false) => {
+                                let r = value as u32 as i32 as f32;
+                                (
+                                    u64::from(r.to_bits()),
+                                    f64::from(r) == f64::from(value as u32 as i32),
+                                )
+                            }
+                            (true, true) => {
+                                let r = value as f64;
+                                (r.to_bits(), r as i128 == i128::from(value))
+                            }
+                            (false, true) => {
+                                let r = value as i64 as f64;
+                                (r.to_bits(), r as i128 == i128::from(value as i64))
+                            }
+                        };
+                        if !exact {
+                            flags |= IXC;
+                        }
+                        bits
+                    })
+                    .collect();
+                let word = fixed | (1 << 30) | (u32::from(double) << 22) | (N << 5) | D;
+                let (outcome, after) =
+                    stepped(instruction, word, &[(N, joined(&source, esize))], 0);
+                assert_eq!(outcome, Some(Ok(None)), "{instruction:?} {chunk:x?}");
+                assert_eq!(
+                    after.vector_registers[D as usize],
+                    joined(&expected, esize),
+                    "{instruction:?} {chunk:x?}"
+                );
+                assert_eq!(
+                    after.floating_point_status,
+                    KEPT | flags,
+                    "{instruction:?} {chunk:x?}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    // Ten conversions to an integer of 12 values, 3 chunks of four singles and 6 of two doubles; two from one of 8
+    // integers, 2 chunks of four and 4 of two.
+    assert_eq!(checked, 10 * (3 + 6) + 2 * (2 + 4));
+}

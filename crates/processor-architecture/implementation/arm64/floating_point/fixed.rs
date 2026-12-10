@@ -171,7 +171,7 @@ pub open spec fn fixed_effect<L>(processor: Processor<L>, word: u32, operation: 
 /// Any magnitude from `2^64` up saturates as `2^64` does, into 32 or 64 bits.
 proof fn lemma_saturated_beyond(sign: bool, magnitude: nat, width: nat, unsigned: bool)
     requires
-        width == 32 || width == 64,
+        width == 16 || width == 32 || width == 64,
         magnitude >= pow2(64),
     ensures
         saturated(sign, magnitude, width, unsigned) == saturated(sign, pow2(64), width, unsigned),
@@ -183,7 +183,7 @@ proof fn lemma_saturated_beyond(sign: bool, magnitude: nat, width: nat, unsigned
 /// SatQ, as `saturated` states.
 fn to_saturated(sign: bool, magnitude: u128, width: u32, unsigned: bool) -> (result: (u64, bool))
     requires
-        width == 32 || width == 64,
+        width == 16 || width == 32 || width == 64,
         magnitude <= pow2(64),
     ensures
         result == saturated(sign, magnitude as nat, width as nat, unsigned),
@@ -312,7 +312,7 @@ fn to_scaled_down_whole(m: u64, t: i64) -> (result: (u128, i8, bool))
 pub fn to_fixed(op: u64, precision: Precision, fbits: u32, unsigned: bool, rounding: Rounding, width: u32, fpcr: u64) -> (result: (u64, u64))
     requires
         !(precision is BFloat16),
-        width == 32 || width == 64,
+        width == 16 || width == 32 || width == 64,
         fbits <= 64,
     ensures
         result == fixed(op, precision, fbits as nat, unsigned, rounding, width as nat, fpcr),
@@ -347,6 +347,9 @@ pub fn to_fixed(op: u64, precision: Precision, fbits: u32, unsigned: bool, round
                 vstd::bits::lemma_u128_shl_is_mul(1, width as u128);
                 if width == 32 {
                     lemma_pow2_strictly_increases(32, 64);
+                }
+                if width == 16 {
+                    lemma_pow2_strictly_increases(16, 64);
                 }
             }
             let (saturation, _) = to_saturated(sign, 1u128 << width, width, unsigned);

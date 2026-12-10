@@ -175,14 +175,15 @@ fn every_stated_family_against_every_unstated_control() {
         refused += usize::from(stated_refused && !stated_floating_point && !stated_other);
         not_stated += usize::from(!stated_floating_point && !stated_other && !stated_refused);
     }
-    // 287 floating-point operations (171 scalar and 116 Advanced SIMD ones: 34 lanewise of a scalar formula, and 82 of
-    // FMULX, FABD, the compares, the pairwise forms, the reductions across the lanes, FCVTL and FCVTN), 405 other
+    // 335 floating-point operations (171 scalar and 164 Advanced SIMD ones: 34 lanewise of a scalar formula, 82 of
+    // FMULX, FABD, the compares, the pairwise forms, the reductions across the lanes, FCVTL and FCVTN, and 48
+    // conversions to and from an integer as wide as the lane, vector and scalar), 405 other
     // instructions with a stated step (PMULL and the 18 saturating shifts by an immediate among them), 11 the relation
     // only refuses on these words, and the rest of the 4,429 stated elsewhere (loads and stores, and MRS and MSR with a
     // chip's choices) or not at all.
     assert_eq!(
         (floating_point, other, refused, not_stated),
-        (287, 405, 11, 3726)
+        (335, 405, 11, 3678)
     );
 }
 
@@ -348,8 +349,8 @@ fn reads(row: &Row<'_>, word: u32) -> Option<Reads> {
             }),
             // FPToFixed of each lane in the instruction's rounding, to an integer as wide as the lane: FPUnpack only;
             // a lane is an integer, never a NaN.
-            "fcvtns" | "fcvtnu" | "fcvtps" | "fcvtpu" | "fcvtms" | "fcvtmu" | "fcvtzs" | "fcvtzu"
-            | "fcvtas" | "fcvtau" => Some(Reads {
+            "fcvtns" | "fcvtnu" | "fcvtps" | "fcvtpu" | "fcvtms" | "fcvtmu" | "fcvtzs"
+            | "fcvtzu" | "fcvtas" | "fcvtau" => Some(Reads {
                 default_nan: false,
                 ..lanes(flush(format))
             }),
@@ -691,8 +692,8 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
         }
         tried_rows += usize::from(stated);
     }
-    // 287 rows, 7,180 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 11,816
-    // tries of a bit the table says the family reads change the step 2,533 times, and 3,224 of DN change a NaN (or a
+    // 335 rows, 8,428 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 13,480
+    // tries of a bit the table says the family reads change the step 2,787 times, and 3,224 of DN change a NaN (or a
     // lane's) 484 times.
     assert_eq!(
         (
@@ -705,12 +706,12 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
             changed_by_default_nan
         ),
         (
-            287,
-            7180 * 9,
-            7180 * 55 - 11816 - 3224,
-            11816,
+            335,
+            8428 * 9,
+            8428 * 55 - 13480 - 3224,
+            13480,
             3224,
-            2533,
+            2787,
             484
         )
     );
@@ -886,8 +887,9 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             not_stated += 1;
         }
     }
-    // On the list of 2026-09: 1,272 encodings stated on every try, the 150 structure loads and stores and the 18
-    // saturating shifts by an immediate among them; none on only some; 3,157 on none. 28 encodings overlap another with no
+    // On the list of 2026-09: 1,320 encodings stated on every try, the 150 structure loads and stores, the 18
+    // saturating shifts by an immediate and the 48 conversions to and from an integer as wide as the lane among them;
+    // none on only some; 3,109 on none. 28 encodings overlap another with no
     // precedence; 1,724 of the 844,892 tries are on such words.
     assert_eq!(
         (
@@ -899,7 +901,7 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             all_tries,
             overlapped_tries
         ),
-        (1272, 0, 3157, 0, 28, 844_892, 1724)
+        (1320, 0, 3109, 0, 28, 844_892, 1724)
     );
 }
 

@@ -33,6 +33,9 @@ use super::{element_of, is_element_size, lemma_masked, lemma_powers};
 use crate::Processor;
 use crate::advanced_simd::{AdvancedSimdOperation, FloatingPointShape, PrecisionField};
 use crate::encoding::{Field, RD, RM, RN};
+use crate::floating_point::Rounding;
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::arithmetic::from_fixed;
 use crate::floating_point::arithmetic::to_operated;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::arithmetic::{added, is_arithmetic, multiplied, operated};
@@ -40,7 +43,11 @@ use crate::floating_point::arithmetic::{to_added, to_multiplied};
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::convert::converted;
 use crate::floating_point::convert::to_converted;
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::fixed::fixed;
+use crate::floating_point::fixed::to_fixed;
 use crate::floating_point::lanes::{LaneComparison, LaneOperation};
+use crate::floating_point::rounded::to_rounded;
 use crate::floating_point::unrounded::{
     FloatingPointType, to_compared, to_unpacked_type, to_widths,
 };
@@ -53,7 +60,7 @@ use crate::floating_point::{
     ALTERNATE_HANDLING, FloatingPointOperation, INPUT_DENORMAL, Precision, TRAP_ENABLES,
 };
 #[cfg(verus_keep_ghost)]
-use crate::pseudocode::uint;
+use crate::pseudocode::{sint, uint};
 
 verus! {
 
@@ -100,6 +107,8 @@ pub open spec fn is_lanewise(shape: FloatingPointShape, operation: LaneOperation
         LaneOperation::AbsoluteDifference => shape is Same,
         LaneOperation::Compare(_) => shape is Same || shape is Misc,
         LaneOperation::CompareZeroWith(_) => shape is Misc,
+        LaneOperation::ToInteger { rounding, fraction_bits, .. } => shape is Misc && rounding is Some && fraction_bits == 0,
+        LaneOperation::FromInteger { fraction_bits, .. } => shape is Misc && fraction_bits == 0,
         _ => false,
     }
 }
@@ -165,7 +174,9 @@ pub open spec fn lane_compared(comparison: LaneComparison, op1: u64, op2: u64, p
 /// What a lane makes of its operands of the precision, the first `op1`, the second `op2` (zero for a compare with zero)
 /// and the destination's `op3`: its bits and the FPSR flags it raises. A scalar operation's is `operated`; FMULX's
 /// FPMulX; FABD's FPAbs of FPSub, which clears the sign of a NaN too with FPCR.AH clear; a compare's `lane_compared` of
-/// the two, a compare of zero with the operand (FCMLE and FCMLT) of zero and the first.
+/// the two, a compare of zero with the operand (FCMLE and FCMLT) of zero and the first; a conversion to an integer as
+/// wide as the lane FPToFixed of the first in the instruction's rounding; a conversion from one FixedToFP of the first
+/// as `SInt` or `UInt`.
 pub open spec fn lane_operated(
     operation: LaneOperation,
     op1: u64,
@@ -183,6 +194,28 @@ pub open spec fn lane_operated(
         },
         LaneOperation::Compare(comparison) => lane_compared(comparison, op1, op2, precision, fpcr),
         LaneOperation::CompareZeroWith(comparison) => lane_compared(comparison, 0, op1, precision, fpcr),
+        LaneOperation::ToInteger { rounding, unsigned, fraction_bits } => fixed(
+            op1,
+            precision,
+            fraction_bits as nat,
+            unsigned,
+            match rounding {
+                Some(rounding) => rounding,
+                None => Rounding::TowardZero,
+            },
+            width(precision) as nat,
+            fpcr,
+        ),
+        LaneOperation::FromInteger { unsigned, fraction_bits } => from_fixed(
+            if unsigned {
+                op1 as int
+            } else {
+                sint(op1 as int, width(precision) as nat)
+            },
+            fraction_bits as nat,
+            precision,
+            fpcr,
+        ),
         _ => (0, 0),
     }
 }
@@ -554,6 +587,9 @@ fn to_lane_operated(operation: LaneOperation, op1: u64, op2: u64, op3: u64, prec
     requires
         !(precision is BFloat16),
         operation is Scalar ==> is_arithmetic(operation->Scalar_0) && !(operation->Scalar_0 is ConvertFromInteger),
+        operation matches LaneOperation::ToInteger { fraction_bits, .. } ==> fraction_bits <= 64,
+        operation matches LaneOperation::FromInteger { fraction_bits, .. } ==> fraction_bits <= 64,
+        op1 < pow2(width(precision) as nat),
     ensures
         result == lane_operated(operation, op1, op2, op3, precision, fpcr),
 {
@@ -578,7 +614,61 @@ fn to_lane_operated(operation: LaneOperation, op1: u64, op2: u64, op3: u64, prec
         },
         LaneOperation::Compare(comparison) => to_lane_compared(comparison, op1, op2, precision, fpcr),
         LaneOperation::CompareZeroWith(comparison) => to_lane_compared(comparison, 0, op1, precision, fpcr),
+        LaneOperation::ToInteger { rounding, unsigned, fraction_bits } => {
+            let (bits, _, _) = to_widths(precision);
+            proof {
+                lemma_widths(precision);
+            }
+            let rounding = match rounding {
+                Some(rounding) => rounding,
+                None => Rounding::TowardZero,
+            };
+            to_fixed(op1, precision, fraction_bits, unsigned, rounding, bits as u32, fpcr)
+        },
+        LaneOperation::FromInteger { unsigned, fraction_bits } => to_from_lane(op1, unsigned, fraction_bits, precision, fpcr),
         _ => (0, 0),
+    }
+}
+
+/// FixedToFP of a lane of the precision's width read as `SInt` or `UInt`, as `lane_operated` states.
+fn to_from_lane(op: u64, unsigned: bool, fraction_bits: u32, precision: Precision, fpcr: u64) -> (result: (u64, u64))
+    requires
+        !(precision is BFloat16),
+        fraction_bits <= 64,
+        op < pow2(width(precision) as nat),
+    ensures
+        result == from_fixed(
+            if unsigned {
+                op as int
+            } else {
+                sint(op as int, width(precision) as nat)
+            },
+            fraction_bits as nat,
+            precision,
+            fpcr,
+        ),
+{
+    let (bits, _, _) = to_widths(precision);
+    proof {
+        lemma_widths(precision);
+        lemma2_to64();
+        vstd::arithmetic::power2::lemma2_to64_rest();
+        lemma_pow2_adds((bits - 1) as nat, 1);
+        lemma_u128_shl_is_mul(1, bits as u128);
+        lemma_u128_shl_is_mul(1, (bits - 1) as u128);
+        vstd::arithmetic::div_mod::lemma_small_mod(op as nat, pow2(bits as nat));
+    }
+    let limit = 1u128 << (bits as u128);
+    let half = 1u128 << ((bits - 1) as u128);
+    let (negative, magnitude): (bool, u128) = if !unsigned && op as u128 >= half {
+        (true, limit - op as u128)
+    } else {
+        (false, op as u128)
+    };
+    if magnitude == 0 {
+        (0, 0)
+    } else {
+        to_rounded(negative, magnitude, -(fraction_bits as i64), precision, fpcr)
     }
 }
 
@@ -1194,6 +1284,10 @@ pub fn simulate_stated_lanewise<LevelSpecific>(
         LaneOperation::AbsoluteDifference => matches!(shape, FloatingPointShape::Same),
         LaneOperation::Compare(_) => matches!(shape, FloatingPointShape::Same | FloatingPointShape::Misc),
         LaneOperation::CompareZeroWith(_) => matches!(shape, FloatingPointShape::Misc),
+        LaneOperation::ToInteger { rounding, fraction_bits, .. } => matches!(shape, FloatingPointShape::Misc)
+            && rounding.is_some() && fraction_bits == 0,
+        LaneOperation::FromInteger { fraction_bits, .. } => matches!(shape, FloatingPointShape::Misc)
+            && fraction_bits == 0,
         _ => false,
     };
     if !lanewise {
