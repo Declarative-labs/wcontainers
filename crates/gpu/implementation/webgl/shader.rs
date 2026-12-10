@@ -1177,7 +1177,7 @@ fn read_through_copies(
                 let coordinate = operand(coordinate, &mut helper);
                 let array_index = array_index.map(|a| operand(a, &mut helper));
                 let integer_level = match level {
-                    SampleLevel::Exact(l) if plain => info[l]
+                    SampleLevel::Exact(l) => info[l]
                         .ty
                         .inner_with(&m.types)
                         .scalar_kind()
@@ -1201,7 +1201,10 @@ fn read_through_copies(
                         Some(c)
                     }
                 };
-                // A depth texture's level may be an integer, a float texture's is a float.
+                // A depth texture's level may be an integer, a float texture's is a float. Only a
+                // plain depth read has one: by the time samplers are split, every depth texture read
+                // without a reference reads its float copy, and one read with a reference takes no
+                // level of its own.
                 let level = match (level, integer_level) {
                     (SampleLevel::Exact(l), Some(_)) => {
                         let float = helper.expressions.append(
