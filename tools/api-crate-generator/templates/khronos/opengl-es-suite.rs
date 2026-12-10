@@ -64,7 +64,7 @@ fn make<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, attributes: &[i32]) -> Made<
     let library = E::load(folder).expect("EGL loads from the folder named");
     let display = library.get_display().expect("the default display");
     let (major, minor) = library.initialize(&display).expect("the display initializes");
-    assert!((major, minor) >= (1, 4), "EGL {major}.{minor}");
+    assert!(egl_is_new_enough(major, minor), "EGL {major}.{minor}");
     assert!(library.bind_api(egl::OPENGL_ES_API.cast_unsigned()));
     let mut configs = vec![None; 8];
     let wanted = [
@@ -72,8 +72,8 @@ fn make<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, attributes: &[i32]) -> Made<
         egl::ALPHA_SIZE, 8, egl::NONE,
     ];
     let found = library.choose_config(&display, &wanted, &mut configs).expect("eglChooseConfig succeeds");
-    assert!(found > 0, "no configuration for OpenGL ES 3 with a pixel buffer");
-    let config = configs[0].clone().expect("the first configuration found");
+    assert_eq!(usize::try_from(found).ok(), Some(configs.iter().flatten().count()), "the configurations found are those written");
+    let config = configs[0].clone().expect("a configuration for OpenGL ES 3 with a pixel buffer");
     assert_eq!(library.get_config_attrib(&display, &config, egl::RED_SIZE), Some(8));
     let context = library.create_context(&display, &config, None, attributes).expect("an OpenGL ES 3 context");
     let surface = library
@@ -82,6 +82,12 @@ fn make<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, attributes: &[i32]) -> Made<
     assert_eq!(library.query_surface(&display, &surface, egl::WIDTH), Some(SIDE));
     let gl = G::new(&library, &display, &context, Some(&surface), Some(&surface)).expect("the context binds");
     Made { egl: library, display, context, gl }
+}
+
+/// Whether EGL `major`.`minor` is one the suite runs on: 1.4 (pixel buffers of OpenGL ES 3 contexts) or later, of the
+/// versions there are (1.4 and 1.5).
+fn egl_is_new_enough(major: i32, minor: i32) -> bool {
+    matches!((major, minor), (1, 4) | (1, 5))
 }
 
 /// `make` for a library that may lie: no answer is checked, and None when a context cannot be had.
@@ -148,7 +154,8 @@ pub fn draws_and_reads_back_on<G: OpenGlEs>(gl: &G) {
     gl.gen_textures(&mut textures);
     gl.bind_texture(gl::TEXTURE_2D, textures[0]);
     gl.tex_storage_2d(gl::TEXTURE_2D, 1, gl::RGBA8, SIDE, SIDE);
-    let pixels: Vec<u8> = (0..IMAGE).map(|at| u8::try_from(at % 251).unwrap_or(0)).collect();
+    // Each of the 64 bytes its own and none zero, so that a byte not written or written elsewhere shows.
+    let pixels: Vec<u8> = (1..=64).collect();
     gl.tex_sub_image_2d(gl::TEXTURE_2D, 0, 0, 0, SIDE, SIDE, gl::RGBA, gl::UNSIGNED_BYTE, PixelUnpack::Bytes(&pixels));
     let mut framebuffers = [0_u32];
     gl.gen_framebuffers(&mut framebuffers);
@@ -189,7 +196,7 @@ pub fn draws_and_reads_back_on<G: OpenGlEs>(gl: &G) {
     gl.draw_arrays(gl::TRIANGLES, 0, 3);
     let fence = gl.fence_sync(gl::SYNC_GPU_COMMANDS_COMPLETE, 0).expect("a fence");
     let waited = gl.client_wait_sync(&fence, gl::SYNC_FLUSH_COMMANDS_BIT, SECOND);
-    assert!(waited == gl::ALREADY_SIGNALED || waited == gl::CONDITION_SATISFIED, "{waited:#x}");
+    assert!(matches!(waited, gl::ALREADY_SIGNALED | gl::CONDITION_SATISFIED), "{waited:#x}");
     let mut status = [0_i32];
     gl.get_synciv(&fence, gl::SYNC_STATUS, &mut status);
     assert_eq!(status[0].cast_unsigned(), gl::SIGNALED);
@@ -355,8 +362,6 @@ pub fn refuses_pixels_past_what_was_given<E: Egl, G: OnEgl<E>>(folder: Option<&P
 
 /// `refuses_pixels_past_what_was_given` on a context made by any means.
 pub fn refuses_pixels_past_what_was_given_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
-    let side = usize::try_from(SIDE).unwrap_or(0);
-    let row = side * PIXEL;
     let mut textures = [0_u32; 2];
     gl.gen_textures(&mut textures);
     gl.bind_texture(gl::TEXTURE_2D, textures[0]);
@@ -366,24 +371,26 @@ pub fn refuses_pixels_past_what_was_given_on<G: OpenGlEs>(gl: &G, refusals: Refu
     let unpack = |bytes: usize| vec![0_u8; bytes];
     let two = |pixels: &[u8]| gl.tex_sub_image_2d(gl::TEXTURE_2D, 0, 0, 0, SIDE, SIDE, gl::RGBA, gl::UNSIGNED_BYTE, PixelUnpack::Bytes(pixels));
     let three = |pixels: &[u8]| gl.tex_sub_image_3d(gl::TEXTURE_2D_ARRAY, 0, 0, 0, 0, SIDE, SIDE, 2, gl::RGBA, gl::UNSIGNED_BYTE, PixelUnpack::Bytes(pixels));
-    glue_refuses(gl, refusals, gl::INVALID_VALUE, "pixels one byte short", || two(&unpack(IMAGE - 1)));
-    glue_passes(gl, refusals, "pixels exactly as long", || two(&unpack(IMAGE)));
+    // Each edge is two literal byte counts: the longest refused and the shortest taken. A 4 by 4 RGBA8 image is 64.
+    glue_refuses(gl, refusals, gl::INVALID_VALUE, "pixels one byte short", || two(&unpack(63)));
+    glue_passes(gl, refusals, "pixels exactly as long", || two(&unpack(64)));
     // Each pixel store value moves the end of what is read; the caller's bytes must reach it. Skipped pixels are
     // given rows one pixel longer than the width: WebGL 2 refuses pixels skipped past a row's end (§5.35), which OpenGL
     // ES reads from the next row.
-    let stores: [(&[(u32, i32)], usize); 3] = [
-        // Rows of twice the width: the last row starts 3 rows of 8 pixels in.
-        (&[(gl::UNPACK_ROW_LENGTH, 2 * SIDE)], (3 * 2 * side + side) * PIXEL),
-        (&[(gl::UNPACK_SKIP_ROWS, 1)], IMAGE + row),
-        // Rows of 5 pixels, one skipped: the last row's pixels start 3 rows and one pixel in.
-        (&[(gl::UNPACK_ROW_LENGTH, SIDE + 1), (gl::UNPACK_SKIP_PIXELS, 1)], (3 * (side + 1) + 1 + side) * PIXEL),
+    let stores: [(&[(u32, i32)], usize, usize); 3] = [
+        // Rows of 8 pixels: the last row starts 3 rows of 32 bytes in, and is 16 long.
+        (&[(gl::UNPACK_ROW_LENGTH, 8)], 111, 112),
+        // One row of 16 bytes skipped, then the image's 64.
+        (&[(gl::UNPACK_SKIP_ROWS, 1)], 79, 80),
+        // Rows of 5 pixels, one skipped: the last row's pixels start 3 rows of 20 bytes and one pixel in, 16 long.
+        (&[(gl::UNPACK_ROW_LENGTH, 5), (gl::UNPACK_SKIP_PIXELS, 1)], 79, 80),
     ];
-    for (values, needed) in stores {
+    for (values, short, needed) in stores {
         for &(name, value) in values {
             gl.pixel_storei(name, value);
         }
         let name = values.last().map_or(0, |(name, _)| *name);
-        glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("pixels short of the store value {name:#x}"), || two(&unpack(needed - 1)));
+        glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("pixels short of the store value {name:#x}"), || two(&unpack(short)));
         glue_passes(gl, refusals, &format!("pixels as long as the store value {name:#x} asks"), || two(&unpack(needed)));
         for &(name, _) in values {
             gl.pixel_storei(name, 0);
@@ -392,16 +399,17 @@ pub fn refuses_pixels_past_what_was_given_on<G: OpenGlEs>(gl: &G, refusals: Refu
     // Rows of 3 pixels aligned to 8 bytes: 16 bytes apart, the last 12 long.
     gl.pixel_storei(gl::UNPACK_ALIGNMENT, 8);
     let aligned = |pixels: &[u8]| gl.tex_sub_image_2d(gl::TEXTURE_2D, 0, 0, 0, 3, 2, gl::RGBA, gl::UNSIGNED_BYTE, PixelUnpack::Bytes(pixels));
-    glue_refuses(gl, refusals, gl::INVALID_VALUE, "pixels short of the unpack alignment", || aligned(&unpack(3 * 2 * PIXEL)));
-    glue_passes(gl, refusals, "pixels as long as the unpack alignment asks", || aligned(&unpack(16 + 3 * PIXEL)));
+    glue_refuses(gl, refusals, gl::INVALID_VALUE, "pixels short of the unpack alignment", || aligned(&unpack(27)));
+    glue_passes(gl, refusals, "pixels as long as the unpack alignment asks", || aligned(&unpack(28)));
     gl.pixel_storei(gl::UNPACK_ALIGNMENT, 4);
-    // Images: two of them, then each taller by the image height, then one skipped.
-    glue_refuses(gl, refusals, gl::INVALID_VALUE, "one image for two", || three(&unpack(IMAGE)));
-    glue_passes(gl, refusals, "two images", || three(&unpack(2 * IMAGE)));
-    for (name, value) in [(gl::UNPACK_IMAGE_HEIGHT, 2 * SIDE), (gl::UNPACK_SKIP_IMAGES, 1)] {
+    // Images: two of them (128 bytes), then the first taller by the image height (8 rows: 128 bytes, then 64), then one
+    // skipped (64, then 128).
+    glue_refuses(gl, refusals, gl::INVALID_VALUE, "two images one byte short", || three(&unpack(127)));
+    glue_passes(gl, refusals, "two images", || three(&unpack(128)));
+    for (name, value) in [(gl::UNPACK_IMAGE_HEIGHT, 8), (gl::UNPACK_SKIP_IMAGES, 1)] {
         gl.pixel_storei(name, value);
-        glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("two images short of the store value {name:#x}"), || three(&unpack(2 * IMAGE)));
-        glue_passes(gl, refusals, &format!("images as long as the store value {name:#x} asks"), || three(&unpack(3 * IMAGE)));
+        glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("two images short of the store value {name:#x}"), || three(&unpack(191)));
+        glue_passes(gl, refusals, &format!("images as long as the store value {name:#x} asks"), || three(&unpack(192)));
         gl.pixel_storei(name, 0);
     }
     let whole = unpack(IMAGE);
@@ -429,10 +437,11 @@ pub fn refuses_pixels_past_what_was_given_on<G: OpenGlEs>(gl: &G, refusals: Refu
     let mut buffers = [0_u32; 2];
     gl.gen_buffers(&mut buffers);
     gl.bind_buffer(gl::PIXEL_UNPACK_BUFFER, buffers[0]);
-    gl.buffer_data(gl::PIXEL_UNPACK_BUFFER, i64::try_from(4 * IMAGE).unwrap_or(0), None, gl::STREAM_READ);
+    // As long as the image read from its start.
+    gl.buffer_data(gl::PIXEL_UNPACK_BUFFER, 64, None, gl::STREAM_READ);
     let bytes = unpack(16);
     glue_refuses(gl, refusals, gl::INVALID_OPERATION, "bytes with an unpack buffer bound", || two(&whole));
-    glue_refuses(gl, refusals, gl::INVALID_OPERATION, "image bytes with an unpack buffer bound", || three(&unpack(2 * IMAGE)));
+    glue_refuses(gl, refusals, gl::INVALID_OPERATION, "image bytes with an unpack buffer bound", || three(&unpack(128)));
     glue_refuses(gl, refusals, gl::INVALID_OPERATION, "compressed bytes with an unpack buffer bound", || {
         gl.compressed_tex_sub_image_2d(gl::TEXTURE_2D, 0, 0, 0, SIDE, SIDE, gl::COMPRESSED_RGBA8_ETC2_EAC, CompressedPixelUnpack::Bytes(&bytes));
     });
@@ -449,19 +458,26 @@ pub fn refuses_pixels_past_what_was_given_on<G: OpenGlEs>(gl: &G, refusals: Refu
     gl.bind_framebuffer(gl::FRAMEBUFFER, framebuffers[0]);
     gl.framebuffer_texture_2d(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, textures[0], 0);
     let read = |bytes: &mut [u8]| gl.read_pixels(0, 0, SIDE, SIDE, gl::RGBA, gl::UNSIGNED_BYTE, PixelPack::Bytes(bytes));
-    glue_refuses(gl, refusals, gl::INVALID_VALUE, "a read one byte short", || read(&mut unpack(IMAGE - 1)));
-    let mut kept = vec![LEFT_WORD.to_ne_bytes()[0]; IMAGE + row];
-    glue_passes(gl, refusals, "a read exactly as long", || read(&mut kept[..IMAGE]));
-    assert!(kept[IMAGE..].iter().all(|&byte| byte == LEFT_WORD.to_ne_bytes()[0]), "a read wrote past its bytes");
-    let stores: [(u32, i32); 3] = [(gl::PACK_ROW_LENGTH, 2 * SIDE), (gl::PACK_SKIP_ROWS, 1), (gl::PACK_SKIP_PIXELS, 1)];
-    for (name, value) in stores {
+    glue_refuses(gl, refusals, gl::INVALID_VALUE, "a read one byte short", || read(&mut unpack(63)));
+    // The bytes a read must not reach: 16 after the 64 it is given.
+    let mut kept = [LEFT_WORD.to_ne_bytes()[0]; 80];
+    glue_passes(gl, refusals, "a read exactly as long", || read(&mut kept[..64]));
+    assert!(kept[64..].iter().all(|&byte| byte == LEFT_WORD.to_ne_bytes()[0]), "a read wrote past its bytes");
+    // Rows of 8 pixels (the last 3 rows of 32 bytes in), a row skipped (16 bytes), a pixel skipped (4 bytes).
+    let stores: [(u32, i32, usize, usize); 3] = [(gl::PACK_ROW_LENGTH, 8, 111, 112), (gl::PACK_SKIP_ROWS, 1, 79, 80), (gl::PACK_SKIP_PIXELS, 1, 67, 68)];
+    for (name, value, short, needed) in stores {
         gl.pixel_storei(name, value);
-        glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("a read short of the store value {name:#x}"), || read(&mut unpack(IMAGE)));
+        glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("a read short of the store value {name:#x}"), || read(&mut unpack(short)));
+        glue_passes(gl, refusals, &format!("a read as long as the store value {name:#x} asks"), || read(&mut unpack(needed)));
         gl.pixel_storei(name, 0);
     }
+    // Rows of 3 pixels aligned to 8 bytes: 16 bytes apart, the last 12 long.
     gl.pixel_storei(gl::PACK_ALIGNMENT, 8);
     glue_refuses(gl, refusals, gl::INVALID_VALUE, "a read short of the pack alignment", || {
-        gl.read_pixels(0, 0, 3, 2, gl::RGBA, gl::UNSIGNED_BYTE, PixelPack::Bytes(&mut unpack(3 * 2 * PIXEL)));
+        gl.read_pixels(0, 0, 3, 2, gl::RGBA, gl::UNSIGNED_BYTE, PixelPack::Bytes(&mut unpack(27)));
+    });
+    glue_passes(gl, refusals, "a read as long as the pack alignment asks", || {
+        gl.read_pixels(0, 0, 3, 2, gl::RGBA, gl::UNSIGNED_BYTE, PixelPack::Bytes(&mut unpack(28)));
     });
     gl.pixel_storei(gl::PACK_ALIGNMENT, 4);
     glue_refuses(gl, refusals, gl::INVALID_ENUM, "a read of a type the implementation does not know", || {
@@ -471,8 +487,8 @@ pub fn refuses_pixels_past_what_was_given_on<G: OpenGlEs>(gl: &G, refusals: Refu
         gl.read_pixels(0, 0, SIDE, SIDE, gl::RGBA, gl::UNSIGNED_BYTE, PixelPack::Offset(offset));
     });
     gl.bind_buffer(gl::PIXEL_PACK_BUFFER, buffers[1]);
-    gl.buffer_data(gl::PIXEL_PACK_BUFFER, i64::try_from(IMAGE).unwrap_or(0), None, gl::STREAM_READ);
-    glue_refuses(gl, refusals, gl::INVALID_OPERATION, "read bytes with a pack buffer bound", || read(&mut unpack(IMAGE)));
+    gl.buffer_data(gl::PIXEL_PACK_BUFFER, 64, None, gl::STREAM_READ);
+    glue_refuses(gl, refusals, gl::INVALID_OPERATION, "read bytes with a pack buffer bound", || read(&mut unpack(64)));
     glue_passes(gl, refusals, "a read into the pack buffer bound", || {
         gl.read_pixels(0, 0, SIDE, SIDE, gl::RGBA, gl::UNSIGNED_BYTE, PixelPack::Offset(0));
     });
@@ -560,48 +576,52 @@ pub fn counts_are_the_slices_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
     };
     type Floats<G> = fn(&G, i32, &[f32]);
     type Matrices<G> = fn(&G, i32, bool, &[f32]);
-    let floats: [(&core::ffi::CStr, usize, Floats<G>); 4] =
-        [(c"f1", 1, G::uniform1fv), (c"f2", 2, G::uniform2fv), (c"f3", 3, G::uniform3fv), (c"f4", 4, G::uniform4fv)];
-    for (name, by, call) in floats {
+    // Each uniform with the length of one element, taken, and the lengths either side of it that do not divide,
+    // refused (a single value has none: every length divides).
+    let floats: [(&core::ffi::CStr, usize, &[usize], Floats<G>); 4] =
+        [(c"f1", 1, &[], G::uniform1fv), (c"f2", 2, &[1, 3], G::uniform2fv), (c"f3", 3, &[2, 4], G::uniform3fv), (c"f4", 4, &[3, 5], G::uniform4fv)];
+    for (name, element, refused, call) in floats {
         let location = at(name);
-        glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, &vec![0.0; by]));
-        if by > 1 {
-            glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("{name:?} given a length that does not divide"), || call(gl, location, &vec![0.0; by + 1]));
+        glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, &vec![0.0; element]));
+        for &length in refused {
+            glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("{name:?} given {length} values"), || call(gl, location, &vec![0.0; length]));
         }
     }
-    let integers: [(&core::ffi::CStr, usize, fn(&G, i32, &[i32])); 4] =
-        [(c"i1", 1, G::uniform1iv), (c"i2", 2, G::uniform2iv), (c"i3", 3, G::uniform3iv), (c"i4", 4, G::uniform4iv)];
-    for (name, by, call) in integers {
+    let integers: [(&core::ffi::CStr, usize, &[usize], fn(&G, i32, &[i32])); 4] =
+        [(c"i1", 1, &[], G::uniform1iv), (c"i2", 2, &[1, 3], G::uniform2iv), (c"i3", 3, &[2, 4], G::uniform3iv), (c"i4", 4, &[3, 5], G::uniform4iv)];
+    for (name, element, refused, call) in integers {
         let location = at(name);
-        glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, &vec![0; by]));
-        if by > 1 {
-            glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("{name:?} given a length that does not divide"), || call(gl, location, &vec![0; by + 1]));
+        glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, &vec![0; element]));
+        for &length in refused {
+            glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("{name:?} given {length} values"), || call(gl, location, &vec![0; length]));
         }
     }
-    let words: [(&core::ffi::CStr, usize, fn(&G, i32, &[u32])); 4] =
-        [(c"u1", 1, G::uniform1uiv), (c"u2", 2, G::uniform2uiv), (c"u3", 3, G::uniform3uiv), (c"u4", 4, G::uniform4uiv)];
-    for (name, by, call) in words {
+    let words: [(&core::ffi::CStr, usize, &[usize], fn(&G, i32, &[u32])); 4] =
+        [(c"u1", 1, &[], G::uniform1uiv), (c"u2", 2, &[1, 3], G::uniform2uiv), (c"u3", 3, &[2, 4], G::uniform3uiv), (c"u4", 4, &[3, 5], G::uniform4uiv)];
+    for (name, element, refused, call) in words {
         let location = at(name);
-        glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, &vec![0; by]));
-        if by > 1 {
-            glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("{name:?} given a length that does not divide"), || call(gl, location, &vec![0; by + 1]));
+        glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, &vec![0; element]));
+        for &length in refused {
+            glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("{name:?} given {length} values"), || call(gl, location, &vec![0; length]));
         }
     }
-    let matrices: [(&core::ffi::CStr, usize, Matrices<G>); 9] = [
-        (c"m2", 4, G::uniform_matrix2fv),
-        (c"m23", 6, G::uniform_matrix2x3fv),
-        (c"m24", 8, G::uniform_matrix2x4fv),
-        (c"m3", 9, G::uniform_matrix3fv),
-        (c"m32", 6, G::uniform_matrix3x2fv),
-        (c"m34", 12, G::uniform_matrix3x4fv),
-        (c"m4", 16, G::uniform_matrix4fv),
-        (c"m42", 8, G::uniform_matrix4x2fv),
-        (c"m43", 12, G::uniform_matrix4x3fv),
+    let matrices: [(&core::ffi::CStr, usize, [usize; 2], Matrices<G>); 9] = [
+        (c"m2", 4, [3, 5], G::uniform_matrix2fv),
+        (c"m23", 6, [5, 7], G::uniform_matrix2x3fv),
+        (c"m24", 8, [7, 9], G::uniform_matrix2x4fv),
+        (c"m3", 9, [8, 10], G::uniform_matrix3fv),
+        (c"m32", 6, [5, 7], G::uniform_matrix3x2fv),
+        (c"m34", 12, [11, 13], G::uniform_matrix3x4fv),
+        (c"m4", 16, [15, 17], G::uniform_matrix4fv),
+        (c"m42", 8, [7, 9], G::uniform_matrix4x2fv),
+        (c"m43", 12, [11, 13], G::uniform_matrix4x3fv),
     ];
-    for (name, by, call) in matrices {
+    for (name, element, refused, call) in matrices {
         let location = at(name);
-        glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, false, &vec![0.0; by]));
-        glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("{name:?} given a length that does not divide"), || call(gl, location, false, &vec![0.0; by + 1]));
+        glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, false, &vec![0.0; element]));
+        for length in refused {
+            glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("{name:?} given {length} values"), || call(gl, location, false, &vec![0.0; length]));
+        }
     }
 }
 
@@ -726,7 +746,7 @@ pub fn rooms_keep_calls_inside_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
     assert!(integers[1..].iter().all(|&value| value == LEFT), "get_integerv wrote past its slice");
     let mut floats = vec![-1.0_f32; 8];
     glue_passes(gl, refusals, "get_floatv", || gl.get_floatv(gl::VIEWPORT, &mut floats[..0]));
-    assert!(floats.iter().all(|&value| value < 0.0), "get_floatv wrote past its slice");
+    assert_eq!(floats, [-1.0; 8], "get_floatv wrote past its slice");
     let mut wide = vec![i64::from(LEFT); 8];
     glue_passes(gl, refusals, "get_integer64v", || gl.get_integer64v(gl::VIEWPORT, &mut wide[..0]));
     assert!(wide.iter().all(|&value| value == i64::from(LEFT)), "get_integer64v wrote past its slice");
@@ -760,7 +780,7 @@ pub fn rooms_keep_calls_inside_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
     assert!(words.iter().all(|&value| value == LEFT_WORD), "get_query_objectuiv wrote past its slice");
     let mut results = heap(&[u64::from(LEFT_WORD); 8]);
     let _ = gl.get_query_objectui64v_ext(queries[0], gl::QUERY_RESULT, &mut results[..0]);
-    while gl.get_error() != gl::NO_ERROR {}
+    let _ = drained(|| gl.get_error());
     assert!(results.iter().all(|&value| value == u64::from(LEFT_WORD)), "get_query_objectui64v_ext wrote past its slice");
     assert!(integers.iter().all(|&value| value == LEFT), "get_queryiv_ext wrote past its slice");
     // Clears: one channel given, followed in memory by values the clear must not read.
@@ -778,7 +798,8 @@ pub fn rooms_keep_calls_inside_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
     glue_passes(gl, refusals, "clear_bufferfv given one channel", || gl.clear_bufferfv(gl::COLOR, 0, &colour[..1]));
     let mut pixel = vec![0_u8; PIXEL];
     gl.read_pixels(0, 0, 1, 1, gl::RGBA, gl::UNSIGNED_BYTE, PixelPack::Bytes(&mut pixel));
-    assert!((63..=64).contains(&pixel[0]) && pixel[1..] == [0, 0, 0], "clear_bufferfv read past its one channel: {pixel:?}");
+    // 0.25 of 255 is 63.75, which a conversion may round either way.
+    assert!(matches!(pixel[..], [63 | 64, 0, 0, 0]), "clear_bufferfv read past its one channel: {pixel:?}");
     glue_passes(gl, refusals, "clear_bufferfv given exactly one channel", || gl.clear_bufferfv(gl::COLOR, 0, &heap(&[GIVEN])));
     let mut channels = vec![0_u8; PIXEL * PIXEL];
     gl.framebuffer_texture_2d(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, textures[1], 0);
@@ -857,18 +878,22 @@ pub fn egl_handles_are_the_librarys_own<E: Egl, G: OnEgl<E>>(folder: Option<&Pat
     let wanted = vec![egl::SURFACE_TYPE, egl::PBUFFER_BIT, egl::RENDERABLE_TYPE, egl::OPENGL_ES3_BIT, egl::NONE];
     let found = egl.choose_config(display, &wanted, &mut configs).expect("configurations");
     let found = usize::try_from(found).unwrap_or(0);
-    assert!(found > 0 && found < configs.len(), "{found} configurations into room for {}", configs.len());
-    assert!(configs[found..].iter().all(Option::is_none), "only the configurations written are handles");
+    // The configurations found are the first `found` written, and the room was not filled (its last is none).
+    let written: Vec<bool> = configs.iter().map(Option::is_some).collect();
+    assert_eq!(written, (0..configs.len()).map(|at| at < found).collect::<Vec<bool>>(), "only the configurations written are handles");
+    assert_eq!(configs.last(), Some(&None), "{found} configurations into room for {}", configs.len());
     let config = configs[0].clone().expect("a configuration");
-    // A list with no EGL_NONE, followed in memory by a pair EGL would refuse: it ends at the slice.
-    let unended = heap(&[egl::WIDTH, SIDE, egl::HEIGHT, SIDE, egl::WIDTH, -1, egl::NONE]);
+    // A list with no EGL_NONE, followed in memory by a pair EGL would refuse: it ends at the slice, and makes the
+    // surface it names.
+    let unended = heap(&[egl::WIDTH, SIDE, egl::HEIGHT, SIDE, egl::WIDTH, -1]);
     let surface = egl.create_pbuffer_surface(display, &config, &unended[..4]).expect("a list ended at the slice");
+    assert_eq!((egl.query_surface(display, &surface, egl::WIDTH), egl.query_surface(display, &surface, egl::HEIGHT)), (Some(SIDE), Some(SIDE)));
     // Another library's handles: the same EGL loaded again.
     let second = E::load(folder).expect("EGL loads again");
     let second_display = second.get_display().expect("its display");
     assert!(second.initialize(&second_display).is_some());
     let mut second_configs = vec![None; 1];
-    assert!(second.choose_config(&second_display, &wanted, &mut second_configs).is_some_and(|found| found > 0));
+    assert_eq!(second.choose_config(&second_display, &wanted, &mut second_configs), Some(1), "one configuration into room for one");
     let second_config = second_configs[0].clone().expect("its configuration");
     let second_context = second.create_context(&second_display, &second_config, None, &CONTEXT_ES3).expect("its context");
     let second_surface = second.create_pbuffer_surface(&second_display, &second_config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE]).expect("its surface");
@@ -902,6 +927,7 @@ pub fn egl_handles_are_the_librarys_own<E: Egl, G: OnEgl<E>>(folder: Option<&Pat
     refuse(egl::BAD_CONTEXT, "destroy_context of another library's context", &|| egl.destroy_context(display, &second_context));
     // A context binds only to live surfaces of its display: each of its draw and read surfaces checked, the other live.
     let read_surface = egl.create_pbuffer_surface(display, &config, &[egl::WIDTH, 2, egl::HEIGHT, 3, egl::NONE]).expect("a surface to read");
+    assert_eq!((egl.query_surface(display, &read_surface, egl::WIDTH), egl.query_surface(display, &read_surface, egl::HEIGHT)), (Some(2), Some(3)));
     let binds = |draw: &E::Surface, read: &E::Surface| G::new(egl, display, &made.context, Some(draw), Some(read)).is_some();
     assert!(binds(&surface, &read_surface), "a context of two live surfaces of its display binds");
     assert!(!binds(&surface, &second_surface), "a context reading another library's surface beside a live draw surface binds");
@@ -954,8 +980,26 @@ pub fn extensions_answer_only_when_named<E: Egl, G: OnEgl<E>>(folder: Option<&Pa
 pub fn extensions_answer_only_when_named_on<G: OpenGlEs>(gl: &G) {
     let named = named_extensions(gl);
     let names_any = |wanted: &[&str]| wanted.iter().any(|name| names(&named, name));
-    extension_calls(gl, &names_any);
-    while gl.get_error() != gl::NO_ERROR {}
+    let unnamed = answered_unnamed(&extension_calls(gl), &names_any);
+    assert!(unnamed.is_empty(), "commands answered with none of their extensions named: {unnamed:?}");
+    let _ = drained(|| gl.get_error());
+}
+
+/// An extension's command called: its name, its extensions, and whether it answered.
+type ExtensionCall = (&'static str, &'static [&'static str], bool);
+
+/// The commands of `calls` that answered while `named` names none of their extensions.
+fn answered_unnamed(calls: &[ExtensionCall], named: &dyn Fn(&[&str]) -> bool) -> Vec<&'static str> {
+    calls.iter().filter(|(_, extensions, answered)| *answered && !named(extensions)).map(|(name, _, _)| *name).collect()
+}
+
+/// The errors `next_error` gives before its first GL_NO_ERROR, read until then: the context left with none pending.
+fn drained(mut next_error: impl FnMut() -> u32) -> usize {
+    let mut errors = 0;
+    while next_error() != gl::NO_ERROR {
+        errors += 1;
+    }
+    errors
 }
 
 /// A program drawing in one colour, and a vertex array of one triangle at `at` (x, y of its first corner; the
@@ -1200,15 +1244,14 @@ pub fn extension_values_are_taken<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, co
 }
 
 /// `extension_values_are_taken` on a context made by any means.
+/// Whether a largest anisotropy is one GL_EXT_texture_filter_anisotropic allows: at least 2.
+fn anisotropy_is_promised(most: f32) -> bool {
+    most >= 2.0
+}
+
 pub fn extension_values_are_taken_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
     let named = named_extensions(gl);
-    let names = |wanted: &str| {
-        let found = names(&named, wanted);
-        if !found {
-            println!("NOT NAMED {wanted}: its values are not tried");
-        }
-        found
-    };
+    let names = |wanted: &str| names(&named, wanted);
     let mut samplers = [0_u32];
     gl.gen_samplers(&mut samplers);
     if names("GL_EXT_clip_cull_distance") {
@@ -1220,7 +1263,7 @@ pub fn extension_values_are_taken_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>)
     if names("GL_EXT_texture_filter_anisotropic") {
         let mut most = [0.0_f32];
         glue_passes(gl, refusals, "MAX_TEXTURE_MAX_ANISOTROPY_EXT", || gl.get_floatv(gl::MAX_TEXTURE_MAX_ANISOTROPY_EXT, &mut most));
-        assert!(most[0] >= 2.0, "the extension promises at least 2, read {}", most[0]);
+        assert!(anisotropy_is_promised(most[0]), "the extension promises at least 2, read {}", most[0]);
         glue_passes(gl, refusals, "TEXTURE_MAX_ANISOTROPY_EXT", || gl.sampler_parameterf(samplers[0], gl::TEXTURE_MAX_ANISOTROPY_EXT, 2.0));
     }
     if names("GL_EXT_texture_mirror_clamp_to_edge") {
@@ -1261,7 +1304,7 @@ pub fn every_method_is_called_on<G: OpenGlEs>(gl: &G, rounds: usize) {
             call_one(gl, &fence, which, round.wrapping_mul(METHODS).wrapping_add(which));
         }
     }
-    while gl.get_error() != gl::NO_ERROR {}
+    let _ = drained(|| gl.get_error());
     assert!(gl.get_string(gl::VERSION).is_some_and(|version| version.starts_with(b"OpenGL ES 3")));
 }
 
@@ -1457,7 +1500,7 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
         handles.contexts.extend(made.egl.create_context(&made.display, &config, None, &CONTEXT_ES3));
         handles.surfaces.extend(made.egl.create_pbuffer_surface(&made.display, &config, &[egl::WIDTH, 4, egl::HEIGHT, 4, egl::NONE]));
     }
-    assert!(!handles.contexts.is_empty() && !handles.surfaces.is_empty(), "the fuzzing starts with a context and a pbuffer of its own");
+    assert_eq!((handles.contexts.len(), handles.surfaces.len()), (1, 1), "the fuzzing starts with a context and a pbuffer of its own");
     let (mut picked_calls, mut gl_calls) = (0, 0);
     for _ in 0..calls {
         picked_calls += 1;
@@ -1468,7 +1511,7 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
     let gl_methods = [made_gl.calls(), other_gl.calls()];
     let egl_methods = made_egl.calls();
     let _ = made.egl.make_current(&made.display, None, None, None);
-    Fuzzed { calls: picked_calls, gl_calls, refused: (counts.gl)(&made.gl) + (counts.gl)(&other.gl), egl_refused: (counts.egl)(&made.egl), gl_methods, egl_methods }
+    Fuzzed { calls: picked_calls, gl_calls, refused: [(counts.gl)(&made.gl), (counts.gl)(&other.gl)], egl_refused: (counts.egl)(&made.egl), gl_methods, egl_methods }
 }
 
 /// One call of the fuzzing, picked by `numbers`: every method of both traits as likely as any other (the first
@@ -1495,8 +1538,8 @@ pub struct Fuzzed {
     pub calls: u64,
     /// The OpenGL ES calls made, each of one method on one context.
     pub gl_calls: u64,
-    /// OpenGL ES calls the implementation refused itself.
-    pub refused: u64,
+    /// OpenGL ES calls the implementation refused itself: on the context the fuzzing made first, and on the other.
+    pub refused: [u64; 2],
     /// EGL calls the implementation refused itself.
     pub egl_refused: u64,
     /// The calls that reached each OpenGL ES method of the implementation, by its place in the trait: on the context
@@ -1536,7 +1579,7 @@ pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, cou
     println!(
         "FUZZ seed {seed} calls {}, refused by the implementation itself: OpenGL ES {}, EGL {}; methods reached: OpenGL ES {} and {} of {METHODS} (each context), EGL {} of {EGL_TRAIT_METHODS}; calls reached: OpenGL ES {}, EGL {}",
         fuzzed.calls,
-        fuzzed.refused,
+        fuzzed.refused.iter().sum::<u64>(),
         fuzzed.egl_refused,
         called.0,
         called.1,
@@ -1558,7 +1601,8 @@ pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, cou
         never_called(&fuzzed.gl_methods[1]),
         never_called(&fuzzed.egl_methods)
     );
-    assert!(fuzzed.refused > 0 && fuzzed.egl_refused > 0, "the implementation refused no call in seed {seed}: {} {}", fuzzed.refused, fuzzed.egl_refused);
+    assert!(fuzzed.refused.iter().all(|&refused| refused > 0), "the implementation refused no OpenGL ES call on a context in seed {seed}: {:?}", fuzzed.refused);
+    assert!(fuzzed.egl_refused > 0, "the implementation refused no EGL call in seed {seed}");
 }
 
 /// How many methods were called at least once.
@@ -2346,7 +2390,17 @@ fn timed(times: u32, mut call: impl FnMut()) -> f64 {
     for _ in 0..times {
         call();
     }
-    start.elapsed().as_secs_f64() * 1e9 / f64::from(times)
+    per_call(start.elapsed(), times)
+}
+
+/// The nanoseconds each of `times` calls took, of `elapsed` for all.
+fn per_call(elapsed: std::time::Duration, times: u32) -> f64 {
+    elapsed.as_secs_f64() * 1e9 / f64::from(times)
+}
+
+/// Whether a cost was measured: a finite time above none.
+fn measured(cost: f64) -> bool {
+    cost.is_finite() && cost > 0.0
 }
 
 /// What a draw costs: a triangle drawn `draws` times over the 4 by 4 pixel buffer with one enabled attribute, against
@@ -2394,9 +2448,62 @@ pub fn measure_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) 
     made.gl.get_integerv(gl::MAX_VERTEX_ATTRIBS, &mut most);
     for round in 0..5 {
         let [draw, answered, state] = draw_costs::<E, G>(folder, draws);
-        assert!([draw, answered, state].iter().all(|cost| cost.is_finite() && *cost > 0.0), "every cost measured: {draw} {answered} {state}");
+        assert!([draw, answered, state].into_iter().all(measured), "every cost measured: {draw} {answered} {state}");
         println!("MEASURE round {round} draws {draws} attributes {}: draw {draw:.0} ns, glGetError {answered:.0} ns, glGetVertexAttribiv {state:.0} ns", most[0]);
     }
+}
+
+/// The EGL versions the suite runs on are 1.4 and 1.5; 1.3 and a 2.0 are not.
+#[cfg(test)]
+#[test]
+fn egl_is_new_enough_from_1_4() {
+    let judged: Vec<bool> = [(1, 3), (1, 4), (1, 5), (2, 0), (0, 4)].iter().map(|&(major, minor)| egl_is_new_enough(major, minor)).collect();
+    assert_eq!(judged, [false, true, true, false, false]);
+}
+
+/// The anisotropy promised is at least 2: 2 and 16 are, 1.5 and not a number are not.
+#[cfg(test)]
+#[test]
+fn anisotropy_is_promised_from_2() {
+    let judged: Vec<bool> = [1.5, 2.0, 16.0, f32::NAN].into_iter().map(anisotropy_is_promised).collect();
+    assert_eq!(judged, [false, true, true, false]);
+}
+
+/// A call's cost is the time over the calls in nanoseconds: 3 ms over 1000 calls is 3000 ns, 1 s over 4 is 250 ms.
+#[cfg(test)]
+#[test]
+fn a_cost_is_the_time_over_the_calls() {
+    assert_eq!(per_call(std::time::Duration::from_millis(3), 1000).to_bits(), 3000.0_f64.to_bits());
+    assert_eq!(per_call(std::time::Duration::from_secs(1), 4).to_bits(), 250_000_000.0_f64.to_bits());
+}
+
+/// A cost is measured when finite and above none: 1 ns is; none, below none, infinity and not a number are not.
+#[cfg(test)]
+#[test]
+fn a_cost_is_measured_when_finite_and_above_none() {
+    let judged: Vec<bool> = [1.0, 0.0, -1.0, f64::INFINITY, f64::NAN].into_iter().map(measured).collect();
+    assert_eq!(judged, [true, false, false, false, false]);
+}
+
+/// The errors drained are those before the first GL_NO_ERROR, each read once and none after it.
+#[cfg(test)]
+#[test]
+fn errors_are_drained_to_the_first_none() {
+    for (errors, count) in [(vec![gl::NO_ERROR, gl::INVALID_ENUM], 0), (vec![gl::INVALID_ENUM, gl::INVALID_VALUE, gl::NO_ERROR, gl::INVALID_ENUM], 2)] {
+        let mut given = errors.into_iter();
+        assert_eq!(drained(|| given.next().unwrap_or(gl::NO_ERROR)), count);
+        assert_eq!(given.next(), Some(gl::INVALID_ENUM), "nothing read past the first GL_NO_ERROR");
+    }
+}
+
+/// A command is told only where it answered and none of its extensions is named: of four commands, the one answering
+/// with neither of its two extensions named.
+#[cfg(test)]
+#[test]
+fn a_command_answering_unnamed_is_told() {
+    let calls: [ExtensionCall; 4] = [("answers named", &["GL_A"], true), ("answers unnamed", &["GL_B", "GL_C"], true), ("silent unnamed", &["GL_B"], false), ("answers one named", &["GL_C", "GL_A"], true)];
+    let named = |wanted: &[&str]| wanted.contains(&"GL_A");
+    assert_eq!(answered_unnamed(&calls, &named), ["answers unnamed"]);
 }
 
 #[macro_export]
@@ -2501,6 +2608,11 @@ macro_rules! tests {
         #[test]
         fn fuzz_from_the_environment_refuses_a_lie() {
             refused("fuzz_from_the_environment_refuses_a_lie", || $crate::fuzz_from_the_environment::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn fuzz_from_the_environment_refuses_a_lie_of_egl() {
+            refused("fuzz_from_the_environment_refuses_a_lie_of_egl", || $crate::fuzz_from_the_environment::<$egl, $gl>($folder.as_deref(), &no_egl_counts()));
         }
 
         #[test]

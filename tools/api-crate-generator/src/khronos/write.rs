@@ -984,10 +984,10 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
         let call = call.strip_prefix('{').and_then(|c| c.strip_suffix('}')).map_or(call.clone(), |inner| inner.trim().to_string());
         let _ = writeln!(
             gated,
-            "    {{\n        {}\n        assert!(named(&[{}]) || !answered, \"{} answered with none of its extensions named\");\n    }}",
+            "    {{\n        {}\n        calls.push((\"{}\", &[{}], answered));\n    }}",
             call.replace("\n                ", "\n        "),
-            names.join(", "),
-            method_name(set, &method.command.name)
+            method_name(set, &method.command.name),
+            names.join(", ")
         );
     }
     let count = method_count(set, classified);
@@ -1002,7 +1002,7 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
     }
     let _ = writeln!(
         text,
-        "\n/// Calls each extension's command; one answering while the context names none of its extensions fails.\nfn extension_calls<G: OpenGlEs>(gl: &G, named: &dyn Fn(&[&str]) -> bool) {{\n    let seed = 0_usize;\n{gated}}}"
+        "\n/// Calls each extension's command: for each, its name, its extensions and whether it answered.\nfn extension_calls<G: OpenGlEs>(gl: &G) -> Vec<ExtensionCall> {{\n    let seed = 0_usize;\n    let mut calls: Vec<ExtensionCall> = Vec::new();\n{gated}    calls\n}}"
     );
     let _ = writeln!(
         text,
