@@ -2067,6 +2067,26 @@ fn a_lie_drops_its_method_alone() {
     }
 }
 
+/// `LoggedGl` made on `MakingEgl`'s context: it logs the handles it is made on (the context, then the draw and read
+/// surfaces, or none) as its first call.
+#[cfg(test)]
+impl OnEgl<MakingEgl> for LoggedGl {
+    fn new(_egl: &MakingEgl, display: &u32, context: &u32, draw: Option<&u32>, read: Option<&u32>) -> Option<Self> {
+        let made = LoggedGl::default();
+        made.logged("new", &[format!("{display}"), format!("{context}"), format!("{draw:?}"), format!("{read:?}")]);
+        Some(made)
+    }
+}
+
+/// A lie is made on a context exactly as the implementation it wraps: with the same handles, and none where it is none.
+#[cfg(test)]
+#[test]
+fn a_lie_is_made_as_its_implementation() {
+    let egl = MakingEgl::default();
+    let made = <Dropping<LoggedGl, DropsNothing> as OnEgl<MakingEgl>>::new(&egl, &1, &300, Some(&400), None).expect("the lie is made");
+    assert_eq!(made.inner().taken(), ["new | 1 | 300 | Some(400) | None"]);
+}
+
 /// An implementation of `Egl` for the suite's own tests: every call logs what it was given; a config chosen, a context
 /// or a pbuffer made is a number of its own (configs 100, 101 and 102 at most; contexts from 300, pbuffers from 400).
 #[cfg(test)]
