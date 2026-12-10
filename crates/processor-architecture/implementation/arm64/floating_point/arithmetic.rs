@@ -744,7 +744,7 @@ pub(crate) fn to_mantissa(op: u64, precision: Precision) -> (parts: (u64, u64))
 }
 
 /// FPMul, as `multiplied` states.
-fn to_multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (result: (u64, u64))
+pub(crate) fn to_multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64) -> (result: (u64, u64))
     requires
         !(precision is BFloat16),
     ensures
@@ -917,7 +917,7 @@ pub(crate) fn to_minimum(precision: Precision) -> (minimum: i64)
 }
 
 /// FPAdd, and FPSub where `subtract`, as `added` states.
-fn to_added(op1: u64, op2: u64, subtract: bool, precision: Precision, fpcr: u64) -> (result: (u64, u64))
+pub(crate) fn to_added(op1: u64, op2: u64, subtract: bool, precision: Precision, fpcr: u64) -> (result: (u64, u64))
     requires
         !(precision is BFloat16),
     ensures

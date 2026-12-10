@@ -95,9 +95,11 @@ wcontainers_behavior_source_conformance::tests!(
 /// (247 in all, as on a chip that lacks no encoding), of each instruction of the vector table (`VECTOR_CASES`), of
 /// each floating-point move (`MOVE_CASES`), of each Advanced SIMD copy and modified immediate (`COPY_CASES`), of
 /// each Advanced SIMD instruction that takes its bytes one by one (`BYTE_CASES`) and of each Advanced SIMD
-/// floating-point instruction whose lanes take a scalar one's formula (`LANEWISE_CASES`), and PMULL's
-/// (`POLYNOMIAL_CASES`); MRS's two states (`MRS_CASES`) and MSR (register)'s (`MSR_CASES`), with the
-/// Neoverse V2's system register choices; and the one state of each instruction the Neoverse V2 lacks
+/// floating-point instruction whose lanes take a scalar one's formula (`LANEWISE_CASES`), of FMULX, FABD and the
+/// compares (`LANE_ONLY_CASES`), of the pairwise and across-the-lanes ones (`PAIRWISE_CASES`), of FCVTL and FCVTN
+/// (`CONVERSION_CASES`), and PMULL's (`POLYNOMIAL_CASES`); MRS's two states (`MRS_CASES`), MSR (register)'s
+/// (`MSR_CASES`) and MSR (immediate)'s (`MSR_IMMEDIATE_CASES`), with the Neoverse V2's system register choices; and
+/// the one state of each instruction the Neoverse V2 lacks
 /// (`LACKED_CASES`), but the 10 hints among them, stated already.
 const STEPPED: [(InstructionClass, usize); 11] = [
     (InstructionClass::DataProcessingImmediate, 32 + 8),
@@ -105,7 +107,7 @@ const STEPPED: [(InstructionClass, usize); 11] = [
     (InstructionClass::LoadsAndStores, 1 + 406 - 1),
     (
         InstructionClass::BranchesExceptionsAndSystem,
-        49 + 85 - 8 + MRS_CASES + MSR_CASES,
+        49 + 85 - 8 + MRS_CASES + MSR_CASES + MSR_IMMEDIATE_CASES,
     ),
     (
         InstructionClass::FloatingPoint,
@@ -118,6 +120,9 @@ const STEPPED: [(InstructionClass, usize); 11] = [
             + BYTE_CASES
             + SHIFT_CASES
             + LANEWISE_CASES
+            + LANE_ONLY_CASES
+            + PAIRWISE_CASES
+            + CONVERSION_CASES
             + POLYNOMIAL_CASES,
     ),
     (InstructionClass::Sve, 313),
@@ -139,12 +144,14 @@ const OTHER_DECODINGS: usize = 3 + 1;
 /// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take (250 on a chip that lacks no encoding); the states of the vector
 /// table's instructions, of the floating-point moves, of those that round nothing and of those that round, of the
 /// Advanced SIMD copies and modified immediates, of the bytewise ones, of the shifts by an immediate and of the
-/// lanewise floating-point ones, PMULL's two, MRS's two and MSR (register)'s,
+/// lanewise floating-point ones, of FMULX, FABD, the compares, the pairwise and across-the-lanes ones, FCVTL and FCVTN,
+/// PMULL's two, MRS's two, MSR (register)'s and MSR (immediate)'s,
 /// and that of MRS of CTR_EL0, whose word Arm's decode gives as MRS, stated with the chip's choices; and the states of
 /// the instructions the Neoverse V2 lacks but the 10 hints among them.
 const STEPPED_BY_DECODE: usize = 250
     + MRS_CASES
     + MSR_CASES
+    + MSR_IMMEDIATE_CASES
     + 1
     + VECTOR_CASES
     + MOVE_CASES
@@ -154,6 +161,9 @@ const STEPPED_BY_DECODE: usize = 250
     + BYTE_CASES
     + SHIFT_CASES
     + LANEWISE_CASES
+    + LANE_ONLY_CASES
+    + PAIRWISE_CASES
+    + CONVERSION_CASES
     + POLYNOMIAL_CASES
     + LACKED_CASES
     - 10;
@@ -207,12 +217,30 @@ const SHIFT_CASES: usize = 11 + 11 + 2 + 2;
 /// (20), FSQRT of a vector (2), and FMLA, FMLS and FMUL by element, of vectors and scalar (12).
 const LANEWISE_CASES: usize = 10 * 2 + 2 + 3 * 2 * 2;
 
+/// The deciding state of each Advanced SIMD floating-point instruction whose lanes only the Advanced SIMD forms have, of
+/// half precision and of single or double: FMULX of vectors, scalar and by element of each (8), FABD of vectors and
+/// scalar (4), FCMEQ, FCMGE, FCMGT, FACGE and FACGT of two registers, vector and scalar (20), and FCMEQ, FCMGE, FCMGT,
+/// FCMLE and FCMLT with zero, vector and scalar (20).
+const LANE_ONLY_CASES: usize = 4 * 2 + 2 * 2 + 5 * 2 * 2 + 5 * 2 * 2;
+
+/// The deciding state of each pairwise floating-point instruction, of half precision and of single or double: FADDP,
+/// FMAXP, FMINP, FMAXNMP and FMINNMP of vectors and scalar (20); and of each across the lanes, FMAXV, FMINV, FMAXNMV and
+/// FMINNMV (8).
+const PAIRWISE_CASES: usize = 5 * 2 * 2 + 4 * 2;
+
+/// The deciding state of FCVTL and of FCVTN.
+const CONVERSION_CASES: usize = 2;
+
 /// The deciding states of PMULL: of bytes (size 00) and of doublewords (size 11, which the Neoverse V2's FEAT_PMULL
 /// gives).
 const POLYNOMIAL_CASES: usize = 2;
 
 /// The deciding state of MSR (register), stated with the Neoverse V2's choices.
 const MSR_CASES: usize = 1;
+
+/// The deciding states of MSR (immediate) whose word is its own (its states of CFINV's and XAFLAG's words are among the
+/// 250): a write of SSBS, one of DIT and two of TCO, stated with the Neoverse V2's choices.
+const MSR_IMMEDIATE_CASES: usize = 4;
 
 /// The deciding state of each of the 1835 listed instructions the Neoverse V2 lacks: 1825 undefined, and 10 hints that
 /// change nothing.

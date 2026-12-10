@@ -782,7 +782,7 @@ proof fn lemma_order_from_bits(op1: u64, op2: u64, precision: Precision, fpcr: u
 }
 
 /// FPCompare, as `compared` states.
-fn to_compared(op1: u64, op2: u64, precision: Precision, signal_nans: bool, fpcr: u64) -> (result: (Nzcv, u64))
+pub(crate) fn to_compared(op1: u64, op2: u64, precision: Precision, signal_nans: bool, fpcr: u64) -> (result: (Nzcv, u64))
     requires
         !(precision is BFloat16),
     ensures

@@ -6,7 +6,7 @@
 use alloc::vec::Vec;
 use core::convert::Infallible;
 
-use crate::floating_point::documented_bits::{AH, DN, IOC, IXC, OFC};
+use crate::floating_point::documented_bits::{AH, AHP, DN, FZ, FZ16, IDC, IOC, IXC, OFC};
 use crate::step::simulate_stated;
 use crate::{Exception, Instruction, Processor, ZERO_PROCESSOR};
 
@@ -535,6 +535,584 @@ fn fsqrt_of_each_lane() {
     assert_eq!(
         after.vector_registers[D as usize],
         joined(&[0x4000_0000_0000_0000, 0x7FF8_0000_0000_0000], 64)
+    );
+    assert_eq!(after.floating_point_status, KEPT | IOC);
+}
+
+/// FMULX, FABD and the compares of two registers, vector and scalar, of singles and doubles, against the host's IEEE 754
+/// arithmetic, on finite values: FMULX is a product rounded once (FPMulX differs from FPMul only for an infinity times a
+/// zero), FABD the magnitude of a difference rounded once, and each compare every bit of the lane where the host's
+/// comparison holds, else none (FACGE and FACGT of the magnitudes):
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCMGE--register---Floating-point-compare-greater-than-or-equal--vector--
+#[test]
+fn fmulx_fabd_and_the_compares_are_the_hosts_ieee_results_in_each_lane() {
+    // (vector instruction, scalar instruction, the host's lane of singles, of doubles, as bits): f32 and f64 round once
+    // to nearest; a compare's lane is all ones where it holds.
+    type Single = fn(f32, f32) -> u32;
+    type Double = fn(f64, f64) -> u64;
+    let cases: [(
+        Instruction<Infallible>,
+        Instruction<Infallible>,
+        Single,
+        Double,
+    ); 7] = [
+        (
+            Instruction::FmulxVectorRegister,
+            Instruction::FmulxScalar,
+            |n, m| (n * m).to_bits(),
+            |n, m| (n * m).to_bits(),
+        ),
+        (
+            Instruction::FabdVectorRegister,
+            Instruction::FabdScalar,
+            |n, m| (n - m).abs().to_bits(),
+            |n, m| (n - m).abs().to_bits(),
+        ),
+        (
+            Instruction::FcmeqVectorRegister,
+            Instruction::FcmeqScalar,
+            |n, m| u32::from(n == m).wrapping_neg(),
+            |n, m| u64::from(n == m).wrapping_neg(),
+        ),
+        (
+            Instruction::FcmgeVectorRegister,
+            Instruction::FcmgeScalar,
+            |n, m| u32::from(n >= m).wrapping_neg(),
+            |n, m| u64::from(n >= m).wrapping_neg(),
+        ),
+        (
+            Instruction::FcmgtVectorRegister,
+            Instruction::FcmgtScalar,
+            |n, m| u32::from(n > m).wrapping_neg(),
+            |n, m| u64::from(n > m).wrapping_neg(),
+        ),
+        (
+            Instruction::FacgeVectorRegister,
+            Instruction::FacgeScalar,
+            |n, m| u32::from(n.abs() >= m.abs()).wrapping_neg(),
+            |n, m| u64::from(n.abs() >= m.abs()).wrapping_neg(),
+        ),
+        (
+            Instruction::FacgtVectorRegister,
+            Instruction::FacgtScalar,
+            |n, m| u32::from(n.abs() > m.abs()).wrapping_neg(),
+            |n, m| u64::from(n.abs() > m.abs()).wrapping_neg(),
+        ),
+    ];
+    let mut values = Finite(0x2545_F491_4F6C_DD1D);
+    let mut checked = 0;
+    for (vector, scalar, single, double) in cases {
+        for (instruction, q, sz) in [
+            (vector, 1, 0),
+            (vector, 0, 0),
+            (vector, 1, 1),
+            (scalar, 1, 0),
+            (scalar, 1, 1),
+        ] {
+            let esize = if sz == 1 { 64 } else { 32 };
+            let count = if instruction == scalar {
+                1
+            } else {
+                (64 << q) / esize
+            };
+            for draw in 0..200 {
+                let mut lanes: [[u64; 4]; 2] =
+                    core::array::from_fn(|_| core::array::from_fn(|_| values.next(esize)));
+                // Every fourth try compares a value with itself and with its negation, so equal values show.
+                if draw % 4 == 0 {
+                    lanes[1][0] = lanes[0][0];
+                    lanes[1][1] = lanes[0][1] ^ (1 << (esize - 1));
+                }
+                let expected: Vec<u64> = (0..count as usize)
+                    .map(|lane| {
+                        let (n, m) = (lanes[0][lane], lanes[1][lane]);
+                        if esize == 32 {
+                            u64::from(single(f32::from_bits(n as u32), f32::from_bits(m as u32)))
+                        } else {
+                            double(f64::from_bits(n), f64::from_bits(m))
+                        }
+                    })
+                    .collect();
+                let word = three_same(instruction.to_fixed_bits().value, q, sz);
+                let registers = [
+                    (N, joined(&lanes[0][..count as usize], esize)),
+                    (M, joined(&lanes[1][..count as usize], esize)),
+                    (D, u128::MAX),
+                ];
+                let (outcome, after) = stepped(instruction, word, &registers, 0);
+                assert_eq!(outcome, Some(Ok(None)), "{instruction:?} {word:#x}");
+                assert_eq!(
+                    after.vector_registers[D as usize],
+                    joined(&expected, esize),
+                    "{instruction:?} {word:#x} {lanes:x?}"
+                );
+                let before = start(&registers, 0);
+                let mut others = after.clone();
+                others.vector_registers[D as usize] = u128::MAX;
+                others.floating_point_status = before.floating_point_status;
+                assert_eq!(others, before, "{instruction:?}");
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 7 * 5 * 200);
+}
+
+/// The cases the host cannot give, worked out from Arm's text. FMULX: an infinity times a zero is two with the two
+/// signs' exclusive or, raising nothing (FPTwo), where FMUL gives the default NaN with Invalid Operation; of halves too
+/// (2.0 is 0x4000). FABD: FPAbs clears the sign of a NaN difference too (FPCR.AH clear), and 1 - 3 is 2:
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPMulX.3
+#[test]
+fn fmulx_of_an_infinity_and_a_zero_is_two_and_fabd_clears_a_nans_sign() {
+    // Singles: +inf * -0, -0 * -inf, +inf * +0, 3 * 2.
+    let (infinity, zero, negative_zero, three, two) =
+        (0x7F80_0000, 0, 0x8000_0000, 0x4040_0000, 0x4000_0000);
+    let first = [infinity, negative_zero, infinity, three];
+    let second = [negative_zero, infinity | 0x8000_0000, zero, two];
+    for (instruction, expected, flags) in [
+        (
+            Instruction::FmulxVectorRegister,
+            [0xC000_0000, 0x4000_0000, 0x4000_0000, 0x40C0_0000],
+            0,
+        ),
+        (
+            Instruction::FmulVectorRegister,
+            [0x7FC0_0000, 0x7FC0_0000, 0x7FC0_0000, 0x40C0_0000],
+            IOC,
+        ),
+    ] {
+        let word = three_same(instruction.to_fixed_bits().value, 1, 0);
+        let (outcome, after) = stepped(
+            instruction,
+            word,
+            &[(N, joined(&first, 32)), (M, joined(&second, 32))],
+            0,
+        );
+        assert_eq!(outcome, Some(Ok(None)), "{instruction:?}");
+        assert_eq!(
+            after.vector_registers[D as usize],
+            joined(&expected, 32),
+            "{instruction:?}"
+        );
+        assert_eq!(after.floating_point_status, KEPT | flags, "{instruction:?}");
+    }
+    // Halves: -inf * +0 is -2, 0 * +inf is 2.
+    let word = three_same(
+        Instruction::FmulxVectorRegister16.to_fixed_bits().value,
+        0,
+        0,
+    );
+    let (_, after) = stepped(
+        Instruction::FmulxVectorRegister16,
+        word,
+        &[
+            (N, joined(&[0xFC00, 0x0000, 0x3C00, 0x4000], 16)),
+            (M, joined(&[0x0000, 0x7C00, 0x3C00, 0x4000], 16)),
+        ],
+        0,
+    );
+    assert_eq!(
+        after.vector_registers[D as usize],
+        joined(&[0xC000, 0x4000, 0x3C00, 0x4400], 16)
+    );
+    // FABD of singles: a quiet NaN of sign 1 minus 1 is that NaN with its sign cleared; 1 - 3 is 2; a signaling NaN of
+    // sign 1 is made quiet, its sign cleared, with Invalid Operation; under DN that lane is the default NaN.
+    let word = three_same(Instruction::FabdVectorRegister.to_fixed_bits().value, 1, 0);
+    let first = [0xFFC0_0005, 0x3F80_0000, 0xFF80_0003, 0x4040_0000];
+    let second = [0x3F80_0000, 0x4040_0000, 0x3F80_0000, 0x4040_0000];
+    let (_, after) = stepped(
+        Instruction::FabdVectorRegister,
+        word,
+        &[(N, joined(&first, 32)), (M, joined(&second, 32))],
+        0,
+    );
+    assert_eq!(
+        after.vector_registers[D as usize],
+        joined(&[0x7FC0_0005, 0x4000_0000, 0x7FC0_0003, 0], 32)
+    );
+    assert_eq!(after.floating_point_status, KEPT | IOC);
+    let (_, after) = stepped(
+        Instruction::FabdVectorRegister,
+        word,
+        &[(N, joined(&first, 32)), (M, joined(&second, 32))],
+        DN,
+    );
+    assert_eq!(
+        after.vector_registers[D as usize],
+        joined(&[0x7FC0_0000, 0x4000_0000, 0x7FC0_0000, 0], 32)
+    );
+}
+
+/// The compares with NaNs, zeros and denormals, worked out from Arm's FPCompareEQ, FPCompareGE and FPCompareGT: a NaN
+/// lane is never set; FCMEQ raises Invalid Operation only for a signaling NaN, FCMGE, FCMGT, FACGE and FACGT for a
+/// quiet one too; +0 equals -0; under FZ a denormal compares as zero, raising Input Denormal; FACGT compares
+/// magnitudes, FCMGT values. The compares with zero: FCMEQ, FCMGE and FCMGT compare the lane with +0, FCMLE and FCMLT
+/// compare +0 with it (0 >= x and 0 > x); a scalar form writes one lane and zeroes the rest:
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPCompareEQ.3
+#[test]
+fn the_compares_take_nans_zeros_and_denormals_as_arm_says() {
+    const SET: u64 = 0xFFFF_FFFF;
+    // Singles: a quiet NaN with 1, +0 with -0, -3 with 2, the denormal 1 with +0.
+    let first = [0x7FC0_0000, 0x0000_0000, 0xC040_0000, 0x0000_0001];
+    let second = [0x3F80_0000, 0x8000_0000, 0x4000_0000, 0x0000_0000];
+    let signaling = [0x7F80_0001, 0x3F80_0000, 0x3F80_0000, 0x3F80_0000];
+    // (instruction, lanes without FZ, flags with the quiet NaN, flags with a signaling NaN in lane 0)
+    for (instruction, lanes, quiet_flags, signaling_flags) in [
+        (Instruction::FcmeqVectorRegister, [0, SET, 0, 0], 0, IOC),
+        (Instruction::FcmgeVectorRegister, [0, SET, 0, SET], IOC, IOC),
+        (Instruction::FcmgtVectorRegister, [0, 0, 0, SET], IOC, IOC),
+        (
+            Instruction::FacgeVectorRegister,
+            [0, SET, SET, SET],
+            IOC,
+            IOC,
+        ),
+        (Instruction::FacgtVectorRegister, [0, 0, SET, SET], IOC, IOC),
+    ] {
+        let word = three_same(instruction.to_fixed_bits().value, 1, 0);
+        let (outcome, after) = stepped(
+            instruction,
+            word,
+            &[(N, joined(&first, 32)), (M, joined(&second, 32))],
+            0,
+        );
+        assert_eq!(outcome, Some(Ok(None)), "{instruction:?}");
+        assert_eq!(
+            after.vector_registers[D as usize],
+            joined(&lanes, 32),
+            "{instruction:?}"
+        );
+        assert_eq!(
+            after.floating_point_status,
+            KEPT | quiet_flags,
+            "{instruction:?}"
+        );
+        let (_, after) = stepped(
+            instruction,
+            word,
+            &[(N, joined(&signaling, 32)), (M, joined(&second, 32))],
+            0,
+        );
+        assert_eq!(
+            after.floating_point_status & IOC,
+            signaling_flags,
+            "{instruction:?}"
+        );
+        // Under FZ the denormal is a zero equal to +0, raising Input Denormal.
+        let (_, after) = stepped(
+            instruction,
+            word,
+            &[(N, joined(&first, 32)), (M, joined(&second, 32))],
+            FZ,
+        );
+        let equal = matches!(
+            instruction,
+            Instruction::FcmeqVectorRegister
+                | Instruction::FcmgeVectorRegister
+                | Instruction::FacgeVectorRegister
+        );
+        assert_eq!(
+            (after.vector_registers[D as usize] >> 96) as u64,
+            if equal { SET } else { 0 },
+            "{instruction:?}"
+        );
+        assert_eq!(after.floating_point_status & IDC, IDC, "{instruction:?}");
+    }
+    // With zero, of four singles -1, -0, 2 and a quiet NaN.
+    let source = [0xBF80_0000, 0x8000_0000, 0x4000_0000, 0x7FC0_0000];
+    for (instruction, lanes) in [
+        (Instruction::FcmeqVectorRegisterZero, [0, SET, 0, 0]),
+        (Instruction::FcmgeVectorRegisterZero, [0, SET, SET, 0]),
+        (Instruction::FcmgtVectorRegisterZero, [0, 0, SET, 0]),
+        (Instruction::FcmleVectorRegisterZero, [SET, SET, 0, 0]),
+        (Instruction::FcmltVectorRegisterZero, [SET, 0, 0, 0]),
+    ] {
+        let word = instruction.to_fixed_bits().value | (1 << 30) | (N << 5) | D;
+        let (outcome, after) = stepped(instruction, word, &[(N, joined(&source, 32))], 0);
+        assert_eq!(outcome, Some(Ok(None)), "{instruction:?}");
+        assert_eq!(
+            after.vector_registers[D as usize],
+            joined(&lanes, 32),
+            "{instruction:?}"
+        );
+    }
+    // FCMLE (zero, scalar) of the double -1: one lane set, the rest zero.
+    let instruction = Instruction::FcmleScalarRegisterZero;
+    let word = instruction.to_fixed_bits().value | (1 << 22) | (N << 5) | D;
+    let (_, after) = stepped(
+        instruction,
+        word,
+        &[(N, joined(&[0xBFF0_0000_0000_0000, 0], 64)), (D, u128::MAX)],
+        0,
+    );
+    assert_eq!(after.vector_registers[D as usize], u128::from(u64::MAX));
+    // FACGT of halves: |-3| > |2|, a half NaN lane never set.
+    let instruction = Instruction::FacgtVectorRegister16;
+    let word = three_same(instruction.to_fixed_bits().value, 0, 0);
+    let (_, after) = stepped(
+        instruction,
+        word,
+        &[
+            (N, joined(&[0xC200, 0x7E00, 0x4000, 0x3C00], 16)),
+            (M, joined(&[0x4000, 0x3C00, 0xC200, 0x3C00], 16)),
+        ],
+        0,
+    );
+    assert_eq!(
+        after.vector_registers[D as usize],
+        joined(&[0xFFFF, 0, 0, 0], 16)
+    );
+}
+
+/// FADDP, FMAXP, FMINP, FMAXNMP and FMINNMP of vectors, of four singles, two singles and two doubles, against the host's
+/// IEEE 754 arithmetic on finite values: lane e is the operation of elements 2e and 2e + 1 of `concat = Vm:Vn` (Vn the
+/// lower half), rounded once; without NaNs FMAXP and FMAXNMP are IEEE 754's maximum, FMINP and FMINNMP its minimum, two
+/// zeros left out (their order is open there):
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FADDP--vector---Floating-point-add-pairwise--vector--
+#[test]
+fn each_pairwise_lane_is_the_hosts_result_of_its_pair_of_the_two_sources() {
+    type Pair = fn(f64, f64) -> f64;
+    let cases: [(Instruction<Infallible>, Pair, fn(f32, f32) -> f32); 5] = [
+        (Instruction::FaddpVectorRegister, |a, b| a + b, |a, b| a + b),
+        (Instruction::FmaxpVectorRegister, f64::max, f32::max),
+        (Instruction::FminpVectorRegister, f64::min, f32::min),
+        (Instruction::FmaxnmpVectorRegister, f64::max, f32::max),
+        (Instruction::FminnmpVectorRegister, f64::min, f32::min),
+    ];
+    let mut values = Finite(0x1234_5678_9ABC_DEF1);
+    let mut checked = 0;
+    for (instruction, double, single) in cases {
+        for (q, sz) in [(1, 0), (0, 0), (1, 1)] {
+            let esize = if sz == 1 { 64 } else { 32 };
+            let count = (64 << q) / esize;
+            for _ in 0..200 {
+                let lanes: [[u64; 4]; 2] =
+                    core::array::from_fn(|_| core::array::from_fn(|_| values.next(esize)));
+                let concat: Vec<u64> = lanes[0][..count as usize]
+                    .iter()
+                    .chain(&lanes[1][..count as usize])
+                    .copied()
+                    .collect();
+                if concat.iter().all(|bits| bits & !(1 << (esize - 1)) == 0) {
+                    continue;
+                }
+                let expected: Vec<u64> = (0..count as usize)
+                    .map(|e| {
+                        let (a, b) = (concat[2 * e], concat[2 * e + 1]);
+                        if esize == 32 {
+                            u64::from(
+                                single(f32::from_bits(a as u32), f32::from_bits(b as u32))
+                                    .to_bits(),
+                            )
+                        } else {
+                            double(f64::from_bits(a), f64::from_bits(b)).to_bits()
+                        }
+                    })
+                    .collect();
+                let word = three_same(instruction.to_fixed_bits().value, q, sz);
+                let registers = [
+                    (N, joined(&lanes[0][..count as usize], esize)),
+                    (M, joined(&lanes[1][..count as usize], esize)),
+                    (D, u128::MAX),
+                ];
+                let (outcome, after) = stepped(instruction, word, &registers, 0);
+                assert_eq!(outcome, Some(Ok(None)), "{instruction:?} {word:#x}");
+                assert_eq!(
+                    after.vector_registers[D as usize],
+                    joined(&expected, esize),
+                    "{instruction:?} {word:#x} {lanes:x?}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 2_950, "{checked}");
+    // Doubles in a vector of 64 bits are UNDEFINED.
+    let word = three_same(Instruction::FaddpVectorRegister.to_fixed_bits().value, 0, 1);
+    let (outcome, _) = stepped(Instruction::FaddpVectorRegister, word, &[], 0);
+    assert_eq!(outcome, Some(Err(Exception::UndefinedInstruction)));
+}
+
+/// The scalar pairwise forms take the two lowest elements of Vn and write one lane: FADDP of the doubles 1.5 and 2.25 is
+/// 3.75, of the halves 1 and 2 is 3 (0x4200); FMAXNMP of a quiet NaN and 1 is 1 (FPMaxNum takes the number); the bits
+/// above the lane are zero:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FADDP--scalar---Floating-point-add-pair-of-elements--scalar--
+#[test]
+fn a_scalar_pair_is_the_two_lowest_elements() {
+    let single_word = |instruction: Instruction<Infallible>, sz: u32| {
+        instruction.to_fixed_bits().value | (sz << 22) | (N << 5) | D
+    };
+    for (instruction, sz, source, expected) in [
+        (
+            Instruction::FaddpScalarRegisterP,
+            1,
+            joined(&[0x3FF8_0000_0000_0000, 0x4002_0000_0000_0000], 64),
+            0x400E_0000_0000_0000_u128,
+        ),
+        (
+            Instruction::FaddpScalarRegisterP16,
+            0,
+            joined(&[0x3C00, 0x4000, 0x7C00, 0x7C00, 0, 0, 0, 0], 16),
+            0x4200,
+        ),
+        (
+            Instruction::FmaxnmpScalarRegisterP,
+            0,
+            joined(&[0x7FC0_0000, 0x3F80_0000, 0x4000_0000, 0x4000_0000], 32),
+            0x3F80_0000,
+        ),
+    ] {
+        let (outcome, after) = stepped(
+            instruction,
+            single_word(instruction, sz),
+            &[(N, source), (D, u128::MAX)],
+            0,
+        );
+        assert_eq!(outcome, Some(Ok(None)), "{instruction:?}");
+        assert_eq!(
+            after.vector_registers[D as usize], expected,
+            "{instruction:?}"
+        );
+    }
+    // FMAXP of four singles: a pair of two quiet NaNs gives the first (FPMax of element 2e and then 2e + 1), so the
+    // order within each pair shows: [a, b, 1, 2] and [3, 4, b, a] give a, 2, 4 and b.
+    let (a, b) = (0x7FC0_000A_u64, 0x7FC0_000B_u64);
+    let fmaxp = Instruction::FmaxpVectorRegister;
+    let (_, after) = stepped(
+        fmaxp,
+        three_same(fmaxp.to_fixed_bits().value, 1, 0),
+        &[
+            (N, joined(&[a, b, 0x3F80_0000, 0x4000_0000], 32)),
+            (M, joined(&[0x4040_0000, 0x4080_0000, b, a], 32)),
+        ],
+        0,
+    );
+    assert_eq!(
+        after.vector_registers[D as usize],
+        joined(&[a, 0x4000_0000, 0x4080_0000, b], 32)
+    );
+}
+
+/// Across the lanes, Arm's Reduce: the operation of the reduction of the lower half and of the upper, down to one
+/// element. FMAXV of 1, 5, -2, 3 is 5; FMINNMV of eight halves with a quiet NaN is the least number; and FMAXV of 1, a
+/// quiet NaN a, a signaling NaN b and 2 is a with Invalid Operation: FPMax(FPMax(1, a), FPMax(b, 2)) = FPMax(a, b
+/// quieted), whose operands are both quiet, so the first is taken (a fold from the left would meet b signaling and give
+/// it):
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-vector#impl-shared.Reduce.4
+#[test]
+fn across_the_lanes_reduces_halves_as_arms_reduce_does() {
+    let word = |instruction: Instruction<Infallible>, q: u32| {
+        instruction.to_fixed_bits().value | (q << 30) | (N << 5) | D
+    };
+    let fmaxv = Instruction::FmaxvScalarRegisterV32;
+    for (source, expected, flags) in [
+        (
+            [0x3F80_0000, 0x40A0_0000, 0xC000_0000, 0x4040_0000],
+            0x40A0_0000,
+            0,
+        ),
+        (
+            [0x3F80_0000, 0x7FC0_000A, 0x7F80_000B, 0x4000_0000],
+            0x7FC0_000A,
+            IOC,
+        ),
+    ] {
+        let (outcome, after) = stepped(
+            fmaxv,
+            word(fmaxv, 1),
+            &[(N, joined(&source, 32)), (D, u128::MAX)],
+            0,
+        );
+        assert_eq!(outcome, Some(Ok(None)));
+        assert_eq!(after.vector_registers[D as usize], expected, "{source:x?}");
+        assert_eq!(after.floating_point_status, KEPT | flags, "{source:x?}");
+    }
+    // Halves 3, NaN, -1, 0.5, 2, -4, 7, 1: the least number is -4 (0xC400); of the lower four alone (Q clear) -1.
+    let halves = [
+        0x4200, 0x7E00, 0xBC00, 0x3800, 0x4000, 0xC400, 0x4700, 0x3C00,
+    ];
+    let fminnmv = Instruction::FminnmvScalarRegisterV16;
+    for (q, expected) in [(1, 0xC400_u128), (0, 0xBC00)] {
+        let (outcome, after) = stepped(
+            fminnmv,
+            word(fminnmv, q),
+            &[(N, joined(&halves, 16)), (D, u128::MAX)],
+            0,
+        );
+        assert_eq!(outcome, Some(Ok(None)));
+        assert_eq!(after.vector_registers[D as usize], expected, "q {q}");
+    }
+}
+
+/// FCVTL and FCVTN, worked out from IEEE 754's layouts and Arm's FPConvert. FCVTL of halves (sz clear) from the half Q
+/// names (FCVTL2 the upper): 1 and -2 exactly, 65504 to 0x477FE000, the denormal 2^-24 to 0x33800000 whatever FZ and FZ16
+/// say (FPUnpackCV flushes no half), and a quiet NaN's payload below its quiet bit moved to the top of a single's
+/// (0x7E01 to 0x7FC02000). FCVTN of doubles: 1/3 to the nearest single 0x3EAAAAAB and 1e300 to infinity with Overflow
+/// and Inexact, into the lower half with the upper zero, or for FCVTN2 into the upper half with the lower kept; of
+/// singles to halves under AHP, the alternative format, an infinity to the largest value with Invalid Operation:
+/// https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPConvert.3
+#[test]
+fn fcvtl_and_fcvtn_convert_each_lane_as_fpconvert_does() {
+    let word = |instruction: Instruction<Infallible>, q: u32, sz: u32| {
+        instruction.to_fixed_bits().value | (q << 30) | (sz << 22) | (N << 5) | D
+    };
+    let halves = joined(&[0x3C00, 0xC000, 0x7BFF, 0x7E01], 16);
+    let denormal = joined(&[0x0001, 0x0001, 0x0001, 0x0001], 16);
+    let singles = joined(&[0x3F80_0000, 0xC000_0000, 0x477F_E000, 0x7FC0_2000], 32);
+    for (q, source) in [
+        (0, (denormal << 64) | halves),
+        (1, (halves << 64) | denormal),
+    ] {
+        let (outcome, after) = stepped(
+            Instruction::FcvtlVector,
+            word(Instruction::FcvtlVector, q, 0),
+            &[(N, source)],
+            0,
+        );
+        assert_eq!(outcome, Some(Ok(None)), "q {q}");
+        assert_eq!(after.vector_registers[D as usize], singles, "q {q}");
+        for fpcr in [0, FZ | FZ16] {
+            let (_, after) = stepped(
+                Instruction::FcvtlVector,
+                word(Instruction::FcvtlVector, 1 - q, 0),
+                &[(N, source)],
+                fpcr,
+            );
+            assert_eq!(
+                after.vector_registers[D as usize],
+                joined(&[0x3380_0000; 4], 32),
+                "q {q} fpcr {fpcr:#x}"
+            );
+            assert_eq!(after.floating_point_status, KEPT, "q {q} fpcr {fpcr:#x}");
+        }
+    }
+    let doubles = joined(&[0x3FD5_5555_5555_5555, 0x7E37_E43C_8800_759C], 64);
+    let narrowed = 0x7F80_0000_3EAA_AAAB_u128;
+    let kept = 0x0123_4567_89AB_CDEF_u128;
+    for (q, expected) in [(0, narrowed), (1, (narrowed << 64) | kept)] {
+        let (outcome, after) = stepped(
+            Instruction::FcvtnVectorRegister,
+            word(Instruction::FcvtnVectorRegister, q, 1),
+            &[(N, doubles), (D, (u128::MAX << 64) | kept)],
+            0,
+        );
+        assert_eq!(outcome, Some(Ok(None)), "q {q}");
+        assert_eq!(after.vector_registers[D as usize], expected, "q {q}");
+        assert_eq!(after.floating_point_status, KEPT | OFC | IXC, "q {q}");
+    }
+    // Singles 1, infinity, -infinity and 0.5 to halves under AHP: 0x3C00, 0x7FFF, 0xFFFF and 0x3800.
+    let (_, after) = stepped(
+        Instruction::FcvtnVectorRegister,
+        word(Instruction::FcvtnVectorRegister, 0, 0),
+        &[(
+            N,
+            joined(&[0x3F80_0000, 0x7F80_0000, 0xFF80_0000, 0x3F00_0000], 32),
+        )],
+        AHP,
+    );
+    assert_eq!(
+        after.vector_registers[D as usize],
+        joined(&[0x3C00, 0x7FFF, 0xFFFF, 0x3800], 16)
     );
     assert_eq!(after.floating_point_status, KEPT | IOC);
 }

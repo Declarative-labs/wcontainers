@@ -175,12 +175,13 @@ fn every_stated_family_against_every_unstated_control() {
         refused += usize::from(stated_refused && !stated_floating_point && !stated_other);
         not_stated += usize::from(!stated_floating_point && !stated_other && !stated_refused);
     }
-    // 205 floating-point operations (171 scalar and 34 Advanced SIMD lanewise ones), 387 other instructions with a
-    // stated step (PMULL among them), 11 the relation only refuses on these words, and the rest of the 4,429 stated
-    // elsewhere (loads and stores) or not at all.
+    // 287 floating-point operations (171 scalar and 116 Advanced SIMD ones: 34 lanewise of a scalar formula, and 82 of
+    // FMULX, FABD, the compares, the pairwise forms, the reductions across the lanes, FCVTL and FCVTN), 387 other
+    // instructions with a stated step (PMULL among them), 11 the relation only refuses on these words, and the rest of
+    // the 4,429 stated elsewhere (loads and stores, and MRS and MSR with a chip's choices) or not at all.
     assert_eq!(
         (floating_point, other, refused, not_stated),
-        (205, 387, 11, 3826)
+        (287, 387, 11, 3744)
     );
 }
 
@@ -299,6 +300,24 @@ fn lane_bits(format: Format) -> u32 {
 fn reads(row: &Row<'_>, word: u32) -> Option<Reads> {
     const RMODE: u64 = 0b11 << RMODE_SHIFT;
     let (mnemonic, name) = (row.mnemonic, row.name);
+    // FCVTL and FCVTN: FPConvert of each lane, halves and singles (sz<22> clear) or singles and doubles, to the wider
+    // (FCVTL) or the narrower (FCVTN).
+    if matches!(mnemonic, "fcvtl" | "fcvtn") {
+        let (narrow, wide) = if (word >> 22) & 1 == 0 {
+            (Format::Half, Format::Single)
+        } else {
+            (Format::Single, Format::Double)
+        };
+        let (source, destination) = if mnemonic == "fcvtn" {
+            (wide, narrow)
+        } else {
+            (narrow, wide)
+        };
+        return Some(Reads {
+            written: Written::Lanes(destination),
+            ..converts(source, destination)
+        });
+    }
     if let Some(format) = lane_format(row, word) {
         let lanes = |result: u64| Reads {
             result,
@@ -314,6 +333,18 @@ fn reads(row: &Row<'_>, word: u32) -> Option<Reads> {
             }
             // FPMax, FPMin, FPMaxNum and FPMinNum of each lane return an operand unrounded.
             "fmax" | "fmin" | "fmaxnm" | "fminnm" => Some(lanes(flush(format))),
+            // FPMulX of each lane, and FPAbs of FPSub (FABD): FPUnpack, FPProcessNaNs and FPRound in FPCR's mode; FPAdd of
+            // each pair (FADDP).
+            "fmulx" | "fabd" | "faddp" => Some(lanes(flush(format) | RMODE)),
+            // FPMax, FPMin, FPMaxNum and FPMinNum of each pair, and across the lanes (Reduce), unrounded.
+            "fmaxp" | "fminp" | "fmaxnmp" | "fminnmp" | "fmaxv" | "fminv" | "fmaxnmv"
+            | "fminnmv" => Some(lanes(flush(format))),
+            // FPCompareEQ, FPCompareGE and FPCompareGT of each lane: FPUnpack only; a lane is all ones or none, never a
+            // NaN.
+            "fcmeq" | "fcmge" | "fcmgt" | "fcmle" | "fcmlt" | "facge" | "facgt" => Some(Reads {
+                default_nan: false,
+                ..lanes(flush(format))
+            }),
             _ => None,
         };
     }
@@ -374,31 +405,40 @@ fn reads(row: &Row<'_>, word: u32) -> Option<Reads> {
         },
         // FixedToFP: FPRound of the destination in FPCR's mode.
         "scvtf" | "ucvtf" => vector(flush(destination) | RMODE, false, destination),
-        // FPConvert: FPUnpackCV and FPRoundCV leave FZ16 out and read AHP for half precision; a widening is exact.
-        "fcvt" => {
-            let half = if source == Format::Half || destination == Format::Half {
-                AHP
-            } else {
-                0
-            };
-            let wider = |format: Format| match format {
-                Format::Half => 0,
-                Format::Single => 1,
-                _ => 2,
-            };
-            let widening = wider(destination) > wider(source);
-            let source_flush = if source == Format::Half { 0 } else { FZ };
-            let narrowing = if widening {
-                0
-            } else {
-                RMODE | flush(destination) & !FZ16
-            };
-            vector(half | source_flush | narrowing, true, destination)
-        }
+        "fcvt" => converts(source, destination),
         // FPConvertBF: FPUnpack with FZ, FPRoundBase in FPCR's mode.
         "bfcvt" => vector(FZ | RMODE, true, Format::BFloat),
         _ => return None,
     })
+}
+
+/// What FPConvert reads of FPCR from one format to another: FPUnpackCV and FPRoundCV leave FZ16 out and read AHP for
+/// half precision; a widening is exact, a narrowing rounds in FPCR's mode.
+fn converts(source: Format, destination: Format) -> Reads {
+    const RMODE: u64 = 0b11 << RMODE_SHIFT;
+    let half = if source == Format::Half || destination == Format::Half {
+        AHP
+    } else {
+        0
+    };
+    let wider = |format: Format| match format {
+        Format::Half => 0,
+        Format::Single => 1,
+        _ => 2,
+    };
+    let widening = wider(destination) > wider(source);
+    let source_flush = if source == Format::Half { 0 } else { FZ };
+    let narrowing = if widening {
+        0
+    } else {
+        RMODE | flush(destination) & !FZ16
+    };
+    Reads {
+        result: half | source_flush | narrowing,
+        default_nan: true,
+        negated: false,
+        written: Written::Vector(destination),
+    }
 }
 
 /// The format's default NaN, its sign bit, and whether a value in it is a NaN: the exponent all ones and the fraction
@@ -637,9 +677,9 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
         }
         tried_rows += usize::from(stated);
     }
-    // 205 rows, 5,048 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 8,774 tries
-    // of a bit the table says the family reads change the step 2,040 times, and 2,132 of DN change a NaN (or a lane's)
-    // 319 times.
+    // 287 rows, 7,180 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 11,816
+    // tries of a bit the table says the family reads change the step 2,533 times, and 3,224 of DN change a NaN (or a
+    // lane's) 484 times.
     assert_eq!(
         (
             tried_rows,
@@ -651,14 +691,198 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
             changed_by_default_nan
         ),
         (
-            205,
-            5048 * 9,
-            5048 * 55 - 8774 - 2132,
-            8774,
-            2132,
-            2040,
-            319
+            287,
+            7180 * 9,
+            7180 * 55 - 11816 - 3224,
+            11816,
+            3224,
+            2533,
+            484
         )
+    );
+}
+
+/// A word of the encoding: its fixed bits, every other bit drawn from the seed (SplitMix64).
+fn drawn_word(fixed: (u32, u32), seed: u64) -> u32 {
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    fixed.1 | (((z ^ (z >> 31)) as u32) & !fixed.0)
+}
+
+/// How many words of each encoding are drawn.
+const DRAWN_WORDS: u64 = 48;
+
+/// Every listed encoding by what the step relation states for it, decided by the relation itself through
+/// `apply_listed`, whose result is `is_stated` (proven in Verus). Words of the encoding: the list's example, its fixed
+/// bits with its should-be bits, and words with every other bit drawn; each kept where it holds the fixed bits of no
+/// encoding that takes precedence over it and no operand value the list marks unallocated (whose step is UNDEFINED for
+/// every instruction alike). Each is tried from the zero and the patterned processor, each under FPCR zero and under
+/// every FPCR control the relation states set (DN, FZ, FZ16, AHP and RMode 11), on a chip that lacks no encoding and
+/// decides what the instruction's first known behavior that decides anything decides (a load or store's open cases, the
+/// system registers or the PSTATE controls). A try is stated where the relation states the encoding's step; on a word
+/// that also holds the fixed bits of an encoding the list leaves overlapping it with no precedence either way (the
+/// modified immediates, which fix immh<22:19> to 0000, and the shifts by an immediate, which Arm's decode takes only for
+/// immh other than 0000), where the relation states the step of either, as the guest step relation's "some listed
+/// instruction the word decodes as" reads. An encoding is stated where every try is stated, partly stated where some
+/// are, and not stated where none is or none of its words is kept.
+#[test]
+fn every_encoding_by_what_the_relation_states_for_it() {
+    use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture};
+
+    use crate::encoding::FixedBits;
+    use crate::step::{ChipChoices, apply_listed};
+    use crate::system_register::SystemRegisterChoices;
+    use crate::{Arm64, LoadStoreChoices, PreciseInstruction, User};
+
+    const NO_MEMORY: &[MemoryDelta<'static, Arm64<User>>] = &[];
+    const STATED_CONTROLS: u64 = DN | FZ | FZ16 | AHP | (0b11 << RMODE_SHIFT);
+    let rows = rows();
+    assert_eq!(rows.len(), LISTED_INSTRUCTIONS.len());
+    let starts: Vec<Processor<()>> = [ZERO_PROCESSOR, patterned()]
+        .into_iter()
+        .flat_map(|start| {
+            [0, STATED_CONTROLS].map(|fpcr| {
+                let mut start = start.clone();
+                start.floating_point_control = fpcr;
+                start
+            })
+        })
+        .collect();
+    let encodings: Vec<_> = LISTED_INSTRUCTIONS
+        .iter()
+        .map(|instruction| crate::listing::to_listed_encoding(*instruction))
+        .collect();
+    // What each instruction's chip decides: a load or store's open cases, and the system registers.
+    type Decided = (
+        Vec<(FixedBits, LoadStoreChoices)>,
+        Option<SystemRegisterChoices>,
+    );
+    let decided: Vec<Decided> = LISTED_INSTRUCTIONS
+        .iter()
+        .map(|instruction| {
+            let loads = Arm64::<User>::list_known_behaviors(*instruction)
+                .filter_map(|behavior| match behavior {
+                    PreciseInstruction::LoadStore { choices, .. } => {
+                        Some((instruction.to_fixed_bits(), choices))
+                    }
+                    _ => None,
+                })
+                .take(1)
+                .collect();
+            let system =
+                Arm64::<User>::list_known_behaviors(*instruction).find_map(
+                    |behavior| match behavior {
+                        PreciseInstruction::SystemRegisterMove { choices, .. } => Some(choices),
+                        PreciseInstruction::SystemInstruction(
+                            crate::system_instruction::SystemInstructionBehavior::PstateWrite(
+                                features,
+                            ),
+                        ) => Some(features.to_process_state_choices()),
+                        _ => None,
+                    },
+                );
+            (loads, system)
+        })
+        .collect();
+    let states = |index: usize, word: u32, start: &Processor<()>| {
+        let (loads, system) = &decided[index];
+        let mut processor = start.clone();
+        apply_listed(
+            &ChipChoices {
+                lacking: &[],
+                decided: loads,
+                system: *system,
+            },
+            LISTED_INSTRUCTIONS[index],
+            &mut processor,
+            NO_MEMORY,
+            word,
+            &mut Vec::new(),
+        )
+    };
+    let precedes = |inner: usize, outer: usize| {
+        encodings[outer].as_ref().is_some_and(|outer| {
+            outer
+                .preceding
+                .iter()
+                .any(|fixed| (fixed.mask, fixed.value) == rows[inner].fixed)
+        })
+    };
+    // The encodings each one overlaps with no precedence either way: some word holds both's fixed bits.
+    let mut overlapping: Vec<Vec<usize>> = vec![Vec::new(); rows.len()];
+    for first in 0..rows.len() {
+        for second in first + 1..rows.len() {
+            let ((m1, v1), (m2, v2)) = (rows[first].fixed, rows[second].fixed);
+            if m1 & m2 & (v1 ^ v2) == 0 && !precedes(first, second) && !precedes(second, first) {
+                overlapping[first].push(second);
+                overlapping[second].push(first);
+            }
+        }
+    }
+    let (mut stated, mut partly, mut not_stated, mut no_word) = (0, 0, 0, 0);
+    let (mut all_tries, mut overlapped_tries, mut overlapped) = (0, 0, 0);
+    for (index, row) in rows.iter().enumerate() {
+        let Some(encoding) = &encodings[index] else {
+            not_stated += 1;
+            continue;
+        };
+        overlapped += usize::from(!overlapping[index].is_empty());
+        let words =
+            row.words.iter().copied().chain(
+                (0..DRAWN_WORDS).map(|draw| drawn_word(row.fixed, (index as u64) << 8 | draw)),
+            );
+        let (mut tries, mut stepped) = (0, 0);
+        for word in words {
+            let kept = word & row.fixed.0 == row.fixed.1
+                && !encoding
+                    .preceding
+                    .iter()
+                    .chain(encoding.reserved)
+                    .any(|other| word & other.mask == other.value);
+            if !kept {
+                continue;
+            }
+            let others: Vec<usize> = overlapping[index]
+                .iter()
+                .copied()
+                .filter(|other| word & rows[*other].fixed.0 == rows[*other].fixed.1)
+                .collect();
+            for start in &starts {
+                tries += 1;
+                overlapped_tries += usize::from(!others.is_empty());
+                stepped += usize::from(
+                    states(index, word, start)
+                        || others.iter().any(|other| states(*other, word, start)),
+                );
+            }
+        }
+        all_tries += tries;
+        if tries == 0 {
+            no_word += 1;
+        } else if stepped == tries {
+            stated += 1;
+        } else if stepped > 0 {
+            partly += 1;
+        } else {
+            not_stated += 1;
+        }
+    }
+    // MEASURED on the list of 2026-09: 1,104 encodings stated on every try; 6 on some, the saturating shifts by an
+    // immediate (SQSHL, SQSHLU, UQSHL, SQSHRN, SQSHRUN, UQSHRN), whose own words the relation does not state, stated only
+    // on their words of immh 0000, which are modified immediates; 3,319 on none. 28 encodings overlap another with no
+    // precedence; 1,724 of the 844,892 tries are on such words.
+    assert_eq!(
+        (
+            stated,
+            partly,
+            not_stated,
+            no_word,
+            overlapped,
+            all_tries,
+            overlapped_tries
+        ),
+        (1104, 6, 3319, 0, 28, 844_892, 1724)
     );
 }
 
