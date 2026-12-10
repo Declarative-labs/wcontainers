@@ -6144,8 +6144,10 @@ fn copy_texture_held<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, e
     }
     let renderable = |f| gpu.caps.formats.uses[f as usize].contains(FormatUse::RENDER);
     // copyTexSubImage may copy floats through arithmetic, which loses NaN payloads and denormals.
+    // Float blits are found only where 32-bit floats are targets (`probe_float_blits`), and 16-bit
+    // floats are kept on the host, so a float reaching here with them is a target.
     let float = format::float_bits(from);
-    if from == to && renderable(from) && float && gpu.float_blits {
+    if from == to && float && gpu.float_blits {
         return blit_same(gpu, src, dst, extent);
     }
     // Formats `readPixels` reads are colour-renderable in GL, so copyTexSubImage copies them,
