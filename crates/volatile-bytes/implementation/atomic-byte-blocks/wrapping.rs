@@ -1,5 +1,5 @@
 //! A search, in the build the tests run (`cargo test --release`), where a sum past the largest number wraps instead of stopping:
-//! every call whose bytes do not end inside its view stops, and no byte of the block changes.
+//! every call whose bytes do not end inside its view stops, and no byte of the block changes; every other call returns.
 //!
 //! SEARCH EXHAUSTIVENESS FALLBACK: Kani 0.68 checks every `+` for overflow and stops the path there; no switch turns that off (a
 //! profile setting, RUSTFLAGS, KANIFLAGS, `[profile.dev] overflow-checks = false` and `--no-overflow-checks` all still stop,
@@ -41,6 +41,11 @@ fn any_place() -> impl Strategy<Value = (usize, usize)> {
 fn view_at((start, length): (usize, usize)) -> (StaticCoreMemory, StaticBytes) {
     let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
     let whole = memory.allocate(2 * ALLOCATION as u64).unwrap();
+    assert_eq!(whole.allocation.len(), 2 * ALLOCATION);
+    assert!(
+        start + length <= ALLOCATION,
+        "the view lies inside its allocation"
+    );
     for (place, byte) in whole.allocation.iter().enumerate() {
         byte.store(place as u8 + 1, Ordering::SeqCst);
     }
@@ -52,36 +57,41 @@ fn view_at((start, length): (usize, usize)) -> (StaticCoreMemory, StaticBytes) {
     (memory, view)
 }
 
-/// Checks that the call stops and that every byte of the block still holds its place plus one.
-fn stops_and_changes_nothing(memory: &StaticCoreMemory, call: impl FnOnce()) {
-    assert!(
-        catch_unwind(AssertUnwindSafe(call)).is_err(),
-        "the call returned"
-    );
-    let block = memory.chunks.last().unwrap();
-    for (place, byte) in block.iter().enumerate() {
-        assert_eq!(byte.load(Ordering::SeqCst), place as u8 + 1);
-    }
-}
-
 /// Whether `count` bytes from `offset` lie inside a view of `length` bytes, in arithmetic that cannot wrap.
 fn inside(offset: u64, count: u128, length: usize) -> bool {
     offset as u128 + count <= length as u128
 }
 
+/// Checks that the call returns when its bytes end inside its view, and otherwise stops with every byte of the block still
+/// holding its place plus one. A macro, so that the check is part of each search's own test.
+macro_rules! assert_stops_exactly_outside {
+    ($memory:expr, $inside:expr, $call:expr) => {
+        let returned = catch_unwind(AssertUnwindSafe($call)).is_ok();
+        assert_eq!(
+            returned, $inside,
+            "a call returned exactly when its bytes end inside its view"
+        );
+        if !$inside {
+            for (place, byte) in $memory.chunks.last().unwrap().iter().enumerate() {
+                assert_eq!(byte.load(Ordering::SeqCst), place as u8 + 1);
+            }
+        }
+    };
+}
+
 proptest! {
     #[test]
-    fn a_read_or_write_that_does_not_end_inside_the_view_stops(place in any_place(), offset in any_u64()) {
+    fn a_read_or_write_stops_exactly_when_it_does_not_end_inside_the_view(place in any_place(), offset in any_u64()) {
         let (memory, mut view) = view_at(place);
-        prop_assume!(!inside(offset, 2, view.length));
-        stops_and_changes_nothing(&memory, || {
+        let fits = inside(offset, 2, view.length);
+        assert_stops_exactly_outside!(memory, fits, || {
             view.read_array_at::<2>(offset);
         });
-        stops_and_changes_nothing(&memory, || view.write_array_at(offset, [0; 2]));
+        assert_stops_exactly_outside!(memory, fits, || view.write_array_at(offset, [0; 2]));
     }
 
     #[test]
-    fn a_copy_whose_target_or_source_does_not_end_inside_its_view_stops(
+    fn a_copy_stops_exactly_when_its_target_or_source_does_not_end_inside_its_view(
         place in any_place(),
         source_place in any_place(),
         offset in any_u64(),
@@ -94,22 +104,20 @@ proptest! {
             start: source_place.0,
             length: source_place.1,
         };
-        prop_assume!(
-            !inside(offset, length as u128, target.length)
-                || !inside(source_offset, length as u128, source.length)
-        );
-        stops_and_changes_nothing(&memory, || target.copy_from(offset, &source, source_offset, length));
+        let fits = inside(offset, length as u128, target.length)
+            && inside(source_offset, length as u128, source.length);
+        assert_stops_exactly_outside!(memory, fits, || target.copy_from(offset, &source, source_offset, length));
     }
 
     #[test]
-    fn a_slice_that_does_not_end_inside_the_view_stops(
+    fn a_slice_stops_exactly_when_it_does_not_end_inside_the_view(
         place in any_place(),
         offset in any_u64(),
         length in any_u64(),
     ) {
         let (memory, view) = view_at(place);
-        prop_assume!(!inside(offset, length as u128, view.length));
-        stops_and_changes_nothing(&memory, || {
+        let fits = inside(offset, length as u128, view.length);
+        assert_stops_exactly_outside!(memory, fits, || {
             view.slice_bare(offset, length);
         });
     }
