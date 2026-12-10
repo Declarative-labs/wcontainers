@@ -714,21 +714,32 @@ fn to_lane<LevelSpecific>(
     shape: FloatingPointShape,
     operation: LaneOperation,
     precision: Precision,
-    esize: u32,
     elements: u32,
     index: u32,
 ) -> (result: (u64, u64))
     requires
         is_lanewise(shape, operation),
         !(precision is BFloat16),
-        is_element_size(esize as nat),
-        shape is Element ==> esize >= 16,
         index < elements,
-        elements * esize <= 128,
-        (index + 1) * esize <= 128,
+        elements * width(precision) <= 128,
+        (index + 1) * width(precision) <= 128,
     ensures
-        result == lane(*processor, word, shape, operation, precision, esize as nat, elements as nat, index as nat),
+        result == lane(
+            *processor,
+            word,
+            shape,
+            operation,
+            precision,
+            width(precision) as nat,
+            elements as nat,
+            index as nat,
+        ),
 {
+    let (wide, _, _) = to_widths(precision);
+    proof {
+        lemma_widths(precision);
+    }
+    let esize = wide as u32;
     proof {
         RD.lemma_value_below(word, 5);
         RN.lemma_value_below(word, 5);
@@ -784,7 +795,7 @@ fn to_lanes<LevelSpecific>(
         is_lanewise(shape, operation),
         !(precision is BFloat16),
         is_element_size(esize as nat),
-        shape is Element ==> esize >= 16,
+        esize as u64 == width(precision),
         elements * esize <= 128,
     ensures
         ({
@@ -813,7 +824,7 @@ fn to_lanes<LevelSpecific>(
             is_lanewise(shape, operation),
             !(precision is BFloat16),
             is_element_size(esize as nat),
-            shape is Element ==> esize >= 16,
+            esize as u64 == width(precision),
             elements * esize <= 128,
             index <= elements,
             result as int == lanes(
@@ -838,7 +849,7 @@ fn to_lanes<LevelSpecific>(
                     esize >= 0,
             ;
         }
-        let (bits, raised) = to_lane(processor, word, shape, operation, precision, esize, elements, index);
+        let (bits, raised) = to_lane(processor, word, shape, operation, precision, elements, index);
         let element = (bits as u128) & to_element_mask(esize);
         proof {
             lemma_masked(bits as u128, esize);

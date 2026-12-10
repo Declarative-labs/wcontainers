@@ -1008,12 +1008,13 @@ pub fn to_process_state_write<L>(choices: SystemRegisterChoices, processor: &Pro
             let set = (crm % 2 == 1) != crate::planted::is(4701);
             let written = to_held_write(register, choices, processor, if set { bit } else { 0 });
             // The planted bug clears SSBS with a write of DIT.
-            if crate::planted::is(4704) && matches!(register, HeldRegister::DataIndependentTiming) {
-                if let (flags, status, Some(SystemWrite::ProcessStateControls(controls))) = written {
-                    return Ok((flags, status, Some(SystemWrite::ProcessStateControls(controls & !(1u64 << 12u64)))));
-                }
+            match written {
+                (flags, status, Some(SystemWrite::ProcessStateControls(controls))) if crate::planted::is(4704) && matches!(
+                    register,
+                    HeldRegister::DataIndependentTiming,
+                ) => Ok((flags, status, Some(SystemWrite::ProcessStateControls(controls & !(1u64 << 12u64))))),
+                _ => Ok(written),
             }
-            Ok(written)
         },
         // The planted bug makes DAIFSet and DAIFClr undefined, not trapped.
         None => if op1 == 3 && (op2 == 6 || op2 == 7) && !crate::planted::is(724) {
