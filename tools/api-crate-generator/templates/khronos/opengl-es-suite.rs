@@ -225,6 +225,74 @@ pub struct Counts<E, G> {
 /// makes (a browser checks every WebGL call): then a refusal is any error, with nothing else pending.
 pub type Refusals<G> = Option<fn(&G) -> u64>;
 
+/// The method a lying implementation (`Dropping`) drops: its calls reach nothing and answer nothing.
+pub trait Dropped {
+    const METHOD: &'static str;
+}
+
+/// The lies the suite's own tests tell, each the method it drops (and so what a suite function relying on it must see).
+pub mod lies {
+    /// No pixels read: what was drawn is never seen.
+    pub struct ReadsNoPixels;
+    /// No query's result read.
+    pub struct ReadsNoQuery;
+    /// No stencil compare set for a face.
+    pub struct SetsNoStencil;
+    /// No float state read.
+    pub struct GetsNoFloats;
+    /// No integer state read.
+    pub struct GetsNoIntegers;
+    /// No extension named.
+    pub struct NamesNoExtension;
+    /// No string answered (the version among them).
+    pub struct GivesNoString;
+    /// No buffer name made.
+    pub struct MakesNoBuffers;
+
+    impl super::Dropped for ReadsNoPixels {
+        const METHOD: &'static str = "read_pixels";
+    }
+
+    impl super::Dropped for ReadsNoQuery {
+        const METHOD: &'static str = "get_query_objectuiv";
+    }
+
+    impl super::Dropped for SetsNoStencil {
+        const METHOD: &'static str = "stencil_func_separate";
+    }
+
+    impl super::Dropped for GetsNoFloats {
+        const METHOD: &'static str = "get_floatv";
+    }
+
+    impl super::Dropped for GetsNoIntegers {
+        const METHOD: &'static str = "get_integerv";
+    }
+
+    impl super::Dropped for NamesNoExtension {
+        const METHOD: &'static str = "get_stringi";
+    }
+
+    impl super::Dropped for GivesNoString {
+        const METHOD: &'static str = "get_string";
+    }
+
+    impl super::Dropped for MakesNoBuffers {
+        const METHOD: &'static str = "gen_buffers";
+    }
+}
+
+/// The name the test harness gives the test `name` of the module `module` (its path without the crate's name).
+pub fn test_name(module: &str, name: &str) -> String {
+    match module.split_once("::") {
+        Some((_, inner)) => format!("{inner}::{name}"),
+        None => name.to_string(),
+    }
+}
+
+/// How long the process of a lie's test may run.
+pub const LIE_SECONDS: u64 = 600;
+
 /// Asserts that the call was refused by the implementation itself, with the error, and that nothing else is pending;
 /// with no count, that it was refused with some error.
 fn glue_refuses<G: OpenGlEs>(gl: &G, refusals: Refusals<G>, error: u32, what: &str, call: impl FnOnce()) {
@@ -1605,6 +1673,19 @@ fn an_extensions_suffix_drops_its_vendor() {
     assert_eq!(extension_suffix("single"), "single");
 }
 
+/// Every suite function the tests run over a library (each `$crate::name::<$egl, $gl>(` of the `tests!` macro, read from
+/// this file's own text) has its lie: the macro runs it over a lying implementation or lying counts and requires it to
+/// refuse. A suite function no wrong implementation fails states nothing.
+#[cfg(test)]
+#[test]
+fn every_suite_function_refuses_a_lie() {
+    let suite = include_str!("suite.rs");
+    let run: Vec<&str> = suite.lines().filter_map(|line| line.trim_start().strip_prefix("$crate::")?.split_once("::<$egl, $gl>(").map(|(name, _)| name)).collect();
+    assert!(run.contains(&"draws_and_reads_back") && run.contains(&"every_method_is_called"), "the functions are read from the macro: {run:?}");
+    let without: Vec<&&str> = run.iter().filter(|name| !suite.contains(&format!("        fn {name}_refuses_a_lie() {{"))).collect();
+    assert!(without.is_empty(), "suite functions with no lie: {without:?}");
+}
+
 // The fuzzing's calls, each for fixed numbers over implementations that log what they were given.
 
 /// What a call the suite's tests log was given, as each kind of argument writes it: a number with its type, the length
@@ -2286,6 +2367,118 @@ macro_rules! tests {
     ($egl:ty, $gl:ty, $folder:expr, $gl_refusals:expr, $egl_refusals:expr) => {
         fn counts() -> $crate::Counts<$egl, $gl> {
             $crate::Counts { gl: $gl_refusals, egl: $egl_refusals }
+        }
+
+        /// The counts of a lying implementation: those of the one it forwards to.
+        fn lying_counts<L: $crate::Dropped>() -> $crate::Counts<$egl, $crate::Dropping<$gl, L>> {
+            $crate::Counts { gl: |lying| ($gl_refusals)(lying.inner()), egl: $egl_refusals }
+        }
+
+        /// Counts that lie: the implementation's own refusals of OpenGL ES calls never counted.
+        fn no_gl_counts() -> $crate::Counts<$egl, $gl> {
+            $crate::Counts { gl: |_| 0, egl: $egl_refusals }
+        }
+
+        /// Counts that lie: the library's own refusals of EGL calls never counted.
+        fn no_egl_counts() -> $crate::Counts<$egl, $gl> {
+            $crate::Counts { gl: $gl_refusals, egl: |_| 0 }
+        }
+
+        /// Runs `body` (a suite function over a lie) as the test `name` in a process of its own (the runner of the module
+        /// beside the one the macro is called in), which must end by a panic of the suite's own file: the suite function
+        /// refused the lie.
+        fn refused(name: &str, body: impl FnOnce()) {
+            let name = $crate::test_name(module_path!(), name);
+            let mark = format!("LIE NOT REFUSED {name}");
+            if super::own_process::started_for(&name) {
+                body();
+                println!("{mark}");
+                return;
+            }
+            match super::own_process::held_alone(&name, &[], &mark, std::time::Duration::from_secs($crate::LIE_SECONDS)) {
+                Ok(_) => panic!("{name}: the lie was not refused"),
+                Err(problem) => assert!(problem.contains("panicked at crates/opengl-es/conformance/suite.rs:"), "{name}: refused by a panic of the suite: {problem}"),
+            }
+        }
+
+        #[test]
+        fn draws_and_reads_back_refuses_a_lie() {
+            refused("draws_and_reads_back_refuses_a_lie", || $crate::draws_and_reads_back::<$egl, $crate::Dropping<$gl, $crate::lies::ReadsNoPixels>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn refuses_pixels_past_what_was_given_refuses_a_lie() {
+            refused("refuses_pixels_past_what_was_given_refuses_a_lie", || $crate::refuses_pixels_past_what_was_given::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn refuses_vertex_reads_without_a_buffer_refuses_a_lie() {
+            refused("refuses_vertex_reads_without_a_buffer_refuses_a_lie", || $crate::refuses_vertex_reads_without_a_buffer::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn counts_are_the_slices_refuses_a_lie() {
+            refused("counts_are_the_slices_refuses_a_lie", || $crate::counts_are_the_slices::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn counts_reach_only_the_slices_refuses_a_lie() {
+            refused("counts_reach_only_the_slices_refuses_a_lie", || $crate::counts_reach_only_the_slices::<$egl, $crate::Dropping<$gl, $crate::lies::MakesNoBuffers>>($folder.as_deref(), &lying_counts()));
+        }
+
+        #[test]
+        fn rooms_keep_calls_inside_refuses_a_lie() {
+            refused("rooms_keep_calls_inside_refuses_a_lie", || $crate::rooms_keep_calls_inside::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn fences_are_the_contexts_own_refuses_a_lie() {
+            refused("fences_are_the_contexts_own_refuses_a_lie", || $crate::fences_are_the_contexts_own::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn egl_handles_are_the_librarys_own_refuses_a_lie() {
+            refused("egl_handles_are_the_librarys_own_refuses_a_lie", || $crate::egl_handles_are_the_librarys_own::<$egl, $gl>($folder.as_deref(), &no_egl_counts()));
+        }
+
+        #[test]
+        fn robust_access_is_forced_refuses_a_lie() {
+            refused("robust_access_is_forced_refuses_a_lie", || $crate::robust_access_is_forced::<$egl, $crate::Dropping<$gl, $crate::lies::GetsNoIntegers>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn extensions_answer_only_when_named_refuses_a_lie() {
+            refused("extensions_answer_only_when_named_refuses_a_lie", || $crate::extensions_answer_only_when_named::<$egl, $crate::Dropping<$gl, $crate::lies::NamesNoExtension>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn stencil_faces_are_separate_refuses_a_lie() {
+            refused("stencil_faces_are_separate_refuses_a_lie", || $crate::stencil_faces_are_separate::<$egl, $crate::Dropping<$gl, $crate::lies::SetsNoStencil>>($folder.as_deref(), &lying_counts()));
+        }
+
+        #[test]
+        fn extension_values_are_taken_refuses_a_lie() {
+            refused("extension_values_are_taken_refuses_a_lie", || $crate::extension_values_are_taken::<$egl, $crate::Dropping<$gl, $crate::lies::GetsNoFloats>>($folder.as_deref(), &lying_counts()));
+        }
+
+        #[test]
+        fn fuzz_from_the_environment_refuses_a_lie() {
+            refused("fuzz_from_the_environment_refuses_a_lie", || $crate::fuzz_from_the_environment::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn measure_from_the_environment_refuses_a_lie() {
+            refused("measure_from_the_environment_refuses_a_lie", || $crate::measure_from_the_environment::<$egl, $crate::Dropping<$gl, $crate::lies::ReadsNoPixels>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn query_results_wait_refuses_a_lie() {
+            refused("query_results_wait_refuses_a_lie", || $crate::query_results_wait::<$egl, $crate::Dropping<$gl, $crate::lies::ReadsNoQuery>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn every_method_is_called_refuses_a_lie() {
+            refused("every_method_is_called_refuses_a_lie", || $crate::every_method_is_called::<$egl, $crate::Dropping<$gl, $crate::lies::GivesNoString>>($folder.as_deref(), $crate::EVERY_METHOD_ROUNDS));
         }
 
         #[test]

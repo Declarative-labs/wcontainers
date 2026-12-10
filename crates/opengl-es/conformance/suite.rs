@@ -226,6 +226,74 @@ pub struct Counts<E, G> {
 /// makes (a browser checks every WebGL call): then a refusal is any error, with nothing else pending.
 pub type Refusals<G> = Option<fn(&G) -> u64>;
 
+/// The method a lying implementation (`Dropping`) drops: its calls reach nothing and answer nothing.
+pub trait Dropped {
+    const METHOD: &'static str;
+}
+
+/// The lies the suite's own tests tell, each the method it drops (and so what a suite function relying on it must see).
+pub mod lies {
+    /// No pixels read: what was drawn is never seen.
+    pub struct ReadsNoPixels;
+    /// No query's result read.
+    pub struct ReadsNoQuery;
+    /// No stencil compare set for a face.
+    pub struct SetsNoStencil;
+    /// No float state read.
+    pub struct GetsNoFloats;
+    /// No integer state read.
+    pub struct GetsNoIntegers;
+    /// No extension named.
+    pub struct NamesNoExtension;
+    /// No string answered (the version among them).
+    pub struct GivesNoString;
+    /// No buffer name made.
+    pub struct MakesNoBuffers;
+
+    impl super::Dropped for ReadsNoPixels {
+        const METHOD: &'static str = "read_pixels";
+    }
+
+    impl super::Dropped for ReadsNoQuery {
+        const METHOD: &'static str = "get_query_objectuiv";
+    }
+
+    impl super::Dropped for SetsNoStencil {
+        const METHOD: &'static str = "stencil_func_separate";
+    }
+
+    impl super::Dropped for GetsNoFloats {
+        const METHOD: &'static str = "get_floatv";
+    }
+
+    impl super::Dropped for GetsNoIntegers {
+        const METHOD: &'static str = "get_integerv";
+    }
+
+    impl super::Dropped for NamesNoExtension {
+        const METHOD: &'static str = "get_stringi";
+    }
+
+    impl super::Dropped for GivesNoString {
+        const METHOD: &'static str = "get_string";
+    }
+
+    impl super::Dropped for MakesNoBuffers {
+        const METHOD: &'static str = "gen_buffers";
+    }
+}
+
+/// The name the test harness gives the test `name` of the module `module` (its path without the crate's name).
+pub fn test_name(module: &str, name: &str) -> String {
+    match module.split_once("::") {
+        Some((_, inner)) => format!("{inner}::{name}"),
+        None => name.to_string(),
+    }
+}
+
+/// How long the process of a lie's test may run.
+pub const LIE_SECONDS: u64 = 600;
+
 /// Asserts that the call was refused by the implementation itself, with the error, and that nothing else is pending;
 /// with no count, that it was refused with some error.
 fn glue_refuses<G: OpenGlEs>(gl: &G, refusals: Refusals<G>, error: u32, what: &str, call: impl FnOnce()) {
@@ -1606,6 +1674,19 @@ fn an_extensions_suffix_drops_its_vendor() {
     assert_eq!(extension_suffix("single"), "single");
 }
 
+/// Every suite function the tests run over a library (each `$crate::name::<$egl, $gl>(` of the `tests!` macro, read from
+/// this file's own text) has its lie: the macro runs it over a lying implementation or lying counts and requires it to
+/// refuse. A suite function no wrong implementation fails states nothing.
+#[cfg(test)]
+#[test]
+fn every_suite_function_refuses_a_lie() {
+    let suite = include_str!("suite.rs");
+    let run: Vec<&str> = suite.lines().filter_map(|line| line.trim_start().strip_prefix("$crate::")?.split_once("::<$egl, $gl>(").map(|(name, _)| name)).collect();
+    assert!(run.contains(&"draws_and_reads_back") && run.contains(&"every_method_is_called"), "the functions are read from the macro: {run:?}");
+    let without: Vec<&&str> = run.iter().filter(|name| !suite.contains(&format!("        fn {name}_refuses_a_lie() {{"))).collect();
+    assert!(without.is_empty(), "suite functions with no lie: {without:?}");
+}
+
 // The fuzzing's calls, each for fixed numbers over implementations that log what they were given.
 
 /// What a call the suite's tests log was given, as each kind of argument writes it: a number with its type, the length
@@ -2287,6 +2368,118 @@ macro_rules! tests {
     ($egl:ty, $gl:ty, $folder:expr, $gl_refusals:expr, $egl_refusals:expr) => {
         fn counts() -> $crate::Counts<$egl, $gl> {
             $crate::Counts { gl: $gl_refusals, egl: $egl_refusals }
+        }
+
+        /// The counts of a lying implementation: those of the one it forwards to.
+        fn lying_counts<L: $crate::Dropped>() -> $crate::Counts<$egl, $crate::Dropping<$gl, L>> {
+            $crate::Counts { gl: |lying| ($gl_refusals)(lying.inner()), egl: $egl_refusals }
+        }
+
+        /// Counts that lie: the implementation's own refusals of OpenGL ES calls never counted.
+        fn no_gl_counts() -> $crate::Counts<$egl, $gl> {
+            $crate::Counts { gl: |_| 0, egl: $egl_refusals }
+        }
+
+        /// Counts that lie: the library's own refusals of EGL calls never counted.
+        fn no_egl_counts() -> $crate::Counts<$egl, $gl> {
+            $crate::Counts { gl: $gl_refusals, egl: |_| 0 }
+        }
+
+        /// Runs `body` (a suite function over a lie) as the test `name` in a process of its own (the runner of the module
+        /// beside the one the macro is called in), which must end by a panic of the suite's own file: the suite function
+        /// refused the lie.
+        fn refused(name: &str, body: impl FnOnce()) {
+            let name = $crate::test_name(module_path!(), name);
+            let mark = format!("LIE NOT REFUSED {name}");
+            if super::own_process::started_for(&name) {
+                body();
+                println!("{mark}");
+                return;
+            }
+            match super::own_process::held_alone(&name, &[], &mark, std::time::Duration::from_secs($crate::LIE_SECONDS)) {
+                Ok(_) => panic!("{name}: the lie was not refused"),
+                Err(problem) => assert!(problem.contains("panicked at crates/opengl-es/conformance/suite.rs:"), "{name}: refused by a panic of the suite: {problem}"),
+            }
+        }
+
+        #[test]
+        fn draws_and_reads_back_refuses_a_lie() {
+            refused("draws_and_reads_back_refuses_a_lie", || $crate::draws_and_reads_back::<$egl, $crate::Dropping<$gl, $crate::lies::ReadsNoPixels>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn refuses_pixels_past_what_was_given_refuses_a_lie() {
+            refused("refuses_pixels_past_what_was_given_refuses_a_lie", || $crate::refuses_pixels_past_what_was_given::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn refuses_vertex_reads_without_a_buffer_refuses_a_lie() {
+            refused("refuses_vertex_reads_without_a_buffer_refuses_a_lie", || $crate::refuses_vertex_reads_without_a_buffer::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn counts_are_the_slices_refuses_a_lie() {
+            refused("counts_are_the_slices_refuses_a_lie", || $crate::counts_are_the_slices::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn counts_reach_only_the_slices_refuses_a_lie() {
+            refused("counts_reach_only_the_slices_refuses_a_lie", || $crate::counts_reach_only_the_slices::<$egl, $crate::Dropping<$gl, $crate::lies::MakesNoBuffers>>($folder.as_deref(), &lying_counts()));
+        }
+
+        #[test]
+        fn rooms_keep_calls_inside_refuses_a_lie() {
+            refused("rooms_keep_calls_inside_refuses_a_lie", || $crate::rooms_keep_calls_inside::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn fences_are_the_contexts_own_refuses_a_lie() {
+            refused("fences_are_the_contexts_own_refuses_a_lie", || $crate::fences_are_the_contexts_own::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn egl_handles_are_the_librarys_own_refuses_a_lie() {
+            refused("egl_handles_are_the_librarys_own_refuses_a_lie", || $crate::egl_handles_are_the_librarys_own::<$egl, $gl>($folder.as_deref(), &no_egl_counts()));
+        }
+
+        #[test]
+        fn robust_access_is_forced_refuses_a_lie() {
+            refused("robust_access_is_forced_refuses_a_lie", || $crate::robust_access_is_forced::<$egl, $crate::Dropping<$gl, $crate::lies::GetsNoIntegers>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn extensions_answer_only_when_named_refuses_a_lie() {
+            refused("extensions_answer_only_when_named_refuses_a_lie", || $crate::extensions_answer_only_when_named::<$egl, $crate::Dropping<$gl, $crate::lies::NamesNoExtension>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn stencil_faces_are_separate_refuses_a_lie() {
+            refused("stencil_faces_are_separate_refuses_a_lie", || $crate::stencil_faces_are_separate::<$egl, $crate::Dropping<$gl, $crate::lies::SetsNoStencil>>($folder.as_deref(), &lying_counts()));
+        }
+
+        #[test]
+        fn extension_values_are_taken_refuses_a_lie() {
+            refused("extension_values_are_taken_refuses_a_lie", || $crate::extension_values_are_taken::<$egl, $crate::Dropping<$gl, $crate::lies::GetsNoFloats>>($folder.as_deref(), &lying_counts()));
+        }
+
+        #[test]
+        fn fuzz_from_the_environment_refuses_a_lie() {
+            refused("fuzz_from_the_environment_refuses_a_lie", || $crate::fuzz_from_the_environment::<$egl, $gl>($folder.as_deref(), &no_gl_counts()));
+        }
+
+        #[test]
+        fn measure_from_the_environment_refuses_a_lie() {
+            refused("measure_from_the_environment_refuses_a_lie", || $crate::measure_from_the_environment::<$egl, $crate::Dropping<$gl, $crate::lies::ReadsNoPixels>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn query_results_wait_refuses_a_lie() {
+            refused("query_results_wait_refuses_a_lie", || $crate::query_results_wait::<$egl, $crate::Dropping<$gl, $crate::lies::ReadsNoQuery>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn every_method_is_called_refuses_a_lie() {
+            refused("every_method_is_called_refuses_a_lie", || $crate::every_method_is_called::<$egl, $crate::Dropping<$gl, $crate::lies::GivesNoString>>($folder.as_deref(), $crate::EVERY_METHOD_ROUNDS));
         }
 
         #[test]
@@ -3861,6 +4054,1129 @@ impl OpenGlEs for LoggedGl {
     fn map_buffer_range_read(&self, target: u32, offset: i64, data: &mut [u8]) -> bool {
         self.logged("map_buffer_range_read", &[target.shown(), offset.shown(), data.shown()]);
         <bool>::default()
+    }
+}
+
+/// An implementation of `OpenGlEs` that forwards every call to `G`, but those of the method `L` names: they reach nothing and
+/// answer their return type's default. A lie each suite function must refuse.
+pub struct Dropping<G, L> {
+    inner: G,
+    lie: core::marker::PhantomData<L>,
+}
+
+impl<G, L> Dropping<G, L> {
+    /// The implementation it forwards to.
+    pub fn inner(&self) -> &G {
+        &self.inner
+    }
+}
+
+impl<E: wcontainers_egl::Egl, G: OnEgl<E>, L: Dropped> OnEgl<E> for Dropping<G, L> {
+    fn new(egl: &E, display: &E::Display, context: &E::Context, draw: Option<&E::Surface>, read: Option<&E::Surface>) -> Option<Self> {
+        G::new(egl, display, context, draw, read).map(|inner| Dropping { inner, lie: core::marker::PhantomData })
+    }
+}
+
+impl<G: OpenGlEs, L: Dropped> OpenGlEs for Dropping<G, L> {
+    type Fence = G::Fence;
+
+    fn active_texture(&self, texture: u32) {
+        if L::METHOD == "active_texture" {
+            return;
+        }
+        self.inner.active_texture(texture)
+    }
+
+    fn attach_shader(&self, program: u32, shader: u32) {
+        if L::METHOD == "attach_shader" {
+            return;
+        }
+        self.inner.attach_shader(program, shader)
+    }
+
+    fn begin_query(&self, target: u32, id: u32) {
+        if L::METHOD == "begin_query" {
+            return;
+        }
+        self.inner.begin_query(target, id)
+    }
+
+    fn begin_transform_feedback(&self, primitive_mode: u32) {
+        if L::METHOD == "begin_transform_feedback" {
+            return;
+        }
+        self.inner.begin_transform_feedback(primitive_mode)
+    }
+
+    fn bind_buffer(&self, target: u32, buffer: u32) {
+        if L::METHOD == "bind_buffer" {
+            return;
+        }
+        self.inner.bind_buffer(target, buffer)
+    }
+
+    fn bind_buffer_base(&self, target: u32, index: u32, buffer: u32) {
+        if L::METHOD == "bind_buffer_base" {
+            return;
+        }
+        self.inner.bind_buffer_base(target, index, buffer)
+    }
+
+    fn bind_buffer_range(&self, target: u32, index: u32, buffer: u32, offset: i64, size: i64) {
+        if L::METHOD == "bind_buffer_range" {
+            return;
+        }
+        self.inner.bind_buffer_range(target, index, buffer, offset, size)
+    }
+
+    fn bind_framebuffer(&self, target: u32, framebuffer: u32) {
+        if L::METHOD == "bind_framebuffer" {
+            return;
+        }
+        self.inner.bind_framebuffer(target, framebuffer)
+    }
+
+    fn bind_renderbuffer(&self, target: u32, renderbuffer: u32) {
+        if L::METHOD == "bind_renderbuffer" {
+            return;
+        }
+        self.inner.bind_renderbuffer(target, renderbuffer)
+    }
+
+    fn bind_sampler(&self, unit: u32, sampler: u32) {
+        if L::METHOD == "bind_sampler" {
+            return;
+        }
+        self.inner.bind_sampler(unit, sampler)
+    }
+
+    fn bind_texture(&self, target: u32, texture: u32) {
+        if L::METHOD == "bind_texture" {
+            return;
+        }
+        self.inner.bind_texture(target, texture)
+    }
+
+    fn bind_vertex_array(&self, array: u32) {
+        if L::METHOD == "bind_vertex_array" {
+            return;
+        }
+        self.inner.bind_vertex_array(array)
+    }
+
+    fn blend_color(&self, red: f32, green: f32, blue: f32, alpha: f32) {
+        if L::METHOD == "blend_color" {
+            return;
+        }
+        self.inner.blend_color(red, green, blue, alpha)
+    }
+
+    fn blend_equation_separate(&self, mode_rgb: u32, mode_alpha: u32) {
+        if L::METHOD == "blend_equation_separate" {
+            return;
+        }
+        self.inner.blend_equation_separate(mode_rgb, mode_alpha)
+    }
+
+    fn blend_func_separate(&self, sfactor_rgb: u32, dfactor_rgb: u32, sfactor_alpha: u32, dfactor_alpha: u32) {
+        if L::METHOD == "blend_func_separate" {
+            return;
+        }
+        self.inner.blend_func_separate(sfactor_rgb, dfactor_rgb, sfactor_alpha, dfactor_alpha)
+    }
+
+    fn blit_framebuffer(&self, src_x0: i32, src_y0: i32, src_x1: i32, src_y1: i32, dst_x0: i32, dst_y0: i32, dst_x1: i32, dst_y1: i32, mask: u32, filter: u32) {
+        if L::METHOD == "blit_framebuffer" {
+            return;
+        }
+        self.inner.blit_framebuffer(src_x0, src_y0, src_x1, src_y1, dst_x0, dst_y0, dst_x1, dst_y1, mask, filter)
+    }
+
+    fn buffer_data(&self, target: u32, size: i64, data: Option<&[u8]>, usage: u32) {
+        if L::METHOD == "buffer_data" {
+            return;
+        }
+        self.inner.buffer_data(target, size, data, usage)
+    }
+
+    fn buffer_sub_data(&self, target: u32, offset: i64, data: &[u8]) {
+        if L::METHOD == "buffer_sub_data" {
+            return;
+        }
+        self.inner.buffer_sub_data(target, offset, data)
+    }
+
+    fn check_framebuffer_status(&self, target: u32) -> u32 {
+        if L::METHOD == "check_framebuffer_status" {
+            return <u32>::default();
+        }
+        self.inner.check_framebuffer_status(target)
+    }
+
+    fn clear_bufferfi(&self, buffer: u32, drawbuffer: i32, depth: f32, stencil: i32) {
+        if L::METHOD == "clear_bufferfi" {
+            return;
+        }
+        self.inner.clear_bufferfi(buffer, drawbuffer, depth, stencil)
+    }
+
+    fn clear_bufferfv(&self, buffer: u32, drawbuffer: i32, value: &[f32]) {
+        if L::METHOD == "clear_bufferfv" {
+            return;
+        }
+        self.inner.clear_bufferfv(buffer, drawbuffer, value)
+    }
+
+    fn clear_bufferiv(&self, buffer: u32, drawbuffer: i32, value: &[i32]) {
+        if L::METHOD == "clear_bufferiv" {
+            return;
+        }
+        self.inner.clear_bufferiv(buffer, drawbuffer, value)
+    }
+
+    fn clear_bufferuiv(&self, buffer: u32, drawbuffer: i32, value: &[u32]) {
+        if L::METHOD == "clear_bufferuiv" {
+            return;
+        }
+        self.inner.clear_bufferuiv(buffer, drawbuffer, value)
+    }
+
+    fn client_wait_sync(&self, sync: &Self::Fence, flags: u32, timeout: u64) -> u32 {
+        if L::METHOD == "client_wait_sync" {
+            return <u32>::default();
+        }
+        self.inner.client_wait_sync(sync, flags, timeout)
+    }
+
+    fn color_mask(&self, red: bool, green: bool, blue: bool, alpha: bool) {
+        if L::METHOD == "color_mask" {
+            return;
+        }
+        self.inner.color_mask(red, green, blue, alpha)
+    }
+
+    fn compile_shader(&self, shader: u32) {
+        if L::METHOD == "compile_shader" {
+            return;
+        }
+        self.inner.compile_shader(shader)
+    }
+
+    fn compressed_tex_sub_image_2d(&self, target: u32, level: i32, xoffset: i32, yoffset: i32, width: i32, height: i32, format: u32, data: CompressedPixelUnpack<'_>) {
+        if L::METHOD == "compressed_tex_sub_image_2d" {
+            return;
+        }
+        self.inner.compressed_tex_sub_image_2d(target, level, xoffset, yoffset, width, height, format, data)
+    }
+
+    fn compressed_tex_sub_image_3d(&self, target: u32, level: i32, xoffset: i32, yoffset: i32, zoffset: i32, width: i32, height: i32, depth: i32, format: u32, data: CompressedPixelUnpack<'_>) {
+        if L::METHOD == "compressed_tex_sub_image_3d" {
+            return;
+        }
+        self.inner.compressed_tex_sub_image_3d(target, level, xoffset, yoffset, zoffset, width, height, depth, format, data)
+    }
+
+    fn copy_buffer_sub_data(&self, read_target: u32, write_target: u32, read_offset: i64, write_offset: i64, size: i64) {
+        if L::METHOD == "copy_buffer_sub_data" {
+            return;
+        }
+        self.inner.copy_buffer_sub_data(read_target, write_target, read_offset, write_offset, size)
+    }
+
+    fn copy_tex_sub_image_2d(&self, target: u32, level: i32, xoffset: i32, yoffset: i32, x: i32, y: i32, width: i32, height: i32) {
+        if L::METHOD == "copy_tex_sub_image_2d" {
+            return;
+        }
+        self.inner.copy_tex_sub_image_2d(target, level, xoffset, yoffset, x, y, width, height)
+    }
+
+    fn copy_tex_sub_image_3d(&self, target: u32, level: i32, xoffset: i32, yoffset: i32, zoffset: i32, x: i32, y: i32, width: i32, height: i32) {
+        if L::METHOD == "copy_tex_sub_image_3d" {
+            return;
+        }
+        self.inner.copy_tex_sub_image_3d(target, level, xoffset, yoffset, zoffset, x, y, width, height)
+    }
+
+    fn create_program(&self) -> u32 {
+        if L::METHOD == "create_program" {
+            return <u32>::default();
+        }
+        self.inner.create_program()
+    }
+
+    fn create_shader(&self, type_: u32) -> u32 {
+        if L::METHOD == "create_shader" {
+            return <u32>::default();
+        }
+        self.inner.create_shader(type_)
+    }
+
+    fn cull_face(&self, mode: u32) {
+        if L::METHOD == "cull_face" {
+            return;
+        }
+        self.inner.cull_face(mode)
+    }
+
+    fn delete_buffers(&self, buffers: &[u32]) {
+        if L::METHOD == "delete_buffers" {
+            return;
+        }
+        self.inner.delete_buffers(buffers)
+    }
+
+    fn delete_framebuffers(&self, framebuffers: &[u32]) {
+        if L::METHOD == "delete_framebuffers" {
+            return;
+        }
+        self.inner.delete_framebuffers(framebuffers)
+    }
+
+    fn delete_program(&self, program: u32) {
+        if L::METHOD == "delete_program" {
+            return;
+        }
+        self.inner.delete_program(program)
+    }
+
+    fn delete_queries(&self, ids: &[u32]) {
+        if L::METHOD == "delete_queries" {
+            return;
+        }
+        self.inner.delete_queries(ids)
+    }
+
+    fn delete_renderbuffers(&self, renderbuffers: &[u32]) {
+        if L::METHOD == "delete_renderbuffers" {
+            return;
+        }
+        self.inner.delete_renderbuffers(renderbuffers)
+    }
+
+    fn delete_samplers(&self, samplers: &[u32]) {
+        if L::METHOD == "delete_samplers" {
+            return;
+        }
+        self.inner.delete_samplers(samplers)
+    }
+
+    fn delete_shader(&self, shader: u32) {
+        if L::METHOD == "delete_shader" {
+            return;
+        }
+        self.inner.delete_shader(shader)
+    }
+
+    fn delete_sync(&self, sync: &Self::Fence) {
+        if L::METHOD == "delete_sync" {
+            return;
+        }
+        self.inner.delete_sync(sync)
+    }
+
+    fn delete_textures(&self, textures: &[u32]) {
+        if L::METHOD == "delete_textures" {
+            return;
+        }
+        self.inner.delete_textures(textures)
+    }
+
+    fn delete_vertex_arrays(&self, arrays: &[u32]) {
+        if L::METHOD == "delete_vertex_arrays" {
+            return;
+        }
+        self.inner.delete_vertex_arrays(arrays)
+    }
+
+    fn depth_func(&self, func: u32) {
+        if L::METHOD == "depth_func" {
+            return;
+        }
+        self.inner.depth_func(func)
+    }
+
+    fn depth_mask(&self, flag: bool) {
+        if L::METHOD == "depth_mask" {
+            return;
+        }
+        self.inner.depth_mask(flag)
+    }
+
+    fn depth_rangef(&self, n: f32, f: f32) {
+        if L::METHOD == "depth_rangef" {
+            return;
+        }
+        self.inner.depth_rangef(n, f)
+    }
+
+    fn detach_shader(&self, program: u32, shader: u32) {
+        if L::METHOD == "detach_shader" {
+            return;
+        }
+        self.inner.detach_shader(program, shader)
+    }
+
+    fn disable(&self, cap: u32) {
+        if L::METHOD == "disable" {
+            return;
+        }
+        self.inner.disable(cap)
+    }
+
+    fn disable_vertex_attrib_array(&self, index: u32) {
+        if L::METHOD == "disable_vertex_attrib_array" {
+            return;
+        }
+        self.inner.disable_vertex_attrib_array(index)
+    }
+
+    fn draw_arrays(&self, mode: u32, first: i32, count: i32) {
+        if L::METHOD == "draw_arrays" {
+            return;
+        }
+        self.inner.draw_arrays(mode, first, count)
+    }
+
+    fn draw_arrays_instanced(&self, mode: u32, first: i32, count: i32, instancecount: i32) {
+        if L::METHOD == "draw_arrays_instanced" {
+            return;
+        }
+        self.inner.draw_arrays_instanced(mode, first, count, instancecount)
+    }
+
+    fn draw_buffers(&self, bufs: &[u32]) {
+        if L::METHOD == "draw_buffers" {
+            return;
+        }
+        self.inner.draw_buffers(bufs)
+    }
+
+    fn draw_elements_instanced(&self, mode: u32, count: i32, type_: u32, indices: u64, instancecount: i32) {
+        if L::METHOD == "draw_elements_instanced" {
+            return;
+        }
+        self.inner.draw_elements_instanced(mode, count, type_, indices, instancecount)
+    }
+
+    fn enable(&self, cap: u32) {
+        if L::METHOD == "enable" {
+            return;
+        }
+        self.inner.enable(cap)
+    }
+
+    fn enable_vertex_attrib_array(&self, index: u32) {
+        if L::METHOD == "enable_vertex_attrib_array" {
+            return;
+        }
+        self.inner.enable_vertex_attrib_array(index)
+    }
+
+    fn end_query(&self, target: u32) {
+        if L::METHOD == "end_query" {
+            return;
+        }
+        self.inner.end_query(target)
+    }
+
+    fn end_transform_feedback(&self) {
+        if L::METHOD == "end_transform_feedback" {
+            return;
+        }
+        self.inner.end_transform_feedback()
+    }
+
+    fn fence_sync(&self, condition: u32, flags: u32) -> Option<Self::Fence> {
+        if L::METHOD == "fence_sync" {
+            return <Option<Self::Fence>>::default();
+        }
+        self.inner.fence_sync(condition, flags)
+    }
+
+    fn finish(&self) {
+        if L::METHOD == "finish" {
+            return;
+        }
+        self.inner.finish()
+    }
+
+    fn flush(&self) {
+        if L::METHOD == "flush" {
+            return;
+        }
+        self.inner.flush()
+    }
+
+    fn framebuffer_renderbuffer(&self, target: u32, attachment: u32, renderbuffertarget: u32, renderbuffer: u32) {
+        if L::METHOD == "framebuffer_renderbuffer" {
+            return;
+        }
+        self.inner.framebuffer_renderbuffer(target, attachment, renderbuffertarget, renderbuffer)
+    }
+
+    fn framebuffer_texture_2d(&self, target: u32, attachment: u32, textarget: u32, texture: u32, level: i32) {
+        if L::METHOD == "framebuffer_texture_2d" {
+            return;
+        }
+        self.inner.framebuffer_texture_2d(target, attachment, textarget, texture, level)
+    }
+
+    fn framebuffer_texture_layer(&self, target: u32, attachment: u32, texture: u32, level: i32, layer: i32) {
+        if L::METHOD == "framebuffer_texture_layer" {
+            return;
+        }
+        self.inner.framebuffer_texture_layer(target, attachment, texture, level, layer)
+    }
+
+    fn front_face(&self, mode: u32) {
+        if L::METHOD == "front_face" {
+            return;
+        }
+        self.inner.front_face(mode)
+    }
+
+    fn gen_buffers(&self, buffers: &mut [u32]) {
+        if L::METHOD == "gen_buffers" {
+            return;
+        }
+        self.inner.gen_buffers(buffers)
+    }
+
+    fn gen_framebuffers(&self, framebuffers: &mut [u32]) {
+        if L::METHOD == "gen_framebuffers" {
+            return;
+        }
+        self.inner.gen_framebuffers(framebuffers)
+    }
+
+    fn gen_queries(&self, ids: &mut [u32]) {
+        if L::METHOD == "gen_queries" {
+            return;
+        }
+        self.inner.gen_queries(ids)
+    }
+
+    fn gen_renderbuffers(&self, renderbuffers: &mut [u32]) {
+        if L::METHOD == "gen_renderbuffers" {
+            return;
+        }
+        self.inner.gen_renderbuffers(renderbuffers)
+    }
+
+    fn gen_samplers(&self, samplers: &mut [u32]) {
+        if L::METHOD == "gen_samplers" {
+            return;
+        }
+        self.inner.gen_samplers(samplers)
+    }
+
+    fn gen_textures(&self, textures: &mut [u32]) {
+        if L::METHOD == "gen_textures" {
+            return;
+        }
+        self.inner.gen_textures(textures)
+    }
+
+    fn gen_vertex_arrays(&self, arrays: &mut [u32]) {
+        if L::METHOD == "gen_vertex_arrays" {
+            return;
+        }
+        self.inner.gen_vertex_arrays(arrays)
+    }
+
+    fn generate_mipmap(&self, target: u32) {
+        if L::METHOD == "generate_mipmap" {
+            return;
+        }
+        self.inner.generate_mipmap(target)
+    }
+
+    fn get_booleanv(&self, pname: u32, data: &mut [bool]) {
+        if L::METHOD == "get_booleanv" {
+            return;
+        }
+        self.inner.get_booleanv(pname, data)
+    }
+
+    fn get_error(&self) -> u32 {
+        if L::METHOD == "get_error" {
+            return <u32>::default();
+        }
+        self.inner.get_error()
+    }
+
+    fn get_floatv(&self, pname: u32, data: &mut [f32]) {
+        if L::METHOD == "get_floatv" {
+            return;
+        }
+        self.inner.get_floatv(pname, data)
+    }
+
+    fn get_integer64v(&self, pname: u32, data: &mut [i64]) {
+        if L::METHOD == "get_integer64v" {
+            return;
+        }
+        self.inner.get_integer64v(pname, data)
+    }
+
+    fn get_integerv(&self, pname: u32, data: &mut [i32]) {
+        if L::METHOD == "get_integerv" {
+            return;
+        }
+        self.inner.get_integerv(pname, data)
+    }
+
+    fn get_internalformativ(&self, target: u32, internalformat: u32, pname: u32, params: &mut [i32]) {
+        if L::METHOD == "get_internalformativ" {
+            return;
+        }
+        self.inner.get_internalformativ(target, internalformat, pname, params)
+    }
+
+    fn get_program_info_log(&self, program: u32, info_log: &mut [u8]) -> i32 {
+        if L::METHOD == "get_program_info_log" {
+            return <i32>::default();
+        }
+        self.inner.get_program_info_log(program, info_log)
+    }
+
+    fn get_programiv(&self, program: u32, pname: u32, params: &mut [i32]) {
+        if L::METHOD == "get_programiv" {
+            return;
+        }
+        self.inner.get_programiv(program, pname, params)
+    }
+
+    fn get_query_objectuiv(&self, id: u32, pname: u32, params: &mut [u32]) {
+        if L::METHOD == "get_query_objectuiv" {
+            return;
+        }
+        self.inner.get_query_objectuiv(id, pname, params)
+    }
+
+    fn get_shader_info_log(&self, shader: u32, info_log: &mut [u8]) -> i32 {
+        if L::METHOD == "get_shader_info_log" {
+            return <i32>::default();
+        }
+        self.inner.get_shader_info_log(shader, info_log)
+    }
+
+    fn get_shaderiv(&self, shader: u32, pname: u32, params: &mut [i32]) {
+        if L::METHOD == "get_shaderiv" {
+            return;
+        }
+        self.inner.get_shaderiv(shader, pname, params)
+    }
+
+    fn get_string(&self, name: u32) -> Option<Vec<u8>> {
+        if L::METHOD == "get_string" {
+            return <Option<Vec<u8>>>::default();
+        }
+        self.inner.get_string(name)
+    }
+
+    fn get_stringi(&self, name: u32, index: u32) -> Option<Vec<u8>> {
+        if L::METHOD == "get_stringi" {
+            return <Option<Vec<u8>>>::default();
+        }
+        self.inner.get_stringi(name, index)
+    }
+
+    fn get_synciv(&self, sync: &Self::Fence, pname: u32, values: &mut [i32]) -> i32 {
+        if L::METHOD == "get_synciv" {
+            return <i32>::default();
+        }
+        self.inner.get_synciv(sync, pname, values)
+    }
+
+    fn get_uniform_block_index(&self, program: u32, uniform_block_name: &core::ffi::CStr) -> u32 {
+        if L::METHOD == "get_uniform_block_index" {
+            return <u32>::default();
+        }
+        self.inner.get_uniform_block_index(program, uniform_block_name)
+    }
+
+    fn get_uniform_location(&self, program: u32, name: &core::ffi::CStr) -> i32 {
+        if L::METHOD == "get_uniform_location" {
+            return <i32>::default();
+        }
+        self.inner.get_uniform_location(program, name)
+    }
+
+    fn get_vertex_attribiv(&self, index: u32, pname: u32, params: &mut [i32]) {
+        if L::METHOD == "get_vertex_attribiv" {
+            return;
+        }
+        self.inner.get_vertex_attribiv(index, pname, params)
+    }
+
+    fn invalidate_framebuffer(&self, target: u32, attachments: &[u32]) {
+        if L::METHOD == "invalidate_framebuffer" {
+            return;
+        }
+        self.inner.invalidate_framebuffer(target, attachments)
+    }
+
+    fn link_program(&self, program: u32) {
+        if L::METHOD == "link_program" {
+            return;
+        }
+        self.inner.link_program(program)
+    }
+
+    fn pixel_storei(&self, pname: u32, param: i32) {
+        if L::METHOD == "pixel_storei" {
+            return;
+        }
+        self.inner.pixel_storei(pname, param)
+    }
+
+    fn polygon_offset(&self, factor: f32, units: f32) {
+        if L::METHOD == "polygon_offset" {
+            return;
+        }
+        self.inner.polygon_offset(factor, units)
+    }
+
+    fn read_pixels(&self, x: i32, y: i32, width: i32, height: i32, format: u32, type_: u32, pixels: PixelPack<'_>) {
+        if L::METHOD == "read_pixels" {
+            return;
+        }
+        self.inner.read_pixels(x, y, width, height, format, type_, pixels)
+    }
+
+    fn renderbuffer_storage(&self, target: u32, internalformat: u32, width: i32, height: i32) {
+        if L::METHOD == "renderbuffer_storage" {
+            return;
+        }
+        self.inner.renderbuffer_storage(target, internalformat, width, height)
+    }
+
+    fn renderbuffer_storage_multisample(&self, target: u32, samples: i32, internalformat: u32, width: i32, height: i32) {
+        if L::METHOD == "renderbuffer_storage_multisample" {
+            return;
+        }
+        self.inner.renderbuffer_storage_multisample(target, samples, internalformat, width, height)
+    }
+
+    fn sampler_parameterf(&self, sampler: u32, pname: u32, param: f32) {
+        if L::METHOD == "sampler_parameterf" {
+            return;
+        }
+        self.inner.sampler_parameterf(sampler, pname, param)
+    }
+
+    fn sampler_parameteri(&self, sampler: u32, pname: u32, param: i32) {
+        if L::METHOD == "sampler_parameteri" {
+            return;
+        }
+        self.inner.sampler_parameteri(sampler, pname, param)
+    }
+
+    fn scissor(&self, x: i32, y: i32, width: i32, height: i32) {
+        if L::METHOD == "scissor" {
+            return;
+        }
+        self.inner.scissor(x, y, width, height)
+    }
+
+    fn shader_source(&self, shader: u32, string: &[&[u8]]) {
+        if L::METHOD == "shader_source" {
+            return;
+        }
+        self.inner.shader_source(shader, string)
+    }
+
+    fn stencil_func(&self, func: u32, ref_: i32, mask: u32) {
+        if L::METHOD == "stencil_func" {
+            return;
+        }
+        self.inner.stencil_func(func, ref_, mask)
+    }
+
+    fn stencil_func_separate(&self, face: u32, func: u32, ref_: i32, mask: u32) {
+        if L::METHOD == "stencil_func_separate" {
+            return;
+        }
+        self.inner.stencil_func_separate(face, func, ref_, mask)
+    }
+
+    fn stencil_mask(&self, mask: u32) {
+        if L::METHOD == "stencil_mask" {
+            return;
+        }
+        self.inner.stencil_mask(mask)
+    }
+
+    fn stencil_op(&self, fail: u32, zfail: u32, zpass: u32) {
+        if L::METHOD == "stencil_op" {
+            return;
+        }
+        self.inner.stencil_op(fail, zfail, zpass)
+    }
+
+    fn stencil_op_separate(&self, face: u32, sfail: u32, dpfail: u32, dppass: u32) {
+        if L::METHOD == "stencil_op_separate" {
+            return;
+        }
+        self.inner.stencil_op_separate(face, sfail, dpfail, dppass)
+    }
+
+    fn tex_parameteri(&self, target: u32, pname: u32, param: i32) {
+        if L::METHOD == "tex_parameteri" {
+            return;
+        }
+        self.inner.tex_parameteri(target, pname, param)
+    }
+
+    fn tex_storage_2d(&self, target: u32, levels: i32, internalformat: u32, width: i32, height: i32) {
+        if L::METHOD == "tex_storage_2d" {
+            return;
+        }
+        self.inner.tex_storage_2d(target, levels, internalformat, width, height)
+    }
+
+    fn tex_storage_3d(&self, target: u32, levels: i32, internalformat: u32, width: i32, height: i32, depth: i32) {
+        if L::METHOD == "tex_storage_3d" {
+            return;
+        }
+        self.inner.tex_storage_3d(target, levels, internalformat, width, height, depth)
+    }
+
+    fn tex_sub_image_2d(&self, target: u32, level: i32, xoffset: i32, yoffset: i32, width: i32, height: i32, format: u32, type_: u32, pixels: PixelUnpack<'_>) {
+        if L::METHOD == "tex_sub_image_2d" {
+            return;
+        }
+        self.inner.tex_sub_image_2d(target, level, xoffset, yoffset, width, height, format, type_, pixels)
+    }
+
+    fn tex_sub_image_3d(&self, target: u32, level: i32, xoffset: i32, yoffset: i32, zoffset: i32, width: i32, height: i32, depth: i32, format: u32, type_: u32, pixels: PixelUnpack<'_>) {
+        if L::METHOD == "tex_sub_image_3d" {
+            return;
+        }
+        self.inner.tex_sub_image_3d(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type_, pixels)
+    }
+
+    fn transform_feedback_varyings(&self, program: u32, varyings: &[&core::ffi::CStr], buffer_mode: u32) {
+        if L::METHOD == "transform_feedback_varyings" {
+            return;
+        }
+        self.inner.transform_feedback_varyings(program, varyings, buffer_mode)
+    }
+
+    fn uniform1f(&self, location: i32, v0: f32) {
+        if L::METHOD == "uniform1f" {
+            return;
+        }
+        self.inner.uniform1f(location, v0)
+    }
+
+    fn uniform1fv(&self, location: i32, value: &[f32]) {
+        if L::METHOD == "uniform1fv" {
+            return;
+        }
+        self.inner.uniform1fv(location, value)
+    }
+
+    fn uniform1i(&self, location: i32, v0: i32) {
+        if L::METHOD == "uniform1i" {
+            return;
+        }
+        self.inner.uniform1i(location, v0)
+    }
+
+    fn uniform1iv(&self, location: i32, value: &[i32]) {
+        if L::METHOD == "uniform1iv" {
+            return;
+        }
+        self.inner.uniform1iv(location, value)
+    }
+
+    fn uniform1ui(&self, location: i32, v0: u32) {
+        if L::METHOD == "uniform1ui" {
+            return;
+        }
+        self.inner.uniform1ui(location, v0)
+    }
+
+    fn uniform1uiv(&self, location: i32, value: &[u32]) {
+        if L::METHOD == "uniform1uiv" {
+            return;
+        }
+        self.inner.uniform1uiv(location, value)
+    }
+
+    fn uniform2f(&self, location: i32, v0: f32, v1: f32) {
+        if L::METHOD == "uniform2f" {
+            return;
+        }
+        self.inner.uniform2f(location, v0, v1)
+    }
+
+    fn uniform2fv(&self, location: i32, value: &[f32]) {
+        if L::METHOD == "uniform2fv" {
+            return;
+        }
+        self.inner.uniform2fv(location, value)
+    }
+
+    fn uniform2iv(&self, location: i32, value: &[i32]) {
+        if L::METHOD == "uniform2iv" {
+            return;
+        }
+        self.inner.uniform2iv(location, value)
+    }
+
+    fn uniform2uiv(&self, location: i32, value: &[u32]) {
+        if L::METHOD == "uniform2uiv" {
+            return;
+        }
+        self.inner.uniform2uiv(location, value)
+    }
+
+    fn uniform3fv(&self, location: i32, value: &[f32]) {
+        if L::METHOD == "uniform3fv" {
+            return;
+        }
+        self.inner.uniform3fv(location, value)
+    }
+
+    fn uniform3i(&self, location: i32, v0: i32, v1: i32, v2: i32) {
+        if L::METHOD == "uniform3i" {
+            return;
+        }
+        self.inner.uniform3i(location, v0, v1, v2)
+    }
+
+    fn uniform3iv(&self, location: i32, value: &[i32]) {
+        if L::METHOD == "uniform3iv" {
+            return;
+        }
+        self.inner.uniform3iv(location, value)
+    }
+
+    fn uniform3uiv(&self, location: i32, value: &[u32]) {
+        if L::METHOD == "uniform3uiv" {
+            return;
+        }
+        self.inner.uniform3uiv(location, value)
+    }
+
+    fn uniform4fv(&self, location: i32, value: &[f32]) {
+        if L::METHOD == "uniform4fv" {
+            return;
+        }
+        self.inner.uniform4fv(location, value)
+    }
+
+    fn uniform4iv(&self, location: i32, value: &[i32]) {
+        if L::METHOD == "uniform4iv" {
+            return;
+        }
+        self.inner.uniform4iv(location, value)
+    }
+
+    fn uniform4uiv(&self, location: i32, value: &[u32]) {
+        if L::METHOD == "uniform4uiv" {
+            return;
+        }
+        self.inner.uniform4uiv(location, value)
+    }
+
+    fn uniform_block_binding(&self, program: u32, uniform_block_index: u32, uniform_block_binding: u32) {
+        if L::METHOD == "uniform_block_binding" {
+            return;
+        }
+        self.inner.uniform_block_binding(program, uniform_block_index, uniform_block_binding)
+    }
+
+    fn uniform_matrix2fv(&self, location: i32, transpose: bool, value: &[f32]) {
+        if L::METHOD == "uniform_matrix2fv" {
+            return;
+        }
+        self.inner.uniform_matrix2fv(location, transpose, value)
+    }
+
+    fn uniform_matrix2x3fv(&self, location: i32, transpose: bool, value: &[f32]) {
+        if L::METHOD == "uniform_matrix2x3fv" {
+            return;
+        }
+        self.inner.uniform_matrix2x3fv(location, transpose, value)
+    }
+
+    fn uniform_matrix2x4fv(&self, location: i32, transpose: bool, value: &[f32]) {
+        if L::METHOD == "uniform_matrix2x4fv" {
+            return;
+        }
+        self.inner.uniform_matrix2x4fv(location, transpose, value)
+    }
+
+    fn uniform_matrix3fv(&self, location: i32, transpose: bool, value: &[f32]) {
+        if L::METHOD == "uniform_matrix3fv" {
+            return;
+        }
+        self.inner.uniform_matrix3fv(location, transpose, value)
+    }
+
+    fn uniform_matrix3x2fv(&self, location: i32, transpose: bool, value: &[f32]) {
+        if L::METHOD == "uniform_matrix3x2fv" {
+            return;
+        }
+        self.inner.uniform_matrix3x2fv(location, transpose, value)
+    }
+
+    fn uniform_matrix3x4fv(&self, location: i32, transpose: bool, value: &[f32]) {
+        if L::METHOD == "uniform_matrix3x4fv" {
+            return;
+        }
+        self.inner.uniform_matrix3x4fv(location, transpose, value)
+    }
+
+    fn uniform_matrix4fv(&self, location: i32, transpose: bool, value: &[f32]) {
+        if L::METHOD == "uniform_matrix4fv" {
+            return;
+        }
+        self.inner.uniform_matrix4fv(location, transpose, value)
+    }
+
+    fn uniform_matrix4x2fv(&self, location: i32, transpose: bool, value: &[f32]) {
+        if L::METHOD == "uniform_matrix4x2fv" {
+            return;
+        }
+        self.inner.uniform_matrix4x2fv(location, transpose, value)
+    }
+
+    fn uniform_matrix4x3fv(&self, location: i32, transpose: bool, value: &[f32]) {
+        if L::METHOD == "uniform_matrix4x3fv" {
+            return;
+        }
+        self.inner.uniform_matrix4x3fv(location, transpose, value)
+    }
+
+    fn use_program(&self, program: u32) {
+        if L::METHOD == "use_program" {
+            return;
+        }
+        self.inner.use_program(program)
+    }
+
+    fn vertex_attrib_divisor(&self, index: u32, divisor: u32) {
+        if L::METHOD == "vertex_attrib_divisor" {
+            return;
+        }
+        self.inner.vertex_attrib_divisor(index, divisor)
+    }
+
+    fn vertex_attrib_i_pointer(&self, index: u32, size: i32, type_: u32, stride: i32, pointer: u64) {
+        if L::METHOD == "vertex_attrib_i_pointer" {
+            return;
+        }
+        self.inner.vertex_attrib_i_pointer(index, size, type_, stride, pointer)
+    }
+
+    fn vertex_attrib_pointer(&self, index: u32, size: i32, type_: u32, normalized: bool, stride: i32, pointer: u64) {
+        if L::METHOD == "vertex_attrib_pointer" {
+            return;
+        }
+        self.inner.vertex_attrib_pointer(index, size, type_, normalized, stride, pointer)
+    }
+
+    fn viewport(&self, x: i32, y: i32, width: i32, height: i32) {
+        if L::METHOD == "viewport" {
+            return;
+        }
+        self.inner.viewport(x, y, width, height)
+    }
+
+    fn blend_equation_separatei_oes(&self, buf: u32, mode_rgb: u32, mode_alpha: u32) -> Option<()> {
+        if L::METHOD == "blend_equation_separatei_oes" {
+            return <Option<()>>::default();
+        }
+        self.inner.blend_equation_separatei_oes(buf, mode_rgb, mode_alpha)
+    }
+
+    fn blend_func_separatei_oes(&self, buf: u32, src_rgb: u32, dst_rgb: u32, src_alpha: u32, dst_alpha: u32) -> Option<()> {
+        if L::METHOD == "blend_func_separatei_oes" {
+            return <Option<()>>::default();
+        }
+        self.inner.blend_func_separatei_oes(buf, src_rgb, dst_rgb, src_alpha, dst_alpha)
+    }
+
+    fn clip_control_ext(&self, origin: u32, depth: u32) -> Option<()> {
+        if L::METHOD == "clip_control_ext" {
+            return <Option<()>>::default();
+        }
+        self.inner.clip_control_ext(origin, depth)
+    }
+
+    fn color_maski_oes(&self, index: u32, r: bool, g: bool, b: bool, a: bool) -> Option<()> {
+        if L::METHOD == "color_maski_oes" {
+            return <Option<()>>::default();
+        }
+        self.inner.color_maski_oes(index, r, g, b, a)
+    }
+
+    fn disablei_oes(&self, target: u32, index: u32) -> Option<()> {
+        if L::METHOD == "disablei_oes" {
+            return <Option<()>>::default();
+        }
+        self.inner.disablei_oes(target, index)
+    }
+
+    fn enablei_oes(&self, target: u32, index: u32) -> Option<()> {
+        if L::METHOD == "enablei_oes" {
+            return <Option<()>>::default();
+        }
+        self.inner.enablei_oes(target, index)
+    }
+
+    fn get_query_objectui64v_ext(&self, id: u32, pname: u32, params: &mut [u64]) -> Option<()> {
+        if L::METHOD == "get_query_objectui64v_ext" {
+            return <Option<()>>::default();
+        }
+        self.inner.get_query_objectui64v_ext(id, pname, params)
+    }
+
+    fn get_queryiv_ext(&self, target: u32, pname: u32, params: &mut [i32]) -> Option<()> {
+        if L::METHOD == "get_queryiv_ext" {
+            return <Option<()>>::default();
+        }
+        self.inner.get_queryiv_ext(target, pname, params)
+    }
+
+    fn polygon_mode_angle(&self, face: u32, mode: u32) -> Option<()> {
+        if L::METHOD == "polygon_mode_angle" {
+            return <Option<()>>::default();
+        }
+        self.inner.polygon_mode_angle(face, mode)
+    }
+
+    fn polygon_offset_clamp_ext(&self, factor: f32, units: f32, clamp: f32) -> Option<()> {
+        if L::METHOD == "polygon_offset_clamp_ext" {
+            return <Option<()>>::default();
+        }
+        self.inner.polygon_offset_clamp_ext(factor, units, clamp)
+    }
+
+    fn provoking_vertex_angle(&self, provoke_mode: u32) -> Option<()> {
+        if L::METHOD == "provoking_vertex_angle" {
+            return <Option<()>>::default();
+        }
+        self.inner.provoking_vertex_angle(provoke_mode)
+    }
+
+    fn query_counter_ext(&self, id: u32, target: u32) -> Option<()> {
+        if L::METHOD == "query_counter_ext" {
+            return <Option<()>>::default();
+        }
+        self.inner.query_counter_ext(id, target)
+    }
+
+    fn map_buffer_range_read(&self, target: u32, offset: i64, data: &mut [u8]) -> bool {
+        if L::METHOD == "map_buffer_range_read" {
+            return <bool>::default();
+        }
+        self.inner.map_buffer_range_read(target, offset, data)
     }
 }
 

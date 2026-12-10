@@ -929,6 +929,37 @@ fn write_logged(set: &Set, classified: &Classified, name: &str) -> String {
     text
 }
 
+/// The suite's lying wrapper of the set's trait: an implementation that forwards every call to the one it holds, but
+/// those of the method its lie (`Dropped`) names, which reach nothing and answer their return type's default. The
+/// suite's own tests run each suite function over one, which the function must refuse.
+fn write_dropping(set: &Set, classified: &Classified) -> String {
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "\n/// An implementation of `{0}` that forwards every call to `G`, but those of the method `L` names: they reach nothing and\n/// answer their return type's default. A lie each suite function must refuse.\npub struct Dropping<G, L> {{\n    inner: G,\n    lie: core::marker::PhantomData<L>,\n}}\n\nimpl<G, L> Dropping<G, L> {{\n    /// The implementation it forwards to.\n    pub fn inner(&self) -> &G {{\n        &self.inner\n    }}\n}}\n\nimpl<E: wcontainers_egl::Egl, G: OnEgl<E>, L: Dropped> OnEgl<E> for Dropping<G, L> {{\n    fn new(egl: &E, display: &E::Display, context: &E::Context, draw: Option<&E::Surface>, read: Option<&E::Surface>) -> Option<Self> {{\n        G::new(egl, display, context, draw, read).map(|inner| Dropping {{ inner, lie: core::marker::PhantomData }})\n    }}\n}}\n",
+        set.top
+    );
+    let _ = writeln!(text, "impl<G: {0}, L: Dropped> {0} for Dropping<G, L> {{", set.top);
+    for kind in kinds_of(classified) {
+        let _ = writeln!(text, "    type {kind} = G::{kind};");
+    }
+    let body = |method: &str, arguments: &[String], ret: Option<&str>| {
+        let dropped = ret.map_or_else(|| "return;".to_string(), |ret| format!("return <{ret}>::default();"));
+        format!("{{\n        if L::METHOD == \"{method}\" {{\n            {dropped}\n        }}\n        self.inner.{method}({})\n    }}", arguments.join(", "))
+    };
+    for method in &classified.methods {
+        let arguments: Vec<String> = method.parts.iter().zip(&method.command.params).filter(|(part, param)| trait_type(part, param).is_some()).map(|(_, param)| param_name(param)).collect();
+        let name = method_name(set, &method.command.name);
+        let _ = writeln!(text, "\n    {} {}", signature(set, method, true), body(&name, &arguments, return_type(method).as_deref()));
+    }
+    for composed in set.composed {
+        let arguments = ["target", "offset", "data"].map(str::to_string);
+        let _ = writeln!(text, "\n    fn {}(&self, target: u32, offset: i64, data: &mut [u8]) -> bool {}", composed.name, body(composed.name, &arguments, Some("bool")));
+    }
+    text.push_str("}\n");
+    text
+}
+
 fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classified)>, template: &str) -> String {
     let mut calls = String::new();
     for (index, method) in classified.methods.iter().enumerate() {
@@ -964,6 +995,7 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
     text.push_str(template);
     text.push_str(&write_counted(set, classified, "CountedGl"));
     text.push_str(&write_logged(set, classified, "LoggedGl"));
+    text.push_str(&write_dropping(set, classified));
     if let Some((egl_set, egl_classified)) = egl {
         text.push_str(&write_counted(egl_set, egl_classified, "CountedEgl"));
         let _ = writeln!(text, "\n/// The EGL methods of the trait (the counting wrapper's places).\npub const EGL_TRAIT_METHODS: usize = {};", method_count(egl_set, egl_classified));
