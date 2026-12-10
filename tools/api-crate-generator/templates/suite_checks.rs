@@ -358,8 +358,9 @@ pub fn unreached(lines: &[String], places: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// Holds each answer of a method of `places`, of every call's answers (`every_answer_of`), to the text of the recorder's
-/// answer that its place is listed with (recorder.rs: the same at every call).
+/// Holds each answer of a method of `places`, of every call's answers (`every_answer_of`), to the text it is listed with.
+///
+/// The text is the recorder's answer (recorder.rs), the same at every call.
 pub fn held_answers(lines: &[String], places: &[(&str, &str)]) -> HeldReport {
     let names: Vec<&str> = places.iter().map(|(place, _)| *place).collect();
     let mut report = HeldReport { unreached: unreached(lines, &names), ..HeldReport::default() };
@@ -374,9 +375,10 @@ pub fn held_answers(lines: &[String], places: &[(&str, &str)]) -> HeldReport {
     report
 }
 
-/// Returns each of `places` (methods of no result) that no line of `lines` answers, or whose calls the lines answer are
-/// more than the recorder's log holds (`logged`: how many calls of a place it holds, of any caller's): a call it did not
-/// take.
+/// Returns each of `places` (methods of no result) that no line of `lines` answers, or that the recorder's log missed.
+///
+/// A place's log missed a call where the lines answer more calls of it than the log holds (`logged`: how many calls of a
+/// place it holds, of any caller's).
 pub fn not_logged(lines: &[String], places: &[&str], logged: impl Fn(&str) -> usize) -> Vec<String> {
     places
         .iter()

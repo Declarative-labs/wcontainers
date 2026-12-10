@@ -2178,9 +2178,10 @@ impl Shapes {
         parts.map(|parts| format!("{ty} {{ {} }}", parts.join(", ")))
     }
 
-    /// The text an answer's line shows (`answer_summary`) of `known`'s value of type `ty` (any enumeration value, as the
-    /// recorder answers), `drawn` the values its source drew before it, moved past those it draws; none where it is not
-    /// known here (a C union).
+    /// Returns the text an answer's line shows (`answer_summary`) of `known`'s value of type `ty`.
+    ///
+    /// Any enumeration value, as the recorder answers; `drawn`: the values its source drew before it, moved past those it
+    /// draws. None where it is not known here (a C union).
     pub(super) fn known_text(&self, ty: &str, drawn: &mut usize) -> Option<String> {
         let ty = ty.trim();
         if KNOWN_INTEGERS.contains(&ty) {
@@ -2225,8 +2226,10 @@ impl Shapes {
         Some(if ty.contains("Self") { AN_OBJECT_TEXT.to_string() } else { shown })
     }
 
-    /// The text an answer's line shows of `zero`'s value of type `ty` (a type's default, `Default` of a structure that
-    /// derives it: an optional value none, a list empty); none where it is not known here (a C union).
+    /// Returns the text an answer's line shows of `zero`'s value of type `ty`.
+    ///
+    /// A type's default, `Default` of a structure that derives it (an optional value none, a list empty); none where it is
+    /// not known here (a C union).
     pub(super) fn zero_text(&self, ty: &str) -> Option<String> {
         let ty = ty.trim();
         if KNOWN_INTEGERS.contains(&ty) {
@@ -2645,10 +2648,12 @@ fn every_answer_holds_known_values() {
 /// `@CHECKS_OF_LISTS@`: a `RECORDER_HELD_LIST` of the places the suite reaches that have an answer, a `RECORDER_LOGGED_LIST`
 /// of those of no result, and a `RECORDER_NONE_MAKES` of those it reaches by nothing, each where it holds a place.
 const RECORDER_HELD_ANSWERS: &str = r#"
-/// Checks that every answer of a method the suite compares no answer of is the text of the recorder's answer to it
-/// (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in order from a new source), that every call of such a
-/// method of no result is in the recorder's log, that every such method is reached, and that each method called only on
-/// kinds the suite has no maker of is reached by nothing, so that none is left unheld.
+/// Checks the recorder's answers to the methods the suite compares no answer of.
+///
+/// Every answer is the text of the recorder's answer (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in
+/// order from a new source); every call of such a method of no result is in the recorder's log; every such method is
+/// reached; and each method called only on kinds the suite has no maker of is reached by nothing, so that none is left
+/// unheld.
 ///
 /// No comparison through both glues sees these answers, so that the recorder answering another value of any shape, or
 /// not taking a call, is seen only here.
@@ -3414,8 +3419,10 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
 
 /// The places of the methods a suite compares no answer of, split as a recorder's test holds them.
 ///
-/// From `Writer::not_compared` (each with the kind it is called on, none for an export): the places the suite reaches (a
-/// call of it on an export, or on a kind of `made_kinds`, those it has a maker of), and those it reaches by nothing.
+/// The methods the suite compares no answer of, split by whether the suite reaches them.
+///
+/// From `Writer::not_compared` (each with the kind it is called on, none for an export): reached by a call on an export or
+/// on a kind of `made_kinds` (those it has a maker of).
 #[derive(Debug, Default, PartialEq, Eq)]
 struct NotCompared {
     reached: Vec<String>,
@@ -3436,9 +3443,10 @@ impl NotCompared {
     }
 }
 
-/// The lists of `RECORDER_HELD_ANSWERS` of the places the suite reaches, by what their recorder answers (src/glue_record.rs
-/// `Answer`): each place with the text of its answer, and each of no result; with the generator's failure for each place
-/// of no one text, or none noted.
+/// The lists of `RECORDER_HELD_ANSWERS` of the places the suite reaches, by what their recorder answers.
+///
+/// Each place with the text of its answer, and each of no result (src/glue_record.rs `Answer`); with the generator's
+/// failure for each place of no one text, or none noted.
 struct HeldPlaces;
 
 impl HeldPlaces {
@@ -3921,8 +3929,9 @@ mod answer_text_tests {
         shapes
     }
 
-    /// Each number is the next of 1, 2 and on to `i8::MAX`, then 1 again, a floating-point one and a half, as recorder.rs
-    /// `KnownValues` documents; the text is Rust's `Debug` of the same values built by hand.
+    /// Each number is the next of 1, 2 and on to `i8::MAX`, then 1 again, as recorder.rs `KnownValues` documents.
+    ///
+    /// A floating-point one is the value and a half; the text is Rust's `Debug` of the same values built by hand.
     #[test]
     fn a_known_value_shows_as_rusts_debug_of_the_values_drawn_in_order() {
         let shapes = shapes();

@@ -51,10 +51,12 @@ fn every_answer_holds_known_values() {
     );
 }
 
-/// Checks that every answer of a method the suite compares no answer of is the text of the recorder's answer to it
-/// (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in order from a new source), that every call of such a
-/// method of no result is in the recorder's log, that every such method is reached, and that each method called only on
-/// kinds the suite has no maker of is reached by nothing, so that none is left unheld.
+/// Checks the recorder's answers to the methods the suite compares no answer of.
+///
+/// Every answer is the text of the recorder's answer (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in
+/// order from a new source); every call of such a method of no result is in the recorder's log; every such method is
+/// reached; and each method called only on kinds the suite has no maker of is reached by nothing, so that none is left
+/// unheld.
 ///
 /// No comparison through both glues sees these answers, so that the recorder answering another value of any shape, or
 /// not taking a call, is seen only here.

@@ -21,8 +21,10 @@ pub(super) enum Answer {
     Logged,
     /// The text an answer's line shows of the answer (`answer_summary`'s form), the same at every call.
     Shown(String),
-    /// No one text: an answer a test sets (`answer_none`, `answer_bound`, `answer_lists_of`, `answer_one_of`,
-    /// `answer_one_short`), one the caller's arguments shape, or one of a value not known here.
+    /// No one text.
+    ///
+    /// An answer a test sets (`answer_none`, `answer_bound`, `answer_lists_of`, `answer_one_of`, `answer_one_short`), one
+    /// the caller's arguments shape, or one of a value not known here.
     Unknown,
 }
 
@@ -37,22 +39,31 @@ impl Answer {
     }
 }
 
-/// E_NOTIMPL, 0x80004001 ([Microsoft's COM error codes](https://learn.microsoft.com/windows/win32/com/com-error-codes-1)):
-/// the recorder's failure where it makes no value of a method's result.
+/// The recorder's failure where it makes no value of a method's result.
+///
+/// E_NOTIMPL, 0x80004001 ([Microsoft's COM error codes](https://learn.microsoft.com/windows/win32/com/com-error-codes-1)).
 const NOT_IMPLEMENTED_CODE: u32 = 0x8000_4001;
 
-/// The text an answer's line shows of the recorder's `fallback` answer (E_NOTIMPL, none, or the type's made value) of a
-/// method whose result is `result`: a failure by its code where the line summarizes the answer (a result that holds an
-/// object, `answer_summary`), else by the `HResult`'s `Debug`.
+/// Returns the text an answer's line shows of the recorder's `fallback` answer of a method whose result is `result`.
+///
+/// E_NOTIMPL (`not_implemented_text`), or the type's made value (none, of an optional result).
 fn fallback_text(writer: &Writer<'_, '_>, result: &str, fallback: &str) -> Option<String> {
-    match fallback {
-        "Err(E_NOTIMPL)" => Some(not_implemented_text(result)),
-        "None" => Some(super::hostile::NONE_TEXT.to_string()),
-        _ => writer.made_text(result),
+    if fallback == "Err(E_NOTIMPL)" { Some(not_implemented_text(result)) } else { writer.made_text(result) }
+}
+
+/// Returns the text an answer's line shows of a body's answer `value` (its expression) whose parts show as `texts`.
+///
+/// A part's own text, or a tuple of several; the value itself where it has no part (a literal: `()`, or a not-yet line's
+/// `true`).
+fn shown_answer(mut texts: Vec<Option<String>>, value: &str) -> Option<String> {
+    match texts.len() {
+        0 => Some(value.to_string()),
+        1 => texts.remove(0),
+        _ => texts.into_iter().collect::<Option<Vec<String>>>().map(|parts| format!("({})", parts.join(", "))),
     }
 }
 
-/// The text an answer's line shows of E_NOTIMPL answered by a method whose result is `result` (`fallback_text`).
+/// Returns the text an answer's line shows of E_NOTIMPL answered by a method whose result is `result`.
 fn not_implemented_text(result: &str) -> String {
     if result.contains("Self") {
         format!("Err({NOT_IMPLEMENTED_CODE:#x})")
@@ -61,8 +72,9 @@ fn not_implemented_text(result: &str) -> String {
     }
 }
 
-/// The length of a list whose count is `number` when it is a literal (`2_u32`); none for a count a test sets or the
-/// caller passes.
+/// Returns the length of a list whose count is `number` when it is a literal (`2_u32`).
+///
+/// None for a count a test sets or the caller passes.
 fn literal_length(number: &str) -> Option<usize> {
     let digits: String = number.chars().take_while(char::is_ascii_digit).collect();
     let rest = &number[digits.len()..];
@@ -557,8 +569,9 @@ impl Writer<'_, '_> {
         self.made_value(ty)
     }
 
-    /// The text an answer's line shows (`answer_summary`'s form) of `made_value`'s value of type `ty`; none where it is
-    /// not known here (a structure decoded from zero bytes, a C union).
+    /// Returns the text an answer's line shows (`answer_summary`'s form) of `made_value`'s value of type `ty`.
+    ///
+    /// None where it is not known here (a structure decoded from zero bytes, a C union).
     pub(super) fn made_text(&self, ty: &str) -> Option<String> {
         let ty = ty.trim();
         if ty.starts_with("Vec<") {
@@ -580,14 +593,13 @@ impl Writer<'_, '_> {
             let items: Option<Vec<String>> = (0..length).map(|_| self.made_text(element)).collect();
             return items.map(|items| format!("[{}]", items.join(", ")));
         }
-        if ty.contains("::structures::") || ty.contains(" as ") || ty.starts_with('<') || ty.starts_with('[') {
-            return None;
-        }
+        // (A type `made_value` makes none of is never answered: its body is the generator's failure.)
         shapes.zero_text(ty)
     }
 
-    /// The text an answer's line shows of `known_value`'s value of type `ty`, `drawn` the values its source drew before it,
-    /// moved past those it draws.
+    /// Returns the text an answer's line shows of `known_value`'s value of type `ty`.
+    ///
+    /// `drawn`: the values its source drew before it, moved past those it draws.
     fn known_text(&self, ty: &str, drawn: &mut usize) -> Option<String> {
         if self.shapes.borrow().known(ty, 0, false).is_some() {
             return self.shapes.borrow().known_text(ty, drawn);
@@ -805,8 +817,10 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Notes that the method at `place` of the implementation being written answers `answer` (the text a known or made
-    /// value shows, worked out from the type by `known_text` and `made_text`, never from the body's own text).
+    /// Notes that the method at `place` of the implementation being written answers `answer`.
+    ///
+    /// The text a known or made value shows is worked out from the type by `known_text` and `made_text`, never from the
+    /// body's own text.
     ///
     /// The last kind written is noted: a method the recorder answers otherwise on another kind fails the recorder's test
     /// of its answers.
@@ -1137,12 +1151,6 @@ impl Writer<'_, '_> {
                 });
             }
         }
-        let shown = match texts.len() {
-            0 if glued.not_yet.is_some() => Some((!self.hostile.get()).to_string()),
-            0 => Some("()".to_string()),
-            1 => texts.remove(0),
-            _ => texts.into_iter().collect::<Option<Vec<String>>>().map(|parts| format!("({})", parts.join(", "))),
-        };
         let value = match answers.len() {
             // A not-yet exception line: the recorder's data is always ready, the hostile implementation's never (it has
             // touched the bytes all the same), so that both answers cross both glues.
@@ -1152,6 +1160,7 @@ impl Writer<'_, '_> {
             _ => format!("({})", answers.join(", ")),
         };
         text.push_str(&fills);
+        let shown = shown_answer(texts, &value);
         self.note_answer(place, Answer::of(result, if glued.status { shown.map(|shown| format!("Ok({shown})")) } else { shown }));
         if glued.status {
             let _ = writeln!(text, "        Ok({value})\n    }}");
@@ -1481,7 +1490,7 @@ fn with_recorder_imports(g: &crate::emit::Generator<'_>, text: &str) -> String {
 
 #[cfg(test)]
 mod answer_tests {
-    use super::{Answer, literal_length, not_implemented_text};
+    use super::{Answer, literal_length, not_implemented_text, shown_answer};
 
     #[test]
     fn a_method_of_no_result_is_logged_and_any_other_shows_its_text_or_none() {
@@ -1491,8 +1500,9 @@ mod answer_tests {
         assert_eq!(Answer::of("u32", None), Answer::Unknown);
     }
 
-    /// The text of E_NOTIMPL is what Rust's `Debug` of an `HResult` newtype shows, or what `{:#x}` of the code shows where
-    /// the line summarizes (a result holding an object): worked out here by Rust's own formatting of 0x80004001.
+    /// The text of E_NOTIMPL is Rust's `Debug` of an `HResult` newtype, or `{:#x}` of the code where the line summarizes.
+    ///
+    /// Worked out here by Rust's own formatting of 0x80004001 (a result holding an object is summarized).
     #[test]
     fn not_implemented_shows_as_the_hresults_debug_or_as_its_code() {
         #[derive(Debug)]
@@ -1501,6 +1511,17 @@ mod answer_tests {
         assert_eq!(not_implemented_text("Result<u32, HResult>"), format!("{failure:?}"));
         assert_eq!(not_implemented_text("Result<u32, HResult>"), "Err(HResult(-2147467263))");
         assert_eq!(not_implemented_text("Result<<Self::Api as A>::Buffer, HResult>"), "Err(0x80004001)");
+    }
+
+    #[test]
+    fn an_answer_shows_its_one_part_a_tuple_of_its_parts_or_its_literal() {
+        let shown = |texts: &[Option<&str>], value: &str| shown_answer(texts.iter().map(|text| text.map(String::from)).collect(), value);
+        assert_eq!(shown(&[], "true").as_deref(), Some("true"));
+        assert_eq!(shown(&[], "()").as_deref(), Some("()"));
+        assert_eq!(shown(&[Some("1")], "drawn.draw::<u32>()").as_deref(), Some("1"));
+        assert_eq!(shown(&[None], "x").as_deref(), None);
+        assert_eq!(shown(&[Some("1"), Some("[]")], "(a, b)").as_deref(), Some("(1, [])"));
+        assert_eq!(shown(&[Some("1"), None], "(a, b)").as_deref(), None);
     }
 
     #[test]
