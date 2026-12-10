@@ -122,22 +122,26 @@ fn libraries_refused(folder: &Path, calls: &mut Calls) {
         calls.failed(&format!("OWN_ENTRIES {listed:?} are not the glue's own entry points {own:?}"));
     }
     for entry in OWN_ENTRIES {
+        calls.tried.push(format!("without {entry}"));
         let without = built_as(&format!("fake-egl-without-{entry}"), &[format!("-D{entry}=fake_without_{entry}")]);
         if Library::load(Some(&without)).is_some() {
             calls.failed(&format!("a library without {entry} was loaded"));
         }
     }
     calls.flag(NO_CLIENT_EXTENSIONS, true);
+    calls.tried.push("no client extension".to_string());
     if Library::load(Some(folder)).is_some() {
         calls.failed("a library naming no client extension was loaded");
     }
     calls.flag(NO_CLIENT_EXTENSIONS, false);
     calls.flag(OTHER_CLIENT_EXTENSIONS, true);
+    calls.tried.push("names holding it as a part".to_string());
     if Library::load(Some(folder)).is_some() {
         calls.failed("a library naming only extensions that hold EGL_KHR_client_get_all_proc_addresses as a part was loaded");
     }
     calls.flag(OTHER_CLIENT_EXTENSIONS, false);
     calls.flag(AMONG_CLIENT_EXTENSIONS, true);
+    calls.tried.push("it among others".to_string());
     let before = calls.lines().len();
     if Library::load(Some(folder)).is_none() {
         calls.failed("the stand-in, naming EGL_KHR_client_get_all_proc_addresses between other client extensions, was refused");
@@ -148,6 +152,7 @@ fn libraries_refused(folder: &Path, calls: &mut Calls) {
         calls.failed("the stand-in never answered EGL_KHR_client_get_all_proc_addresses between other client extensions");
     }
     calls.flag(AMONG_CLIENT_EXTENSIONS, false);
+    calls.tried.push("every entry point".to_string());
     if Library::load(Some(folder)).is_none() {
         calls.failed("the stand-in, naming EGL_KHR_client_get_all_proc_addresses and having every entry point, was refused");
     }
@@ -221,6 +226,10 @@ struct Calls {
     given_back: usize,
     after: Vec<String>,
     failures: Vec<String>,
+    /// The command of each call checked, in order.
+    commands: Vec<String>,
+    /// Each case a judge of the glue's own (a load refused, a binding refused or made) was asked, in order.
+    tried: Vec<String>,
 }
 
 impl Calls {
@@ -244,6 +253,7 @@ impl Calls {
         self.after = found.map(|at| new[at + 1..].iter().take_while(|line| line.starts_with(GIVEN_BACK)).cloned().collect()).unwrap_or_default();
         self.read = lines.len();
         self.checked += 1;
+        self.commands.push(command.to_string());
     }
 
     /// What the last checked call logged after `prefix`.
@@ -319,6 +329,7 @@ impl Calls {
         }
         self.read = lines.len();
         self.checked += 1;
+        self.commands.push(command.to_string());
     }
 
     fn failed(&mut self, what: &str) {
@@ -361,6 +372,8 @@ fn bytes_are_logged_and_patterned() {
     assert_eq!(bytes(b"foobar"), "bytes 6 85944171f73967e8");
     assert_eq!(patterned(4, 0), [1, 32, 63, 94]);
     assert_eq!(patterned(2, 1), [8, 39]);
+    // (9 * 31 = 279, past 251: 28, and one more.)
+    assert_eq!(patterned(10, 0)[9], 29);
     assert!(patterned(600, 3).iter().all(|byte| *byte != 0));
 }
 
@@ -369,7 +382,7 @@ fn bytes_are_logged_and_patterned() {
 fn values_are_logged_as_c_prints_them() {
     assert!(5_i32.is_logged("5") && !5_i32.is_logged("6") && (-1_i32).is_logged("-1"));
     assert!(7_u32.is_logged("7") && !7_u32.is_logged("-7"));
-    assert!((-3_i64).is_logged("-3") && 9_u64.is_logged("9") && 255_u8.is_logged("255") && !255_u8.is_logged("256"));
+    assert!((-3_i64).is_logged("-3") && !(-3_i64).is_logged("3") && 9_u64.is_logged("9") && !9_u64.is_logged("8") && 255_u8.is_logged("255") && !255_u8.is_logged("256"));
     assert!(1.5_f32.is_logged("0x3fc00000") && !1.5_f32.is_logged("1.5"));
     assert!(true.is_logged("2") && !true.is_logged("0") && false.is_logged("0") && !false.is_logged("1"));
 }
@@ -380,7 +393,7 @@ fn values_are_logged_as_c_prints_them() {
 fn the_log_is_judged_line_by_line() {
     let log = Path::new(env!("CARGO_TARGET_TMPDIR")).join("judged.log");
     std::fs::write(&log, "glFoo 1 2\n  returned 7\n  wrote 1 [3,4]\n  wrote 2 bytes 1 af63dc4c8601ec8c\n  wrote 3 [h1,h2,]\nglOther\n").expect("the log written");
-    let mut calls = Calls { log: log.clone(), read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new() };
+    let mut calls = Calls { log: log.clone(), read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new(), commands: Vec::new(), tried: Vec::new() };
     calls.expect("glFoo", "glFoo 1 2");
     calls.returned("glFoo", &7_i32);
     calls.wrote("glFoo", 1, &[3_i32, 4]);
@@ -435,7 +448,7 @@ fn every_argument_reaches_the_library() {
     let log = PathBuf::from(std::env::var_os(LOG_VARIABLE).expect("the stand-in's log named"));
     let folder = PathBuf::from(std::env::var_os(FOLDER_VARIABLE).expect("the stand-in's folder named"));
     let library = Library::load(Some(&folder)).expect("the stand-in loads");
-    let mut calls = Calls { log, read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new() };
+    let mut calls = Calls { log, read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new(), commands: Vec::new(), tried: Vec::new() };
     libraries_refused(&folder, &mut calls);
     let other = Library::load(Some(&folder)).expect("the stand-in loads as another library");
     every_egl_method(&library, &other, &mut calls);
@@ -447,14 +460,28 @@ fn every_argument_reaches_the_library() {
     gl.bind_buffer(constants::ARRAY_BUFFER, names[0]);
     gl.bind_buffer(constants::ELEMENT_ARRAY_BUFFER, names[1]);
     calls.read = calls.lines().len();
+    let before = calls.commands.len();
     every_method(&gl, &mut calls);
+    let checked: std::collections::BTreeSet<&String> = calls.commands[before..].iter().collect();
+    let missed: Vec<String> = trait_commands(false).into_iter().filter(|command| !checked.contains(command)).collect();
+    if !missed.is_empty() {
+        calls.failed(&format!("methods never called with arguments of their own: {missed:?}"));
+    }
+    let before = calls.commands.len();
     byte_range_edges(&gl, &mut calls);
+    if calls.commands[before..] != ["glBufferData"; 3] {
+        calls.failed(&format!("the byte range's edges checked {:?}, not glBufferData three times", &calls.commands[before..]));
+    }
     drop(gl);
     // A context of a library naming no extension: each extension's command refused.
     calls.flag(NO_EXTENSIONS, true);
     let gl = bound(Library::load(Some(&folder)).expect("the stand-in loads again"));
     calls.read = calls.lines().len();
+    let before = calls.commands.len();
     every_extension_refused(&gl, &mut calls);
+    if calls.commands[before..] != trait_commands(true) {
+        calls.failed(&format!("the extensions' commands checked refused {:?}, not each extension's command", &calls.commands[before..]));
+    }
     drop(gl);
     calls.flag(NO_EXTENSIONS, false);
     // A library naming more extensions than the glue reads: it asks for the first MOST_EXTENSIONS only.
@@ -489,9 +516,119 @@ fn every_argument_reaches_the_library() {
         calls.failed(&format!("two surfaces of one handle, each destroyed: the library received {destroyed:?}"));
     }
     calls.read = calls.lines().len();
+    if calls.tried != TRIED {
+        calls.failed(&format!("the glue's judges were asked {:?}, not TRIED", calls.tried));
+    }
     println!("ARGUMENTS {} methods checked, {} received otherwise; GIVEN BACK {} checked", calls.checked, calls.failures.len(), calls.given_back);
     assert!(calls.failures.is_empty(), "{}", calls.failures.join("\n"));
     println!("{ARGUMENTS_MARK}");
+}
+
+/// How long the test waits for the stand-in to say eglMakeCurrent is inside its hold.
+const INSIDE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Whether the file `path` is there within `limit` (looked at every 5 ms).
+fn waited_for(path: &Path, limit: std::time::Duration) -> bool {
+    let waited = std::time::Instant::now();
+    while !path.exists() && waited.elapsed() < limit {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    path.exists()
+}
+
+/// The lines of a log that are an eglMakeCurrent, or an OpenGL ES call (only glFlush where `flush_only` says so).
+fn reached_lines(lines: &[String], flush_only: bool) -> Vec<String> {
+    lines.iter().filter(|line| line.starts_with("eglMakeCurrent ") || if flush_only { line.as_str() == "glFlush" } else { line.starts_with("gl") }).cloned().collect()
+}
+
+/// Whether a log holds eglMakeCurrent's line, the stand-in's line that the release ended its hold right after, its
+/// answer right after that, and an eglDestroySurface only after the answer.
+fn destroyed_after_its_answer(lines: &[String]) -> bool {
+    let made = lines.iter().position(|line| line.starts_with("eglMakeCurrent "));
+    let ended = made.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| *line == format!("  held until {RELEASE_TEXT}")));
+    let answered = ended.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| line.starts_with("  returned ")));
+    let destroyed = lines.iter().position(|line| line.starts_with("eglDestroySurface "));
+    matches!((answered, destroyed), (Some(answered), Some(destroyed)) if destroyed > answered)
+}
+
+/// The log's readers for fixed logs: the lines reached (eglMakeCurrent, and every OpenGL ES call or glFlush alone); a
+/// destroy after the held eglMakeCurrent's answer, and not one before it, one with no answer or none at all; a file
+/// waited for is found at once where it is there, and not where it never is, once the limit has passed.
+#[test]
+fn the_logs_readers_for_fixed_logs() {
+    let lines = ["eglMakeCurrent a b c d", "eglMakeCurrentX", "glFlush", "glFinish", "eglSwapBuffers a b", "  returned 1"].map(str::to_string);
+    assert_eq!(reached_lines(&lines, false), ["eglMakeCurrent a b c d", "glFlush", "glFinish"]);
+    assert_eq!(reached_lines(&lines, true), ["eglMakeCurrent a b c d", "glFlush"]);
+    let held = |order: &[&str]| destroyed_after_its_answer(&order.iter().map(|line| (*line).to_string()).collect::<Vec<_>>());
+    let release = format!("  held until {RELEASE_TEXT}");
+    assert!(held(&["eglMakeCurrent a b c d", &release, "  returned 1", "eglDestroySurface a b"]));
+    assert!(!held(&["eglMakeCurrent a b c d", "eglDestroySurface a b", &release, "  returned 1"]));
+    assert!(!held(&["eglMakeCurrent a b c d", &release, "eglDestroySurface a b", "  returned 1"]));
+    assert!(!held(&["eglMakeCurrent a b c d", &release, "  returned 1"]));
+    assert!(!held(&["eglDestroySurface a b", "eglMakeCurrent a b c d", &release, "  returned 1"]));
+    let here = Path::new(env!("CARGO_TARGET_TMPDIR")).join("waited-for");
+    std::fs::write(&here, b"").expect("the file made");
+    let start = std::time::Instant::now();
+    assert!(waited_for(&here, std::time::Duration::from_secs(5)) && start.elapsed() < std::time::Duration::from_secs(1));
+    let start = std::time::Instant::now();
+    assert!(!waited_for(&Path::new(env!("CARGO_TARGET_TMPDIR")).join("never-made"), std::time::Duration::from_millis(50)) && start.elapsed() >= std::time::Duration::from_millis(50));
+}
+
+/// The cases the glue's own judges are asked, in order: a library lacking each entry point the glue calls, then naming
+/// no client extension, only names holding EGL_KHR_client_get_all_proc_addresses as a part, it among others, and every
+/// entry point; each binding refused (surfaces and contexts of another display or library), the one made of live
+/// handles; each refused once a surface is destroyed, and the one made of the surface left.
+const TRIED: [&str; 19] = [
+    "without eglQueryString",
+    "without eglMakeCurrent",
+    "without eglGetCurrentContext",
+    "without eglGetCurrentSurface",
+    "without eglGetProcAddress",
+    "no client extension",
+    "names holding it as a part",
+    "it among others",
+    "every entry point",
+    "refused: a read surface of another display beside a live draw surface",
+    "refused: a draw surface of another display beside a live read surface",
+    "refused: a context of another display beside live surfaces of the display",
+    "refused: a context and surfaces of the first display on the second",
+    "refused: a context of another library beside live surfaces of the display",
+    "refused: a context and surfaces of this library on another library's display",
+    "made",
+    "refused: a destroyed read surface beside a live draw surface",
+    "refused: a destroyed draw surface beside a live read surface",
+    "made",
+];
+
+/// The command of each method of `OpenGlEs` (its doc's "Calls [`gl...`]"), read from the interface file's own text, in
+/// the trait's order; of the extensions' methods alone (those answering None where the context names none of their
+/// extensions) where `extensions` says so.
+fn trait_commands(extensions: bool) -> Vec<String> {
+    let mut commands = Vec::new();
+    let mut inside = false;
+    for line in include_str!("../../../interface.rs").lines() {
+        if line.starts_with("pub trait OpenGlEs") {
+            inside = true;
+        } else if line == "}" {
+            inside = false;
+        } else if inside
+            && let Some(command) = line.strip_prefix("    /// Calls [`").and_then(|rest| rest.split('`').next())
+            && (!extensions || line.contains("None where the context names none of"))
+        {
+            commands.push(command.to_string());
+        }
+    }
+    commands
+}
+
+/// The interface's commands, read from its text: the first and the last method's, the extensions' among them.
+#[test]
+fn the_trait_commands_are_read_from_the_interface() {
+    let every = trait_commands(false);
+    assert_eq!((every.first().map(String::as_str), every.len()), (Some("glActiveTexture"), 156));
+    let extensions = trait_commands(true);
+    assert_eq!(extensions.first().map(String::as_str), Some("glBlendEquationSeparateiOES"));
+    assert!(extensions.iter().all(|command| every.contains(command)) && extensions.len() < every.len());
 }
 
 /// Every EGL method with handles of its own (two contexts, one sharing the other's objects; a surface to draw and
@@ -518,7 +655,7 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
     calls.answered("eglChooseConfig", found.is_some());
     calls.wrote("eglChooseConfig", 4, &[found.unwrap_or(-1)]);
     let config_names = calls.handles_wrote(2);
-    if configs.iter().flatten().count() != config_names.len() || config_names.len() != configs.len() {
+    if (configs.iter().flatten().count(), configs.len()) != (config_names.len(), config_names.len()) {
         calls.failed(&format!("eglChooseConfig: {} configurations given back, the library wrote {config_names:?}", configs.iter().flatten().count()));
     }
     // The last configuration: one given back in the wrong place is told apart.
@@ -737,18 +874,18 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
     let refusals_before = both.refusals();
     both.flush();
     let asked = format!("eglMakeCurrent {shown} {draw_shown} {read_shown} {first_shown}");
-    let reached: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("eglMakeCurrent ") || line.starts_with("gl")).cloned().collect();
+    let reached = reached_lines(calls.lines().get(calls.read..).unwrap_or_default(), false);
     if reached != [asked.clone()] {
         calls.failed(&format!("a binding whose eglMakeCurrent was refused: the library received {reached:?}, expected only {asked:?}"));
     }
     let (refusals, error) = (both.refusals(), both.get_error());
-    if refusals != refusals_before + 1 || error != constants::CONTEXT_LOST {
+    if (refusals, error) != (refusals_before + 1, constants::CONTEXT_LOST) {
         calls.failed(&format!("a binding whose eglMakeCurrent was refused: refusals {refusals_before} -> {refusals}, error {error:#x}, expected one more and CONTEXT_LOST"));
     }
     calls.refusing(false);
     calls.read = calls.lines().len();
     one.flush();
-    let reached: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("eglMakeCurrent ") || line.starts_with("gl")).cloned().collect();
+    let reached = reached_lines(calls.lines().get(calls.read..).unwrap_or_default(), false);
     if reached != ["glFlush"] {
         calls.failed(&format!("the binding current before a refused eglMakeCurrent: the library received {reached:?}, expected only glFlush"));
     }
@@ -779,12 +916,7 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
                 }
                 let _ = library.make_current(display, None, None, None);
             });
-            let inside = PathBuf::from(format!("{}.{INSIDE}", calls.log.display()));
-            let waited = std::time::Instant::now();
-            while !inside.exists() && waited.elapsed() < std::time::Duration::from_secs(5) {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            let held = inside.exists();
+            let held = waited_for(&PathBuf::from(format!("{}.{INSIDE}", calls.log.display())), INSIDE_WAIT);
             let destroying = scope.spawn(move || library.destroy_surface(display, surface));
             std::thread::sleep(DESTROY_GIVEN);
             calls.release();
@@ -801,11 +933,7 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
         // In order: eglMakeCurrent's line, the stand-in's line that the release ended its hold, its answer, and only then
         // the destroy's line.
         let lines: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().to_vec();
-        let made = lines.iter().position(|line| line.starts_with("eglMakeCurrent "));
-        let ended = made.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| *line == format!("  held until {RELEASE_TEXT}")));
-        let answered = ended.map(|at| at + 1).filter(|at| lines.get(*at).is_some_and(|line| line.starts_with("  returned ")));
-        let destroyed = lines.iter().position(|line| line.starts_with("eglDestroySurface "));
-        if answered.is_none() || destroyed.is_none() || destroyed < answered {
+        if !destroyed_after_its_answer(&lines) {
             calls.failed(&format!("{way}: a surface destroyed beside a held eglMakeCurrent of it: the library received {lines:?}, expected eglMakeCurrent, `  held until {RELEASE_TEXT}`, its answer, and only then eglDestroySurface"));
         }
         calls.read = calls.lines().len();
@@ -830,7 +958,7 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
         for _ in ["current", "released"] {
             calls.read = calls.lines().len();
             refused.flush();
-            let reached: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("eglMakeCurrent ") || line.as_str() == "glFlush").cloned().collect();
+            let reached = reached_lines(calls.lines().get(calls.read..).unwrap_or_default(), true);
             if !reached.is_empty() {
                 calls.failed(&format!("a binding of a destroyed surface reached the library: {reached:?}"));
             }
@@ -859,7 +987,7 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
         calls.answered("eglDestroyContext", destroyed);
         if context == &shared {
             on_spare.flush();
-            let reached: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("eglMakeCurrent ") || line.as_str() == "glFlush").cloned().collect();
+            let reached = reached_lines(calls.lines().get(calls.read..).unwrap_or_default(), true);
             if !reached.is_empty() {
                 calls.failed(&format!("a binding of a destroyed context reached the library: {reached:?}"));
             }
@@ -873,6 +1001,7 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
 
 /// The glue's way to an OpenGL ES context of `context` on `display`, drawing to and reading `[draw, read]`: refused.
 fn bind_refused(library: &Library, display: &<Library as Egl>::Display, context: &<Library as Egl>::Context, [draw, read]: [&<Library as Egl>::Surface; 2], what: &str, calls: &mut Calls) {
+    calls.tried.push(format!("refused: {what}"));
     if <OpenGlEsContext as OnEgl<Library>>::new(library, display, context, Some(draw), Some(read)).is_some() {
         calls.failed(&format!("a context was made with {what}"));
     }
@@ -882,6 +1011,7 @@ fn bind_refused(library: &Library, display: &<Library as Egl>::Display, context:
 /// its first call makes it current with the display, the draw surface, the read surface and the context the log names
 /// `shown`, in that order; then no context is current.
 fn bind_made(library: &Library, display: &<Library as Egl>::Display, context: &<Library as Egl>::Context, [draw, read]: [&<Library as Egl>::Surface; 2], shown: [&str; 4], calls: &mut Calls) {
+    calls.tried.push("made".to_string());
     let Some(gl) = <OpenGlEsContext as OnEgl<Library>>::new(library, display, context, Some(draw), Some(read)) else {
         calls.failed("a context of live surfaces of its display was refused");
         return;
