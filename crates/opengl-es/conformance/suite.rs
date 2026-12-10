@@ -1094,7 +1094,7 @@ fn triangle<G: OpenGlEs>(gl: &G, at: [f32; 2]) -> [u32; 5] {
 
 /// A query's result read as soon as the query ended is its result, as OpenGL ES's QUERY_RESULT waits for it: an
 /// occlusion query over a triangle drawn on the pixel buffer passed samples, one over a triangle drawn outside it
-/// none.
+/// none. Each triangle's buffer holds its three corners, and each object a triangle made is gone once deleted.
 pub fn query_results_wait<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) {
     let made = make::<E, G>(folder, &CONTEXT_ES3);
     query_results_wait_on(&made.gl);
@@ -1105,8 +1105,13 @@ pub fn query_results_wait_on<G: OpenGlEs>(gl: &G) {
     let mut queries = [0_u32; 2];
     gl.gen_queries(&mut queries);
     let mut made = Vec::new();
-    for (query, at) in queries.iter().zip([[-1.0, -1.0], [8.0, 8.0]]) {
+    // The first triangle covers the pixel buffer's lower left (-1 to 1 on each axis); the second lies right of it.
+    let corners: [[f32; 6]; 2] = [[-1.0, -2.0, 3.0, -2.0, -1.0, 2.0], [8.0, 1.5, 12.0, 1.5, 8.0, 5.5]];
+    for ((query, at), corners) in queries.iter().zip([[-1.0, -2.0], [8.0, 1.5]]).zip(corners) {
         let objects = triangle(gl, at);
+        let mut held = [0_u8; 24];
+        assert!(gl.map_buffer_range_read(gl::ARRAY_BUFFER, 0, &mut held), "the triangle's buffer is read");
+        assert_eq!(held.as_chunks::<4>().0.iter().map(|bytes| f32::from_ne_bytes(*bytes)).collect::<Vec<f32>>(), corners, "the triangle at {at:?}");
         gl.begin_query(gl::ANY_SAMPLES_PASSED, *query);
         gl.draw_arrays(gl::TRIANGLES, 0, 3);
         gl.end_query(gl::ANY_SAMPLES_PASSED);
@@ -1121,13 +1126,42 @@ pub fn query_results_wait_on<G: OpenGlEs>(gl: &G) {
     assert_eq!(read(queries[1]), 0, "the triangle outside it passed none");
     assert_eq!(gl.get_error(), gl::NO_ERROR);
     gl.delete_queries(&queries);
+    gl.use_program(0);
+    gl.bind_vertex_array(0);
     for [program, vertex, fragment, array, buffer] in made {
         gl.delete_vertex_arrays(&[array]);
         gl.delete_buffers(&[buffer]);
         gl.delete_program(program);
         gl.delete_shader(vertex);
         gl.delete_shader(fragment);
+        triangle_deleted(gl, [program, vertex, fragment, array, buffer]);
     }
+}
+
+/// Asserts that each object of a deleted triangle is gone (OpenGL ES 3.0 §2.11, §2.10.1, §2.10.3, §2.9): its vertex
+/// array is refused at a bind, its program and shaders are refused as objects; its buffer's name, bound again, is a new
+/// buffer of none of the 24 bytes it held, so they cannot be read (WebGL refuses the bind instead).
+fn triangle_deleted<G: OpenGlEs>(gl: &G, [program, vertex, fragment, array, buffer]: [u32; 5]) {
+    gl.bind_vertex_array(array);
+    refused(gl, gl::INVALID_OPERATION, "a deleted vertex array bound");
+    let mut answer = [LEFT_WORD.cast_signed()];
+    gl.get_programiv(program, gl::LINK_STATUS, &mut answer);
+    refused(gl, gl::INVALID_VALUE, "a deleted program asked about");
+    for shader in [vertex, fragment] {
+        gl.get_shaderiv(shader, gl::COMPILE_STATUS, &mut answer);
+        refused(gl, gl::INVALID_VALUE, "a deleted shader asked about");
+    }
+    gl.bind_buffer(gl::ARRAY_BUFFER, buffer);
+    let error = gl.get_error();
+    if error == gl::NO_ERROR {
+        assert!(!gl.map_buffer_range_read(gl::ARRAY_BUFFER, 0, &mut [0_u8; 24]), "a deleted buffer's name bound again is a new buffer");
+        let _ = drained(|| gl.get_error());
+        gl.bind_buffer(gl::ARRAY_BUFFER, 0);
+        gl.delete_buffers(&[buffer]);
+    } else {
+        assert_eq!(error, gl::INVALID_OPERATION, "a deleted buffer bound");
+    }
+    assert_eq!(gl.get_error(), gl::NO_ERROR);
 }
 
 /// The tests a context made by any means takes (each `*_on` above), by name.
@@ -1436,11 +1470,14 @@ struct Handles<E: Egl> {
     configs: Vec<E::Config>,
     contexts: Vec<E::Context>,
     surfaces: Vec<E::Surface>,
+    /// The display the last EGL call was given (none where none was picked).
+    last_display: Option<E::Display>,
 }
 
 /// Calls EGL method `which` with handles and lists picked by the sequence; made handles join the pool.
 fn egl_call<E: Egl>(egl: &E, handles: &mut Handles<E>, which: u64, numbers: &mut Numbers<'_>) {
-    let Some(display) = chosen(&handles.displays, numbers) else { return };
+    handles.last_display = chosen(&handles.displays, numbers);
+    let Some(display) = handles.last_display.clone() else { return };
     let list = chosen(&LISTS, numbers).unwrap_or(&[]).to_vec();
     let room = usize::try_from(next(numbers) % ROOMS).expect("a room below ROOMS");
     match which {
@@ -1557,6 +1594,7 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
         configs: second_configs.into_iter().flatten().collect(),
         contexts: Vec::new(),
         surfaces: Vec::new(),
+        last_display: None,
     };
     // The pools start with handles every EGL method can take: configs that make pbuffers (a surfaceless display has
     // no window configs, which an empty list asks for), a context and a pbuffer made from one (the calls that take a
@@ -1569,17 +1607,23 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
         handles.surfaces.extend(made.egl.create_pbuffer_surface(&made.display, &config, &PBUFFER));
     }
     assert_eq!((handles.contexts.len(), handles.surfaces.len()), (1, 1), "the fuzzing starts with a context and a pbuffer of its own");
-    let (mut picked_calls, mut gl_calls) = (0, 0);
+    let (mut picked_calls, mut gl_calls, mut foreign_refused) = (0, 0, 0);
+    let foreign = handles.displays.last().cloned();
     for _ in 0..calls {
         picked_calls += 1;
+        let before = (counts.egl)(&made.egl);
+        handles.last_display = None;
         if fuzz_call(&made_egl, &mut handles, [&made_gl, &other_gl], &fences, &mut numbers) {
             gl_calls += 1;
+        }
+        if handles.last_display.is_some() && handles.last_display == foreign && (counts.egl)(&made.egl) > before {
+            foreign_refused += 1;
         }
     }
     let gl_methods = [made_gl.calls(), other_gl.calls()];
     let egl_methods = made_egl.calls();
     let _ = made.egl.make_current(&made.display, None, None, None);
-    Fuzzed { calls: picked_calls, gl_calls, refused: [(counts.gl)(&made.gl), (counts.gl)(&other.gl)], egl_refused: (counts.egl)(&made.egl), gl_methods, egl_methods }
+    Fuzzed { calls: picked_calls, gl_calls, refused: [(counts.gl)(&made.gl), (counts.gl)(&other.gl)], egl_refused: (counts.egl)(&made.egl), foreign_refused, gl_methods, egl_methods }
 }
 
 /// One call of the fuzzing, picked by `numbers`: every method of both traits as likely as any other (the first
@@ -1610,6 +1654,8 @@ pub struct Fuzzed {
     pub refused: [u64; 2],
     /// EGL calls the implementation refused itself.
     pub egl_refused: u64,
+    /// EGL calls given the other library's display that the implementation refused itself.
+    pub foreign_refused: u64,
     /// The calls that reached each OpenGL ES method of the implementation, by its place in the trait: on the context
     /// the fuzzing made first, and on the other.
     pub gl_methods: [Vec<u64>; 2],
@@ -1671,6 +1717,7 @@ pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, cou
     );
     assert!(fuzzed.refused.iter().all(|&refused| refused > 0), "the implementation refused no OpenGL ES call on a context in seed {seed}: {:?}", fuzzed.refused);
     assert!(fuzzed.egl_refused > 0, "the implementation refused no EGL call in seed {seed}");
+    assert!(fuzzed.foreign_refused > 0, "the implementation refused no EGL call given another library's display in seed {seed}");
 }
 
 /// How many methods were called at least once.
@@ -2241,7 +2288,7 @@ impl Egl for MakingEgl {
 /// Pools of handles: displays 10 and 11, configs 20 and 21, context 30, surfaces 40 and 41.
 #[cfg(test)]
 fn pools() -> Handles<MakingEgl> {
-    Handles { displays: vec![10, 11], configs: vec![20, 21], contexts: vec![30], surfaces: vec![40, 41] }
+    Handles { displays: vec![10, 11], configs: vec![20, 21], contexts: vec![30], surfaces: vec![40, 41], last_display: None }
 }
 
 /// `egl_call` of `which` with exactly `numbers` (each taken) over `handles`: the calls it made. Every call first takes

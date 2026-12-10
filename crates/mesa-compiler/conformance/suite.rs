@@ -1145,6 +1145,15 @@ fn settings_told<M: MesaCompiler, P>(
             ("settings.transform.reverse_z", "settings.key_transform.reverse_z", |t| t.reverse_z = true),
             ("settings.transform.fixed_point_size", "settings.key_transform.fixed_point_size", |t| t.fixed_point_size = true),
         ];
+        each_row_its_own(fields.iter().map(|(name, _, _)| *name), "the transform's fields");
+        for (transform_name, key_name, set) in &fields {
+            // Each row's setter sets the one field both its names end in, and no other.
+            let mut set_alone = PositionTransform { flip_y: false, half_z: false, reverse_z: false, fixed_point_size: false };
+            set(&mut set_alone);
+            let field = transform_name.rsplit('.').next().unwrap_or_default();
+            let text = format!("{set_alone:?}");
+            assert!(key_name.ends_with(&format!(".{field}")) && text.matches("true").count() == 1 && text.contains(&format!(" {field}: true")), "{transform_name} sets {text}");
+        }
         for (transform_name, key_name, set) in fields {
             let mut changed = plain_settings();
             set(&mut changed.transform);
@@ -1314,6 +1323,14 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
     settings_told(compiler, &mut told, "made_variant", &vertex_squares, M::made_variant, true, true, 0);
     let missed: Vec<String> = told.0.iter().filter(|(_, _, apart, _)| !apart).map(|(method, argument, _, detail)| format!("{method} {argument} ({detail})")).collect();
     assert!(missed.is_empty(), "arguments whose two values gave one result: {missed:?}");
+}
+
+/// Asserts that each row of a table (its `names`) is its own: no name twice, so that no row is a copy of another and no
+/// method or field the table is for goes untried.
+pub fn each_row_its_own<'a>(names: impl Iterator<Item = &'a str>, table: &str) {
+    let names: Vec<&str> = names.collect();
+    let distinct: std::collections::BTreeSet<&str> = names.iter().copied().collect();
+    assert_eq!(distinct.len(), names.len(), "each row of {table} its own: {names:?}");
 }
 
 /// The name the test harness gives the test `name` of the module `module` (its path without the crate's name).
@@ -3358,6 +3375,15 @@ mod held {
     #[test]
     fn the_levels_halve_down_to_one() {
         assert_eq!(crate::right::levels(), [[8, 8, 1], [4, 4, 1], [2, 2, 1], [1, 1, 1]]);
+    }
+
+    /// A table whose rows are each their own passes; one holding a row twice is refused, naming the table.
+    #[test]
+    fn a_table_holding_a_row_twice_is_refused() {
+        super::each_row_its_own(["a", "b", "c"].into_iter(), "the rows");
+        let refused = std::panic::catch_unwind(|| super::each_row_its_own(["a", "b", "a"].into_iter(), "the rows"));
+        let message = refused.err().and_then(|payload| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+        assert!(message.contains("each row of the rows its own: [\"a\", \"b\", \"a\"]"), "{message}");
     }
 
     /// METHODS, which `every_method_is_called` and the fuzzing hold reached, is every method of the trait, each once.

@@ -394,6 +394,7 @@ pub fn samplers_right<M: MesaCompiler>(compiler: M) {
         ("prepared_vertex_variant", Box::new(|swizzles, samplers| compiler.prepared_vertex_variant(&prepared, settings(), swizzles, samplers))),
         ("made_variant", Box::new(|swizzles, samplers| compiler.made_variant(&before, settings(), swizzles, samplers))),
     ];
+    crate::each_row_its_own(methods.iter().map(|(name, _)| *name), "the variant methods");
     for (method, variant) in &methods {
         for (sampler, at, lod) in sampler_cases() {
             let made = made(compiler, variant(&[], std::slice::from_ref(&sampler)));
@@ -442,6 +443,7 @@ pub fn bindings_right<M: MesaCompiler>(compiler: M) {
         ("prepared_vertex_variant", Box::new(|settings| compiler.prepared_vertex_variant(&prepared, settings, &[], &[]))),
         ("made_variant", Box::new(|settings| compiler.made_variant(&before, settings, &[], &[]))),
     ];
+    crate::each_row_its_own(methods.iter().map(|(name, _)| *name), "the variant methods");
     for (method, variant) in &methods {
         // Exactly the slots needed, from the firsts above, in set 4: made, numbered by the rule, and the program
         // reads its block and textures at those places.
