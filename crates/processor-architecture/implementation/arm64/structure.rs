@@ -141,19 +141,17 @@ pub struct StructureOperation {
     pub form: StructureForm,
 }
 
-/// A single structure's `selem`, opcode<0>:R<21> plus one, where both bits are fixed.
-pub open spec fn single_structure_elements(fixed: FixedBits) -> Option<u32> {
-    if fixed.holds(13, 13, 0) && fixed.holds(21, 21, 0) {
-        Some(1)
-    } else if fixed.holds(13, 13, 0) && fixed.holds(21, 21, 1) {
-        Some(2)
-    } else if fixed.holds(13, 13, 1) && fixed.holds(21, 21, 0) {
-        Some(3)
-    } else if fixed.holds(13, 13, 1) && fixed.holds(21, 21, 1) {
-        Some(4)
+/// A single structure's `selem`, opcode<0>:R<21> plus one (every listed row of the class fixes both bits).
+pub open spec fn single_structure_elements(fixed: FixedBits) -> u32 {
+    ((if fixed.holds(13, 13, 1) {
+        3u32
     } else {
-        None
-    }
+        1u32
+    }) + (if fixed.holds(21, 21, 1) {
+        1u32
+    } else {
+        0u32
+    })) as u32
 }
 
 /// The structure load or store Arm's decode gives every encoding with these fixed bits, from the
@@ -161,64 +159,50 @@ pub open spec fn single_structure_elements(fixed: FixedBits) -> Option<u32> {
 /// load/store multiple structures and single structure (0<31>, Q<30>, 0011<29:26>... 0<25>, single<24>, post<23>, L<22>,
 /// R<21>, Rm or 00000<20:16>, opcode<15:12> or opcode<15:13>:S<12>, size<11:10>): of multiple structures, opcode 0000
 /// LD4/ST4 (rpt 1, selem 4), 0010 LD1/ST1 of four registers, 0100 LD3/ST3, 0110 LD1/ST1 of three, 0111 of one, 1000
-/// LD2/ST2, 1010 LD1/ST1 of two, R 0; of a single structure, scale opcode<2:1> and selem opcode<0>:R plus one, scale 3
-/// replicating (a load with S 0), scale 1 with size<0> 0, scale 2 with size 00 a word lane or with S 0 and size 01 a
-/// doubleword lane; none for every other encoding.
+/// LD2/ST2, 1010 LD1/ST1 of two; of a single structure, scale opcode<2:1> and selem opcode<0>:R plus one, scale 3
+/// replicating, scale 2 with size 00 a word lane, otherwise a doubleword lane; none for every other encoding. It reads
+/// only the bits that tell the listed rows (`fixed_bits`) apart: a bit every listed row of the class fixes to the one
+/// value Arm's decode allows (bit 31, R of multiple structures, S and L of a replicate, size<0> of scale 1, S of a
+/// doubleword lane, the class's other opcodes) decides no listed row and is not read.
 // VERUS: opaque, so that a proof about the step relation never unfolds the decode of a symbolic instruction's bits.
 #[verifier::opaque]
 pub open spec fn decoded_structure(fixed: FixedBits) -> Option<StructureOperation> {
     let load = fixed.holds(22, 22, 1);
     let post_index = fixed.holds(23, 23, 1);
-    let form = if !(fixed.holds(31, 31, 0) && fixed.holds(29, 25, 0b00110) && (load || fixed.holds(22, 22, 0)) && (
-    post_index || fixed.holds(23, 23, 0)) && (post_index || fixed.holds(20, 16, 0))) {
+    if !(fixed.holds(29, 25, 0b00110) && (post_index || fixed.holds(20, 16, 0))) {
         None
-    } else if fixed.holds(24, 24, 0) {
-        if !fixed.holds(21, 21, 0) {
-            None
-        } else if fixed.holds(15, 12, 0b0000) {
-            Some(StructureForm::Multiple { registers: 4, structure_elements: 4 })
-        } else if fixed.holds(15, 12, 0b0010) {
-            Some(StructureForm::Multiple { registers: 4, structure_elements: 1 })
-        } else if fixed.holds(15, 12, 0b0100) {
-            Some(StructureForm::Multiple { registers: 3, structure_elements: 3 })
-        } else if fixed.holds(15, 12, 0b0110) {
-            Some(StructureForm::Multiple { registers: 3, structure_elements: 1 })
-        } else if fixed.holds(15, 12, 0b0111) {
-            Some(StructureForm::Multiple { registers: 1, structure_elements: 1 })
-        } else if fixed.holds(15, 12, 0b1000) {
-            Some(StructureForm::Multiple { registers: 2, structure_elements: 2 })
-        } else if fixed.holds(15, 12, 0b1010) {
-            Some(StructureForm::Multiple { registers: 2, structure_elements: 1 })
-        } else {
-            None
-        }
-    } else if fixed.holds(24, 24, 1) {
-        match single_structure_elements(fixed) {
-            None => None,
-            Some(structure_elements) => if fixed.holds(15, 14, 0b11) {
-                if load && fixed.holds(12, 12, 0) {
-                    Some(StructureForm::Replicate { structure_elements })
-                } else {
-                    None
-                }
-            } else if fixed.holds(15, 14, 0b00) {
-                Some(StructureForm::Lane { structure_elements, scale: 0 })
-            } else if fixed.holds(15, 14, 0b01) && fixed.holds(10, 10, 0) {
-                Some(StructureForm::Lane { structure_elements, scale: 1 })
-            } else if fixed.holds(15, 14, 0b10) && fixed.holds(11, 10, 0b00) {
-                Some(StructureForm::Lane { structure_elements, scale: 2 })
-            } else if fixed.holds(15, 14, 0b10) && fixed.holds(12, 10, 0b001) {
-                Some(StructureForm::Lane { structure_elements, scale: 3 })
-            } else {
-                None
-            },
-        }
     } else {
-        None
-    };
-    match form {
-        Some(form) => Some(StructureOperation { load, post_index, form }),
-        None => None,
+        let form = if fixed.holds(24, 24, 0) {
+            if fixed.holds(15, 12, 0b0000) {
+                StructureForm::Multiple { registers: 4, structure_elements: 4 }
+            } else if fixed.holds(15, 12, 0b0010) {
+                StructureForm::Multiple { registers: 4, structure_elements: 1 }
+            } else if fixed.holds(15, 12, 0b0100) {
+                StructureForm::Multiple { registers: 3, structure_elements: 3 }
+            } else if fixed.holds(15, 12, 0b0110) {
+                StructureForm::Multiple { registers: 3, structure_elements: 1 }
+            } else if fixed.holds(15, 12, 0b0111) {
+                StructureForm::Multiple { registers: 1, structure_elements: 1 }
+            } else if fixed.holds(15, 12, 0b1000) {
+                StructureForm::Multiple { registers: 2, structure_elements: 2 }
+            } else {
+                StructureForm::Multiple { registers: 2, structure_elements: 1 }
+            }
+        } else {
+            let structure_elements = single_structure_elements(fixed);
+            if fixed.holds(15, 14, 0b11) {
+                StructureForm::Replicate { structure_elements }
+            } else if fixed.holds(15, 14, 0b00) {
+                StructureForm::Lane { structure_elements, scale: 0 }
+            } else if fixed.holds(15, 14, 0b01) {
+                StructureForm::Lane { structure_elements, scale: 1 }
+            } else if fixed.holds(11, 10, 0b00) {
+                StructureForm::Lane { structure_elements, scale: 2 }
+            } else {
+                StructureForm::Lane { structure_elements, scale: 3 }
+            }
+        };
+        Some(StructureOperation { load, post_index, form })
     }
 }
 
@@ -550,21 +534,19 @@ fn holds_fixed(fixed: FixedBits, high: u32, low: u32, value: u32) -> (holds: boo
 }
 
 /// A single structure's `selem`, as `single_structure_elements` states.
-fn to_single_structure_elements(fixed: FixedBits) -> (structure_elements: Option<u32>)
+fn to_single_structure_elements(fixed: FixedBits) -> (structure_elements: u32)
     ensures
         structure_elements == single_structure_elements(fixed),
 {
-    if holds_fixed(fixed, 13, 13, 0) && holds_fixed(fixed, 21, 21, 0) {
-        Some(1)
-    } else if holds_fixed(fixed, 13, 13, 0) && holds_fixed(fixed, 21, 21, 1) {
-        Some(2)
-    } else if holds_fixed(fixed, 13, 13, 1) && holds_fixed(fixed, 21, 21, 0) {
-        Some(3)
-    } else if holds_fixed(fixed, 13, 13, 1) && holds_fixed(fixed, 21, 21, 1) {
-        Some(4)
+    (if holds_fixed(fixed, 13, 13, 1) {
+        3
     } else {
-        None
-    }
+        1
+    }) + (if holds_fixed(fixed, 21, 21, 1) {
+        1
+    } else {
+        0
+    })
 }
 
 /// The structure load or store of the fixed bits, as `decoded_structure` states.
@@ -575,58 +557,39 @@ pub fn to_structure_operation(fixed: FixedBits) -> (operation: Option<StructureO
     reveal(decoded_structure);
     let load = holds_fixed(fixed, 22, 22, 1);
     let post_index = holds_fixed(fixed, 23, 23, 1);
-    let form = if !(holds_fixed(fixed, 31, 31, 0) && holds_fixed(fixed, 29, 25, 0b00110) && (load || holds_fixed(
-        fixed,
-        22,
-        22,
-        0,
-    )) && (post_index || holds_fixed(fixed, 23, 23, 0)) && (post_index || holds_fixed(fixed, 20, 16, 0))) {
-        None
-    } else if holds_fixed(fixed, 24, 24, 0) {
-        if !holds_fixed(fixed, 21, 21, 0) {
-            None
-        } else if holds_fixed(fixed, 15, 12, 0b0000) {
-            Some(StructureForm::Multiple { registers: 4, structure_elements: 4 })
+    if !(holds_fixed(fixed, 29, 25, 0b00110) && (post_index || holds_fixed(fixed, 20, 16, 0))) {
+        return None;
+    }
+    let form = if holds_fixed(fixed, 24, 24, 0) {
+        if holds_fixed(fixed, 15, 12, 0b0000) {
+            StructureForm::Multiple { registers: 4, structure_elements: 4 }
         } else if holds_fixed(fixed, 15, 12, 0b0010) {
-            Some(StructureForm::Multiple { registers: 4, structure_elements: 1 })
+            StructureForm::Multiple { registers: 4, structure_elements: 1 }
         } else if holds_fixed(fixed, 15, 12, 0b0100) {
-            Some(StructureForm::Multiple { registers: 3, structure_elements: 3 })
+            StructureForm::Multiple { registers: 3, structure_elements: 3 }
         } else if holds_fixed(fixed, 15, 12, 0b0110) {
-            Some(StructureForm::Multiple { registers: 3, structure_elements: 1 })
+            StructureForm::Multiple { registers: 3, structure_elements: 1 }
         } else if holds_fixed(fixed, 15, 12, 0b0111) {
-            Some(StructureForm::Multiple { registers: 1, structure_elements: 1 })
+            StructureForm::Multiple { registers: 1, structure_elements: 1 }
         } else if holds_fixed(fixed, 15, 12, 0b1000) {
-            Some(StructureForm::Multiple { registers: 2, structure_elements: 2 })
-        } else if holds_fixed(fixed, 15, 12, 0b1010) {
-            Some(StructureForm::Multiple { registers: 2, structure_elements: 1 })
+            StructureForm::Multiple { registers: 2, structure_elements: 2 }
         } else {
-            None
-        }
-    } else if holds_fixed(fixed, 24, 24, 1) {
-        match to_single_structure_elements(fixed) {
-            None => None,
-            Some(structure_elements) => if holds_fixed(fixed, 15, 14, 0b11) {
-                if load && holds_fixed(fixed, 12, 12, 0) {
-                    Some(StructureForm::Replicate { structure_elements })
-                } else {
-                    None
-                }
-            } else if holds_fixed(fixed, 15, 14, 0b00) {
-                Some(StructureForm::Lane { structure_elements, scale: 0 })
-            } else if holds_fixed(fixed, 15, 14, 0b01) && holds_fixed(fixed, 10, 10, 0) {
-                Some(StructureForm::Lane { structure_elements, scale: 1 })
-            } else if holds_fixed(fixed, 15, 14, 0b10) && holds_fixed(fixed, 11, 10, 0b00) {
-                Some(StructureForm::Lane { structure_elements, scale: 2 })
-            } else if holds_fixed(fixed, 15, 14, 0b10) && holds_fixed(fixed, 12, 10, 0b001) {
-                Some(StructureForm::Lane { structure_elements, scale: 3 })
-            } else {
-                None
-            },
+            StructureForm::Multiple { registers: 2, structure_elements: 1 }
         }
     } else {
-        None
+        let structure_elements = to_single_structure_elements(fixed);
+        if holds_fixed(fixed, 15, 14, 0b11) {
+            StructureForm::Replicate { structure_elements }
+        } else if holds_fixed(fixed, 15, 14, 0b00) {
+            StructureForm::Lane { structure_elements, scale: 0 }
+        } else if holds_fixed(fixed, 15, 14, 0b01) {
+            StructureForm::Lane { structure_elements, scale: 1 }
+        } else if holds_fixed(fixed, 11, 10, 0b00) {
+            StructureForm::Lane { structure_elements, scale: 2 }
+        } else {
+            StructureForm::Lane { structure_elements, scale: 3 }
+        }
     };
-    let form = form?;
     Some(StructureOperation { load, post_index, form })
 }
 
