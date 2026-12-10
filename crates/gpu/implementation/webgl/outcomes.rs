@@ -360,7 +360,8 @@ fn a_second_capture_outside_a_pass_binds_no_framebuffer() {
 
 /// Two slices of one level of a 3D texture lie in one subresource, which GL refuses to copy within
 /// (a feedback loop): a copy from slice 0 into slice 1 goes through a buffer (`copy_texture`'s
-/// documentation, `CopyWithinTexture`), and slice 1 then holds slice 0's texel.
+/// documentation, `CopyWithinTexture`), and slice 1 then holds slice 0's texel. A 3D region's layer
+/// is ignored (`TextureRegion::layer`): the regions here name layers 0 and 1.
 #[test]
 fn a_copy_between_slices_of_one_3d_level_goes_through_a_buffer() {
     use wcontainers_gpu::slow::SlowPath;
@@ -382,7 +383,7 @@ fn a_copy_between_slices_of_one_3d_level_goes_through_a_buffer() {
     let slice = |z| TextureRegion {
         texture: &t,
         mip: 0,
-        layer: 0,
+        layer: z,
         origin: Origin { x: 0, y: 0, z },
         stencil: false,
     };
