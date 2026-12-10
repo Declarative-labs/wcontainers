@@ -1189,3 +1189,32 @@ fn values_of_streams_not_drawn_are_not_reflected() {
         "{systems:?}"
     );
 }
+
+/// A geometry program reading the primitive's number (`SV_PrimitiveID`) has the numbers' buffer
+/// (`stage_points`), one reading none has no such buffer; one writing no number reports none.
+#[test]
+fn only_programs_reading_primitive_numbers_have_their_buffer() {
+    let points = |c: &Converted| {
+        c.modules[0]
+            .module
+            .global_variables
+            .iter()
+            .any(|(_, g)| g.name.as_deref() == Some("stage_points"))
+    };
+    for (source, reads) in [
+        (Source::Dxil(&linux("gs_clip_two.dxil")), false),
+        (Source::Dxbc(&linux("gs_two_streams.dxbc")), false),
+        (Source::Dxbc(&own("gs_quads.dxbc")), true),
+        (Source::Dxil(&own("gs_numbered.dxil")), true),
+    ] {
+        let c = convert(source, &VariantKey::default(), None).unwrap();
+        assert_eq!(points(&c), reads, "{source:?}");
+    }
+    let c = convert(
+        Source::Dxil(&linux("gs_clip_two.dxil")),
+        &VariantKey::default(),
+        None,
+    )
+    .unwrap();
+    assert!(!stage::writes_primitive_id(&c.reflection));
+}

@@ -2691,3 +2691,18 @@ fn a_signed_maximum_of_signed_texels_needs_no_exchange_loop() {
         c.reflection.slow_paths
     );
 }
+
+/// The size of a texture at a level past its count, which Direct3D gives as zero (`ps_levels_past`
+/// asks for level 5): the program compares the level with the texture's level count rather than
+/// take the level as there, as it may for level 0.
+#[test]
+fn a_size_at_a_level_past_the_count_asks_for_the_count() {
+    let c = convert(
+        Source::Dxbc(&read("tests/own/ps_levels_past.dxbc")),
+        &VariantKey::default(),
+        None,
+    )
+    .unwrap();
+    let text = wgsl(&c);
+    assert!(text.contains("textureNumLevels"), "{text}");
+}

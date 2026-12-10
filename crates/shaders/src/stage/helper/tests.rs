@@ -192,3 +192,36 @@ fn domain_invocations_past_the_point_total_write_no_point() {
         b.destroy(Object::Buffer(buffer));
     }
 }
+
+/// The geometry stage binds the primitives' numbers only for a geometry program reading them
+/// (`SV_PrimitiveID`): not for one reading the position and clip distances alone.
+#[test]
+fn only_geometry_programs_reading_primitive_numbers_take_them() {
+    let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
+        backends: wgpu::Backends::PRIMARY,
+        lavapipe: true,
+        software: false,
+        required: wgpu::Features::empty(),
+        without: wgpu::Features::empty(),
+    })
+    .expect("a WebGPU device (lavapipe where VK_DRIVER_FILES names it)");
+    let read = |dir: &str, name: &str| {
+        std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(dir)
+                .join(name),
+        )
+        .unwrap()
+    };
+    for (source, numbered) in [
+        (
+            Source::Dxil(&read("tests/linux", "gs_clip_two.dxil")),
+            false,
+        ),
+        (Source::Dxbc(&read("tests/own", "gs_quads.dxbc")), true),
+    ] {
+        let g = convert(source, &VariantKey::default(), None).unwrap();
+        let parts = geometry_parts(&mut b, &g).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(parts.numbered, numbered, "{source:?}");
+    }
+}
