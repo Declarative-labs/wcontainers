@@ -189,7 +189,7 @@ mod tests {
 
     use super::Shared;
 
-    /// MOV X5, X5 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOV--register---Move-register-value--an-alias-of-ORR--shifted-register-->).
+    /// [MOV X5, X5](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOV--register---Move-register-value--an-alias-of-ORR--shifted-register--).
     ///
     /// It changes nothing and goes on to the next instruction.
     const MOVE_IN_PLACE: u32 = 0xAA05_03E5;

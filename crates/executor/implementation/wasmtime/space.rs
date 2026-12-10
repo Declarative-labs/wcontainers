@@ -1377,7 +1377,7 @@ mod tests {
     use super::Space;
     use crate::engine::Shared;
 
-    /// MOV X6, X6 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOV--register---Move-register-value--an-alias-of-ORR--shifted-register-->).
+    /// [MOV X6, X6](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOV--register---Move-register-value--an-alias-of-ORR--shifted-register--).
     ///
     /// It changes nothing and goes on to the next instruction.
     const MOVE_IN_PLACE: u32 = 0xAA06_03E6;
