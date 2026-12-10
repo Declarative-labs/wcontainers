@@ -345,6 +345,61 @@ pub(crate) const POSITIONS: &str = "
 }
 ";
 
+/// The triangle the draws here take covers the whole target: drawn red into a 2 by 2 target,
+/// every texel is red.
+#[test]
+fn the_covering_triangle_covers_every_texel() {
+    let mut b = device();
+    let target = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        2,
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    b.begin_pass(&colour_pass(&tv, None));
+    draw(
+        &mut b,
+        &Draw {
+            program: &p,
+            blocks: &blocks,
+            layout: &layout,
+            vertices: &vertices,
+            set: None,
+            size: 2,
+        },
+    );
+    b.end_pass();
+    let mut got = [0; 16];
+    b.read_back_now(
+        &ReadSource::Texture {
+            region: TextureRegion {
+                texture: &target,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            extent: Extent {
+                width: 2,
+                height: 2,
+                depth_or_layers: 1,
+            },
+        },
+        &mut got,
+    )
+    .expect("read_back_now");
+    assert_eq!(got, [255, 0, 0, 255].repeat(4)[..]);
+}
+
 /// Program A is put back in use after program B, whose number is A's plus one, has drawn; B's next draw
 /// must put B in use again, so the target holds B's green.
 #[test]
