@@ -29,6 +29,9 @@ const IMAGE: usize = (SIDE * SIDE) as usize * PIXEL;
 /// One second, the most a scenario waits for its fence.
 const SECOND: u64 = 1_000_000_000;
 
+/// A SIDE by SIDE pixel buffer's attributes.
+const PBUFFER: [i32; 5] = [egl::WIDTH, SIDE, egl::HEIGHT, SIDE, egl::NONE];
+
 /// An OpenGL ES 3 context's attributes.
 const CONTEXT_ES3: [i32; 3] = [egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE];
 
@@ -77,10 +80,8 @@ fn make<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, attributes: &[i32]) -> Made<
     let config = configs[0].clone().expect("a configuration for OpenGL ES 3 with a pixel buffer");
     assert_eq!(library.get_config_attrib(&display, &config, egl::RED_SIZE), Some(8));
     let context = library.create_context(&display, &config, None, attributes).expect("an OpenGL ES 3 context");
-    let surface = library
-        .create_pbuffer_surface(&display, &config, &[egl::WIDTH, SIDE, egl::HEIGHT, SIDE, egl::NONE])
-        .expect("a pixel buffer surface");
-    assert_eq!(library.query_surface(&display, &surface, egl::WIDTH), Some(SIDE));
+    let surface = library.create_pbuffer_surface(&display, &config, &PBUFFER).expect("a pixel buffer surface");
+    assert_eq!((library.query_surface(&display, &surface, egl::WIDTH), library.query_surface(&display, &surface, egl::HEIGHT)), (Some(SIDE), Some(SIDE)));
     let gl = G::new(&library, &display, &context, Some(&surface), Some(&surface)).expect("the context binds");
     Made { egl: library, display, context, gl }
 }
@@ -100,7 +101,7 @@ fn reach<E: Egl, G: OnEgl<E>>(library: &E) -> Option<(E::Display, E::Context, G)
     library.choose_config(&display, &[egl::SURFACE_TYPE, egl::PBUFFER_BIT, egl::RENDERABLE_TYPE, egl::OPENGL_ES3_BIT, egl::NONE], &mut configs)?;
     let config = configs.into_iter().flatten().next()?;
     let context = library.create_context(&display, &config, None, &CONTEXT_ES3)?;
-    let surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, SIDE, egl::HEIGHT, SIDE, egl::NONE])?;
+    let surface = library.create_pbuffer_surface(&display, &config, &PBUFFER)?;
     let gl = G::new(library, &display, &context, Some(&surface), Some(&surface))?;
     Some((display, context, gl))
 }
@@ -189,7 +190,8 @@ pub fn draws_and_reads_back_on<G: OpenGlEs>(gl: &G) {
     gl.gen_vertex_arrays(&mut arrays);
     gl.bind_vertex_array(arrays[0]);
     gl.bind_buffer(gl::ARRAY_BUFFER, buffers[1]);
-    let triangle: Vec<u8> = [-1.0_f32, -1.0, 3.0, -1.0, -1.0, 3.0].iter().flat_map(|value| value.to_ne_bytes()).collect();
+    let corners: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+    let triangle: Vec<u8> = corners.iter().flat_map(|value| value.to_ne_bytes()).collect();
     gl.buffer_data(gl::ARRAY_BUFFER, i64::try_from(triangle.len()).unwrap_or(0), Some(&triangle), gl::STATIC_DRAW);
     gl.enable_vertex_attrib_array(0);
     gl.vertex_attrib_pointer(0, 2, gl::FLOAT, false, 0, 0);
@@ -553,6 +555,25 @@ void main() {
 }
 ";
 
+/// The names of the uniforms a GLSL source declares (each `uniform <type> <name>`), sorted.
+fn declared_uniforms(source: &str) -> Vec<String> {
+    let mut names: Vec<String> = source.split(';').filter_map(|part| part.trim().strip_prefix("uniform ")?.split_whitespace().last().map(str::to_string)).collect();
+    names.sort();
+    names
+}
+
+/// The trait's methods whose name starts with `prefix` and that take a slice of names, read from the interface file's
+/// own text, in its order.
+fn name_slice_methods(prefix: &str) -> Vec<&'static str> {
+    include_str!("../interface.rs")
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.strip_prefix("    fn ")?.split_once('(')?;
+            (name.starts_with(prefix) && rest.contains("[u32]")).then_some(name)
+        })
+        .collect()
+}
+
 /// Every `uniform*v` call's count is its slice's length over the values of one element: exact lengths pass (one
 /// element of a uniform that is not an array; a count of more would be the library's error), a length that does not
 /// divide is refused.
@@ -579,9 +600,11 @@ pub fn counts_are_the_slices_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
     type Matrices<G> = fn(&G, i32, bool, &[f32]);
     // Each uniform with the length of one element, taken, and the lengths either side of it that do not divide,
     // refused (a single value has none: every length divides).
+    let mut tried = Vec::new();
     let floats: [(&core::ffi::CStr, usize, &[usize], Floats<G>); 4] =
         [(c"f1", 1, &[], G::uniform1fv), (c"f2", 2, &[1, 3], G::uniform2fv), (c"f3", 3, &[2, 4], G::uniform3fv), (c"f4", 4, &[3, 5], G::uniform4fv)];
     for (name, element, refused, call) in floats {
+        tried.push(name);
         let location = at(name);
         glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, &vec![0.0; element]));
         for &length in refused {
@@ -591,6 +614,7 @@ pub fn counts_are_the_slices_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
     let integers: [(&core::ffi::CStr, usize, &[usize], fn(&G, i32, &[i32])); 4] =
         [(c"i1", 1, &[], G::uniform1iv), (c"i2", 2, &[1, 3], G::uniform2iv), (c"i3", 3, &[2, 4], G::uniform3iv), (c"i4", 4, &[3, 5], G::uniform4iv)];
     for (name, element, refused, call) in integers {
+        tried.push(name);
         let location = at(name);
         glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, &vec![0; element]));
         for &length in refused {
@@ -600,6 +624,7 @@ pub fn counts_are_the_slices_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
     let words: [(&core::ffi::CStr, usize, &[usize], fn(&G, i32, &[u32])); 4] =
         [(c"u1", 1, &[], G::uniform1uiv), (c"u2", 2, &[1, 3], G::uniform2uiv), (c"u3", 3, &[2, 4], G::uniform3uiv), (c"u4", 4, &[3, 5], G::uniform4uiv)];
     for (name, element, refused, call) in words {
+        tried.push(name);
         let location = at(name);
         glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, &vec![0; element]));
         for &length in refused {
@@ -618,12 +643,16 @@ pub fn counts_are_the_slices_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
         (c"m43", 12, [11, 13], G::uniform_matrix4x3fv),
     ];
     for (name, element, refused, call) in matrices {
+        tried.push(name);
         let location = at(name);
         glue_passes(gl, refusals, &format!("{name:?} given one element"), || call(gl, location, false, &vec![0.0; element]));
         for length in refused {
             glue_refuses(gl, refusals, gl::INVALID_VALUE, &format!("{name:?} given {length} values"), || call(gl, location, false, &vec![0.0; length]));
         }
     }
+    let mut tried: Vec<String> = tried.iter().map(|name| name.to_string_lossy().into_owned()).collect();
+    tried.sort();
+    assert_eq!(tried, declared_uniforms(EVERY_UNIFORM), "every uniform of the program tried, each once");
 }
 
 /// Calls that write a count of values write only as many as the slice holds: each is given an empty or short part of
@@ -646,6 +675,7 @@ pub fn counts_reach_only_the_slices_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G
         ("gen_textures", G::gen_textures),
         ("gen_vertex_arrays", G::gen_vertex_arrays),
     ];
+    assert_eq!(makers.iter().map(|(what, _)| *what).collect::<Vec<_>>(), name_slice_methods("gen_"), "every maker of names, each once");
     for (what, call) in makers {
         let mut names = heap(&[LEFT_WORD; 2]);
         glue_passes(gl, refusals, what, || call(gl, &mut names[..1]));
@@ -688,6 +718,9 @@ pub fn counts_reach_only_the_slices_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G
         ("delete_samplers", G::gen_samplers, |gl, name| gl.bind_sampler(0, name), gl::SAMPLER_BINDING, G::delete_samplers),
         ("delete_vertex_arrays", G::gen_vertex_arrays, |gl, name| gl.bind_vertex_array(name), gl::VERTEX_ARRAY_BINDING, G::delete_vertex_arrays),
     ];
+    let mut deleters: Vec<&str> = objects.iter().map(|(what, ..)| *what).chain(["delete_queries"]).collect();
+    deleters.sort_unstable();
+    assert_eq!(deleters, name_slice_methods("delete_"), "every deleter of names, each once (queries below)");
     for (what, make_names, bind, binding, delete) in objects {
         let mut names = vec![0_u32; 2];
         make_names(gl, &mut names);
@@ -807,14 +840,14 @@ pub fn rooms_keep_calls_inside_on<G: OpenGlEs>(gl: &G, refusals: Refusals<G>) {
     let signed = heap(&[GIVEN_INTEGER, LEFT, LEFT, LEFT]);
     glue_passes(gl, refusals, "clear_bufferiv given one channel", || gl.clear_bufferiv(gl::COLOR, 0, &signed[..1]));
     gl.read_pixels(0, 0, 1, 1, gl::RGBA_INTEGER, gl::INT, PixelPack::Bytes(&mut channels));
-    let read: Vec<i32> = channels.chunks(PIXEL).map(|bytes| i32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])).collect();
+    let read: Vec<i32> = channels.as_chunks::<4>().0.iter().map(|bytes| i32::from_ne_bytes(*bytes)).collect();
     assert_eq!(read, [GIVEN_INTEGER, 0, 0, 0], "clear_bufferiv read past its one channel");
     glue_passes(gl, refusals, "clear_bufferiv given exactly one channel", || gl.clear_bufferiv(gl::COLOR, 0, &heap(&[GIVEN_INTEGER])));
     gl.framebuffer_texture_2d(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, textures[2], 0);
     let unsigned = heap(&[GIVEN_INTEGER.cast_unsigned(), LEFT_WORD, LEFT_WORD, LEFT_WORD]);
     glue_passes(gl, refusals, "clear_bufferuiv given one channel", || gl.clear_bufferuiv(gl::COLOR, 0, &unsigned[..1]));
     gl.read_pixels(0, 0, 1, 1, gl::RGBA_INTEGER, gl::UNSIGNED_INT, PixelPack::Bytes(&mut channels));
-    let read: Vec<u32> = channels.chunks(PIXEL).map(|bytes| u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])).collect();
+    let read: Vec<u32> = channels.as_chunks::<4>().0.iter().map(|bytes| u32::from_ne_bytes(*bytes)).collect();
     assert_eq!(read, [GIVEN_INTEGER.cast_unsigned(), 0, 0, 0], "clear_bufferuiv read past its one channel");
     glue_passes(gl, refusals, "clear_bufferuiv given exactly one channel", || gl.clear_bufferuiv(gl::COLOR, 0, &heap(&[GIVEN_INTEGER.cast_unsigned()])));
     // A buffer's data is read only as far as the bytes given; fewer than the size is refused.
@@ -898,6 +931,7 @@ pub fn egl_handles_are_the_librarys_own<E: Egl, G: OnEgl<E>>(folder: Option<&Pat
     let second_config = second_configs[0].clone().expect("its configuration");
     let second_context = second.create_context(&second_display, &second_config, None, &CONTEXT_ES3).expect("its context");
     let second_surface = second.create_pbuffer_surface(&second_display, &second_config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE]).expect("its surface");
+    assert_eq!((second.query_surface(&second_display, &second_surface, egl::WIDTH), second.query_surface(&second_display, &second_surface, egl::HEIGHT)), (Some(1), Some(1)));
     let other = &second_display;
     let refuse = |what: &str, call: &dyn Fn() -> bool| egl_refuses(egl, counts, egl::BAD_DISPLAY, what, call);
     refuse("choose_config on another library's display", &|| egl.choose_config(other, &wanted, &mut vec![None; 1]).is_some());
@@ -1499,7 +1533,7 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
     handles.configs.extend(own.into_iter().flatten());
     if let Some(config) = handles.configs.last().cloned() {
         handles.contexts.extend(made.egl.create_context(&made.display, &config, None, &CONTEXT_ES3));
-        handles.surfaces.extend(made.egl.create_pbuffer_surface(&made.display, &config, &[egl::WIDTH, 4, egl::HEIGHT, 4, egl::NONE]));
+        handles.surfaces.extend(made.egl.create_pbuffer_surface(&made.display, &config, &PBUFFER));
     }
     assert_eq!((handles.contexts.len(), handles.surfaces.len()), (1, 1), "the fuzzing starts with a context and a pbuffer of its own");
     let (mut picked_calls, mut gl_calls) = (0, 0);
@@ -2420,7 +2454,8 @@ pub fn draw_costs<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, draws: u32) -> [f6
     let mut buffers = [0_u32];
     gl.gen_buffers(&mut buffers);
     gl.bind_buffer(gl::ARRAY_BUFFER, buffers[0]);
-    let triangle: Vec<u8> = [-1.0_f32, -1.0, 3.0, -1.0, -1.0, 3.0].iter().flat_map(|value| value.to_ne_bytes()).collect();
+    let corners: [f32; 6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+    let triangle: Vec<u8> = corners.iter().flat_map(|value| value.to_ne_bytes()).collect();
     gl.buffer_data(gl::ARRAY_BUFFER, i64::try_from(triangle.len()).unwrap_or(0), Some(&triangle), gl::STATIC_DRAW);
     gl.enable_vertex_attrib_array(0);
     gl.vertex_attrib_pointer(0, 2, gl::FLOAT, false, 0, 0);
@@ -2449,7 +2484,9 @@ pub fn measure_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) 
     made.gl.get_integerv(gl::MAX_VERTEX_ATTRIBS, &mut most);
     for round in 0..5 {
         let [draw, answered, state] = draw_costs::<E, G>(folder, draws);
-        assert!([draw, answered, state].into_iter().all(measured), "every cost measured: {draw} {answered} {state}");
+        assert!(measured(draw), "the draw's cost measured: {draw}");
+        assert!(measured(answered), "glGetError's cost measured: {answered}");
+        assert!(measured(state), "glGetVertexAttribiv's cost measured: {state}");
         println!("MEASURE round {round} draws {draws} attributes {}: draw {draw:.0} ns, glGetError {answered:.0} ns, glGetVertexAttribiv {state:.0} ns", most[0]);
     }
 }
