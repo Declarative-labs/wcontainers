@@ -405,11 +405,13 @@ pub open spec fn writes_only_rd(operands: Seq<Operand>) -> bool
 }
 
 /// THE CHIP'S SYSTEM REGISTERS CHANGE NO ROW'S STEP: on every chip, the model's effect of an instruction other than MRS
-/// and MSR (register) is its stated effect (the model's `chip_effect` reads the chip's system registers for those alone).
+/// and MSR (register and immediate) is its stated effect (the model's `chip_effect` reads the chip's system registers
+/// for those alone).
 pub proof fn lemma_chip_effect_is_stated(i: Instruction<Infallible>)
     requires
         !(i is Mrs),
         !(i is MsrRegister),
+        !(i is MsrImmediate),
     ensures
         forall|system: Option<SystemRegisterChoices>, p: Processor<Infallible>, w: u32|
             #[trigger] chip_effect(system, i, p, w) == stated_effect(i, p, w),
