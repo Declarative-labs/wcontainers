@@ -82,6 +82,10 @@ pub use documented::{
     DocumentedInstruction, DocumentedOperation, to_documented_operation, to_implicit_inputs,
     writes_condition_flags,
 };
+/// The decode of the hints, barriers, exception generation and the other instructions of the system family, which
+/// [`step::stated_effect`] reaches last; open, so that a proof outside this crate can reveal it.
+#[cfg(verus_keep_ghost)]
+pub use documented::{decoded_system, hint_is_documented};
 pub use exception::{
     AccessDirection, Exception, FaultStatus, SmeTrapCode, SystemAccess, WaitInstruction,
 };
