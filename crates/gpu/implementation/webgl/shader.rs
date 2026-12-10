@@ -861,15 +861,15 @@ fn gathers_by_samples(source: String) -> String {
 type Split = (ShaderModule, Vec<(Slot, Slot)>);
 
 /// The first binding number past every binding `m` declares, in any group, where the back end's own
-/// copies of variables are bound, so a copy's slot is no variable's of the module (None where a
-/// variable is bound at the last number).
-fn first_free_binding(m: &naga::Module) -> Result<u32, &'static str> {
-    let last = m
-        .global_variables
+/// copies of variables are bound, so a copy's slot is no variable's of the module. `bound` is the
+/// binding number of one of `m`'s variables (the one a copy is made of). Err where a variable is bound
+/// at the last number.
+fn first_free_binding(m: &naga::Module, bound: u32) -> Result<u32, &'static str> {
+    m.global_variables
         .iter()
         .filter_map(|(_, v)| v.binding.as_ref().map(|b| b.binding))
-        .max();
-    last.map_or(Some(0), |b| b.checked_add(1))
+        .fold(bound, u32::max)
+        .checked_add(1)
         .ok_or("webgl: a variable bound at the last binding number, past which no copy fits")
 }
 
@@ -926,7 +926,6 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
     if moves.is_empty() {
         return Ok(None);
     }
-    let first = first_free_binding(m)?;
     let mut out = m.clone();
     let mut copies: BTreeMap<(Var, Var), Var> = BTreeMap::new();
     let mut own = Vec::new();
@@ -940,7 +939,7 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
                 };
                 let at = naga::ResourceBinding {
                     group: binding.group,
-                    binding: first
+                    binding: first_free_binding(m, binding.binding)?
                         .checked_add(own.len() as u32)
                         .ok_or("webgl: no binding number left for a copy")?,
                 };
@@ -1040,7 +1039,6 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
     if sites.is_empty() {
         return Ok(None);
     }
-    let first = first_free_binding(m)?;
     let mut out = m.clone();
     let mut copies: BTreeMap<Handle<GlobalVariable>, Handle<GlobalVariable>> = BTreeMap::new();
     let mut own = Vec::new();
@@ -1076,7 +1074,7 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
             .insert(Type { name: None, inner }, Span::UNDEFINED);
         let at = naga::ResourceBinding {
             group: binding.group,
-            binding: first
+            binding: first_free_binding(m, binding.binding)?
                 .checked_add(own.len() as u32)
                 .ok_or("webgl: no binding number left for a copy")?,
         };
@@ -2503,23 +2501,45 @@ mod tests {
 
     /// The back end's copies are bound past every binding the module declares, in any group: a
     /// texture sampled through two samplers beside a texture at binding 2^20, and a depth texture
-    /// read plainly beside a texture at 2^21, take bindings 2^20 + 1 and 2^21 + 1. A module binding a
-    /// variable at the last number has no binding left for a copy, nor one whose first free number
-    /// serves one copy of two, and is refused.
+    /// read plainly beside a texture at 2^21, take bindings 2^20 + 1 and 2^21 + 1, and a second copy
+    /// the number after. A module binding a variable at the last number has no binding left for a
+    /// copy, nor one whose first free number serves one copy of two, and is refused, on both routes.
     #[test]
     fn copies_are_bound_past_every_binding_of_the_module() {
-        let split = "
-            @group(0) @binding(0) var a: sampler;
-            @group(0) @binding(1) var b: sampler;
-            @group(0) @binding(2) var t: texture_2d<f32>;
-            @group(1) @binding(1048576) var u: texture_2d<f32>;
-            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
-                return textureSample(t, a, p.xy) + textureSample(t, b, p.xy) + textureSample(u, a, p.xy);
-            }";
-        let module =
-            ShaderModule::from_wgsl(split, "fs", ShaderStage::Fragment).expect("validates");
-        let (_, own) = split_samplers(&module).expect("rewrites").expect("splits");
-        assert_eq!(own, [((0, 1_048_577), (0, 2))]);
+        let split = |last: u32, twice: usize| {
+            let declared: String = (0..twice)
+                .map(|i| format!("@group(0) @binding({}) var t{i}: texture_2d<f32>;\n", 2 + i))
+                .collect();
+            let read: String = (0..twice)
+                .map(|i| format!(" + textureSample(t{i}, a, p.xy) + textureSample(t{i}, b, p.xy)"))
+                .collect();
+            let wgsl = format!(
+                "
+                @group(0) @binding(0) var a: sampler;
+                @group(0) @binding(1) var b: sampler;
+                {declared}
+                @group(1) @binding({last}) var u: texture_2d<f32>;
+                @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{
+                    return textureSample(u, a, p.xy){read};
+                }}"
+            );
+            let module =
+                ShaderModule::from_wgsl(&wgsl, "fs", ShaderStage::Fragment).expect("validates");
+            split_samplers(&module).map(|s| s.expect("splits").1)
+        };
+        assert_eq!(split(1_048_576, 1), Ok(vec![((0, 1_048_577), (0, 2))]));
+        assert_eq!(
+            split(1_048_576, 2),
+            Ok(vec![((0, 1_048_577), (0, 2)), ((0, 1_048_578), (0, 3))])
+        );
+        assert_eq!(
+            split(u32::MAX, 1),
+            Err("webgl: a variable bound at the last binding number, past which no copy fits")
+        );
+        assert_eq!(
+            split(u32::MAX - 1, 2),
+            Err("webgl: no binding number left for a copy")
+        );
         let plain = |last: u32, depths: usize| {
             let declared: String = (0..depths)
                 .map(|i| {

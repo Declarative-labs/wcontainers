@@ -318,6 +318,12 @@ fn each_kept_value_gl_does_not_hold_is_named() {
             v.targets[0].mask[0] = !v.targets[0].mask[0]
         }),
         ("colour mask", |v| {
+            v.targets[0].mask[1] = !v.targets[0].mask[1]
+        }),
+        ("colour mask", |v| {
+            v.targets[0].mask[2] = !v.targets[0].mask[2]
+        }),
+        ("colour mask", |v| {
             v.targets[0].mask[3] = !v.targets[0].mask[3]
         }),
         ("alpha to coverage", |v| {
@@ -356,13 +362,21 @@ fn each_kept_value_gl_does_not_hold_is_named() {
         ("scissor test", |v| v.scissor_test = !v.scissor_test),
         ("depth range", |v| v.depth_range[0] = 0.25),
         ("depth range", |v| v.depth_range[1] = 0.75),
-        ("scissor", |v| v.scissor = [1, 2, 3, 4]),
         ("blend constant", |v| v.blend_color[0] = 0.5),
+        ("blend constant", |v| v.blend_color[1] = 0.5),
+        ("blend constant", |v| v.blend_color[2] = 0.5),
         ("blend constant", |v| v.blend_color[3] = 0.5),
     ];
     if b.values.viewport != [i32::MIN; 4] {
+        cases.push(("viewport", |v| v.viewport[0] += 1));
+        cases.push(("viewport", |v| v.viewport[1] += 1));
         cases.push(("viewport", |v| v.viewport[2] += 1));
+        cases.push(("viewport", |v| v.viewport[3] += 1));
     }
+    cases.push(("scissor", |v| v.scissor[0] += 1));
+    cases.push(("scissor", |v| v.scissor[1] += 1));
+    cases.push(("scissor", |v| v.scissor[2] += 1));
+    cases.push(("scissor", |v| v.scissor[3] += 1));
     if stencil_bits > 0 {
         cases.push(("stencil reference", |v| v.stencil_func.1 ^= 1));
     }
@@ -804,6 +818,35 @@ each_named_at_a_guest_draw! {
         |b| b.gl.depth_rangef(0.25, b.values.depth_range[1]);
     a_draw_names_a_far_depth_gl_does_not_hold: "depth range",
         |b| b.gl.depth_rangef(b.values.depth_range[0], 0.75);
+}
+
+// A GL name that holds several values (the viewport's and the scissor's x, y, width and height, the
+// blend constant's and the colour mask's four channels), each part wrong alone: the second draw of
+// `fires` fails, naming the value. That draw's viewport and scissor are (0, 0, 4, 4), its blend
+// constant zero and its colour mask all on.
+each_named_at_a_guest_draw! {
+    a_draw_names_a_viewport_x_gl_does_not_hold: "viewport", |b| b.gl.viewport(1, 0, 4, 4);
+    a_draw_names_a_viewport_y_gl_does_not_hold: "viewport", |b| b.gl.viewport(0, 1, 4, 4);
+    a_draw_names_a_viewport_width_gl_does_not_hold: "viewport", |b| b.gl.viewport(0, 0, 3, 4);
+    a_draw_names_a_viewport_height_gl_does_not_hold: "viewport", |b| b.gl.viewport(0, 0, 4, 3);
+    a_draw_names_a_scissor_x_gl_does_not_hold: "scissor", |b| b.gl.scissor(1, 0, 4, 4);
+    a_draw_names_a_scissor_y_gl_does_not_hold: "scissor", |b| b.gl.scissor(0, 1, 4, 4);
+    a_draw_names_a_scissor_width_gl_does_not_hold: "scissor", |b| b.gl.scissor(0, 0, 3, 4);
+    a_draw_names_a_scissor_height_gl_does_not_hold: "scissor", |b| b.gl.scissor(0, 0, 4, 3);
+    a_draw_names_a_red_blend_constant_gl_does_not_hold: "blend constant",
+        |b| b.gl.blend_color(0.5, 0.0, 0.0, 0.0);
+    a_draw_names_a_green_blend_constant_gl_does_not_hold: "blend constant",
+        |b| b.gl.blend_color(0.0, 0.5, 0.0, 0.0);
+    a_draw_names_a_blue_blend_constant_gl_does_not_hold: "blend constant",
+        |b| b.gl.blend_color(0.0, 0.0, 0.5, 0.0);
+    a_draw_names_an_alpha_blend_constant_gl_does_not_hold: "blend constant",
+        |b| b.gl.blend_color(0.0, 0.0, 0.0, 0.5);
+    a_draw_names_a_green_colour_mask_gl_does_not_hold: "colour mask",
+        |b| b.gl.color_mask(true, false, true, true);
+    a_draw_names_a_blue_colour_mask_gl_does_not_hold: "colour mask",
+        |b| b.gl.color_mask(true, true, false, true);
+    a_draw_names_an_alpha_colour_mask_gl_does_not_hold: "colour mask",
+        |b| b.gl.color_mask(true, true, true, false);
 }
 
 /// Each GL name the check reads one of several values from (a face's, a channel's, a factor's): where GL
