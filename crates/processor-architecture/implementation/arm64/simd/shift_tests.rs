@@ -287,3 +287,166 @@ fn undefined_shift_decodes_change_nothing() {
         }
     }
 }
+
+/// The saturating shifts by an immediate as Arm describes them: SQSHL, SQSHLU and UQSHL take `Int(element, unsigned)
+/// << (immh:immb - esize)`; SQSHRN, SQRSHRN, SQSHRUN, SQRSHRUN, UQSHRN and UQRSHRN take `(Int(element of 2 * esize,
+/// unsigned) + round_const) >> (2 * esize - immh:immb)`; each clamped to `esize` bits, signed or not (`SatQ`), QC set
+/// where any lane was clamped.
+#[derive(Clone, Copy, Debug)]
+struct Saturating {
+    narrow: bool,
+    rounding: bool,
+    source_unsigned: bool,
+    result_unsigned: bool,
+}
+
+/// Each saturating shift's vector and scalar encodings with what each lane does.
+fn saturating_kinds() -> [(Instruction<Infallible>, Instruction<Infallible>, Saturating); 9] {
+    use Instruction as I;
+    let left = |source_unsigned, result_unsigned| Saturating {
+        narrow: false,
+        rounding: false,
+        source_unsigned,
+        result_unsigned,
+    };
+    let narrow = |rounding, source_unsigned, result_unsigned| Saturating {
+        narrow: true,
+        rounding,
+        source_unsigned,
+        result_unsigned,
+    };
+    [
+        (I::SqshlVectorImmediate, I::SqshlScalarImmediate, left(false, false)),
+        (I::SqshluVectorImmediate, I::SqshluScalar, left(false, true)),
+        (I::UqshlVectorImmediate, I::UqshlScalarImmediate, left(true, true)),
+        (I::SqshrnVectorImmediate, I::SqshrnScalar, narrow(false, false, false)),
+        (I::SqrshrnVectorImmediate, I::SqrshrnScalar, narrow(true, false, false)),
+        (I::SqshrunVectorImmediate, I::SqshrunScalar, narrow(false, false, true)),
+        (I::SqrshrunVectorImmediate, I::SqrshrunScalar, narrow(true, false, true)),
+        (I::UqshrnVectorImmediate, I::UqshrnScalar, narrow(false, true, true)),
+        (I::UqrshrnVectorImmediate, I::UqrshrnScalar, narrow(true, true, true)),
+    ]
+}
+
+/// V0 and whether any lane saturated, after the saturating shift of V1 into V0 as Arm describes it, of `elements` lanes;
+/// the second narrowing (`upper`) writes the upper doubleword and keeps the lower.
+fn expected_saturating(
+    kind: Saturating,
+    operand: u128,
+    destination: u128,
+    immediate: u32,
+    elements: u32,
+    upper: bool,
+) -> (u128, bool) {
+    let esize = 8 << (31 - (immediate >> 3).leading_zeros());
+    let (left, right) = (immediate - esize, 2 * esize - immediate);
+    let (minimum, maximum): (i128, i128) = if kind.result_unsigned {
+        (0, (1 << esize) - 1)
+    } else {
+        (-(1 << (esize - 1)), (1 << (esize - 1)) - 1)
+    };
+    let (mut result, mut saturated) = (0_u128, false);
+    for index in 0..elements {
+        let unclamped = if kind.narrow {
+            let round = if kind.rounding { 1 << (right - 1) } else { 0 };
+            (value(operand, index, 2 * esize, kind.source_unsigned) + round) >> right
+        } else {
+            value(operand, index, esize, kind.source_unsigned) << left
+        };
+        let clamped = unclamped.clamp(minimum, maximum);
+        saturated |= clamped != unclamped;
+        result |= ((clamped as u128) & (u128::MAX >> (128 - esize))) << (index * esize);
+    }
+    if upper {
+        result = (result << 64) | (destination & u128::from(u64::MAX));
+    }
+    (result, saturated)
+}
+
+/// Every saturating shift by an immediate, of every element size and shift its decode allows, of a vector of 64 and of
+/// 128 bits and as a scalar of every element size, gives each lane Arm describes and sets FPSR.QC exactly where a lane
+/// was clamped, on operands whose lanes are positive, negative, all ones and zero:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SQSHL--immediate---Signed-saturating-shift-left--immediate--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SQSHRN--SQSHRN2--Signed-saturating-shift-right-narrow--immediate--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SQRSHRUN--SQRSHRUN2--Signed-saturating-rounded-shift-right-unsigned-narrow--immediate--
+#[test]
+fn every_saturating_shift_by_immediate_gives_each_lane_and_qc_arm_describes() {
+    const QC: u64 = 1 << 27;
+    let operands = [
+        0x8000_0001_7FFF_FFFF_FEDC_BA98_0123_4567_u128,
+        0xFFFF_FFFF_FFFF_FFFF_0000_0000_0000_0000,
+        0x7F80_01FF_8001_7FFE_C3A5_5A3C_9669_F00F,
+        0x0000_0001_0000_0002_0000_0003_0000_0004,
+    ];
+    let destination = 0x1234_5678_9ABC_DEF0_0FED_CBA9_8765_4321_u128;
+    let run_saturating = |instruction: Instruction<Infallible>, q: u32, immediate: u32, operand: u128| {
+        let word = [(RD, 0), (RN, 1), (Q, q), (IMMH_IMMB, immediate)]
+            .iter()
+            .fold(instruction.to_fixed_bits().value, |word, (field, value)| {
+                (word & !field.to_bits(u32::MAX)) | field.to_bits(*value)
+            });
+        let mut processor = ZERO_PROCESSOR;
+        processor.vector_registers[0] = destination;
+        processor.vector_registers[1] = operand;
+        let outcome = simulate_stated(instruction, &mut processor, word);
+        (outcome, processor.vector_registers[0], processor.floating_point_status)
+    };
+    let (mut cases, mut saturations) = (0, 0);
+    for (vector, scalar, kind) in saturating_kinds() {
+        for immediate in 8..128_u32 {
+            let esize = 8 << (31 - (immediate >> 3).leading_zeros());
+            // A narrowing of doublewords, and a vector of one doubleword, are UNDEFINED.
+            if kind.narrow && esize == 64 {
+                continue;
+            }
+            for operand in operands {
+                for q in 0..2 {
+                    if !kind.narrow && esize == 64 && q == 0 {
+                        continue;
+                    }
+                    let elements = if kind.narrow { 64 / esize } else { (64 << q) / esize };
+                    let (want, saturated) =
+                        expected_saturating(kind, operand, destination, immediate, elements, kind.narrow && q == 1);
+                    let got = run_saturating(vector, q, immediate, operand);
+                    let what = format!("{vector:?} Q {q} immh:immb {immediate} {operand:#x}");
+                    assert_eq!(got, (Some(Ok(None)), want, if saturated { QC } else { 0 }), "{what}");
+                    saturations += usize::from(saturated);
+                    cases += 1;
+                }
+                let (want, saturated) = expected_saturating(kind, operand, 0, immediate, 1, false);
+                let got = run_saturating(scalar, 1, immediate, operand);
+                let what = format!("{scalar:?} immh:immb {immediate} {operand:#x}");
+                assert_eq!(got, (Some(Ok(None)), want, if saturated { QC } else { 0 }), "{what}");
+                saturations += usize::from(saturated);
+                cases += 1;
+            }
+        }
+    }
+    // Per left shift 120 immediates of 4 operands as a scalar, 120 as a vector of 128 bits and 56 of 64 bits; per
+    // narrowing 56 of each of the three.
+    assert_eq!(cases, 3 * 4 * (120 + 120 + 56) + 6 * 4 * 3 * 56);
+    // Both outcomes are reached: some lanes clamp, some do not.
+    assert!(saturations > 0 && saturations < cases, "{saturations} of {cases}");
+}
+
+/// A saturating shift's UNDEFINED encodings end so, changing nothing, FPSR included: a vector of one doubleword shifted
+/// left (immh<3> set, Q clear), and a narrowing with immh<3> set, as a vector and as a scalar.
+#[test]
+fn undefined_saturating_shifts_change_nothing() {
+    let destination = 0x0123_4567_89AB_CDEF_0123_4567_89AB_CDEF_u128;
+    for (vector, scalar, kind) in saturating_kinds() {
+        let undefined: &[(Instruction<Infallible>, u32)] = if kind.narrow {
+            &[(vector, 0), (vector, 1), (scalar, 1)]
+        } else {
+            &[(vector, 0)]
+        };
+        for (instruction, q) in undefined {
+            let (outcome, got) = run(*instruction, *q, 0b100_0101, u128::MAX, destination);
+            assert_eq!(
+                (outcome, got),
+                (Some(Err(Exception::UndefinedInstruction)), destination),
+                "{instruction:?} Q {q}"
+            );
+        }
+    }
+}
