@@ -1,7 +1,7 @@
 // Programs whose DXIL is built on Linux (compile.sh beside this file): each reaches one rule of the
 // conversion that the programs of tests/own, built on Windows, leave undecided (tests/variants.rs,
-// tests/geometry.rs). Kept apart from tests/own, whose corpus test also writes each as GLSL ES:
-// ps_pairs samples one texture through two samplers, which the WebGL 2 back end does not build.
+// tests/geometry.rs, tests/typed_compute.rs). Kept apart from tests/own, whose corpus test also
+// writes each as GLSL ES and records the verdict: these programs' outcomes are stated in their tests.
 
 struct Plain { float4 pos : SV_Position; float2 uv : TEXCOORD; };
 

@@ -2805,3 +2805,37 @@ fn an_array_of_1d_storage_textures_beside_a_typed_buffer_is_refused() {
         ))
     );
 }
+
+/// `ps_pairs` samples texture 0 through samplers 0 and 1, and texture 1 through sampler 0, and dxc
+/// loads texture 0 once for both of its samples: WebGL 2's GLSL ES pairs each texture with each of
+/// its samplers, every pair naming its own slots.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn webgl_pairs_one_loaded_texture_with_each_of_its_samplers() {
+    let c = linux("ps_pairs", &VariantKey::default()).unwrap_or_else(|e| panic!("{e}"));
+    let text = wcontainers_gpu_webgl::glsl::write(&c.modules[0], Default::default())
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    let slot = |kind: SlotKind, register: u32| {
+        let b = c
+            .reflection
+            .bindings
+            .iter()
+            .find(|b| b.kind == kind && b.register == register)
+            .unwrap_or_else(|| panic!("{kind:?} {register}: {:?}", c.reflection.bindings));
+        (b.set, b.binding)
+    };
+    let mut pairs: Vec<_> = text
+        .textures
+        .iter()
+        .map(|t| (t.texture, t.sampler))
+        .collect();
+    pairs.sort();
+    pairs.dedup();
+    let mut want = vec![
+        (slot(SlotKind::Texture, 0), Some(slot(SlotKind::Sampler, 0))),
+        (slot(SlotKind::Texture, 1), Some(slot(SlotKind::Sampler, 0))),
+        (slot(SlotKind::Texture, 0), Some(slot(SlotKind::Sampler, 1))),
+    ];
+    want.sort();
+    assert_eq!(pairs, want, "{}", text.source);
+}

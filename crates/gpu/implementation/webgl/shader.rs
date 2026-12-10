@@ -874,12 +874,14 @@ fn first_free_binding(m: &naga::Module) -> Result<u32, &'static str> {
 }
 
 /// GLSL combines each texture with one sampler, and naga's writer refuses a texture sampled through
-/// two. Where a program does that, each texture read through a further sampler is read through a copy
-/// of its global variable, at a binding of its own; the copies and the slots they stand for are
-/// returned with the rewritten module (None where no texture has two samplers).
+/// two. Where a program does that, each sample of a texture through a further sampler becomes a call
+/// of a function of its own that samples a copy of the texture's global variable, at a binding of its
+/// own, so one expression of a texture may be sampled through any number of samplers; the copies and
+/// the slots they stand for are returned with the rewritten module (None where no texture has two
+/// samplers).
 fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> {
     use naga::{Expression, GlobalVariable, Handle};
-    use std::collections::{BTreeMap, btree_map::Entry};
+    use std::collections::BTreeMap;
     type Var = Handle<GlobalVariable>;
     let m = &module.module;
     // The sampler each texture keeps: its first by handle.
@@ -890,36 +892,21 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
             *first = (*first).min(s.sampler);
         }
     }
-    // Functions by handle, then entry points by index.
+    // Functions by handle, then entry points by index: each sample through a sampler its texture
+    // does not keep.
     let functions = m.functions.iter().map(|(h, f)| (Ok(h), f));
     let entries = m.entry_points.iter().enumerate();
     let mut moves = Vec::new();
     for (index, f) in functions.chain(entries.map(|(i, e)| (Err(i), &e.function))) {
-        // The sampler each expression naming a texture is sampled through.
-        let mut through: BTreeMap<Handle<Expression>, (Var, Var)> = BTreeMap::new();
-        for (_, e) in f.expressions.iter() {
+        for (h, e) in f.expressions.iter() {
             let Expression::ImageSample { image, sampler, .. } = *e else {
                 continue;
             };
-            let (Expression::GlobalVariable(t), Expression::GlobalVariable(s)) =
+            if let (Expression::GlobalVariable(t), Expression::GlobalVariable(s)) =
                 (&f.expressions[image], &f.expressions[sampler])
-            else {
-                continue;
-            };
-            match through.entry(image) {
-                Entry::Vacant(v) => {
-                    v.insert((*t, *s));
-                }
-                Entry::Occupied(o) if o.get().1 != *s => {
-                    return Err("webgl: one expression of a texture is sampled through two \
-                                samplers (not built)");
-                }
-                Entry::Occupied(_) => {}
-            }
-        }
-        for (expression, (t, s)) in through {
-            if kept.get(&t) != Some(&s) {
-                moves.push((index, expression, t, s));
+                && kept.get(t) != Some(s)
+            {
+                moves.push((index, h, *t, *s));
             }
         }
     }
@@ -929,7 +916,8 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
     let mut out = m.clone();
     let mut copies: BTreeMap<(Var, Var), Var> = BTreeMap::new();
     let mut own = Vec::new();
-    for (index, expression, t, s) in moves {
+    let mut sites = Vec::new();
+    for (index, h, t, s) in moves {
         let copy = match copies.get(&(t, s)) {
             Some(c) => *c,
             None => {
@@ -954,18 +942,9 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
                 c
             }
         };
-        let f = match index {
-            Ok(h) => &mut out.functions[h],
-            Err(i) => &mut out.entry_points[i].function,
-        };
-        f.expressions[expression] = Expression::GlobalVariable(copy);
+        sites.push((index, h, copy));
     }
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::all(),
-    )
-    .validate(&out)
-    .map_err(|_| "webgl: a texture's copy for its second sampler does not validate")?;
+    let (out, info) = read_through_copies(module, out, &sites, false)?;
     Ok(Some((
         ShaderModule {
             module: out,
@@ -986,10 +965,7 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
 /// and the slots they stand for are returned with the rewritten module (None where nothing reads a
 /// depth texture plainly).
 fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static str> {
-    use naga::{
-        Arena, Expression, Function, FunctionArgument, FunctionResult, GlobalVariable, Handle,
-        ImageClass, Range, SampleLevel, Scalar, Span, Statement, Type, TypeInner,
-    };
+    use naga::{Expression, GlobalVariable, Handle, ImageClass, Span, Type, TypeInner};
     use std::collections::BTreeMap;
     let m = &module.module;
     let depth = |var: Handle<GlobalVariable>| {
@@ -1087,10 +1063,52 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
         };
         copies.insert(var, out.global_variables.append(copy, Span::UNDEFINED));
     }
+    let sites: Vec<CopyRead> = sites
+        .iter()
+        .map(|&(index, h, var)| (index, h, copies[&var]))
+        .collect();
+    let (out, info) = read_through_copies(module, out, &sites, true)?;
+    Ok(Some((
+        ShaderModule {
+            module: out,
+            info,
+            entry_point: module.entry_point.clone(),
+            stage: module.stage,
+            key: module.key,
+        },
+        own,
+    )))
+}
+
+/// A read of a texture through a copy of its variable: the function holding it (by handle, or the
+/// entry point by index), the read's expression, and the copy.
+type CopyRead = (
+    Result<naga::Handle<naga::Function>, usize>,
+    naga::Handle<naga::Expression>,
+    naga::Handle<naga::GlobalVariable>,
+);
+
+/// Makes each read of `sites` in `out` (a copy of `module`'s module with the copies declared) a call
+/// of a function of its own, made first, that reads the read's copy with the read's operands, passed
+/// as arguments (textures, samplers and constant offsets are read where they are). Where `plain`, the
+/// copy is a float texture standing for a depth texture read plainly: it reads four components where
+/// the depth texture read one, its red, and takes a float level. Gives the module validated.
+fn read_through_copies(
+    module: &ShaderModule,
+    mut out: naga::Module,
+    sites: &[CopyRead],
+    plain: bool,
+) -> Result<(naga::Module, naga::valid::ModuleInfo), &'static str> {
+    use naga::{
+        Arena, Expression, Function, FunctionArgument, FunctionResult, Handle, Range, SampleLevel,
+        Scalar, Span, Statement, Type, TypeInner,
+    };
+    use std::collections::BTreeMap;
+    let m = &module.module;
     // One function per read, made first, as a function calls only functions made before it.
     let mut helpers = Arena::new();
     let mut calls = Vec::new();
-    for &(index, h, var) in &sites {
+    for &(index, h, copy) in sites {
         let (f, info) = match index {
             Ok(f) => (&m.functions[f], &module.info[f]),
             Err(i) => (&m.entry_points[i].function, module.info.get_entry_point(i)),
@@ -1106,7 +1124,10 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
             ),
         };
         let mut helper = Function {
-            name: Some(format!("_wc_plain_depth_{}", calls.len())),
+            name: Some(match plain {
+                true => format!("_wc_plain_depth_{}", calls.len()),
+                false => format!("_wc_sampled_copy_{}", calls.len()),
+            }),
             ..Function::default()
         };
         let mut arguments = Vec::new();
@@ -1137,7 +1158,7 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
         };
         let image = helper
             .expressions
-            .append(Expression::GlobalVariable(copies[&var]), Span::UNDEFINED);
+            .append(Expression::GlobalVariable(copy), Span::UNDEFINED);
         // The first expression the helper emits: what precedes it is never emitted.
         let mut emitted = None;
         let read = match f.expressions[h].clone() {
@@ -1148,6 +1169,7 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
                 array_index,
                 offset,
                 level,
+                depth_ref,
                 clamp_to_edge,
                 ..
             } => {
@@ -1155,7 +1177,7 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
                 let coordinate = operand(coordinate, &mut helper);
                 let array_index = array_index.map(|a| operand(a, &mut helper));
                 let integer_level = match level {
-                    SampleLevel::Exact(l) => info[l]
+                    SampleLevel::Exact(l) if plain => info[l]
                         .ty
                         .inner_with(&m.types)
                         .scalar_kind()
@@ -1203,7 +1225,7 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
                     array_index,
                     offset,
                     level,
-                    depth_ref: None,
+                    depth_ref: depth_ref.map(|d| operand(d, &mut helper)),
                     clamp_to_edge,
                 }
             }
@@ -1230,8 +1252,9 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
             }
         );
         let first = helper.expressions.append(read, Span::UNDEFINED);
-        // The copy reads four components where the depth texture read one, its red.
-        let last = if gathers {
+        // A plain copy reads four components where the depth texture read one, its red.
+        let red = plain && !gathers;
+        let last = if !red {
             first
         } else {
             helper.expressions.append(
@@ -1242,7 +1265,7 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
                 Span::UNDEFINED,
             )
         };
-        let result = if gathers {
+        let result = if !red {
             type_of(h)
         } else {
             out.types.insert(
@@ -1303,25 +1326,16 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
             result: Some(h),
         };
         if !call_in_place(&mut f.body, h, &handles, call) {
-            return Err("webgl: a plain depth read outside an emitted range");
+            return Err("webgl: a texture read through a copy outside an emitted range");
         }
     }
-    let info = naga::valid::Validator::new(
+    naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
         naga::valid::Capabilities::all(),
     )
     .validate(&out)
-    .map_err(|_| "webgl: a depth texture's plain copy does not validate")?;
-    Ok(Some((
-        ShaderModule {
-            module: out,
-            info,
-            entry_point: module.entry_point.clone(),
-            stage: module.stage,
-            key: module.key,
-        },
-        own,
-    )))
+    .map(|info| (out, info))
+    .map_err(|_| "webgl: a texture's copy does not validate")
 }
 
 /// Copies the constant expression `e` of `from` into `to`, its leaves before what is built from them
@@ -3029,5 +3043,90 @@ mod tests {
             out.contains("_wc_gather_offset(t, textureSize(t, 0), q, ivec2(1, 0), 2)"),
             "{out}"
         );
+    }
+
+    /// One expression of a texture sampled through two samplers, as naga's SPIR-V reader leaves a
+    /// texture DXIL loads once (`ps_pairs` of the shaders crate's tests/linux), and a second texture
+    /// through the first sampler: the program writes, and its combined samplers pair the texture
+    /// with each of its samplers and the second texture with the first, each naming its own slots.
+    #[test]
+    fn one_texture_expression_is_sampled_through_two_samplers() {
+        let wgsl = "
+            @group(0) @binding(16) var a: sampler;
+            @group(0) @binding(17) var b: sampler;
+            @group(0) @binding(32) var t: texture_2d<f32>;
+            @group(0) @binding(33) var u: texture_2d<f32>;
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                return textureSample(t, a, p.xy) + textureSample(u, a, p.xy) + textureSample(t, b, p.zw);
+            }";
+        let mut module =
+            ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
+        // The samples of `t` take one expression of it: the first's.
+        let t = module
+            .module
+            .global_variables
+            .iter()
+            .find(|(_, g)| g.name.as_deref() == Some("t"))
+            .map(|(h, _)| h)
+            .expect("t");
+        let f = &mut module.module.entry_points[0].function;
+        let ts: Vec<_> = f
+            .expressions
+            .iter()
+            .filter(|(_, e)| matches!(e, naga::Expression::GlobalVariable(g) if *g == t))
+            .map(|(h, _)| h)
+            .collect();
+        assert_eq!(ts.len(), 2, "the WGSL reader names t once a sample");
+        for (_, e) in f.expressions.iter_mut() {
+            if let naga::Expression::ImageSample { image, .. } = e
+                && *image == ts[1]
+            {
+                *image = ts[0];
+            }
+        }
+        module.info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module.module)
+        .expect("validates with one expression of t");
+        let text = write(&module, GlslSettings::default()).expect("writes");
+        let mut pairs: Vec<(Slot, Option<Slot>)> = text
+            .textures
+            .iter()
+            .map(|c| (c.texture, c.sampler))
+            .collect();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            [
+                ((0, 32), Some((0, 16))),
+                ((0, 32), Some((0, 17))),
+                ((0, 33), Some((0, 16)))
+            ],
+            "{}",
+            text.source
+        );
+    }
+
+    /// The first free binding is one past the highest binding of any variable, whatever its kind
+    /// and group: one past a lone variable at binding 0, and past a uniform buffer bound above every
+    /// texture.
+    #[test]
+    fn the_first_free_binding_is_past_every_variable() {
+        let lone = "@group(0) @binding(0) var t: texture_2d<f32>;\n\
+                    @fragment fn main() -> @location(0) vec4<f32> { return textureLoad(t, vec2(0), 0); }";
+        let m = module_of(lone, "main", ShaderStage::Fragment);
+        assert_eq!(first_free_binding(&m.module), Ok(1));
+        let above = "struct U { v: vec4<f32> }\n\
+                     @group(1) @binding(40) var<uniform> u: U;\n\
+                     @group(0) @binding(32) var t: texture_2d<f32>;\n\
+                     @fragment fn main() -> @location(0) vec4<f32> { return textureLoad(t, vec2(0), 0) + u.v; }";
+        let m = module_of(above, "main", ShaderStage::Fragment);
+        assert_eq!(first_free_binding(&m.module), Ok(41));
+        let last = "@group(0) @binding(4294967295) var t: texture_2d<f32>;\n\
+                    @fragment fn main() -> @location(0) vec4<f32> { return textureLoad(t, vec2(0), 0); }";
+        let m = module_of(last, "main", ShaderStage::Fragment);
+        assert!(first_free_binding(&m.module).is_err());
     }
 }
