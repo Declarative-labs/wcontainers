@@ -420,7 +420,7 @@ fn tessellation_values(
                 side: v.side(),
                 location,
                 builtin,
-                per_point: !v.patch && (location.is_some() || builtin == Some(builtin::POSITION)),
+                per_point: !v.patch,
                 ty: ty(module, v.variable, shape)?,
             })
         })

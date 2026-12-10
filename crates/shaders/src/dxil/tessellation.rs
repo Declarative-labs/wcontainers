@@ -17,7 +17,7 @@ use crate::lower::hull::{
 use crate::stage::tess;
 use alloc::vec::Vec;
 use naga::Module;
-use rspirv::dr::{self, Operand};
+use rspirv::dr;
 use spirv::{BuiltIn, ExecutionMode, ExecutionModel, Op, StorageClass};
 use wcontainers_gpu::{reflect::SourceStage, reflect::StageExtras, reflect::StageValue};
 
@@ -187,10 +187,9 @@ fn drop_arrays_of_none(spirv: &mut dr::Module, entry: &Entry) -> Result<(), Conv
             {
                 arrays.push(result)
             }
+            // Of any storage class: naga's reader refuses an array of none wherever it stands.
             Op::TypePointer
-                if i.operands.get(staged::STORAGE_CLASS)
-                    == Some(&Operand::StorageClass(StorageClass::Input))
-                    && staged::id(i, staged::POINTEE).is_some_and(|t| arrays.contains(&t)) =>
+                if staged::id(i, staged::POINTEE).is_some_and(|t| arrays.contains(&t)) =>
             {
                 pointers.push(result)
             }
@@ -276,7 +275,7 @@ fn values(module: &Module, declared: &Declared) -> Result<Vec<TessellationValue>
             side: v.side,
             location,
             builtin,
-            per_point: !v.patch && (location.is_some() || builtin == Some(builtin::POSITION)),
+            per_point: !v.patch,
             ty: staged::ir_ty(module, module.global_variables[var].ty, shape)?,
         });
     }

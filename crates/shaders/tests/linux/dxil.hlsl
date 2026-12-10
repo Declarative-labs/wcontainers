@@ -104,3 +104,92 @@ RWTexture2D<int> signed_counts : register(u0);
 void cs_signed_texel_max(uint3 id : SV_DispatchThreadID) {
     InterlockedMax(signed_counts[id.xy], -1);
 }
+
+// Atomic operations on typed buffers: on two unsigned buffers and a signed one, adds with and
+// without their result, an exchange, a compare-exchange, a maximum, a minimum and an or, each
+// invocation on its own elements; the values returned are kept.
+RWBuffer<uint> words : register(u0);
+RWBuffer<uint> others : register(u1);
+RWBuffer<int> signs : register(u2);
+RWStructuredBuffer<uint4> returned : register(u3);
+[numthreads(16, 1, 1)]
+void cs_buffer_atomics(uint3 id : SV_DispatchThreadID) {
+    uint i = id.x, a, b, c, d;
+    int s;
+    InterlockedAdd(words[i], 1);
+    InterlockedAdd(words[i + 16], 2, a);
+    InterlockedExchange(words[i + 32], i + 5, b);
+    InterlockedCompareExchange(words[i + 48], (i & 1) ? (i + 48) * 7 : 0, i + 9, c);
+    InterlockedAdd(others[i], 3);
+    InterlockedMax(words[i + 64], 460);
+    InterlockedAdd(signs[i], -2, s);
+    InterlockedMin(signs[i + 16], 4);
+    InterlockedMax(others[i + 16], i);
+    InterlockedOr(words[i + 80], 1u << i, d);
+    returned[i] = uint4(a, b, c, uint(s) + d);
+}
+
+// Stores into a typed buffer in either branch of an if: at two places of one value, and of two
+// values at one place.
+RWBuffer<uint> stored : register(u0);
+[numthreads(16, 1, 1)]
+void cs_branch_stores(uint3 id : SV_DispatchThreadID) {
+    uint i = id.x, v = i * 3 + 1, w = i * 5 + 2;
+    [branch] if (i & 1) {
+        stored[i] = v;
+    } else {
+        stored[i + 16] = v;
+    }
+    [branch] if (i & 2) {
+        stored[i + 32] = v;
+    } else {
+        stored[i + 32] = w;
+    }
+}
+
+// A typed buffer beside an array of storage textures, at one register of two spaces and at two
+// registers of one space.
+RWBuffer<float4> texels : register(u0);
+RWTexture2D<float4> images[2] : register(u1);
+RWTexture2D<float4> spaced[2] : register(u0, space1);
+[numthreads(1, 1, 1)]
+void cs_texels_and_images(uint3 id : SV_DispatchThreadID) {
+    texels[id.x] = images[id.z & 1][id.xy] + spaced[id.y & 1][id.xy];
+    images[(id.z + 1) & 1][id.xy] = texels[id.y];
+    spaced[(id.y + 1) & 1][id.xy] = texels[id.z];
+}
+
+// Atomic operations on storage textures (read through their texel buffers), and a structured buffer
+// beside them.
+RWTexture2D<uint> marks : register(u0);
+RWTexture2D<uint> other_marks : register(u1);
+RWTexture2D<int> signed_marks : register(u2);
+RWStructuredBuffer<uint4> seen : register(u3);
+[numthreads(4, 4, 1)]
+void cs_texture_atomics(uint3 id : SV_DispatchThreadID) {
+    uint a, b, c;
+    int s;
+    InterlockedAdd(marks[id.xy], 1);
+    InterlockedAdd(marks[id.yx], 2, a);
+    InterlockedExchange(marks[id.xy + 4], 5, b);
+    InterlockedCompareExchange(marks[id.xy + 8], 0, 7, c);
+    InterlockedAdd(other_marks[id.xy], 3);
+    InterlockedMax(marks[id.xy], 9);
+    InterlockedAdd(signed_marks[id.xy], 1, s);
+    seen[id.x + 4 * id.y] = uint4(a, b, c, uint(s));
+}
+
+// A domain program of a patch of none reading its tessellation factors.
+struct NoneFactors { float edges[3] : SV_TessFactor; float inside : SV_InsideTessFactor; };
+[domain("tri")]
+float4 ds_factors_none(NoneFactors f, float3 uvw : SV_DomainLocation) : SV_Position {
+    return float4(uvw * f.edges[1], f.inside);
+}
+
+// An array of 1D storage textures beside a typed buffer, which the reader also takes as a 1D image.
+RWBuffer<float4> line_texels : register(u0);
+RWTexture1D<float4> lines[2] : register(u1);
+[numthreads(1, 1, 1)]
+void cs_line_arrays(uint3 id : SV_DispatchThreadID) {
+    line_texels[id.x] = lines[id.y & 1][id.x];
+}

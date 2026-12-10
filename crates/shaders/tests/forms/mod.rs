@@ -179,6 +179,36 @@ pub fn hull(
     )
 }
 
+/// `staged_hull_position.wgsl`: a triangle hull of three control points whose factors are listed
+/// before its control points' position.
+pub fn hull_factors_first() -> Result<Converted, wcontainers_shaders::ConvertError> {
+    let (m, key) = module("staged_hull_position");
+    let (domain, partitioning, output) = declarations("tri", "integer", "cw");
+    let program = HullProgram {
+        control_point: function(&m, "control_point"),
+        patch_constant: Some(function(&m, "tri_factors")),
+        domain,
+        partitioning,
+        output,
+        input_points: 3,
+        output_points: 3,
+        values: vec![
+            built_in(&m, "outer", true, BuiltIn::OuterFactors, true),
+            built_in(&m, "inner", true, BuiltIn::InnerFactors, true),
+            built_in(&m, "point", false, BuiltIn::ControlPointId, false),
+            built_in(&m, "position_in", false, BuiltIn::Position, false),
+            built_in(&m, "position_out", true, BuiltIn::Position, false),
+        ],
+    };
+    staged::hull(
+        m,
+        &program,
+        bare(SourceStage::Hull, Vec::new()),
+        &VariantKey::default(),
+        &key,
+    )
+}
+
 /// `ds_{domain}` of `tessellation.hlsl`, its outputs reflected as `outputs` (the route's reflection).
 pub fn domain(
     domain: &str,

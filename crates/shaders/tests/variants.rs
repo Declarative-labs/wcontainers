@@ -2731,3 +2731,77 @@ fn a_size_at_a_level_past_the_count_asks_for_the_count() {
     });
     assert!(compared, "{}", wgsl(&c));
 }
+
+/// A structured buffer beside storage textures read through their texel buffers gives its element's
+/// size (`uint4`, 16 bytes), as every raw or structured view does: the textures' places come from
+/// their texel layouts, which name their own slots alone. (dxil-spirv declares this buffer twice at
+/// its binding, as words and as `uint4`s; each declaration gives the size.)
+#[test]
+fn a_structured_buffer_beside_textures_through_buffers_gives_its_stride() {
+    let key = VariantKey {
+        storage_formats: vec![
+            (0, Format::R32Uint),
+            (1, Format::R32Uint),
+            (2, Format::R32Sint),
+        ],
+        texels_through_buffer: 0b111,
+        ..Default::default()
+    };
+    let c = linux("cs_texture_atomics", &key).unwrap_or_else(|e| panic!("{e}"));
+    let seen: Vec<_> = c
+        .reflection
+        .bindings
+        .iter()
+        .filter(|b| b.kind == SlotKind::Storage && b.register == 3)
+        .map(|b| b.stride)
+        .collect();
+    assert!(
+        !seen.is_empty() && seen.iter().all(|&s| s == 16),
+        "{:?}",
+        c.reflection.bindings
+    );
+}
+
+/// A typed buffer beside arrays of storage textures, at one register of two spaces and at two
+/// registers of one space (`cs_texels_and_images`): each array's elements are declared as the array
+/// was, never as the typed buffer, so the program converts with every view read through a buffer,
+/// each reflected at its own space and register.
+#[test]
+fn arrays_of_storage_textures_beside_a_typed_buffer_keep_their_own_kind() {
+    let key = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        storage_formats: (0..8).map(|s| (s, Format::Rgba32Float)).collect(),
+        texels_through_buffer: u64::MAX,
+        ..Default::default()
+    };
+    let c = linux("cs_texels_and_images", &key).unwrap_or_else(|e| panic!("{e}"));
+    let mut views: Vec<(u32, u32)> = c
+        .reflection
+        .bindings
+        .iter()
+        .filter(|b| b.kind == SlotKind::Storage)
+        .map(|b| (b.space, b.register))
+        .collect();
+    views.sort();
+    views.dedup();
+    assert_eq!(views, [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1)]);
+}
+
+/// An array of 1D storage textures beside a typed buffer (which the reader also takes as a 1D image)
+/// is refused as an array of a kind not split, as every array of 1D textures is: only typed buffers
+/// are read as 1D images.
+#[test]
+fn an_array_of_1d_storage_textures_beside_a_typed_buffer_is_refused() {
+    let key = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        storage_formats: (0..8).map(|s| (s, Format::Rgba32Float)).collect(),
+        texels_through_buffer: u64::MAX,
+        ..Default::default()
+    };
+    assert_eq!(
+        linux("cs_line_arrays", &key).err(),
+        Some(ConvertError::Unsupported(
+            wcontainers_shaders::refusal::RESOURCE_ARRAY
+        ))
+    );
+}

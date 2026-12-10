@@ -534,12 +534,15 @@ mod tests {
     #[test]
     fn functions_are_found_by_name_wherever_they_stand() {
         let module = naga::front::wgsl::parse_str(
-            "fn first() -> f32 { return 1.0; }
+            "fn firsts() -> f32 { return 4.0; }
+             fn first() -> f32 { return 1.0; }
              fn second() -> f32 { return 2.0; }
-             fn third() -> f32 { return first() + second(); }",
+             fn third() -> f32 { return first() + second(); }
+             fn secon() -> f32 { return 3.0; }",
         )
         .expect("parses");
-        for name in ["first", "second", "third"] {
+        // Two pairs where one name begins the other, the longer before and after the shorter.
+        for name in ["firsts", "first", "second", "third", "secon"] {
             let h = named_function(&module, name).expect(name);
             assert_eq!(module.functions[h].name.as_deref(), Some(name));
         }

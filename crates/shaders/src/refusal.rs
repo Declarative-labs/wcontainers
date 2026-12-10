@@ -129,7 +129,6 @@ pub const STORAGE_PACKED: &str = "StoragePacked";
 pub const STREAM_OUTPUT: &str = "StreamOutput";
 pub const STRUCT_ATOMIC: &str = "StructAtomic";
 pub const STRUCT_CONSTANT: &str = "StructConstant";
-pub const STRUCT_MEMBERS_AS_VECTOR: &str = "StructMembersAsVector";
 pub const SUBGROUPS_IN_VERTEX: &str = "SubgroupsInVertex";
 pub const SUBGROUP_BARRIER: &str = "SubgroupBarrier";
 pub const SWITCH_FALLTHROUGH: &str = "SwitchFallthrough";

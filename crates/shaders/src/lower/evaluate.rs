@@ -157,26 +157,30 @@ impl Lowering<'_> {
         }
     }
 
+    /// A pixel program's position input, which it has at most one of.
+    fn position_input(&self) -> Option<&super::Io> {
+        let pixel = self.stage == wcontainers_gpu::reflect::SourceStage::Pixel;
+        pixel
+            .then(|| self.io.iter().map(|(_, io)| io))
+            .into_iter()
+            .flatten()
+            .find(|io| io.builtin == Some(builtin::POSITION))
+    }
+
     /// The position is declared at a place WGSL does not give it: the centre in a program run per
     /// sample, or the centroid, of several samples.
     fn position_moved(&self) -> bool {
-        self.io.iter().any(|(_, io)| {
-            io.builtin == Some(builtin::POSITION)
-                && io.location.is_none()
-                && (io.interpolation & interp::CENTROID != 0
-                    || (self.per_sample() && io.interpolation & interp::SAMPLE == 0))
-        }) && self.stage == wcontainers_gpu::reflect::SourceStage::Pixel
+        self.position_input().is_some_and(|io| {
+            io.interpolation & interp::CENTROID != 0
+                || (self.per_sample() && io.interpolation & interp::SAMPLE == 0)
+        })
             // With one sample every place is the centre.
             && self.variant.samples > 1
     }
 
     fn centroid_position(&self) -> bool {
-        self.stage == wcontainers_gpu::reflect::SourceStage::Pixel
-            && self.io.iter().any(|(_, io)| {
-                io.builtin == Some(builtin::POSITION)
-                    && io.location.is_none()
-                    && io.interpolation & interp::CENTROID != 0
-            })
+        self.position_input()
+            .is_some_and(|io| io.interpolation & interp::CENTROID != 0)
     }
 
     fn per_sample(&self) -> bool {

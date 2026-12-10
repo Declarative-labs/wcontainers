@@ -1169,25 +1169,39 @@ fn distances_read_alone_take_a_vertex_program_writing_as_many() {
 }
 
 /// The layer, the viewport and the clip and cull distances are the drawn stream's (stream 0's)
-/// alone: a geometry program writing a clip distance and the layer on its second stream reflects
-/// neither (DXBC; the DXIL route's reflection of the same program is not checked here).
+/// alone, and each stream's position is its own (Direct3D 11 rasterises stream 0 alone): a geometry
+/// program writing a clip distance and the layer on its second stream reflects neither, and a
+/// position on each stream, on both routes.
 #[test]
 fn values_of_streams_not_drawn_are_not_reflected() {
-    let c = convert(
-        Source::Dxbc(&linux("gs_two_streams.dxbc")),
-        &VariantKey::default(),
-        None,
-    )
-    .unwrap();
-    let systems: Vec<_> = c.reflection.outputs.iter().map(|o| o.system).collect();
-    assert!(
-        !systems.contains(&Some(SystemValue::ClipDistance)),
-        "{systems:?}"
-    );
-    assert!(
-        !systems.contains(&Some(SystemValue::RenderTargetArrayIndex)),
-        "{systems:?}"
-    );
+    for c in [
+        convert(
+            Source::Dxbc(&linux("gs_two_streams.dxbc")),
+            &VariantKey::default(),
+            None,
+        ),
+        convert(
+            Source::Dxil(&linux("gs_two_streams.dxil")),
+            &VariantKey::default(),
+            None,
+        ),
+    ] {
+        let c = c.unwrap();
+        let mut systems: Vec<_> = c
+            .reflection
+            .outputs
+            .iter()
+            .map(|o| (o.system, o.stream))
+            .collect();
+        systems.sort_by_key(|s| s.1);
+        assert_eq!(
+            systems,
+            [
+                (Some(SystemValue::Position), 0),
+                (Some(SystemValue::Position), 1)
+            ]
+        );
+    }
 }
 
 /// A geometry program reading the primitive's number (`SV_PrimitiveID`) has the numbers' buffer
@@ -1217,4 +1231,48 @@ fn only_programs_reading_primitive_numbers_have_their_buffer() {
     )
     .unwrap();
     assert!(!stage::writes_primitive_id(&c.reflection));
+}
+
+/// A domain program of a patch of none reading its tessellation factors converts: only control point
+/// inputs, of which it has none, are dropped, never the patch's factors.
+#[test]
+fn a_domain_program_of_no_control_points_reads_its_factors() {
+    let c = convert(
+        Source::Dxil(&linux("ds_factors_none.dxil")),
+        &VariantKey::default(),
+        None,
+    )
+    .unwrap_or_else(|e| panic!("ds_factors_none: {e}"));
+    assert!(
+        matches!(
+            c.reflection.extras,
+            StageExtras::Domain {
+                input_control_points: 0,
+                ..
+            }
+        ),
+        "{:?}",
+        c.reflection.extras
+    );
+}
+
+/// A geometry program writing the layer before the position (`gs_layer_first`): the vertex record's
+/// first slot is the position, so the program converts and reflects both.
+#[test]
+fn a_geometry_programs_record_takes_its_position_wherever_it_is_declared() {
+    let c = convert(
+        Source::Dxbc(&linux("gs_layer_first.dxbc")),
+        &VariantKey::default(),
+        None,
+    )
+    .unwrap_or_else(|e| panic!("gs_layer_first: {e}"));
+    let mut systems: Vec<_> = c.reflection.outputs.iter().map(|o| o.system).collect();
+    systems.sort_by_key(|s| format!("{s:?}"));
+    assert_eq!(
+        systems,
+        [
+            Some(SystemValue::Position),
+            Some(SystemValue::RenderTargetArrayIndex)
+        ]
+    );
 }

@@ -303,9 +303,6 @@ pub(crate) fn widen(spirv: &mut dr::Module) -> Result<(), ConvertError> {
         .collect();
     let is_narrow = |id: u32| types.get(&id).is_some_and(|t| narrow.contains_key(t));
 
-    spirv
-        .capabilities
-        .retain(|c| c.operands.first() != Some(&Operand::Capability(spirv::Capability::Int16)));
     let mut globals = Vec::with_capacity(spirv.types_global_values.len());
     for mut i in core::mem::take(&mut spirv.types_global_values) {
         let narrowed = |t: Option<u32>| t.and_then(|t| narrow.get(&t).copied().map(|n| (t, n)));
@@ -427,4 +424,77 @@ pub(crate) fn widen(spirv: &mut dr::Module) -> Result<(), ConvertError> {
     }
     ids.store(spirv);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spirv::{AddressingModel, Capability, Decoration, FunctionControl, MemoryModel};
+
+    /// A module with a 16-bit integer type, built by `body` (given the builder, the 16-bit type and
+    /// the imported sets: GLSL.std.450 and another) inside a function.
+    fn narrow_module(
+        body: impl FnOnce(&mut dr::Builder, u32, u32, u32) -> Result<(), dr::Error>,
+    ) -> Result<dr::Module, dr::Error> {
+        let mut b = dr::Builder::new();
+        b.capability(Capability::Shader);
+        b.capability(Capability::Int16);
+        let glsl = b.ext_inst_import(GLSL_STD_450);
+        let other = b.ext_inst_import("NonSemantic.Other");
+        b.memory_model(AddressingModel::Logical, MemoryModel::GLSL450);
+        let void = b.type_void();
+        let function_type = b.type_function(void, []);
+        let short = b.type_int(16, 0);
+        b.begin_function(void, None, FunctionControl::NONE, function_type)?;
+        b.begin_block(None)?;
+        body(&mut b, short, glsl, other)?;
+        b.ret()?;
+        b.end_function()?;
+        Ok(b.module())
+    }
+
+    /// Only a struct laid out in memory (members at offsets) stores its 16-bit members as 16 bits,
+    /// which is refused: a private struct whose member carries another decoration widens.
+    #[test]
+    fn only_structs_laid_out_by_offsets_store_16_bit_members() -> Result<(), dr::Error> {
+        for (decoration, refused) in [
+            (Decoration::RelaxedPrecision, false),
+            (Decoration::Offset, true),
+        ] {
+            let mut m = narrow_module(|b, short, _, _| {
+                let held = b.type_struct([short]);
+                let operands: Vec<Operand> = match decoration {
+                    Decoration::Offset => alloc::vec![Operand::LiteralBit32(0)],
+                    _ => Vec::new(),
+                };
+                b.member_decorate(held, 0, decoration, operands);
+                let pointer = b.type_pointer(None, StorageClass::Private, held);
+                b.variable(pointer, None, StorageClass::Private, None);
+                Ok(())
+            })?;
+            let widened = widen(&mut m);
+            let want = refused.then_some(ConvertError::Unsupported(crate::refusal::INT_16_STORAGE));
+            assert_eq!(widened.err(), want, "{decoration:?}");
+        }
+        Ok(())
+    }
+
+    /// GLSL.std.450's unsigned minimum keeps a 16-bit value's bits; an instruction of another set
+    /// with the same number on a 16-bit integer is one this module does not widen.
+    #[test]
+    fn only_glsl_instructions_are_read_by_their_glsl_number() -> Result<(), dr::Error> {
+        for (glsl_set, refused) in [(true, false), (false, true)] {
+            let mut m = narrow_module(|b, short, glsl, other| {
+                let three = b.constant_bit32(short, 3);
+                let set = if glsl_set { glsl } else { other };
+                let operands = [Operand::IdRef(three), Operand::IdRef(three)];
+                b.ext_inst(short, None, set, GLOp::UMin as u32, operands)?;
+                Ok(())
+            })?;
+            let widened = widen(&mut m);
+            let want = refused.then(|| ConvertError::Reader("ExtInst on 16-bit integers".into()));
+            assert_eq!(widened.err(), want, "GLSL.std.450: {glsl_set}");
+        }
+        Ok(())
+    }
 }

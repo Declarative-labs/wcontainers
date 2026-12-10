@@ -637,6 +637,7 @@ pub(crate) fn place_system_values(values: &mut alloc::vec::Vec<StageValue>, sign
                 semantic_index: e.index,
                 register: e.register,
                 mask: e.mask,
+                stream: e.stream as u8,
                 ..v.clone()
             });
         }

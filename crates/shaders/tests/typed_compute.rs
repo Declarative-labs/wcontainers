@@ -1,0 +1,271 @@
+//! Compute programs on typed buffers read as storage buffers (`TexelBufferRoute::Storage`), built on
+//! Linux (tests/linux/dxil.hlsl), run on a WebGPU device (lavapipe on the build machines, decision D6
+//! of the graphics brief): their atomic operations and their stores in either branch of an if give
+//! the values HLSL's rules give, worked out here apart from the conversion.
+
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::path::Path;
+use wcontainers_gpu::{
+    Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups, format::Format,
+    reflect::HELPER_SET, reflect::HelperValue, reflect::SlotKind, reflect::TexelBufferRoute,
+    reflect::VariantKey, resource::BindingEntry, resource::BindingResource, resource::BufferDesc,
+    resource::BufferRange, resource::BufferUsage, resource::MapIntent, resource::ReadSource,
+    resource::WriteMode, shader::Program, shader::ShaderStage, shader::StageSet,
+};
+use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
+use wcontainers_shaders::{Source, convert};
+
+/// A view's words before the dispatch, at its storage register; whether it is a typed buffer of a
+/// 32-bit format (one word an element).
+struct View {
+    register: u32,
+    words: Vec<u32>,
+    typed: bool,
+}
+
+/// Runs `name` (tests/linux) with its typed buffers of `formats` read as storage buffers, one group
+/// of invocations; gives each view's words after it.
+fn run(name: &str, formats: &[(u32, Format)], views: &[View]) -> Vec<Vec<u32>> {
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxil")),
+    )
+    .expect(name);
+    let key = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        storage_formats: formats.to_vec(),
+        ..Default::default()
+    };
+    let c = convert(Source::Dxil(&bytes), &key, None).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
+        backends: wgpu::Backends::PRIMARY,
+        lavapipe: true,
+        software: false,
+        required: wgpu::Features::empty(),
+        without: wgpu::Features::empty(),
+    })
+    .expect("a WebGPU device (lavapipe where VK_DRIVER_FILES names it)");
+    let usage = BufferUsage::STORAGE | BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let buffers: Vec<_> = views
+        .iter()
+        .map(|v| {
+            let bytes: Vec<u8> = v.words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let buffer = b
+                .create_buffer(&BufferDesc {
+                    size: bytes.len() as u64,
+                    usage,
+                    intent: MapIntent::Rarely,
+                })
+                .expect("create_buffer");
+            b.write_buffer(&buffer, 0, &bytes, WriteMode::Ordered);
+            buffer
+        })
+        .collect();
+    let view_at = |set: u32, binding: u32| {
+        let r = c
+            .reflection
+            .bindings
+            .iter()
+            .find(|r| (r.set, r.binding) == (set, binding))
+            .unwrap_or_else(|| panic!("{name}: no binding {set} {binding}"));
+        assert_eq!(r.kind, SlotKind::Storage, "{name}: {r:?}");
+        views
+            .iter()
+            .position(|v| v.register == r.register)
+            .unwrap_or_else(|| panic!("{name}: no view at register {}", r.register))
+    };
+    // Each typed buffer's place in its buffer (from its start) and its element count.
+    let mut helper_bytes = vec![0u8; c.reflection.helper_size as usize];
+    for h in &c.reflection.helpers {
+        let HelperValue::TexelBufferView { set, binding } = h.value else {
+            panic!("{name}: an unexpected helper value {:?}", h.value);
+        };
+        let v = &views[view_at(set, binding)];
+        assert!(
+            v.typed,
+            "{name}: register {} is no typed buffer",
+            v.register
+        );
+        let at = h.offset as usize;
+        helper_bytes[at..at + 4].copy_from_slice(&0u32.to_le_bytes());
+        helper_bytes[at + 4..at + 8].copy_from_slice(&(v.words.len() as u32).to_le_bytes());
+    }
+    let mut sets: Vec<(u32, Vec<BindingEntry<'_, WebGpu>>)> = Vec::new();
+    for r in &c.reflection.bindings {
+        let i = view_at(r.set, r.binding);
+        let entry = BindingEntry {
+            binding: r.binding,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageBuffer {
+                range: BufferRange {
+                    buffer: &buffers[i],
+                    offset: 0,
+                    size: 4 * views[i].words.len() as u64,
+                },
+                writable: true,
+            },
+        };
+        match sets.iter_mut().find(|(s, _)| *s == r.set) {
+            Some((_, entries)) => entries.push(entry),
+            None => sets.push((r.set, vec![entry])),
+        }
+    }
+    let helper_buffer = (!helper_bytes.is_empty()).then(|| {
+        let h = b
+            .create_buffer(&BufferDesc {
+                size: helper_bytes.len() as u64,
+                usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+                intent: MapIntent::Rarely,
+            })
+            .expect("create_buffer");
+        b.write_buffer(&h, 0, &helper_bytes, WriteMode::Ordered);
+        h
+    });
+    if let Some(h) = &helper_buffer {
+        sets.push((
+            HELPER_SET,
+            vec![BindingEntry {
+                binding: ShaderStage::helper_binding(ShaderStage::Compute),
+                stages: StageSet::COMPUTE,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: h,
+                    offset: 0,
+                    size: helper_bytes.len() as u64,
+                }),
+            }],
+        ));
+    }
+    let made: Vec<_> = sets
+        .iter()
+        .map(|(set, entries)| {
+            (
+                *set,
+                b.create_binding_set(entries).expect("create_binding_set"),
+            )
+        })
+        .collect();
+    let mut bindings = [None; MAX_BINDING_SETS];
+    for (set, s) in &made {
+        bindings[*set as usize] = Some(s);
+    }
+    let shader = b.create_shader(&c.modules[0]).expect("create_shader");
+    let program = b
+        .create_program(&Program::Compute(&shader))
+        .expect("create_program");
+    b.dispatch(&DispatchCall {
+        program: &program,
+        bindings,
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    })
+    .expect("dispatch");
+    buffers
+        .iter()
+        .zip(views)
+        .map(|(buffer, v)| {
+            let mut out = vec![0u8; 4 * v.words.len()];
+            b.read_back_now(
+                &ReadSource::Buffer {
+                    buffer,
+                    offset: 0,
+                    size: out.len() as u64,
+                },
+                &mut out,
+            )
+            .expect("read_back_now");
+            out.chunks(4)
+                .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+                .collect()
+        })
+        .collect()
+}
+
+/// `cs_buffer_atomics`, sixteen invocations each on its own elements: each operation is the one
+/// HLSL names, on its own buffer, and gives the element's value before it.
+#[test]
+fn atomics_on_typed_buffers_each_take_their_own_operation_and_buffer() {
+    let words: Vec<u32> = (0..96).map(|k| 7 * k).collect();
+    let others: Vec<u32> = (0..32).map(|k| 2 * k).collect();
+    let signs: Vec<i32> = (0..32).map(|k| 10 - k).collect();
+    let views = [
+        View {
+            register: 0,
+            words: words.clone(),
+            typed: true,
+        },
+        View {
+            register: 1,
+            words: others.clone(),
+            typed: true,
+        },
+        View {
+            register: 2,
+            words: signs.iter().map(|&s| s as u32).collect(),
+            typed: true,
+        },
+        View {
+            register: 3,
+            words: vec![0; 64],
+            typed: false,
+        },
+    ];
+    let formats = [
+        (0, Format::R32Uint),
+        (1, Format::R32Uint),
+        (2, Format::R32Sint),
+    ];
+    let got = run("cs_buffer_atomics", &formats, &views);
+    let (mut w, mut o, mut s) = (words.clone(), others.clone(), signs.clone());
+    let mut returned = vec![0u32; 64];
+    for i in 0..16u32 {
+        let u = i as usize;
+        w[u] += 1;
+        let a = w[u + 16];
+        w[u + 16] += 2;
+        let b = w[u + 32];
+        w[u + 32] = i + 5;
+        let c = w[u + 48];
+        if c == if i & 1 == 1 { (i + 48) * 7 } else { 0 } {
+            w[u + 48] = i + 9;
+        }
+        o[u] += 3;
+        w[u + 64] = w[u + 64].max(460);
+        let old = s[u];
+        s[u] -= 2;
+        s[u + 16] = s[u + 16].min(4);
+        o[u + 16] = o[u + 16].max(i);
+        let d = w[u + 80];
+        w[u + 80] |= 1 << i;
+        returned[4 * u..4 * u + 4].copy_from_slice(&[a, b, c, (old as u32).wrapping_add(d)]);
+    }
+    assert_eq!(got[0], w, "words");
+    assert_eq!(got[1], o, "others");
+    assert_eq!(
+        got[2],
+        s.iter().map(|&v| v as u32).collect::<Vec<_>>(),
+        "signs"
+    );
+    assert_eq!(got[3], returned, "returned");
+}
+
+/// `cs_branch_stores`, sixteen invocations: the store each branch of an if names, at its own place and
+/// of its own value, and no other.
+#[test]
+fn stores_in_either_branch_of_an_if_take_their_own_place_and_value() {
+    let views = [View {
+        register: 0,
+        words: vec![0; 48],
+        typed: true,
+    }];
+    let got = run("cs_branch_stores", &[(0, Format::R32Uint)], &views);
+    let mut want = vec![0u32; 48];
+    for i in 0..16u32 {
+        let (u, v, w) = (i as usize, i * 3 + 1, i * 5 + 2);
+        match i & 1 {
+            1 => want[u] = v,
+            _ => want[u + 16] = v,
+        }
+        want[u + 32] = if i & 2 != 0 { v } else { w };
+    }
+    assert_eq!(got[0], want);
+}

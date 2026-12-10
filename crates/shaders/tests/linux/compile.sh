@@ -18,10 +18,16 @@ done
 for e in gs_clip_two gs_cull_two gs_two_streams; do
   "$DXC" -T gs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
-"$DXC" -T cs_6_0 -E cs_signed_texel_max -Gis -Fo cs_signed_texel_max.dxil dxil.hlsl
+for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_images cs_texture_atomics \
+    cs_line_arrays; do
+  "$DXC" -T cs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
+done
+"$DXC" -T ds_6_0 -E ds_factors_none -Gis -Fo ds_factors_none.dxil dxil.hlsl
 "$VKD3D" -x hlsl -b dxbc-tpf -p ps_4_1 -e ps_lone_texture -o ps_lone_texture.dxbc dxbc.hlsl
 for e in ps_position_and_clip ps_front_then_centroid; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p ps_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
-"$VKD3D" -x hlsl -b dxbc-tpf -p gs_5_0 -e gs_two_streams -o gs_two_streams.dxbc dxbc.hlsl
+for e in gs_two_streams gs_layer_first; do
+  "$VKD3D" -x hlsl -b dxbc-tpf -p gs_5_0 -e $e -o $e.dxbc dxbc.hlsl
+done
 "$VKD3D" -x hlsl -b dxbc-tpf -p cs_5_0 -e cs_flow -o cs_flow.dxbc dxbc.hlsl

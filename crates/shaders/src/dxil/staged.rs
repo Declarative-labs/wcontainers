@@ -107,25 +107,23 @@ pub(super) fn decorates(i: &Instruction, decoration: Decoration) -> bool {
         && i.operands.get(DECORATION) == Some(&Operand::Decoration(decoration))
 }
 
-/// The entry point of `spirv` if it is of `model`, with its stage variables.
+/// The entry point of `spirv` if it is of `model`, with its stage variables. dxil-spirv declares one
+/// entry point (spirv_module.cpp adds it in one place); a module of any other count has none here.
 pub(super) fn entry(spirv: &dr::Module, model: ExecutionModel) -> Option<Entry> {
-    let mut main = None;
-    let mut interface = Vec::new();
-    for e in &spirv.entry_points {
-        if e.operands.get(ENTRY_MODEL) != Some(&Operand::ExecutionModel(model)) {
-            return None;
-        }
-        main = id(e, ENTRY_FUNCTION);
-        interface.extend(
-            e.operands
-                .iter()
-                .skip(ENTRY_INTERFACE)
-                .filter_map(Operand::id_ref_any),
-        );
+    let [e] = &spirv.entry_points[..] else {
+        return None;
+    };
+    if e.operands.get(ENTRY_MODEL) != Some(&Operand::ExecutionModel(model)) {
+        return None;
     }
-    let main = main?;
-    // dxil-spirv declares one entry point (spirv_module.cpp adds it in one place), so every
-    // execution mode is main's.
+    let main = id(e, ENTRY_FUNCTION)?;
+    let interface: Vec<u32> = e
+        .operands
+        .iter()
+        .skip(ENTRY_INTERFACE)
+        .filter_map(Operand::id_ref_any)
+        .collect();
+    // The one entry point's, so every execution mode is main's.
     let modes = spirv
         .execution_modes
         .iter()
@@ -449,4 +447,61 @@ pub(crate) fn place(
 /// The location `registers::encode` gave, as a register and component.
 pub(super) fn location(encoded: u32) -> (u32, u32) {
     registers::decode(encoded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spirv::{AddressingModel, Capability, MemoryModel};
+
+    /// The stand-ins take main's own result type (void) and function type wherever main stands
+    /// among the functions: here after a function giving an integer.
+    #[test]
+    fn stand_ins_take_mains_types_after_another_function() -> Result<(), dr::Error> {
+        let mut b = dr::Builder::new();
+        b.capability(Capability::Shader);
+        b.memory_model(AddressingModel::Logical, MemoryModel::GLSL450);
+        let void = b.type_void();
+        let main_type = b.type_function(void, []);
+        let int = b.type_int(32, 0);
+        let int_type = b.type_function(int, []);
+        let one = b.constant_bit32(int, 1);
+        b.begin_function(int, None, FunctionControl::NONE, int_type)?;
+        b.begin_block(None)?;
+        b.ret_value(one)?;
+        b.end_function()?;
+        let main = b.begin_function(void, None, FunctionControl::NONE, main_type)?;
+        b.begin_block(None)?;
+        b.ret()?;
+        b.end_function()?;
+        b.entry_point(ExecutionModel::GLCompute, main, crate::ENTRY_POINT, []);
+        let mut spirv = b.module();
+        let entry = entry(&spirv, ExecutionModel::GLCompute).expect("the entry point");
+        let mut ids = Ids::of(&spirv);
+        let stand_in = ids.next();
+        let stand_ins = [(stand_in, String::from("stand_in"))];
+        privatise(
+            &mut spirv,
+            ids,
+            &Privatise {
+                entry: &entry,
+                values: &[],
+                prefix: "value",
+                model: ExecutionModel::GLCompute,
+                classes: &[],
+                stand_ins: &stand_ins,
+                calls: &|_| Ok(None),
+            },
+        )
+        .expect("privatised");
+        let def = spirv
+            .functions
+            .iter()
+            .find(|f| f.def_id() == Some(stand_in))
+            .and_then(|f| f.def.as_ref())
+            .expect("the stand-in");
+        assert_eq!(def.result_type, Some(void));
+        assert_eq!(id(def, FUNCTION_TYPE), Some(main_type));
+        Ok(())
+    }
 }

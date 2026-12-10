@@ -70,3 +70,11 @@ void cs_flow(uint3 id : SV_DispatchThreadID) {
     flow[3] = evens;
     flow[4] = j;
 }
+
+// A geometry program writing the layer before the position.
+struct LayerFirst { uint layer : SV_RenderTargetArrayIndex; float4 pos : SV_Position; };
+[maxvertexcount(1)]
+void gs_layer_first(point Drawn p[1], inout PointStream<LayerFirst> s) {
+    LayerFirst o; o.layer = 2; o.pos = p[0].pos * 2; s.Append(o);
+}
+

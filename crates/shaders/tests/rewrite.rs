@@ -666,3 +666,44 @@ fn a_vertex_program_takes_its_sampled_pairs_position_and_draw_bases_as_convert_g
     )));
     written("vertex_bases", &m.module, &m.info);
 }
+
+/// A constant buffer read through a texture (`constants_as_texture`) at a row picked by a signed
+/// index: the program is rewritten, its buffer read with texel fetches of the texture the key adds,
+/// and validates.
+#[test]
+fn constants_read_through_a_texture_take_a_signed_index() {
+    let source = "
+struct C { rows: array<vec4<f32>, 8> }
+@group(0) @binding(UNIFORM) var<uniform> c: C;
+@group(0) @binding(STORAGE) var<storage, read_write> out: array<vec4<f32>>;
+@compute @workgroup_size(1) fn ENTRY(@builtin(local_invocation_index) i: u32) {
+    let k = i32(i) - 1;
+    out[i] = c.rows[k + 1];
+}
+";
+    let module = parse(source);
+    let binding = |kind: SlotKind| ReflectedBinding {
+        kind,
+        space: 0,
+        register: 0,
+        count: 1,
+        set: 0,
+        binding: SLOT_KINDS[kind as usize].first_binding,
+        added: None,
+        stride: 0,
+    };
+    let reflection = Reflection {
+        bindings: vec![binding(SlotKind::Uniform), binding(SlotKind::Storage)],
+        ..compute_reflection(&module)
+    };
+    let key = VariantKey {
+        constants_as_texture: 1,
+        ..VariantKey::default()
+    };
+    let c = rewrite(module, reflection, &key, &ROUTE_KEY).expect("rewritten");
+    let m = &c.modules[0];
+    let text = written("signed_constants", &m.module, &m.info);
+    assert!(text.contains("texture_2d<u32>"), "{text}");
+    assert!(text.contains("textureLoad"), "{text}");
+    assert!(!text.contains("var<uniform> c"), "{text}");
+}

@@ -181,45 +181,40 @@ pub(super) fn prepare(spirv: &mut rspirv::dr::Module) -> Vec<Declared> {
 }
 
 /// Declares the elements an array split into (`arrays::split`), at `elements`, as the array at
-/// `array` was declared.
+/// `array` was declared. dxil-spirv's bindings are indices into one table of every class's
+/// resources (`cpp/dxil.cpp`, `Resources`), so a binding names one declared image: only a counter
+/// shares its view's index, and only structured buffers, which declare no image, have counters.
 pub(super) fn declare_elements(
     declared: &mut Vec<Declared>,
     array: naga::ResourceBinding,
     elements: core::ops::Range<u32>,
 ) {
-    let Some(&d) = declared
-        .iter()
-        .find(|d| (d.set, d.binding) == (array.group, array.binding))
-    else {
+    let Some(&d) = declared.iter().find(|d| d.binding == array.binding) else {
         return;
     };
     declared.extend(elements.map(|binding| Declared { binding, ..d }));
 }
 
-/// Whether the resource at `binding` is a typed buffer, which the reader takes as a 1D image.
+/// Whether the resource at `binding` is a typed buffer, which the reader takes as a 1D image (a
+/// binding names one declared image: [`declare_elements`]).
 pub(super) fn typed_buffer_at(declared: &[Declared], binding: naga::ResourceBinding) -> bool {
     declared
         .iter()
-        .any(|d| d.buffer && (d.set, d.binding) == (binding.group, binding.binding))
+        .any(|d| d.buffer && d.binding == binding.binding)
 }
 
-/// Each declared image's global variable, matched by set, binding and kind while the bindings are
-/// still dxil-spirv's.
+/// Each declared image's global variable, matched by binding while the bindings are still
+/// dxil-spirv's (a binding names one declared image: [`declare_elements`]).
 pub(super) fn globals(
     module: &Module,
     declared: &[Declared],
 ) -> Vec<(Handle<GlobalVariable>, Declared)> {
     let mut found = Vec::new();
     for (h, v) in module.global_variables.iter() {
-        let (Some(b), TypeInner::Image { class, .. }) = (v.binding, &module.types[v.ty].inner)
-        else {
+        let (Some(b), TypeInner::Image { .. }) = (v.binding, &module.types[v.ty].inner) else {
             continue;
         };
-        let storage = matches!(class, ImageClass::Storage { .. });
-        if let Some(d) = declared
-            .iter()
-            .find(|d| (d.set, d.binding, d.storage) == (b.group, b.binding, storage))
-        {
+        if let Some(d) = declared.iter().find(|d| d.binding == b.binding) {
             found.push((h, *d));
         }
     }
@@ -339,17 +334,20 @@ pub(super) fn texel_atomics(module: &mut Module) -> Result<Vec<TexelAtomic>> {
         return Ok(Vec::new());
     }
     // Each texel pointer becomes its image, so the module can be typed; then each operation's
-    // stand-in, one per image, operation and operand types.
-    // (image, operation, compared, coordinate type, value type, result type)
+    // stand-in, one per image and operation. dxil-spirv gives a texel pointer an unsigned coordinate
+    // of the image's dimensions and the image's texel type (READ dxil_buffer.cpp,
+    // `emit_atomic_binop_instruction` and `emit_atomic_access_chain`), and an atomic operation of
+    // SPIR-V always gives a result, of the value's type or the compare-exchange's: so the operand and
+    // result types are the image's and the operation's, taken from its first use.
+    // (image, operation, compared)
     type Shape = (
         Handle<GlobalVariable>,
         core::mem::Discriminant<AtomicFunction>,
         bool,
-        Handle<Type>,
-        Handle<Type>,
-        Option<Handle<Type>>,
     );
-    let mut shapes: Vec<(Shape, AtomicFunction)> = Vec::new();
+    // Each shape with its operation and its (coordinate, value, result) types.
+    type Types = (Handle<Type>, Handle<Type>, Option<Handle<Type>>);
+    let mut shapes: Vec<(Shape, AtomicFunction, Types)> = Vec::new();
     // Per function, each operation's shape.
     let mut of: Vec<Vec<usize>> = Vec::new();
     for (i, atomics) in found.iter().enumerate() {
@@ -394,11 +392,11 @@ pub(super) fn texel_atomics(module: &mut Module) -> Result<Vec<TexelAtomic>> {
             let v = insert(module, v);
             let r = r.map(|r| spelled(module, r));
             let compared = matches!(fun, AtomicFunction::Exchange { compare: Some(_) });
-            let shape = (g, core::mem::discriminant(&fun), compared, c, v, r);
-            let k = match shapes.iter().position(|(s, _)| *s == shape) {
+            let shape = (g, core::mem::discriminant(&fun), compared);
+            let k = match shapes.iter().position(|(s, ..)| *s == shape) {
                 Some(k) => k,
                 None => {
-                    shapes.push((shape, fun));
+                    shapes.push((shape, fun, (c, v, r)));
                     shapes.len() - 1
                 }
             };
@@ -410,7 +408,7 @@ pub(super) fn texel_atomics(module: &mut Module) -> Result<Vec<TexelAtomic>> {
         shapes
             .iter()
             .enumerate()
-            .map(|(k, &((image, _, compared, c, v, r), fun))| {
+            .map(|(k, &((image, _, compared), fun, (c, v, r)))| {
                 let mut b = Builder::new(&alloc::format!("texel_atomic_{k}"));
                 let mut arguments = vec![("coordinate", c), ("value", v)];
                 if compared {
@@ -1299,31 +1297,23 @@ fn plan(
             _ => {}
         }
     }
+    // The stores in the order `each_block` meets them, which [`rewrite`] meets them in too.
     let mut stores = Vec::new();
-    let mut stack = vec![&f.body];
-    while let Some(block) = stack.pop() {
+    let mut body = f.body.clone();
+    each_block(&mut body, &mut |block| {
         for s in block.iter() {
-            match s {
-                Statement::ImageStore {
-                    image,
-                    coordinate,
-                    array_index,
-                    value,
-                } => {
-                    if let Some(t) = view(*image) {
-                        stores.push((t, *coordinate, *array_index, *value));
-                    }
-                }
-                Statement::Block(b) => stack.push(b),
-                Statement::If { accept, reject, .. } => stack.extend([accept, reject]),
-                Statement::Loop {
-                    body, continuing, ..
-                } => stack.extend([body, continuing]),
-                Statement::Switch { cases, .. } => stack.extend(cases.iter().map(|c| &c.body)),
-                _ => {}
+            if let Statement::ImageStore {
+                image,
+                coordinate,
+                array_index,
+                value,
+            } = *s
+                && let Some(t) = view(image)
+            {
+                stores.push((t, coordinate, array_index, value));
             }
         }
-    }
+    });
     for (t, coordinate, layer, value) in stores {
         let coordinate = (coordinate, kind(coordinate)?.0);
         let layer = match layer {
@@ -1452,35 +1442,23 @@ fn rewrite(f: &mut Function, plan: &Plan, typed: &[Texels]) {
     let Function {
         body, expressions, ..
     } = f;
-    // Two equal stores are two statements: each takes its own entry.
-    let mut taken = vec![false; stores.len()];
+    // The n-th store into a typed view met here is the plan's n-th ([`plan`] meets them in this order).
+    let typed_store = |s: &Statement| {
+        matches!(*s, Statement::ImageStore { image, .. }
+            if matches!(expressions[image], Expression::GlobalVariable(g) if typed.iter().any(|t| t.var == g)))
+    };
+    let mut next = 0;
     each_block(body, &mut |block| {
-        let found = |s: &Statement, taken: &[bool]| {
-            match s {
-            Statement::ImageStore {
-                image,
-                coordinate,
-                array_index,
-                value,
-            } => stores.iter().enumerate().position(|(n, (st, ..))| {
-                !taken[n]
-                    && (st.coordinate.0, st.layer.map(|l| l.0), st.value)
-                        == (*coordinate, *array_index, *value)
-                    && matches!(expressions[*image], Expression::GlobalVariable(g) if g == typed[st.view].var)
-            }),
-            _ => None,
-        }
-        };
-        if !block.iter().any(|s| found(s, &taken).is_some()) {
+        if !block.iter().any(typed_store) {
             return;
         }
         for (s, span) in core::mem::take(block).span_into_iter() {
-            let Some(n) = found(&s, &taken) else {
+            if !typed_store(&s) {
                 block.push(s, span);
                 continue;
-            };
-            taken[n] = true;
-            let (st, arguments, range) = &stores[n];
+            }
+            let (st, arguments, range) = &stores[next];
+            next += 1;
             if let Some(r) = range {
                 block.push(Statement::Emit(r.clone()), span);
             }

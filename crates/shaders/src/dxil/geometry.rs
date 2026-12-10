@@ -175,6 +175,20 @@ fn stream_first_rows(outputs: &[Element]) -> [u32; stage::STREAMS] {
     first
 }
 
+/// The system value name (`D3D_NAME`) of a geometry output built-in as `ir::builtin` numbers it.
+fn system_of(builtin: u64) -> Option<u32> {
+    use crate::ir::sysval;
+    Some(match builtin {
+        builtin::POSITION => sysval::POSITION,
+        builtin::PRIMITIVE_ID => sysval::PRIMITIVE_ID,
+        builtin::LAYER_INDEX => sysval::RENDER_TARGET_ARRAY_INDEX,
+        builtin::VIEWPORT_INDEX => sysval::VIEWPORT_INDEX,
+        builtin::CLIP_DISTANCE => sysval::CLIP_DISTANCE,
+        builtin::CULL_DISTANCE => sysval::CULL_DISTANCE,
+        _ => return None,
+    })
+}
+
 /// A SPIR-V built-in as `ir::builtin` numbers it, or the refusal naming it on `side`.
 fn builtin_of(b: u32, side: Side) -> Result<u64, ConvertError> {
     let unsupported = |name| Err(ConvertError::Unsupported(name));
@@ -230,12 +244,23 @@ pub(crate) fn finish(
                     .ok_or_else(|| ConvertError::Malformed(LOCATION_BEFORE_STREAM.into()))
             })
             .transpose()?;
+        // SPIR-V's built-ins carry no stream, so dxil-spirv's built-in output is the first stream's
+        // whose output signature holds its system value.
+        let stream = match (v.side, builtin.and_then(system_of)) {
+            (Side::Output, Some(name)) => signatures[1]
+                .iter()
+                .filter(|e| e.system == name)
+                .map(|e| e.stream)
+                .min()
+                .unwrap_or(v.stream),
+            _ => v.stream,
+        };
         values.push(GeometryValue {
             var,
             side: v.side,
             location,
             builtin,
-            stream: v.stream,
+            stream,
             ty: staged::ir_ty(
                 module,
                 module.global_variables[var].ty,

@@ -87,6 +87,9 @@ pub(crate) struct TessellationValue {
     /// Its type: within one control point or the patch, a scalar or vector, or an array of them one
     /// register a row; arrayed by control point (the outermost count) where `per_point`.
     pub ty: Ty,
+    /// Whether it is a value of each control point rather than of the patch. A built-in holding one
+    /// value for the whole invocation (its number, the patch's vertex count, the tessellation
+    /// coordinate) has no count, so none is split off it either way.
     pub per_point: bool,
 }
 

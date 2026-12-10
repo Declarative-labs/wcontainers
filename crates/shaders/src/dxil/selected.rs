@@ -227,3 +227,78 @@ pub(crate) fn finish(
     f.body.splice(..0, naga::Block::from_vec(body));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fragment program reading the layer as a signed integer and the viewport as an unsigned one
+    /// (Vulkan's rule for both built-ins asks only a 32-bit integer scalar): each input becomes a
+    /// private variable of its own integer type.
+    #[test]
+    fn each_selection_input_keeps_its_own_type() -> Result<(), rspirv::dr::Error> {
+        use spirv::{
+            AddressingModel, Capability, Decoration, ExecutionMode, FunctionControl, MemoryModel,
+        };
+        let mut b = rspirv::dr::Builder::new();
+        b.capability(Capability::Shader);
+        b.memory_model(AddressingModel::Logical, MemoryModel::GLSL450);
+        let void = b.type_void();
+        let function_type = b.type_function(void, []);
+        let int = b.type_int(32, 1);
+        let uint = b.type_int(32, 0);
+        let input = StorageClass::Input;
+        let int_pointer = b.type_pointer(None, input, int);
+        let uint_pointer = b.type_pointer(None, input, uint);
+        let layer = b.variable(int_pointer, None, input, None);
+        let viewport = b.variable(uint_pointer, None, input, None);
+        for (variable, builtin) in [(layer, BuiltIn::Layer), (viewport, BuiltIn::ViewportIndex)] {
+            b.decorate(variable, Decoration::BuiltIn, [Operand::BuiltIn(builtin)]);
+            b.decorate(variable, Decoration::Flat, []);
+        }
+        let main = b.begin_function(void, None, FunctionControl::NONE, function_type)?;
+        b.begin_block(None)?;
+        b.ret()?;
+        b.end_function()?;
+        b.entry_point(
+            ExecutionModel::Fragment,
+            main,
+            crate::ENTRY_POINT,
+            [layer, viewport],
+        );
+        b.execution_mode(main, ExecutionMode::OriginUpperLeft, []);
+        let mut spirv = b.module();
+        let selected = prepare(&mut spirv).expect("prepared");
+        let systems: Vec<_> = selected.iter().map(|s| s.system).collect();
+        assert_eq!(
+            systems,
+            [
+                SystemValue::RenderTargetArrayIndex,
+                SystemValue::ViewportArrayIndex
+            ]
+        );
+        let globals = &spirv.types_global_values;
+        let pointee = |variable: u32| {
+            let v = globals
+                .iter()
+                .find(|i| i.result_id == Some(variable))
+                .expect("the variable");
+            assert_eq!(
+                v.operands[staged::STORAGE_CLASS],
+                Operand::StorageClass(StorageClass::Private)
+            );
+            let p = globals
+                .iter()
+                .find(|i| i.result_id == v.result_type)
+                .expect("its pointer type");
+            assert_eq!(
+                p.operands[staged::STORAGE_CLASS],
+                Operand::StorageClass(StorageClass::Private)
+            );
+            staged::id(p, staged::POINTEE)
+        };
+        assert_eq!(pointee(layer), Some(int));
+        assert_eq!(pointee(viewport), Some(uint));
+        Ok(())
+    }
+}

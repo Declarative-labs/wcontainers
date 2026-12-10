@@ -250,3 +250,39 @@ fn stage_values_take_their_interpolation_kind_and_place() {
         }
     }
 }
+
+/// A geometry program's input arrays hold one value per vertex of its primitive. dxbc-spirv takes an
+/// input array's count from the program's declaration (`dxbc_io_map.cpp`, `declareIoRegisters`), so
+/// a damaged program may declare another: an input at a location, and a clip distance input, one
+/// vertex past `gs_distances`' triangle, are each refused by name.
+#[test]
+fn geometry_inputs_counted_past_their_primitive_are_refused() {
+    extern crate std;
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/own/gs_distances.dxbc"
+    ))
+    .expect("gs_distances.dxbc");
+    let variant = VariantKey::default();
+    let ir = crate::dxbc::to_ir(&bytes).expect("its IR");
+    assert!(lower(&ir, &variant).is_ok());
+    let located = |op: &Op| op.code == code::DCL_INPUT;
+    let clip = |op: &Op| {
+        op.code == code::DCL_INPUT_BUILT_IN && op.lits.first() == Some(&builtin::CLIP_DISTANCE)
+    };
+    for edited in [&located as &dyn Fn(&Op) -> bool, &clip] {
+        let mut ir = crate::dxbc::to_ir(&bytes).expect("its IR");
+        let op = ir
+            .ops
+            .iter_mut()
+            .find(|op| edited(op) && op.ty.dims.last() == Some(&3))
+            .expect("an input of each triangle vertex");
+        *op.ty.dims.last_mut().expect("its count") = 4;
+        assert_eq!(
+            lower(&ir, &variant).err(),
+            Some(ConvertError::Unsupported(
+                crate::refusal::GEOMETRY_INPUT_SHAPE
+            ))
+        );
+    }
+}

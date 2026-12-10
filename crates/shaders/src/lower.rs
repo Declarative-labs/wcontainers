@@ -4207,7 +4207,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             .ok_or_else(|| malformed("void memory".into()))?;
         let dims = ty.dims.len();
         if ty.members.len() > 1 {
-            return self.walk_struct(b, var, ty, &indices, n);
+            return self.walk_struct(b, var, ty, &indices);
         }
         if indices.len() > dims + 1 {
             return Err(malformed("address too long".into()));
@@ -4231,14 +4231,15 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
     }
 
     /// [`Self::walk`] in an array of structs: the index after the array's is the member's, then the
-    /// component's. Several consecutive scalars are consecutive members of one type.
+    /// component's. dxbc-spirv makes every access of a struct one member's (a vector access its own
+    /// vector member: `ir_pass_propagate_resource_types.cpp`, `setupLocalType` and
+    /// `setupResourceBufferType`), so no access spans members.
     fn walk_struct(
         &mut self,
         b: &mut Block,
         var: Handle<GlobalVariable>,
         ty: &Ty,
         indices: &[Index],
-        n: u8,
     ) -> Result<Place> {
         let dims = ty.dims.len();
         if indices.len() <= dims || indices.len() > dims + 2 {
@@ -4254,13 +4255,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         let mut p = self.add(b, Expression::GlobalVariable(var));
         for &i in &indices[..dims] {
             p = self.index(b, p, i);
-        }
-        if element.size == 1 && n > 1 {
-            let run = ty.members.get(m as usize..m as usize + n as usize);
-            if !run.is_some_and(|r| r.iter().all(|&e| e == element)) {
-                return Err(unsupported(crate::refusal::STRUCT_MEMBERS_AS_VECTOR));
-            }
-            return Ok(Place::Run(p, Index::Const(m), element));
         }
         let p = self.add(b, Expression::AccessIndex { base: p, index: m });
         Ok(Place::Element(p, element, indices.get(dims + 1).copied()))
