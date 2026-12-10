@@ -1,6 +1,7 @@
-//! Runs the owner's volatile bytes suite on views over blocks of atomic bytes, as the cores of the software memory management
-//! unit make them. The bytes' own behavior is searched by Kani's harnesses (proofs.rs), Loom's thread-order models (threads.rs)
-//! and, for the release build, proptest (wrapping.rs).
+//! Runs the owner's volatile bytes suite on views over blocks of atomic bytes, as the software memory management unit makes them.
+//!
+//! The bytes' own behavior is searched by Kani's harnesses (proofs.rs), Loom's thread-order models (threads.rs) and, for the
+//! release build, proptest (wrapping.rs).
 use wcontainers_address_space_software_memory_management_unit::counted::Counted;
 use wcontainers_address_space_software_memory_management_unit::machine::SoftwareLogicalCore;
 use wcontainers_address_space_software_memory_management_unit::memory::SoftwareMemory;

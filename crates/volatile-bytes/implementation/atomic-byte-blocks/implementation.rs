@@ -1,9 +1,7 @@
-//! The memory each logical core allocates from on the host: blocks of atomic bytes it takes for itself, never handing a byte out
-//! twice. Its bytes and its memories have private fields, so no code outside this crate can make bytes, and a core's memory is the
-//! only holder of its blocks.
+//! The memory each logical core allocates from on the host: blocks of atomic bytes, none handed out twice.
 //!
-//! Each view holds the bytes of its own allocation and no others, so plain code that breaks a bound an interface requires stops at
-//! the end of its allocation and never reaches another allocation, in the same block or in any other.
+//! A view holds its own allocation's bytes alone, so a call that breaks a required bound stops at that allocation's end.
+
 // VERUS: no code outside the interface files can prove that a read byte was held or make an allocation log, so this crate is
 // plain Rust that Verus takes on trust through the traits it implements; it holds nothing else.
 #![no_std]
@@ -14,7 +12,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 #[cfg(not(loom))]
 use core::sync::atomic::{AtomicU8, Ordering};
-// The thread-order models (threads.rs) run the same code on Loom's atomics, which try every order of two threads' loads and stores.
+// Loom's thread-order models (threads.rs) run this same code on Loom's atomics.
 #[cfg(loom)]
 use loom::sync::atomic::{AtomicU8, Ordering};
 use vstd::prelude::{Ghost, Tracked};
@@ -34,8 +32,7 @@ mod wrapping;
 
 /// A range of the bytes of one allocation that a core's memory made.
 ///
-/// `allocation` is all the bytes of that allocation and nothing more: where they start and how many there are is the allocation's
-/// identity at run time, the same for every view of it and different for every other allocation that holds a byte.
+/// `allocation` is all that allocation's bytes: their start and count are its identity at run time, unique among allocations.
 #[derive(Clone, Copy)]
 pub struct StaticBytes {
     allocation: &'static [AtomicU8],
@@ -44,8 +41,9 @@ pub struct StaticBytes {
 }
 
 impl StaticBytes {
-    /// Returns the bytes from `offset` for `length` bytes; a range past the end of these bytes stops the program, and indexing the
-    /// allocation's own bytes stops one past its end.
+    /// Returns the bytes from `offset` for `length` bytes, stopping the program when they pass the end of these bytes.
+    ///
+    /// Indexing the allocation's own bytes also stops one past its end.
     fn range(&self, offset: u64, length: usize) -> &'static [AtomicU8] {
         let start = usize::try_from(offset)
             .ok()
@@ -68,7 +66,7 @@ impl StaticBytes {
         }
     }
 
-    /// Whether the other bytes are of the same allocation: the same first byte and the same length.
+    /// Tells whether the other bytes are of the same allocation: the same first byte and the same length.
     fn same_allocation(&self, other: &StaticBytes) -> bool {
         self.allocation.as_ptr() == other.allocation.as_ptr()
             && self.allocation.len() == other.allocation.len()
@@ -120,7 +118,7 @@ impl BareBytes for StaticBytes {
         self.within(offset, length)
     }
 
-    /// The write log is ghost, so there is nothing to append at run time.
+    /// Does nothing: the write log is ghost, so there is nothing to append at run time.
     fn append_write_log(&mut self, _other: Self) {}
 
     fn split_off_bare(&mut self, offset: u64) -> Self {
@@ -137,8 +135,7 @@ impl BareBytes for StaticBytes {
     }
 
     fn unsplit_bare(&mut self, rest: Self) {
-        // The rest is taken back only when it is of the same allocation and starts right after these bytes, or the program stops
-        // here. Both lie inside that allocation, so their lengths add up to no more than its own.
+        // Only a rest of the same allocation right after these bytes is taken back; their lengths then sum to at most its own.
         assert!(
             self.same_allocation(&rest) && rest.start == self.start + self.length,
             "the rest lies right after these bytes in the same allocation"
@@ -147,15 +144,16 @@ impl BareBytes for StaticBytes {
     }
 }
 
-/// The memory one logical core allocates from: the blocks it took, each taken fresh, and how much of the last one it has handed
-/// out. The allocation log is ghost, so at run time it keeps nothing more.
+/// The memory one logical core allocates from: the blocks it took fresh, and how much of the last one it handed out.
+///
+/// The allocation log is ghost, so at run time it keeps nothing more.
 pub struct StaticCoreMemory {
     chunks: Vec<&'static [AtomicU8]>,
     next: usize,
 }
 
 impl StaticCoreMemory {
-    /// A memory for each of `cores` cores, each holding no block yet.
+    /// Makes a memory for each of `cores` cores, each holding no block yet.
     pub fn for_cores(cores: u64) -> Vec<StaticCoreMemory> {
         (u64::MIN..cores)
             .map(|_| StaticCoreMemory {
@@ -167,8 +165,9 @@ impl StaticCoreMemory {
 }
 
 impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
-    /// Returns a view of all of a new allocation of `length` bytes, from the last block when they fit in it, else from a new one;
-    /// none, with nothing taken, when the host cannot give a new block that large.
+    /// Returns a view of all of a new allocation of `length` bytes, or none, taking nothing, when no new block can hold them.
+    ///
+    /// The bytes come from the last block when they fit there, else from a new one.
     fn make(
         &mut self,
         length: u64,
@@ -200,7 +199,7 @@ impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
         })
     }
 
-    /// The bytes of an ended allocation are never handed out again, so ending one changes nothing at run time.
+    /// Does nothing: an ended allocation's bytes are never handed out again, so ending one changes nothing at run time.
     fn end(
         &mut self,
         _bytes: StaticBytes,

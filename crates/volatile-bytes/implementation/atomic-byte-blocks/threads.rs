@@ -1,5 +1,7 @@
-//! Loom's models of every pair of operations two threads can run at once on the same bytes, and of two parts of one allocation,
-//! and its neighbour, used on two threads. Each model runs every order of the threads' loads and stores, with no bound.
+//! Loom's models of every pair of operations two threads can run at once on the same bytes, each in every order of their steps.
+//!
+//! Each model runs every order of the threads' loads and stores, with no bound. Two more models run a copy inside one allocation
+//! that overlaps itself beside a write over its bytes, and two parts of one allocation, and its neighbour, on two threads.
 //!
 //! The operations that touch bytes are a read, a write and a copy, which reads its source and writes its target; every pair of
 //! them on the same bytes has a model below:
@@ -17,6 +19,7 @@
 //! | copy's source, copy's target       | `a_copy_from_another_copys_target`     |
 //! | copy's target, copy's target       | `two_copies_into_one_target`           |
 //! | both, each the other's source      | `two_copies_each_from_the_others_target` |
+//! | a copy overlapping itself, a write | `an_overlapping_copy_beside_a_write`   |
 //!
 //! Slicing, splitting, taking bytes back and appending a write log change no byte, only the view a thread holds as its own value.
 //! Making and ending an allocation take a core's memory by `&mut`, which one thread holds, and two cores' memories hold no block
@@ -33,23 +36,43 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 /// How many bytes each view the models use holds.
-const LENGTH: usize = 3;
+///
+/// The largest whose models finish in ten minutes on the rented machine: 6 took 173 seconds, 7 took 1340 (measured).
+const LENGTH: usize = 6;
 
 /// How many allocations the pair models use.
 const ALLOCATIONS: usize = 3;
 
+/// How many values a run of bytes the models use takes: a sixteenth of a byte's values, so that no two runs share a value.
+const RUN: u8 = 0x10;
+
+/// Returns `LENGTH`-many bytes counting up from `first`, one more at each place.
+const fn counting<const LENGTH: usize>(first: u8) -> [u8; LENGTH] {
+    let mut bytes = [first; LENGTH];
+    let mut place = 0;
+    while place < LENGTH {
+        bytes[place] = first + place as u8;
+        place += 1;
+    }
+    bytes
+}
+
 /// What the bytes of each allocation hold before a model starts: every byte a value no model writes and no other byte holds.
-const BEFORE: [[u8; LENGTH]; ALLOCATIONS] =
-    [[0x11, 0x12, 0x13], [0x21, 0x22, 0x23], [0x31, 0x32, 0x33]];
+const BEFORE: [[u8; LENGTH]; ALLOCATIONS] = [
+    counting(RUN + 1),
+    counting(2 * RUN + 1),
+    counting(3 * RUN + 1),
+];
 
 /// What one thread writes.
-const FIRST: [u8; LENGTH] = [0xA1, 0xA2, 0xA3];
+const FIRST: [u8; LENGTH] = counting(0xA * RUN + 1);
 
 /// What another thread writes.
-const SECOND: [u8; LENGTH] = [0xB1, 0xB2, 0xB3];
+const SECOND: [u8; LENGTH] = counting(0xB * RUN + 1);
 
-/// Every order the three allocations can be made in. A copy picks its direction by where its two ranges lie, so across these
-/// orders every copy runs in both directions.
+/// Every order the three allocations can be made in, so that every copy runs in both directions across them.
+///
+/// A copy picks its direction by where its two ranges lie.
 const ORDERS: [[usize; ALLOCATIONS]; 6] = [
     [0, 1, 2],
     [0, 2, 1],
@@ -67,8 +90,9 @@ enum Operation {
     Copy { into: usize, from: usize },
 }
 
-/// A step of an operation at one place of the allocations: a load from an allocation, or a store into one of a value, or of
-/// the operation's last load when there is none.
+/// A step of an operation at one place of the allocations: a load from an allocation, or a store into one.
+///
+/// A store stores its value, or the operation's last load when it has none.
 #[derive(Clone, Copy)]
 enum Step {
     Load(usize),
@@ -82,7 +106,7 @@ struct Seen {
     read: [[BTreeSet<u8>; LENGTH]; 2],
 }
 
-/// The steps of an operation at `place`.
+/// Returns the steps of an operation at `place`.
 fn steps(operation: Operation, place: usize) -> Vec<Step> {
     match operation {
         Operation::Read(at) => Vec::from([Step::Load(at)]),
@@ -91,7 +115,7 @@ fn steps(operation: Operation, place: usize) -> Vec<Step> {
     }
 }
 
-/// What the reference allows for two operations run at once: every interleaving of their steps at each place.
+/// Returns what the reference allows for two operations run at once: every interleaving of their steps at each place.
 fn reference(operations: [Operation; 2]) -> Seen {
     let mut allowed = Seen::default();
     for place in 0..LENGTH {
@@ -143,8 +167,9 @@ fn run(operation: Operation, views: [StaticBytes; ALLOCATIONS]) -> Option<[u8; L
     }
 }
 
-/// Runs the two operations at once, one on a new thread, in every order Loom finds, on three allocations made in `order` through
-/// `make` in one block, and returns every value seen.
+/// Runs the two operations at once, one on a new thread, in every order Loom finds, and returns every value seen.
+///
+/// They run on three allocations made in `order` through `make` in one block.
 fn observe(operations: [Operation; 2], order: [usize; ALLOCATIONS]) -> Seen {
     let seen = Arc::new(Mutex::new(Seen::default()));
     let kept = Arc::clone(&seen);
@@ -287,8 +312,86 @@ fn two_copies_each_from_the_others_target() {
     }
 }
 
-/// Checks that each byte read holds one of the values the stated writes left in its own place. A macro, so that the check is
-/// part of the model's own test.
+/// How many bytes the allocation of the overlapping copies holds: a copy of `LENGTH` bytes one byte along overlaps itself in it.
+const SPAN: usize = LENGTH + 1;
+
+/// What the bytes of that allocation hold before the model starts.
+const SPAN_BEFORE: [u8; SPAN] = counting(4 * RUN + 1);
+
+/// What the writer writes over every byte of that allocation.
+const SPAN_WRITTEN: [u8; SPAN] = counting(0xC * RUN + 1);
+
+/// Returns what the reference allows each byte of the allocation to end with, after a copy from `from` to `into` beside the write.
+///
+/// The copy reads each source byte as it was before the copy (the documented behavior), then stores it into its target byte; the
+/// writer stores into each byte once. Every interleaving of those steps at each target byte, and of the writer's stores into that
+/// byte and into its source byte in either order, gives the values that byte can end with; every other byte ends written.
+fn overlapping_reference(into: usize, from: usize) -> [BTreeSet<u8>; SPAN] {
+    core::array::from_fn(|byte| {
+        if !(into..into + LENGTH).contains(&byte) {
+            return BTreeSet::from([SPAN_WRITTEN[byte]]);
+        }
+        let source = byte - into + from;
+        let mut allowed = BTreeSet::new();
+        // The writer's two stores in either order, and the copy's load then its store, at any two of the four positions.
+        for writes in [[source, byte], [byte, source]] {
+            for load in 0..4 {
+                for store in load + 1..4 {
+                    let (mut held, mut loaded, mut next) = (SPAN_BEFORE, None, writes.into_iter());
+                    for position in 0..4 {
+                        if position == load {
+                            loaded = Some(held[source]);
+                        } else if position == store {
+                            held[byte] = loaded.unwrap();
+                        } else {
+                            let written = next.next().unwrap();
+                            held[written] = SPAN_WRITTEN[written];
+                        }
+                    }
+                    allowed.insert(held[byte]);
+                }
+            }
+        }
+        allowed
+    })
+}
+
+/// Runs, in every order Loom finds, a copy of `LENGTH` bytes from `from` to `into` inside one allocation of `SPAN` bytes, while
+/// another thread writes `SPAN_WRITTEN` over all of it, and returns the values each byte ended with.
+fn observe_overlapping(into: usize, from: usize) -> [BTreeSet<u8>; SPAN] {
+    let seen = Arc::new(Mutex::new(core::array::from_fn(|_| BTreeSet::new())));
+    let kept = Arc::clone(&seen);
+    loom::model(move || {
+        let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
+        let mut view = memory.make(SPAN as u64, Ghost::assume_new()).unwrap();
+        view.write_array_at(0, SPAN_BEFORE);
+        let mut writer = view;
+        let writing = thread::spawn(move || writer.write_array_at(0, SPAN_WRITTEN));
+        let source = view;
+        view.copy_from(into as u64, &source, from as u64, LENGTH);
+        writing.join().unwrap();
+        let mut seen = kept.lock().unwrap();
+        for (ended, byte) in seen.iter_mut().zip(view.read_array_at::<SPAN>(0)) {
+            ended.insert(byte);
+        }
+    });
+    Arc::try_unwrap(seen).ok().unwrap().into_inner().unwrap()
+}
+
+#[test]
+fn an_overlapping_copy_beside_a_write() {
+    // A copy one byte toward the end, and one toward the start.
+    for (into, from) in [(1, 0), (0, 1)] {
+        assert_eq!(
+            observe_overlapping(into, from),
+            overlapping_reference(into, from)
+        );
+    }
+}
+
+/// Checks that each byte read holds one of the values the stated writes left in its own place.
+///
+/// A macro, so that the check is part of the model's own test.
 macro_rules! assert_each_byte_one_of {
     ($read:expr, $held:expr) => {
         let read: [u8; LENGTH] = $read;

@@ -1,7 +1,8 @@
-//! A search, in the build the tests run (`cargo test --release`), where a sum past the largest number wraps instead of stopping,
-//! of every operation that checks its range: a read, a write, a copy, a slice, a split and taking bytes back stop when their bytes
-//! do not lie inside their view, and no byte of the block changes; every other call returns and gives the stated view; and making
-//! an allocation gives exactly the length asked, or none when no block can hold it.
+//! A search of every operation that checks its range, in the release build the tests run, where a sum past the top wraps.
+//!
+//! A read, a write, a copy, a slice, a split and taking bytes back stop when their bytes do not lie inside their view, and no byte
+//! of the block changes; every other call returns and gives the stated view; and making an allocation gives exactly the length
+//! asked, or none when no block can hold it.
 //!
 //! SEARCH EXHAUSTIVENESS FALLBACK: Kani 0.68 checks every `+` for overflow and stops the path there; no switch turns that off (a
 //! profile setting, RUSTFLAGS, KANIFLAGS, `[profile.dev] overflow-checks = false` and `--no-overflow-checks` all still stop,
@@ -19,7 +20,7 @@ const ALLOCATION: usize = 4;
 /// hundred, so every run draws it many times.
 const CASES: u32 = 4096;
 
-/// Any number of the type, or one next to either of its ends, most often next to zero.
+/// Draws any number of the type, or one next to either of its ends, most often next to zero.
 fn any_u64() -> impl Strategy<Value = u64> {
     prop_oneof![
         1 => any::<u64>(),
@@ -28,7 +29,7 @@ fn any_u64() -> impl Strategy<Value = u64> {
     ]
 }
 
-/// Any length of the type, or one next to either of its ends, most often next to zero.
+/// Draws any length of the type, or one next to either of its ends, most often next to zero.
 fn any_usize() -> impl Strategy<Value = usize> {
     prop_oneof![
         1 => any::<usize>(),
@@ -37,13 +38,14 @@ fn any_usize() -> impl Strategy<Value = usize> {
     ]
 }
 
-/// A place and a length that end inside the allocation.
+/// Draws a place and a length that end inside the allocation.
 fn any_place() -> impl Strategy<Value = (usize, usize)> {
     (0..=ALLOCATION).prop_flat_map(|start| (Just(start), 0..=ALLOCATION - start))
 }
 
-/// A core's memory whose last block holds the allocation of the views and its neighbour, every byte of both set to its place in
-/// the block plus one, and a view of the bytes at the place in the first of them.
+/// Returns a core's memory whose last block holds the views' allocation and its neighbour, and a view of the first at the place.
+///
+/// Every byte of both allocations holds its place in the block plus one.
 fn view_at((start, length): (usize, usize)) -> (StaticCoreMemory, StaticBytes) {
     let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
     let whole = memory
@@ -65,13 +67,14 @@ fn view_at((start, length): (usize, usize)) -> (StaticCoreMemory, StaticBytes) {
     (memory, view)
 }
 
-/// Whether `count` bytes from `offset` lie inside a view of `length` bytes, in arithmetic that cannot wrap.
+/// Tells whether `count` bytes from `offset` lie inside a view of `length` bytes, in arithmetic that cannot wrap.
 fn inside(offset: u64, count: u128, length: usize) -> bool {
     offset as u128 + count <= length as u128
 }
 
-/// Checks that the call returns when its bytes end inside its view, and otherwise stops with every byte of the block still
-/// holding its place plus one. A macro, so that the check is part of each search's own test.
+/// Checks that the call returns when its bytes end inside its view, and otherwise stops with no byte of the block changed.
+///
+/// Every byte still holds its place plus one. A macro, so that the check is part of each search's own test.
 macro_rules! assert_stops_exactly_outside {
     ($memory:expr, $inside:expr, $call:expr) => {
         let returned = catch_unwind(AssertUnwindSafe($call)).is_ok();

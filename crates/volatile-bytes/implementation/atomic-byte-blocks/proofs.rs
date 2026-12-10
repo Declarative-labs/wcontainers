@@ -1,25 +1,29 @@
-//! Kani's harnesses: every offset, length and value a view's operations take, every place of a view in its allocation, and every
-//! run of allocations up to their bounds, each against the documented behavior stated here and sharing no code with what it checks.
+//! Kani's harnesses: every input of a view's operations and of making allocations, up to the bounds below.
 //!
-//! A harness marked `should_panic` holds only when every path stops before it returns: a path that returns reaches
-//! `never_returned`, whose loop no unwinding bound ends, and Kani reports that as an unwinding failure, which is not a panic and so
-//! fails the harness (Kani 0.68 takes a failed `kani::assert` as a panic, measured).
-//!
-//! Every other harness ends with a `kani::cover!` of its end: Kani lists that cover as SATISFIED only when some input reaches the
-//! end, so a harness whose assumptions leave no input, or whose checks were taken out, shows it UNSATISFIABLE or not at all, and
-//! the crate's checks count that harness as failed (Kani 0.68 has no switch that fails an unsatisfiable cover itself).
+//! Each checks the documented behavior stated here, which shares no code with what it checks.
+
+// Every harness that returns ends with a `kani::cover!` of its end, which Kani lists as SATISFIED only when some input reaches it;
+// the crate's checks fail a harness whose cover is not (Kani 0.68 has no switch that fails an unsatisfiable cover itself).
 use super::*;
 
 /// Ends a path that must never get here: a `should_panic` harness that reaches it fails.
+///
+/// Its loop no unwinding bound ends, and Kani reports that as an unwinding failure, which is no panic (Kani 0.68 takes a failed
+/// `kani::assert` as a panic, measured).
 fn never_returned() -> ! {
     loop {}
 }
 
 /// How many bytes each of the two allocations of the block the view harnesses use holds.
-const ALLOCATION: usize = 4;
+///
+/// The largest whose search finishes in ten minutes on the rented machine: 32 took 520 seconds, 64 ran past 1200 (measured).
+const ALLOCATION: usize = 32;
 
 /// How many bytes that block holds: the allocation of the views and, right after it, its neighbour.
 const BLOCK: usize = 2 * ALLOCATION;
+
+/// How many bytes the read and write harnesses read or write at once.
+const WIDTH: usize = 2;
 
 /// How many allocations the allocation harnesses make on the first core.
 const MADE: usize = 3;
@@ -27,23 +31,23 @@ const MADE: usize = 3;
 /// The most bytes each of those allocations holds.
 const MOST: usize = 2;
 
-/// A block of `length` bytes whose byte at each place holds that place plus one, so that every byte tells where it is.
+/// Makes a block of `length` bytes whose byte at each place holds that place plus one, so that every byte tells where it is.
 fn numbered_block_of(length: usize) -> &'static [AtomicU8] {
     let block: Box<[AtomicU8]> = (1..=length as u8).map(AtomicU8::new).collect();
     Box::leak(block)
 }
 
-/// A numbered block of `BLOCK` bytes.
+/// Makes a numbered block of `BLOCK` bytes.
 fn numbered_block() -> &'static [AtomicU8] {
     numbered_block_of(BLOCK)
 }
 
-/// What each byte of the block holds now.
+/// Returns what each byte of the block holds now.
 fn snapshot(block: &[AtomicU8]) -> [u8; BLOCK] {
     core::array::from_fn(|place| block[place].load(Ordering::SeqCst))
 }
 
-/// A view of any bytes of the allocation: from any place in it, for any length that ends inside it.
+/// Returns a view of any bytes of the allocation: from any place in it, for any length that ends inside it.
 fn any_view_of(allocation: &'static [AtomicU8]) -> StaticBytes {
     let (start, length): (usize, usize) = (kani::any(), kani::any());
     kani::assume(start <= allocation.len() && length <= allocation.len() - start);
@@ -54,19 +58,19 @@ fn any_view_of(allocation: &'static [AtomicU8]) -> StaticBytes {
     }
 }
 
-/// A view of any bytes of the block's first allocation, and the block.
+/// Returns a view of any bytes of the block's first allocation, and the block.
 fn any_view() -> (&'static [AtomicU8], StaticBytes) {
     let block = numbered_block();
     (block, any_view_of(&block[..ALLOCATION]))
 }
 
-/// Whether `count` bytes from `offset` lie inside a view of `length` bytes, in arithmetic that cannot wrap.
+/// Tells whether `count` bytes from `offset` lie inside a view of `length` bytes, in arithmetic that cannot wrap.
 fn inside(offset: u64, count: u64, length: usize) -> bool {
     offset as u128 + count as u128 <= length as u128
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn reads_the_bytes_at_the_offset() {
     let block = numbered_block();
     let (start, length): (usize, usize) = (kani::any(), kani::any());
@@ -78,39 +82,37 @@ fn reads_the_bytes_at_the_offset() {
     };
     assert_eq!(view.len(), length as u64);
     let offset: u64 = kani::any();
-    kani::assume(inside(offset, 2, length));
+    kani::assume(inside(offset, WIDTH as u64, length));
     let place = start + offset as usize;
     assert_eq!(
-        view.read_array_at::<2>(offset),
-        [place as u8 + 1, place as u8 + 2]
+        view.read_array_at::<WIDTH>(offset),
+        core::array::from_fn(|byte| (place + byte) as u8 + 1)
     );
-    kani::cover!(true, "the end is reached");
+    kani::cover!(true);
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn writes_the_bytes_at_the_offset_and_no_others() {
     let (block, mut view) = any_view();
-    let (offset, bytes): (u64, [u8; 2]) = (kani::any(), kani::any());
-    kani::assume(inside(offset, 2, view.length));
+    let (offset, bytes): (u64, [u8; WIDTH]) = (kani::any(), kani::any());
+    kani::assume(inside(offset, WIDTH as u64, view.length));
     let place = view.start + offset as usize;
     view.write_array_at(offset, bytes);
     let after = snapshot(block);
     for (other, held) in after.into_iter().enumerate() {
-        let expected = if other == place {
-            bytes[0]
-        } else if other == place + 1 {
-            bytes[1]
+        let expected = if place <= other && other < place + WIDTH {
+            bytes[other - place]
         } else {
             other as u8 + 1
         };
         assert_eq!(held, expected);
     }
-    kani::cover!(true, "the end is reached");
+    kani::cover!(true);
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn copies_the_source_bytes_as_they_were_and_writes_no_others() {
     let block = numbered_block();
     let mut target = any_view_of(&block[..ALLOCATION]);
@@ -135,11 +137,11 @@ fn copies_the_source_bytes_as_they_were_and_writes_no_others() {
         };
         assert_eq!(held, expected);
     }
-    kani::cover!(true, "the end is reached");
+    kani::cover!(true);
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn slices_the_bytes_at_the_offset() {
     let (_block, view) = any_view();
     let (offset, length): (u64, u64) = (kani::any(), kani::any());
@@ -149,11 +151,11 @@ fn slices_the_bytes_at_the_offset() {
     assert_eq!(sliced.allocation.len(), ALLOCATION);
     assert_eq!(sliced.start, view.start + offset as usize);
     assert_eq!(sliced.length, length as usize);
-    kani::cover!(true, "the end is reached");
+    kani::cover!(true);
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn splits_at_the_offset() {
     let (block, mut view) = any_view();
     let (start, length) = (view.start, view.length);
@@ -169,11 +171,11 @@ fn splits_at_the_offset() {
         (rest.start, rest.length),
         (start + offset as usize, length - offset as usize)
     );
-    kani::cover!(true, "the end is reached");
+    kani::cover!(true);
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn appending_a_write_log_changes_no_byte_and_not_the_view() {
     let block = numbered_block();
     let mut view = any_view_of(&block[..ALLOCATION]);
@@ -187,34 +189,34 @@ fn appending_a_write_log_changes_no_byte_and_not_the_view() {
         snapshot(block),
         core::array::from_fn(|place| place as u8 + 1)
     );
-    kani::cover!(true, "the end is reached");
+    kani::cover!(true);
 }
 
 #[kani::proof]
 #[kani::should_panic]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn stops_a_read_that_does_not_end_inside_the_view() {
     let (_block, view) = any_view();
     let offset: u64 = kani::any();
-    kani::assume(!inside(offset, 2, view.length));
-    view.read_array_at::<2>(offset);
+    kani::assume(!inside(offset, WIDTH as u64, view.length));
+    view.read_array_at::<WIDTH>(offset);
     never_returned();
 }
 
 #[kani::proof]
 #[kani::should_panic]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn stops_a_write_that_does_not_end_inside_the_view() {
     let (_block, mut view) = any_view();
-    let (offset, bytes): (u64, [u8; 2]) = (kani::any(), kani::any());
-    kani::assume(!inside(offset, 2, view.length));
+    let (offset, bytes): (u64, [u8; WIDTH]) = (kani::any(), kani::any());
+    kani::assume(!inside(offset, WIDTH as u64, view.length));
     view.write_array_at(offset, bytes);
     never_returned();
 }
 
 #[kani::proof]
 #[kani::should_panic]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn stops_a_copy_whose_target_does_not_end_inside_its_view() {
     let block = numbered_block();
     let mut target = any_view_of(&block[..ALLOCATION]);
@@ -228,7 +230,7 @@ fn stops_a_copy_whose_target_does_not_end_inside_its_view() {
 
 #[kani::proof]
 #[kani::should_panic]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn stops_a_copy_whose_source_alone_does_not_end_inside_its_view() {
     let block = numbered_block();
     let mut target = any_view_of(&block[..ALLOCATION]);
@@ -243,7 +245,7 @@ fn stops_a_copy_whose_source_alone_does_not_end_inside_its_view() {
 
 #[kani::proof]
 #[kani::should_panic]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn stops_a_slice_that_does_not_end_inside_the_view() {
     let (_block, view) = any_view();
     let (offset, length): (u64, u64) = (kani::any(), kani::any());
@@ -254,7 +256,7 @@ fn stops_a_slice_that_does_not_end_inside_the_view() {
 
 #[kani::proof]
 #[kani::should_panic]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn stops_a_split_past_the_views_end() {
     let (_block, mut view) = any_view();
     let offset: u64 = kani::any();
@@ -263,10 +265,11 @@ fn stops_a_split_past_the_views_end() {
     never_returned();
 }
 
-/// Where the stated rule puts allocations of the lengths, made in order by one core: in its last block, right after the one
-/// before, when they fit there, else at the start of a new block as large as the allocation and as all its blocks before
-/// together. Gives each allocation's block and place in it (none for one of no bytes before the first block), and each block's
-/// size, none past the last.
+/// Returns where the stated rule puts allocations of the lengths, made in order by one core, and the size of each block.
+///
+/// An allocation goes in the last block right after the one before when it fits, else at the start of a new block as large as it
+/// and as all blocks before together. Gives each allocation's block and place (none for one of no bytes before the first block),
+/// and each block's size, none past the last.
 fn placed(lengths: [usize; MADE]) -> ([Option<(usize, usize)>; MADE], [Option<usize>; MADE]) {
     let mut places = [None; MADE];
     let mut sizes = [None; MADE];
@@ -292,9 +295,9 @@ fn placed(lengths: [usize; MADE]) -> ([Option<(usize, usize)>; MADE], [Option<us
     (places, sizes)
 }
 
-/// Checks every run of `MADE` allocations of up to `MOST` bytes, one after another, whose first allocation holds `first` bytes,
-/// made through `make` as every caller makes them. Each run's lengths are known, so Kani follows each without a length it does
-/// not know.
+/// Checks every run of `MADE` allocations of up to `MOST` bytes whose first holds `first` bytes, made through `make`.
+///
+/// Each run's lengths are known, so Kani follows each without a length it does not know.
 fn allocations_lie_where_the_rule_puts_them(first: usize) {
     for (second, third) in
         (0..=MOST).flat_map(|second| (0..=MOST).map(move |third| (second, third)))
@@ -341,7 +344,7 @@ fn allocations_lie_where_the_rule_puts_them(first: usize) {
             };
             assert_eq!(view.allocation.as_ptr(), expected);
         }
-        kani::cover!(second == MOST && third == MOST, "the end is reached");
+        kani::cover!(second == MOST && third == MOST);
     }
 }
 
@@ -376,12 +379,12 @@ fn ending_an_allocation_hands_none_of_its_bytes_out_again() {
             made.allocation.as_ptr() as usize,
         );
         assert!(ended == 0 || next == 0 || from + ended <= to || to + next <= from);
-        kani::cover!(ended == MOST && next == MOST, "the end is reached");
+        kani::cover!(ended == MOST && next == MOST);
     }
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn refuses_a_length_no_block_can_hold_and_takes_nothing() {
     let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
     let before = memory.make(1, Ghost::assume_new()).unwrap();
@@ -396,28 +399,52 @@ fn refuses_a_length_no_block_can_hold_and_takes_nothing() {
     assert_eq!(memory.chunks[1].len(), 1);
     assert_eq!(before.allocation.as_ptr(), memory.chunks[0].as_ptr());
     assert_eq!(after.allocation.as_ptr(), memory.chunks[1].as_ptr());
-    kani::cover!(true, "the end is reached");
+    kani::cover!(true);
 }
 
+/// The most cores the harness of every count asks memories for.
+///
+/// The largest whose harness finishes in ten minutes on the rented machine: 24 took 233 seconds, 32 took 684 (measured).
+const CORES: u64 = 24;
+
+// Each count of cores is known, so Kani follows each without a length it does not know (a count Kani does not know took 360 to
+// 710 seconds for at most 4 cores, measured).
 #[kani::proof]
-#[kani::unwind(8)]
+#[kani::unwind(26)]
 fn each_core_gets_a_memory_holding_no_block() {
-    for cores in 0..=4u64 {
+    for cores in u64::MIN..=CORES {
         let memories = StaticCoreMemory::for_cores(cores);
         assert_eq!(memories.len() as u64, cores);
         for memory in &memories {
             assert!(memory.chunks.is_empty());
         }
-        kani::cover!(cores == 4, "the end is reached");
+        kani::cover!(cores == CORES);
     }
 }
 
-/// How many bytes each of the two blocks the allocations of the take-back harnesses lie in holds.
-const TAKEN_FROM: usize = 4;
+/// How many cores the harness of one large count asks memories for, so that a cap on the count past `CORES` is found too.
+///
+/// The largest step that finishes in ten minutes on the rented machine: 512 took 420 seconds, 2048 ran past 1200 (measured).
+const MANY_CORES: u64 = 512;
 
-/// An allocation as the core's memory makes them, by the allocation harnesses above: bytes of one of two blocks from `at` for
-/// `length`, or no bytes in no block, made before the core had a block, whose bytes are the empty default every such allocation
-/// shares.
+#[kani::proof]
+#[kani::unwind(514)]
+fn each_of_many_cores_gets_a_memory_holding_no_block() {
+    let memories = StaticCoreMemory::for_cores(MANY_CORES);
+    assert_eq!(memories.len() as u64, MANY_CORES);
+    for memory in &memories {
+        assert!(memory.chunks.is_empty());
+    }
+    kani::cover!(true);
+}
+
+/// How many bytes each of the two blocks the allocations of the take-back harnesses lie in holds, as many as a view's allocation.
+const TAKEN_FROM: usize = ALLOCATION;
+
+/// An allocation as the core's memory makes them, by the allocation harnesses above.
+///
+/// It is the bytes of one of two blocks from `at` for `length`, or no bytes in no block, made before the core had a block, whose
+/// bytes are the empty default every such allocation shares.
 #[derive(Clone, Copy, PartialEq)]
 struct Allocation {
     block: Option<usize>,
@@ -434,14 +461,15 @@ impl Allocation {
     }
 }
 
-/// Either of the two blocks, or none.
+/// Returns either of the two blocks, or none.
 fn any_block() -> Option<usize> {
     let (in_block, second): (bool, bool) = (kani::any(), kani::any());
     in_block.then_some(usize::from(second))
 }
 
-/// Two allocations as the core's memory makes them: they lie one after the other and share no byte, though one of no bytes may sit
-/// right where the other starts or ends; each in either block, or in none. Either may be the one made first.
+/// Returns two allocations as the core's memory makes them, each in either block or in none, either made first.
+///
+/// They lie one after the other and share no byte, though one of no bytes may sit right where the other starts or ends.
 fn any_two_allocations() -> (Allocation, Allocation) {
     let (first_block, second_block) = (any_block(), any_block());
     // Four places in a block, in order: the earlier allocation from the first to the second, the later from the third to the
@@ -510,7 +538,7 @@ struct Drawn {
     first: bool,
 }
 
-/// Two views, each of any bytes of either of two allocations as the core's memory makes them.
+/// Returns two views, each of any bytes of either of two allocations as the core's memory makes them.
 fn any_two_views() -> (Drawn, Drawn) {
     let blocks = [numbered_block_of(TAKEN_FROM), numbered_block_of(TAKEN_FROM)];
     let (first, second) = any_two_allocations();
@@ -526,9 +554,10 @@ fn any_two_views() -> (Drawn, Drawn) {
     (draw(), draw())
 }
 
-/// Whether the stated rule takes the rest back into the view: the two are of the same allocation, or of two allocations of no
-/// bytes at the same byte, which hold no byte to tell apart; and the rest starts where the view ends. Allocations of no bytes are
-/// at the same byte when they are at the same place of one block, or both in no block.
+/// Tells whether the stated rule takes the rest back into the view.
+///
+/// It does when the rest starts where the view ends, and the two are of the same allocation, or of two allocations of no bytes at
+/// the same byte (the same place of one block, or both in no block), which hold no byte to tell apart.
 fn taken_back(view: &Drawn, rest: &Drawn) -> bool {
     let (one, other) = (view.allocation, rest.allocation);
     let same_byte = one.block == other.block && one.at == other.at;
@@ -537,7 +566,7 @@ fn taken_back(view: &Drawn, rest: &Drawn) -> bool {
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn takes_back_the_bytes_right_after_a_view_of_the_same_allocation() {
     let (mut view, rest) = any_two_views();
     kani::assume(taken_back(&view, &rest));
@@ -547,12 +576,12 @@ fn takes_back_the_bytes_right_after_a_view_of_the_same_allocation() {
     assert_eq!(view.view.allocation.len(), allocation.len());
     assert_eq!(view.view.start, start);
     assert_eq!(view.view.length, rest.view.start + rest.view.length - start);
-    kani::cover!(true, "the end is reached");
+    kani::cover!(true);
 }
 
 #[kani::proof]
 #[kani::should_panic]
-#[kani::unwind(10)]
+#[kani::unwind(66)]
 fn stops_taking_back_any_other_bytes() {
     let (mut view, rest) = any_two_views();
     kani::assume(!taken_back(&view, &rest));
