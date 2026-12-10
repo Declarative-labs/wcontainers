@@ -182,12 +182,16 @@ fn probe() -> <Arm64 as Guest>::Host {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::sync::Arc;
 
+    use wcontainers_abi::{LOWEST_ADDRESS, PAGE_SIZE};
     use wcontainers_arm64::INSTRUCTION_BYTES;
     use wcontainers_translator::LookAhead;
+    use wcontainers_translator::contract::EMPTY_SLOT;
 
     use super::Shared;
+    use crate::space::Space;
 
     /// [MOV X5, X5](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOV--register---Move-register-value--an-alias-of-ORR--shifted-register--).
     ///
@@ -248,6 +252,41 @@ mod tests {
             made.zip(again)
                 .is_some_and(|(made, again)| Arc::ptr_eq(&made, &again)),
             "the translation kept"
+        );
+    }
+
+    /// Two translations placed one after the other give each piece of both a slot of its own, and none the empty slot.
+    #[test]
+    fn pieces_of_two_loads_each_get_a_slot_of_their_own() {
+        let shared = Shared::get();
+        let space = Space::create(shared.clone()).expect("a space");
+        let mut slots = BTreeSet::new();
+        let mut pieces = usize::MIN;
+        for (load_address, instructions) in [(LOWEST_ADDRESS, 3), (LOWEST_ADDRESS + PAGE_SIZE, 2)] {
+            let code: Vec<u8> = vec![MOVE_IN_PLACE; instructions]
+                .iter()
+                .flat_map(|word| word.to_le_bytes())
+                .collect();
+            let translated = shared
+                .translate(&code, u64::MIN, LookAhead::None)
+                .expect("the translator takes the code");
+            let offsets: Vec<u64> = translated
+                .modules
+                .iter()
+                .flat_map(|(_, offsets)| offsets.iter().copied())
+                .collect();
+            space.change(None, || {
+                space.add_load_locked(translated, load_address, false)
+            });
+            for offset in offsets {
+                slots.insert(space.slot(load_address + offset));
+                pieces += 1;
+            }
+        }
+        assert_eq!(slots.len(), pieces, "a slot for each piece: {slots:?}");
+        assert!(
+            !slots.contains(&EMPTY_SLOT.cast_unsigned()),
+            "a piece left with the empty slot"
         );
     }
 }
