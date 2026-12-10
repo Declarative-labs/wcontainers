@@ -175,16 +175,16 @@ fn every_stated_family_against_every_unstated_control() {
         refused += usize::from(stated_refused && !stated_floating_point && !stated_other);
         not_stated += usize::from(!stated_floating_point && !stated_other && !stated_refused);
     }
-    // 355 floating-point operations (171 scalar and 184 Advanced SIMD ones: 34 lanewise of a scalar formula, 82 of
+    // 363 floating-point operations (171 scalar and 192 Advanced SIMD ones: 34 lanewise of a scalar formula, 82 of
     // FMULX, FABD, the compares, the pairwise forms, the reductions across the lanes, FCVTL and FCVTN, 48
-    // conversions to and from an integer as wide as the lane, vector and scalar, and 20 of FRECPE, FRSQRTE, FRECPS,
-    // FRSQRTS, FRECPX and FCVTXN), 405 other
+    // conversions to and from an integer as wide as the lane, vector and scalar, 20 of FRECPE, FRSQRTE, FRECPS,
+    // FRSQRTS, FRECPX and FCVTXN, and 8 conversions to and from fixed point by an immediate), 405 other
     // instructions with a stated step (PMULL and the 18 saturating shifts by an immediate among them), 11 the relation
     // only refuses on these words, and the rest of the 4,429 stated elsewhere (loads and stores, and MRS and MSR with a
     // chip's choices) or not at all.
     assert_eq!(
         (floating_point, other, refused, not_stated),
-        (355, 405, 11, 3658)
+        (363, 405, 11, 3650)
     );
 }
 
@@ -329,6 +329,29 @@ fn reads(row: &Row<'_>, word: u32) -> Option<Reads> {
         return Some(Reads {
             written: Written::Lanes(destination),
             ..converts(source, destination)
+        });
+    }
+    // FCVTZS, FCVTZU, SCVTF and UCVTF by an immediate (fixed point), vector and scalar: each lane's precision from
+    // immh<22:19>, half for 001x, single for 01xx, double for 1xxx; FPToFixed unpacks with the precision's flush bit and
+    // rounds toward zero, FixedToFP rounds in FPCR's mode; a lane is an integer or a value from one, never a NaN.
+    if row.class == "AdvancedSimd"
+        && name.contains("Immediate")
+        && matches!(mnemonic, "fcvtzs" | "fcvtzu" | "scvtf" | "ucvtf")
+    {
+        let immh = (word >> 19) & 0xF;
+        let format = if immh >= 8 {
+            Format::Double
+        } else if immh >= 4 {
+            Format::Single
+        } else {
+            Format::Half
+        };
+        let rounds = if mnemonic.ends_with("cvtf") { RMODE } else { 0 };
+        return Some(Reads {
+            result: flush(format) | rounds,
+            default_nan: false,
+            negated: false,
+            written: Written::Lanes(format),
         });
     }
     if let Some(format) = lane_format(row, word) {
@@ -904,9 +927,10 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             not_stated += 1;
         }
     }
-    // On the list of 2026-09: 1,340 encodings stated on every try, the 150 structure loads and stores, the 18
-    // saturating shifts by an immediate, the 48 conversions to and from an integer as wide as the lane and the 20
-    // estimates, steps and FCVTXN among them; none on only some; 3,089 on none. 28 encodings overlap another with no
+    // On the list of 2026-09: 1,348 encodings stated on every try, the 150 structure loads and stores, the 18
+    // saturating shifts by an immediate, the 48 conversions to and from an integer as wide as the lane, the 20
+    // estimates, steps and FCVTXN and the 8 conversions to and from fixed point by an immediate among them; none on only
+    // some; 3,081 on none. 28 encodings overlap another with no
     // precedence; 1,724 of the 844,892 tries are on such words.
     assert_eq!(
         (
@@ -918,7 +942,7 @@ fn every_encoding_by_what_the_relation_states_for_it() {
             all_tries,
             overlapped_tries
         ),
-        (1340, 0, 3089, 0, 28, 844_892, 1724)
+        (1348, 0, 3081, 0, 28, 844_892, 1724)
     );
 }
 
