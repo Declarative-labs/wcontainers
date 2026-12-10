@@ -27,7 +27,6 @@ const SZ: Field = Field::new(22, 1);
 /// Bit 28 sets a scalar encoding class apart from its vector one.
 const SCALAR: Field = Field::new(28, 1);
 const IMMH: Field = Field::new(19, 4);
-const IMMH_IMMB: Field = Field::new(16, 7);
 const ELEMENT_H: Field = Field::new(11, 1);
 const ELEMENT_L: Field = Field::new(21, 1);
 const ELEMENT_M: Field = Field::new(20, 1);
@@ -3204,9 +3203,7 @@ pub fn simulate_advanced_simd<LevelSpecific>(
         AdvancedSimdOperation::Element(operation) => {
             simulate_element(processor, &decoded, operation, &mut saturated)
         }
-        AdvancedSimdOperation::Shift(operation) => {
-            simulate_shift(processor, &decoded, operation, &mut flags)
-        }
+        AdvancedSimdOperation::Shift(_) => simulate_shift(&decoded),
         AdvancedSimdOperation::DuplicateElement
         | AdvancedSimdOperation::DuplicateToScalar
         | AdvancedSimdOperation::InsertElement
@@ -3295,40 +3292,9 @@ pub fn simulate_advanced_simd<LevelSpecific>(
             write(processor, decoded.d, result, VECTOR_BITS);
             Ok(())
         }
-        AdvancedSimdOperation::ConvertNarrower { to_odd } => {
-            let (from, to) = if SZ.read(word) == 0 {
-                (Precision::Single, Precision::Half)
-            } else {
-                (Precision::Double, Precision::Single)
-            };
-            let lane_operation = if to_odd {
-                LaneOperation::ConvertToOdd
-            } else {
-                LaneOperation::ConvertTo(to)
-            };
-            let source = processor.vector_registers[decoded.n];
-            let fpcr = processor.floating_point_control;
-            let lanes = if decoded.scalar {
-                1
-            } else {
-                elements_in(VECTOR_BITS, from.to_bits())
-            };
-            let result = (0..lanes).fold(0, |result, lane| {
-                let value = element(source, lane, from.to_bits()) as u64;
-                let converted = compute_lane(lane_operation, &[value], from, fpcr, &mut flags);
-                with_element(result, lane, to.to_bits(), u128::from(converted))
-            });
-            if decoded.scalar {
-                write(processor, decoded.d, result, to.to_bits());
-            } else {
-                write_part(
-                    processor,
-                    decoded.d,
-                    result,
-                    decoded.q && !crate::planted::is(3046),
-                );
-            }
-            Ok(())
+        // `simd::floating_point` states FCVTN and FCVTXN.
+        AdvancedSimdOperation::ConvertNarrower { .. } => {
+            unreachable!("the step relation states FCVTN and FCVTXN")
         }
         AdvancedSimdOperation::ComplexMultiplyAccumulate {
             element: by_element,
@@ -3740,11 +3706,7 @@ fn simulate_different<LevelSpecific>(
                 (n, m, 1)
             } else {
                 let first = if wide { n } else { decoded.part(n) };
-                let second = if crate::planted::is(3008) {
-                    m & ones(HALF_VECTOR_BITS)
-                } else {
-                    decoded.part(m)
-                };
+                let second = decoded.part(m);
                 (first, second, elements_in(HALF_VECTOR_BITS, esize))
             };
             let mut result = 0;
@@ -3754,21 +3716,14 @@ fn simulate_different<LevelSpecific>(
                 let second = element(second_source, index, esize);
                 let accumulator = element(d, index, 2 * esize);
                 let value = match operation {
-                    DifferentOperation::AddLong(unsigned)
-                    | DifferentOperation::SubtractLong(unsigned)
-                    | DifferentOperation::AddWide(unsigned)
-                    | DifferentOperation::SubtractWide(unsigned) => {
-                        let a = to_integer(first, first_size, unsigned);
-                        let b = to_integer(second, esize, unsigned);
-                        let sum = if matches!(
-                            operation,
-                            DifferentOperation::AddLong(_) | DifferentOperation::AddWide(_)
-                        ) {
-                            a + b
-                        } else {
-                            a - b
-                        };
-                        sum as u128
+                    // `simd::widening` states the adds and subtracts long and wide.
+                    DifferentOperation::AddLong(_)
+                    | DifferentOperation::SubtractLong(_)
+                    | DifferentOperation::AddWide(_)
+                    | DifferentOperation::SubtractWide(_) => {
+                        unreachable!(
+                            "the step relation states the adds and subtracts long and wide"
+                        )
                     }
                     DifferentOperation::AbsoluteDifferenceLong {
                         unsigned,
@@ -4138,59 +4093,14 @@ fn simulate_element<LevelSpecific>(
     Ok(())
 }
 
-fn simulate_shift<LevelSpecific>(
-    processor: &mut Processor<LevelSpecific>,
-    decoded: &Decoded,
-    operation: ShiftOperation,
-    flags: &mut u64,
-) -> Result<(), Exception> {
-    let word = decoded.word;
-    let immh = IMMH.read(word);
+fn simulate_shift(decoded: &Decoded) -> Result<(), Exception> {
     // immh 0000 is a modified immediate's word (`SEE(asimdimm)`), with no element size.
-    if immh == 0 {
+    if IMMH.read(decoded.word) == 0 {
         return undefined();
     }
-    let esize = u8::BITS << (u32::BITS - 1 - immh.leading_zeros());
-    let immediate = IMMH_IMMB.read(word);
-    let right_shift = 2 * esize - immediate;
-    let left_shift = immediate - esize;
-    let n = processor.vector_registers[decoded.n];
-    match operation {
-        ShiftOperation::ToFixed(unsigned) | ShiftOperation::FromFixed(unsigned) => {
-            let precision = match esize {
-                16 => Precision::Half,
-                32 => Precision::Single,
-                _ => Precision::Double,
-            };
-            let lane_operation = if matches!(operation, ShiftOperation::ToFixed(_)) {
-                LaneOperation::ToInteger {
-                    rounding: Some(Rounding::TowardZero),
-                    unsigned,
-                    fraction_bits: if crate::planted::is(3059) {
-                        left_shift
-                    } else {
-                        right_shift
-                    },
-                }
-            } else {
-                LaneOperation::FromInteger {
-                    unsigned,
-                    fraction_bits: right_shift,
-                }
-            };
-            let (datasize, elements) = to_same_shape(decoded, esize);
-            let fpcr = processor.floating_point_control;
-            let result = (0..elements).fold(0, |result, index| {
-                let value = element(n, index, esize) as u64;
-                let converted = compute_lane(lane_operation, &[value], precision, fpcr, flags);
-                with_element(result, index, esize, u128::from(converted))
-            });
-            write(processor, decoded.d, result, datasize);
-            Ok(())
-        }
-        // `simd::shift` states the shifts right, SHL, SRI, SLI, SSHLL, USHLL, SHRN, RSHRN and every saturating shift.
-        _ => unreachable!("the step relation states every other shift by an immediate"),
-    }
+    // `simd::shift` states the shifts right, SHL, SRI, SLI, SSHLL, USHLL, SHRN, RSHRN and every saturating shift, and
+    // `simd::floating_point` the conversions to and from fixed point.
+    unreachable!("the step relation states every shift by an immediate")
 }
 
 /// The precision a floating-point encoding names: half, or single or double as sz gives it.
@@ -4758,7 +4668,7 @@ pub const ADVANCED_SIMD_PLANTED_BUGS: [crate::planted::PlantedBug; 65] = [
         number: 3040,
         instruction: Instruction::FcvtxnVector,
         planted_by: crate::planted::PlantedBy::AdvancedSimd,
-        what: "rounds to nearest instead of to odd",
+        what: "an inexact result's lowest bit is not set to odd",
     },
     crate::planted::PlantedBug {
         number: 3041,

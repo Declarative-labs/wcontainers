@@ -17,7 +17,8 @@
 //! (FMAXV, FMINV, FMAXNMV, FMINNMV); and the conversions
 //! [FCVTL](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCVTL--FCVTL2--Floating-point-convert-to-higher-precision-long--vector--)
 //! and [FCVTN](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCVTN--FCVTN2--Floating-point-convert-to-lower-precision-narrow--vector--),
-//! each lane FPConvert (`converted`).
+//! each lane FPConvert (`converted`), and [FCVTXN](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCVTXN--FCVTXN2--Floating-point-convert-to-lower-precision-narrow--rounding-to-odd--vector--),
+//! vector and scalar, each lane FPConvert rounding to odd.
 
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::{
@@ -27,33 +28,55 @@ use vstd::arithmetic::power2::{
 use vstd::bits::lemma_u128_shl_is_mul;
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+use super::shift::highest_set_bit;
+use super::shift::{IMMH, IMMH_IMMB};
 use super::{Q, to_element, to_element_mask};
 #[cfg(verus_keep_ghost)]
 use super::{element_of, is_element_size, lemma_masked, lemma_powers};
 use crate::Processor;
-use crate::advanced_simd::{AdvancedSimdOperation, FloatingPointShape, PrecisionField};
+use crate::advanced_simd::{
+    AdvancedSimdOperation, FloatingPointShape, PrecisionField, ShiftOperation,
+};
 use crate::encoding::{Field, RD, RM, RN};
 use crate::floating_point::Rounding;
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::arithmetic::from_fixed;
 use crate::floating_point::arithmetic::to_operated;
 #[cfg(verus_keep_ghost)]
-use crate::floating_point::arithmetic::{added, is_arithmetic, multiplied, operated};
-use crate::floating_point::arithmetic::{to_added, to_multiplied};
+use crate::floating_point::arithmetic::{
+    added, infinity, is_arithmetic, multiplied, operated, processed_nans, quiet_bit,
+    unpacked_magnitude,
+};
+use crate::floating_point::arithmetic::{
+    to_added, to_mantissa, to_minimum, to_multiplied, to_processed_nans,
+};
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::convert::converted;
 use crate::floating_point::convert::to_converted;
 #[cfg(verus_keep_ghost)]
+use crate::floating_point::estimate::{
+    reciprocal_estimated, reciprocal_exponent, reciprocal_square_root_estimated,
+};
+use crate::floating_point::estimate::{
+    to_reciprocal_estimated, to_reciprocal_exponent, to_reciprocal_square_root_estimated,
+};
+#[cfg(verus_keep_ghost)]
 use crate::floating_point::fixed::fixed;
 use crate::floating_point::fixed::to_fixed;
 use crate::floating_point::lanes::{LaneComparison, LaneOperation};
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::rounded::minimum_exponent;
 use crate::floating_point::rounded::to_rounded;
+use crate::floating_point::sum::{Term, to_rounded_sum};
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::sum::{rounded_sum, signed};
 use crate::floating_point::unrounded::{
     FloatingPointType, to_compared, to_unpacked_type, to_widths,
 };
 #[cfg(verus_keep_ghost)]
 use crate::floating_point::unrounded::{
-    compared, exponent_width, fraction_width, is_nan, is_stated_control, lemma_widths,
+    compared, exponent_width, fraction_width, is_nan, is_stated_control, lemma_widths, low_ones,
     raises_input_denormal, sign_bit, unpacked_type, value_order, width,
 };
 use crate::floating_point::{
@@ -87,8 +110,9 @@ pub const ELEMENT_RM: Field = Field { lowest_bit: 16, width: 4 };
 /// FMAXNM and FMINNM of one arrangement; FMLA and FMLS accumulating (FPMulAdd of the destination's element, the first
 /// source's negated for FMLS); FSQRT of one source; FMUL, FMLA and FMLS by element; FADDP, FMAXP, FMINP, FMAXNMP and
 /// FMINNMP of neighbouring pairs, vector and scalar; and FMAXV, FMINV, FMAXNMV and FMINNMV across the lanes. Of the lanes only these forms
-/// have, FMULX of one arrangement and by element, FABD and the compares of one arrangement, and the compares with zero
-/// of one source.
+/// have, FMULX of one arrangement and by element, FABD and the compares of one arrangement, the compares with zero of
+/// one source, the conversions to and from an integer as wide as the lane, FRECPS and FRSQRTS of one arrangement, and
+/// FRECPE, FRSQRTE and FRECPX of one source.
 pub open spec fn is_lanewise(shape: FloatingPointShape, operation: LaneOperation) -> bool {
     match operation {
         LaneOperation::Scalar(operation) => match shape {
@@ -108,8 +132,11 @@ pub open spec fn is_lanewise(shape: FloatingPointShape, operation: LaneOperation
         LaneOperation::AbsoluteDifference => shape is Same,
         LaneOperation::Compare(_) => shape is Same || shape is Misc,
         LaneOperation::CompareZeroWith(_) => shape is Misc,
-        LaneOperation::ToInteger { rounding, fraction_bits, .. } => shape is Misc && rounding is Some && fraction_bits == 0,
-        LaneOperation::FromInteger { fraction_bits, .. } => shape is Misc && fraction_bits == 0,
+        LaneOperation::ToInteger { fraction_bits, .. } | LaneOperation::FromInteger { fraction_bits, .. } => shape is Misc
+            && fraction_bits <= 64,
+        LaneOperation::ReciprocalStep | LaneOperation::ReciprocalSquareRootStep => shape is Same,
+        LaneOperation::ReciprocalEstimate | LaneOperation::ReciprocalSquareRootEstimate
+        | LaneOperation::ReciprocalExponent => shape is Misc,
         _ => false,
     }
 }
@@ -139,6 +166,63 @@ pub open spec fn multiplied_extended(op1: u64, op2: u64, precision: Precision, f
     } else {
         multiplied(op1, op2, precision, fpcr)
     }
+}
+
+/// FPOnePointFive of a positive sign: an exponent of the bias, ones below a zero top bit, and only the fraction's top
+/// bit.
+pub open spec fn one_point_five(precision: Precision) -> u64 {
+    (low_ones((exponent_width(precision) - 1) as u64) << fraction_width(precision)) | quiet_bit(precision)
+}
+
+/// FPRecipStepFused, or FPRSqrtStepFused where `square_root`: its bits and the FPSR flags it raises. The first operand
+/// is negated by FPNeg (with FPCR.AH clear, a NaN's sign too) before anything else; each operand's FPUnpack may raise
+/// Input Denormal; then a NaN as FPProcessNaNs gives it; for an infinity times a zero, two (or one and a half); for an
+/// infinity, the infinity of the two signs' exclusive or; else two (or three) plus the exact product, halved for the
+/// square root's step, rounded once as `rounded_sum` gives it (an exact zero negative only toward minus infinity).
+pub open spec fn stepped(op1: u64, op2: u64, square_root: bool, precision: Precision, fpcr: u64) -> (u64, u64) {
+    let negated = op1 ^ sign_bit(precision);
+    let (type1, type2) = (unpacked_type(negated, precision, fpcr), unpacked_type(op2, precision, fpcr));
+    let denormal = if raises_input_denormal(negated, precision, fpcr) || raises_input_denormal(op2, precision, fpcr) {
+        INPUT_DENORMAL
+    } else {
+        0
+    };
+    let sign = (negated & sign_bit(precision) != 0) != (op2 & sign_bit(precision) != 0);
+    let units = (fraction_width(precision) - minimum_exponent(precision)) as nat;
+    let (result, raised) = match processed_nans(negated, op2, precision, fpcr) {
+        Some(processed) => processed,
+        None => if (type1 is Infinity && type2 is Zero) || (type1 is Zero && type2 is Infinity) {
+            (
+                if square_root {
+                    one_point_five(precision)
+                } else {
+                    two(false, precision)
+                },
+                0,
+            )
+        } else if type1 is Infinity || type2 is Infinity {
+            (infinity(sign, precision), 0)
+        } else {
+            rounded_sum(
+                (if square_root {
+                    3int
+                } else {
+                    2int
+                }) * pow2(2 * units) + signed(
+                    sign,
+                    unpacked_magnitude(negated, precision, fpcr) * unpacked_magnitude(op2, precision, fpcr),
+                ),
+                -2 * units - if square_root {
+                    1int
+                } else {
+                    0int
+                },
+                precision,
+                fpcr,
+            )
+        },
+    };
+    (result, raised | denormal)
 }
 
 /// FPCompareEQ, FPCompareGE and FPCompareGT of a lane, of the operands' FPAbs (their sign cleared, a NaN's too, with
@@ -177,7 +261,8 @@ pub open spec fn lane_compared(comparison: LaneComparison, op1: u64, op2: u64, p
 /// FPMulX; FABD's FPAbs of FPSub, which clears the sign of a NaN too with FPCR.AH clear; a compare's `lane_compared` of
 /// the two, a compare of zero with the operand (FCMLE and FCMLT) of zero and the first; a conversion to an integer as
 /// wide as the lane FPToFixed of the first in the instruction's rounding; a conversion from one FixedToFP of the first
-/// as `SInt` or `UInt`.
+/// as `SInt` or `UInt`; FRECPS's FPRecipStepFused and FRSQRTS's FPRSqrtStepFused of the two (`stepped`); FRECPE's
+/// FPRecipEstimate, FRSQRTE's FPRSqrtEstimate and FRECPX's FPRecpX of the first.
 pub open spec fn lane_operated(
     operation: LaneOperation,
     op1: u64,
@@ -217,6 +302,11 @@ pub open spec fn lane_operated(
             precision,
             fpcr,
         ),
+        LaneOperation::ReciprocalStep => stepped(op1, op2, false, precision, fpcr),
+        LaneOperation::ReciprocalSquareRootStep => stepped(op1, op2, true, precision, fpcr),
+        LaneOperation::ReciprocalEstimate => reciprocal_estimated(op1, precision, fpcr),
+        LaneOperation::ReciprocalSquareRootEstimate => reciprocal_square_root_estimated(op1, precision, fpcr),
+        LaneOperation::ReciprocalExponent => reciprocal_exponent(op1, precision, fpcr),
         _ => (0, 0),
     }
 }
@@ -372,36 +462,47 @@ pub open spec fn conversion_precisions(word: u32, narrowing: bool) -> (Precision
 }
 
 /// The first `count` lanes of FPConvert of the elements of the source from `first` on, each from one precision to the
-/// other: the result with each lane's value in its place, the rest zero, and the flags they raise.
-pub open spec fn converted_lanes(source: u128, first: nat, from: Precision, to: Precision, fpcr: u64, count: nat) -> (
-    int,
-    u64,
-)
+/// other, rounding to odd where `odd`: the result with each lane's value in its place, the rest zero, and the flags
+/// they raise.
+pub open spec fn converted_lanes(
+    source: u128,
+    first: nat,
+    from: Precision,
+    to: Precision,
+    fpcr: u64,
+    odd: bool,
+    count: nat,
+) -> (int, u64)
     decreases count,
 {
     if count == 0 {
         (0, 0)
     } else {
-        let (value, raised) = converted_lanes(source, first, from, to, fpcr, (count - 1) as nat);
+        let (value, raised) = converted_lanes(source, first, from, to, fpcr, odd, (count - 1) as nat);
         let (bits, flags) = converted(
             element_of(source, (first + count - 1) as nat, width(from) as nat) as u64,
             from,
             to,
             fpcr,
+            odd,
         );
         (value + uint(bits as int, width(to) as nat) * pow2(((count - 1) * width(to)) as nat), raised | flags)
     }
 }
 
-/// What FCVTL and FCVTN do with the word: none for another operation; inside, none where FPCR's FEAT_AFP fields or
-/// trap enables are set (no step stated), else `V[d]` and FPSR with every flag a lane raises. FCVTL converts the 64-bit
-/// half of V[n] that Q names (the upper for FCVTL2), each element to twice its width, into all of V[d]; FCVTN converts
-/// each element of V[n] to half its width into a 64-bit result, which is V[d] (FCVTN), or its upper half with the lower
-/// kept (FCVTN2, Q set).
+/// What FCVTL, FCVTN and FCVTXN do with the word: none for another operation; inside, none where FPCR's FEAT_AFP fields
+/// or trap enables are set (no step stated), else `V[d]` and FPSR with every flag a lane raises. FCVTL converts the
+/// 64-bit half of V[n] that Q names (the upper for FCVTL2), each element to twice its width, into all of V[d]; FCVTN
+/// converts each element of V[n] to half its width, and FCVTXN each double to a single rounding to odd, into a 64-bit
+/// result, which is V[d] (FCVTN, FCVTXN), or its upper half with the lower kept (FCVTN2, FCVTXN2, Q set); the scalar
+/// FCVTXN converts the lowest element alone into V[d].
 pub open spec fn conversion_effect<L>(processor: Processor<L>, word: u32, operation: AdvancedSimdOperation) -> Option<
     Option<((u32, u128), u64)>,
 > {
-    let narrowing = operation == (AdvancedSimdOperation::ConvertNarrower { to_odd: false });
+    let (narrowing, odd) = match operation {
+        AdvancedSimdOperation::ConvertNarrower { to_odd } => (true, to_odd),
+        _ => (false, false),
+    };
     if !(operation is ConvertLonger || narrowing) {
         None
     } else if !is_stated_control(processor.floating_point_control) {
@@ -409,7 +510,10 @@ pub open spec fn conversion_effect<L>(processor: Processor<L>, word: u32, operat
     } else {
         let (from, to) = conversion_precisions(word, narrowing);
         let registers = processor.vector_registers@;
-        let count: nat = if narrowing {
+        let scalar = SCALAR.value(word) == 1;
+        let count: nat = if scalar {
+            1
+        } else if narrowing {
             (128int / (width(from) as int)) as nat
         } else {
             (64int / (width(from) as int)) as nat
@@ -419,14 +523,22 @@ pub open spec fn conversion_effect<L>(processor: Processor<L>, word: u32, operat
         } else {
             Q.value(word) * count
         };
-        let (value, raised) = converted_lanes(registers[RN.value(word) as int], first, from, to, processor.floating_point_control, count);
+        let (value, raised) = converted_lanes(
+            registers[RN.value(word) as int],
+            first,
+            from,
+            to,
+            processor.floating_point_control,
+            odd,
+            count,
+        );
         let destination = registers[RD.value(word) as int] as int;
         Some(
             Some(
                 (
                     (
                         RD.value(word) as u32,
-                        (if narrowing && Q.value(word) == 1 {
+                        (if narrowing && !scalar && Q.value(word) == 1 {
                             value * pow2(64) + destination % (pow2(64) as int)
                         } else {
                             value
@@ -480,10 +592,102 @@ pub open spec fn lanewise_effect<L>(processor: Processor<L>, word: u32, operatio
                 },
             )
         },
-        _ => match conversion_effect(processor, word, operation) {
-            Some(effect) => Some(Some(effect)),
-            None => None,
+        _ => match fixed_point_effect(processor, word, operation) {
+            Some(effect) => Some(effect),
+            None => match conversion_effect(processor, word, operation) {
+                Some(effect) => Some(Some(effect)),
+                None => None,
+            },
         },
+    }
+}
+
+/// The precision, esize, fraction bits and count of elements of a conversion to or from fixed point by an immediate
+/// (FCVTZS, FCVTZU, SCVTF and UCVTF (vector, fixed-point), vector and scalar), for a nonzero immh: esize
+/// `8 << HighestSetBit(immh)`, its precision half for 16, single for 32 and double for 64; fracbits
+/// `2 * esize - UInt(immh:immb)`; one element as a scalar, `64 << Q` bits of them as a vector; none (UNDEFINED) for an
+/// esize of 8 (immh 0001) and for a vector of 64 bits with immh<3> set.
+pub open spec fn fixed_point_shape(word: u32) -> Option<(Precision, nat, nat, nat)> {
+    let immh = IMMH.value(word);
+    let esize = 8 * pow2(highest_set_bit(immh));
+    let precision = if esize == 16 {
+        Precision::Half
+    } else if esize == 32 {
+        Precision::Single
+    } else {
+        Precision::Double
+    };
+    let fraction_bits = (2 * esize - IMMH_IMMB.value(word)) as nat;
+    if esize == 8 {
+        None
+    } else if SCALAR.value(word) == 1 {
+        Some((precision, esize, fraction_bits, 1))
+    } else if immh >= 8 && Q.value(word) == 0 {
+        None
+    } else {
+        Some((precision, esize, fraction_bits, (64nat * (Q.value(word) + 1)) / esize))
+    }
+}
+
+/// A fixed-point conversion's lane: FPToFixed of `fracbits` fraction bits toward zero (FCVTZS, FCVTZU) or FixedToFP of
+/// them in FPCR's mode (SCVTF, UCVTF), unsigned or signed, of an integer as wide as the lane.
+pub open spec fn fixed_point_lane(to_fixed: bool, unsigned: bool, fraction_bits: nat) -> LaneOperation {
+    if to_fixed {
+        LaneOperation::ToInteger { rounding: Some(Rounding::TowardZero), unsigned, fraction_bits: fraction_bits as u32 }
+    } else {
+        LaneOperation::FromInteger { unsigned, fraction_bits: fraction_bits as u32 }
+    }
+}
+
+/// What a conversion to or from fixed point by an immediate does with the word, as `lanewise_effect` gives it: none for
+/// another operation.
+pub open spec fn fixed_point_effect<L>(processor: Processor<L>, word: u32, operation: AdvancedSimdOperation) -> Option<
+    Option<Option<((u32, u128), u64)>>,
+> {
+    match operation {
+        AdvancedSimdOperation::Shift(ShiftOperation::ToFixed(unsigned)) => fixed_point_conversion(processor, word, true, unsigned),
+        AdvancedSimdOperation::Shift(ShiftOperation::FromFixed(unsigned)) => fixed_point_conversion(
+            processor,
+            word,
+            false,
+            unsigned,
+        ),
+        _ => None,
+    }
+}
+
+/// FCVTZS and FCVTZU (to fixed point) or SCVTF and UCVTF of the word: none for immh 0000, a modified immediate's word
+/// (`SEE(asimdimm)`); inside, none (UNDEFINED) where `fixed_point_shape` refuses, else none where FPCR's FEAT_AFP fields
+/// or trap enables are set (no step stated), else `V[d] = result` of each lane's `fixed_point_lane`, which zeroes the
+/// bits above it, and FPSR with every flag a lane raises.
+pub open spec fn fixed_point_conversion<L>(processor: Processor<L>, word: u32, to_fixed: bool, unsigned: bool) -> Option<
+    Option<Option<((u32, u128), u64)>>,
+> {
+    if IMMH.value(word) == 0 {
+        None
+    } else {
+        Some(
+            match fixed_point_shape(word) {
+                None => None,
+                Some((precision, esize, fraction_bits, elements)) => Some(
+                    if is_stated_control(processor.floating_point_control) {
+                        let (value, raised) = lanes(
+                            processor,
+                            word,
+                            FloatingPointShape::Misc,
+                            fixed_point_lane(to_fixed, unsigned, fraction_bits),
+                            precision,
+                            esize,
+                            elements,
+                            elements,
+                        );
+                        Some(((RD.value(word) as u32, value as u128), processor.floating_point_status | raised))
+                    } else {
+                        None
+                    },
+                ),
+            },
+        )
     }
 }
 
@@ -581,7 +785,7 @@ fn to_lane_compared(comparison: LaneComparison, op1: u64, op2: u64, precision: P
 }
 
 /// A lane's operation, as `lane_operated` states.
-fn to_lane_operated(operation: LaneOperation, op1: u64, op2: u64, op3: u64, precision: Precision, fpcr: u64) -> (result: (
+pub(crate) fn to_lane_operated(operation: LaneOperation, op1: u64, op2: u64, op3: u64, precision: Precision, fpcr: u64) -> (result: (
     u64,
     u64,
 ))
@@ -633,8 +837,141 @@ fn to_lane_operated(operation: LaneOperation, op1: u64, op2: u64, op3: u64, prec
             }
         },
         LaneOperation::FromInteger { unsigned, fraction_bits } => to_from_lane(op1, unsigned, fraction_bits, precision, fpcr),
+        LaneOperation::ReciprocalStep => to_stepped(op1, op2, false, precision, fpcr),
+        LaneOperation::ReciprocalSquareRootStep => to_stepped(op1, op2, true, precision, fpcr),
+        LaneOperation::ReciprocalEstimate => to_reciprocal_estimated(op1, precision, fpcr),
+        LaneOperation::ReciprocalSquareRootEstimate => to_reciprocal_square_root_estimated(op1, precision, fpcr),
+        LaneOperation::ReciprocalExponent => to_reciprocal_exponent(op1, precision, fpcr),
         _ => (0, 0),
     }
+}
+
+/// FPRecipStepFused or FPRSqrtStepFused, as `stepped` states.
+#[verifier::spinoff_prover]
+fn to_stepped(op1: u64, op2: u64, square_root: bool, precision: Precision, fpcr: u64) -> (result: (u64, u64))
+    requires
+        !(precision is BFloat16),
+    ensures
+        result == stepped(op1, op2, square_root, precision, fpcr),
+{
+    let (bits, f, e) = to_widths(precision);
+    proof {
+        lemma_widths(precision);
+        lemma2_to64();
+        assert(1u64 << e >= 2 && 1u64 << f >= 2 && 1u64 << ((e - 1) as u64) >= 1) by (bit_vector)
+            requires
+                2 <= e < 64,
+                2 <= f < 64,
+        ;
+    }
+    let sign_mask = 1u64 << (bits - 1);
+    // The planted bug leaves the first operand as it is.
+    let negated = if crate::planted::is(3032) {
+        op1
+    } else {
+        op1 ^ sign_mask
+    };
+    let (type1, denormal1) = to_unpacked_type(negated, precision, fpcr);
+    let (type2, denormal2) = to_unpacked_type(op2, precision, fpcr);
+    let denormal = if denormal1 || denormal2 {
+        INPUT_DENORMAL
+    } else {
+        0
+    };
+    let infinite1 = matches!(type1, FloatingPointType::Infinity);
+    let infinite2 = matches!(type2, FloatingPointType::Infinity);
+    let zero1 = matches!(type1, FloatingPointType::Zero);
+    let zero2 = matches!(type2, FloatingPointType::Zero);
+    let sign = (negated & sign_mask != 0) != (op2 & sign_mask != 0);
+    let ones = ((1u64 << e) - 1) << f;
+    let two_bits = (1u64 << (e - 1)) << f;
+    proof {
+        assert(0u64 | ones == ones && 0u64 | two_bits == two_bits) by (bit_vector);
+        assert(sign_mask == sign_bit(precision));
+    }
+    let (result, raised) = if let Some(processed) = to_processed_nans(negated, op2, precision, fpcr) {
+        processed
+    } else if (infinite1 && zero2) || (zero1 && infinite2) {
+        (
+            if square_root {
+                (((1u64 << (e - 1)) - 1) << f) | (1u64 << (f - 1))
+            } else {
+                two_bits
+            },
+            0,
+        )
+    } else if infinite1 || infinite2 {
+        (
+            if sign {
+                sign_mask | ones
+            } else {
+                ones
+            },
+            0,
+        )
+    } else {
+        let minimum = to_minimum(precision);
+        let (mp, kp): (u128, u32) = if zero1 || zero2 {
+            proof {
+                assert(0 * pow2(0) == 0);
+            }
+            (0, 0)
+        } else {
+            let (m1, k1) = to_mantissa(negated, precision);
+            let (m2, k2) = to_mantissa(op2, precision);
+            proof {
+                vstd::arithmetic::power2::lemma2_to64_rest();
+                lemma_pow2_adds(f as nat + 1, f as nat + 1);
+                lemma_pow2_strictly_increases(2 * (f as nat + 1), 110);
+                lemma_pow2_strictly_increases(110, 128);
+                vstd::bits::lemma_unsigned_int_max_is_pow2_minus_1();
+                assert(m1 * m2 < pow2(2 * (f as nat + 1))) by (nonlinear_arith)
+                    requires
+                        m1 < pow2(f as nat + 1),
+                        m2 < pow2(f as nat + 1),
+                        pow2(2 * (f as nat + 1)) == pow2(f as nat + 1) * pow2(f as nat + 1),
+                ;
+                lemma_pow2_adds(k1 as nat, k2 as nat);
+                assert(unpacked_magnitude(negated, precision, fpcr) * unpacked_magnitude(op2, precision, fpcr) == (m1
+                    * m2) * pow2((k1 + k2) as nat)) by (nonlinear_arith)
+                    requires
+                        unpacked_magnitude(negated, precision, fpcr) == m1 * pow2(k1 as nat),
+                        unpacked_magnitude(op2, precision, fpcr) == m2 * pow2(k2 as nat),
+                        pow2((k1 + k2) as nat) == pow2(k1 as nat) * pow2(k2 as nat),
+                ;
+            }
+            (m1 as u128 * m2 as u128, (k1 + k2) as u32)
+        };
+        let units = (f as i64 - minimum) as u32;
+        let constant: u128 = if square_root {
+            3
+        } else {
+            2
+        };
+        let halved: i64 = if square_root {
+            1
+        } else {
+            0
+        };
+        proof {
+            lemma_pow2_strictly_increases(f as nat + 1, 110);
+            lemma_pow2_strictly_increases(2, 110);
+            vstd::arithmetic::power2::lemma2_to64_rest();
+            lemma_pow2_strictly_increases(2 * (f as nat + 1), 110);
+            assert(mp < pow2(110));
+            assert(constant < pow2(110));
+            assert(units as int == fraction_width(precision) - minimum_exponent(precision));
+            assert((2 * units) as nat == 2 * ((fraction_width(precision) - minimum_exponent(precision)) as nat));
+        }
+        to_rounded_sum(
+            Term { negative: false, mantissa: constant, exponent: 2 * units },
+            Term { negative: sign, mantissa: mp, exponent: kp },
+            -2 * units as i64 - halved,
+            precision,
+            fpcr,
+        )
+    };
+    (result, raised | denormal)
 }
 
 /// FixedToFP of a lane of the precision's width read as `SInt` or `UInt`, as `lane_operated` states.
@@ -845,6 +1182,11 @@ fn to_lane<LevelSpecific>(
         lemma2_to64();
         lemma_powers();
         lemma_lanewise_is_arithmetic(shape, operation);
+        assert(elements <= 8) by (nonlinear_arith)
+            requires
+                elements * esize <= 128,
+                esize >= 16,
+        ;
     }
     let n = processor.vector_registers[RN.read(word) as usize];
     let (first, second) = if matches!(shape, FloatingPointShape::Pairwise) {
@@ -1028,10 +1370,7 @@ fn to_reduced<LevelSpecific>(
 }
 
 /// The lanes of FPConvert, as `converted_lanes` states.
-fn to_converted_lanes(source: u128, first: u32, from: Precision, to: Precision, fpcr: u64, count: u32) -> (result: (
-    u128,
-    u64,
-))
+fn to_converted_lanes(source: u128, first: u32, from: Precision, to: Precision, fpcr: u64, odd: bool, count: u32) -> (result: (u128, u64))
     requires
         !(from is BFloat16),
         !(to is BFloat16),
@@ -1039,7 +1378,7 @@ fn to_converted_lanes(source: u128, first: u32, from: Precision, to: Precision, 
         count * width(to) <= 128,
     ensures
         ({
-            let (value, raised) = converted_lanes(source, first as nat, from, to, fpcr, count as nat);
+            let (value, raised) = converted_lanes(source, first as nat, from, to, fpcr, odd, count as nat);
             result.0 as int == value && result.1 == raised
         }),
         result.0 < pow2((count * width(to)) as nat),
@@ -1067,8 +1406,8 @@ fn to_converted_lanes(source: u128, first: u32, from: Precision, to: Precision, 
             (first + count) * from_bits <= 128,
             count * to_bits <= 128,
             index <= count,
-            result as int == converted_lanes(source, first as nat, from, to, fpcr, index as nat).0,
-            flags == converted_lanes(source, first as nat, from, to, fpcr, index as nat).1,
+            result as int == converted_lanes(source, first as nat, from, to, fpcr, odd, index as nat).0,
+            flags == converted_lanes(source, first as nat, from, to, fpcr, odd, index as nat).1,
             result < pow2((index * to_bits) as nat),
         decreases count - index,
     {
@@ -1084,7 +1423,7 @@ fn to_converted_lanes(source: u128, first: u32, from: Precision, to: Precision, 
             ;
         }
         let element = to_element(source, first + index, from_bits);
-        let (bits, raised) = to_converted(element as u64, from, to, fpcr);
+        let (bits, raised) = to_converted(element as u64, from, to, fpcr, odd);
         let lane = (bits as u128) & to_element_mask(to_bits);
         proof {
             lemma_masked(bits as u128, to_bits);
@@ -1121,8 +1460,9 @@ fn to_converted_lanes(source: u128, first: u32, from: Precision, to: Precision, 
     (result, flags)
 }
 
-/// Applies FCVTL or FCVTN to the registers the word names, as `conversion_effect` states: none, changing nothing, for
-/// another operation or where no step is stated.
+/// Applies FCVTL, FCVTN or FCVTXN to the registers the word names, as `conversion_effect` states: none, changing
+/// nothing, for another operation or where no step is stated.
+#[verifier::spinoff_prover]
 fn simulate_stated_conversion<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     word: u32,
@@ -1144,9 +1484,9 @@ fn simulate_stated_conversion<LevelSpecific>(
             },
         },
 {
-    let narrowing = match operation {
-        AdvancedSimdOperation::ConvertLonger => false,
-        AdvancedSimdOperation::ConvertNarrower { to_odd: false } => true,
+    let (narrowing, odd) = match operation {
+        AdvancedSimdOperation::ConvertLonger => (false, false),
+        AdvancedSimdOperation::ConvertNarrower { to_odd } => (true, to_odd),
         _ => return None,
     };
     if processor.floating_point_control & (ALTERNATE_HANDLING | TRAP_ENABLES) != 0 {
@@ -1155,6 +1495,7 @@ fn simulate_stated_conversion<LevelSpecific>(
     proof {
         SZ.lemma_value_below(word, 1);
         Q.lemma_value_below(word, 1);
+        SCALAR.lemma_value_below(word, 1);
         RD.lemma_value_below(word, 5);
         RN.lemma_value_below(word, 5);
         lemma2_to64();
@@ -1170,8 +1511,12 @@ fn simulate_stated_conversion<LevelSpecific>(
     } else {
         (narrow, wide)
     };
-    // Four halves to singles or singles to halves, else two singles to doubles or doubles to singles.
-    let count: u32 = if SZ.read(word) == 0 {
+    // The scalar FCVTXN's one double; else four halves to singles or singles to halves, or two singles to doubles or
+    // doubles to singles.
+    let scalar = SCALAR.read(word) == 1;
+    let count: u32 = if scalar {
+        1
+    } else if SZ.read(word) == 0 {
         4
     } else {
         2
@@ -1182,7 +1527,9 @@ fn simulate_stated_conversion<LevelSpecific>(
         assert((from, to) == conversion_precisions(word, narrowing));
         assert(128int / 32int == 4 && 128int / 64int == 2 && 64int / 16int == 4 && 64int / 32int == 2) by (
         nonlinear_arith);
-        if narrowing {
+        if scalar {
+            assert(count * width(from) <= 128 && count * width(to) <= 64);
+        } else if narrowing {
             assert(count * width(from) == 128 && count * width(to) == 64);
             assert(count == 128int / (width(from) as int));
         } else {
@@ -1196,17 +1543,29 @@ fn simulate_stated_conversion<LevelSpecific>(
     } else {
         0
     };
+    proof {
+        // A widening reads at most half of V[n], from its lower or upper half.
+        assert(!narrowing ==> count * width(from) <= 64);
+        assert((first + count) * width(from) <= 128) by (nonlinear_arith)
+            requires
+                first == 0 || first == count,
+                narrowing ==> first == 0,
+                count * width(from) <= 128,
+                !narrowing ==> count * width(from) <= 64,
+        ;
+    }
     let (value, raised) = to_converted_lanes(
         processor.vector_registers[RN.read(word) as usize],
         first,
         from,
         to,
         processor.floating_point_control,
+        odd,
         count,
     );
     let d = RD.read(word) as usize;
     // The planted bug writes FCVTN2's result to the lower half.
-    let result = if narrowing && Q.read(word) == 1 && !crate::planted::is(3046) {
+    let result = if narrowing && !scalar && Q.read(word) == 1 && !crate::planted::is(3046) {
         let destination = processor.vector_registers[d];
         let kept = destination & to_element_mask(64);
         proof {
@@ -1224,6 +1583,123 @@ fn simulate_stated_conversion<LevelSpecific>(
         value
     };
     processor.vector_registers[d] = result;
+    processor.floating_point_status |= raised;
+    Some(true)
+}
+
+/// The precision, esize, fraction bits and count of elements of a fixed-point conversion, as `fixed_point_shape`
+/// states, with the bounds the lane loop needs.
+fn to_fixed_point_shape(word: u32) -> (shape: Option<(Precision, u32, u32, u32)>)
+    requires
+        IMMH.value(word) != 0,
+    ensures
+        match shape {
+            None => fixed_point_shape(word) is None,
+            Some((precision, esize, fraction_bits, elements)) => {
+                &&& fixed_point_shape(word) == Some((precision, esize as nat, fraction_bits as nat, elements as nat))
+                &&& !(precision is BFloat16)
+                &&& is_element_size(esize as nat)
+                &&& esize as u64 == width(precision)
+                &&& elements * esize <= 128
+                &&& elements >= 1
+                &&& fraction_bits <= 64
+            },
+        },
+{
+    proof {
+        IMMH.lemma_value_below(word, 4);
+        IMMH_IMMB.lemma_value_below(word, 7);
+        SCALAR.lemma_value_below(word, 1);
+        Q.lemma_value_below(word, 1);
+        lemma2_to64();
+        lemma_powers();
+    }
+    let immh = IMMH.read(word);
+    let immediate = IMMH_IMMB.read(word);
+    let (precision, esize) = if immh >= 8 {
+        (Precision::Double, 64u32)
+    } else if immh >= 4 {
+        (Precision::Single, 32)
+    } else if immh >= 2 {
+        (Precision::Half, 16)
+    } else {
+        return None;
+    };
+    proof {
+        // immh:immb is immh * 8 + immb, so it lies between esize and 2 * esize.
+        let x = word as int / 65536;
+        assert(pow2(16) == 65536 && pow2(19) == 524288 && pow2(7) == 128 && pow2(4) == 16 && pow2(3) == 8);
+        vstd::arithmetic::div_mod::lemma_div_denominator(word as int, 65536, 8);
+        vstd::arithmetic::div_mod::lemma_mod_breakdown(x, 8, 16);
+        vstd::arithmetic::div_mod::lemma_mod_pos_bound(x, 8);
+        assert(IMMH_IMMB.value(word) == IMMH.value(word) * 8 + x % 8);
+    }
+    // The planted bug takes the fraction bits as a left shift's amount.
+    let fraction_bits = if crate::planted::is(3059) {
+        immediate - esize
+    } else {
+        2 * esize - immediate
+    };
+    if SCALAR.read(word) == 1 {
+        return Some((precision, esize, fraction_bits, 1));
+    }
+    if immh >= 8 && Q.read(word) == 0 {
+        return None;
+    }
+    Some((precision, esize, fraction_bits, (64 * (Q.read(word) + 1)) / esize))
+}
+
+/// Applies a conversion to or from fixed point by an immediate to the registers the word names, as
+/// `fixed_point_effect` states: none, changing nothing, for another operation or where no step is stated; false,
+/// changing nothing, where its decode ends as UNDEFINED.
+fn simulate_stated_fixed_point<LevelSpecific>(
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+    operation: AdvancedSimdOperation,
+) -> (outcome: Option<bool>)
+    ensures
+        match fixed_point_effect(*old(processor), word, operation) {
+            None | Some(Some(None)) => outcome is None && *final(processor) == *old(processor),
+            Some(None) => outcome == Some(false) && *final(processor) == *old(processor),
+            Some(Some(Some(((number, value), status)))) => {
+                &&& outcome == Some(true)
+                &&& final(processor).vector_registers@ == old(processor).vector_registers@.update(number as int, value)
+                &&& *final(processor) == (Processor {
+                    vector_registers: final(processor).vector_registers,
+                    floating_point_status: status,
+                    ..*old(processor)
+                })
+            },
+        },
+{
+    let (to_fixed, unsigned) = match operation {
+        AdvancedSimdOperation::Shift(ShiftOperation::ToFixed(unsigned)) => (true, unsigned),
+        AdvancedSimdOperation::Shift(ShiftOperation::FromFixed(unsigned)) => (false, unsigned),
+        _ => return None,
+    };
+    proof {
+        IMMH.lemma_value_below(word, 4);
+        lemma2_to64();
+    }
+    if IMMH.read(word) == 0 {
+        return None;
+    }
+    let Some((precision, esize, fraction_bits, elements)) = to_fixed_point_shape(word) else {
+        return Some(false);
+    };
+    if processor.floating_point_control & (ALTERNATE_HANDLING | TRAP_ENABLES) != 0 {
+        return None;
+    }
+    let lane_operation = if to_fixed {
+        LaneOperation::ToInteger { rounding: Some(Rounding::TowardZero), unsigned, fraction_bits }
+    } else {
+        LaneOperation::FromInteger { unsigned, fraction_bits }
+    };
+    let (result, raised) = to_lanes(processor, word, FloatingPointShape::Misc, lane_operation, precision, esize, elements);
+    proof {
+        RD.lemma_value_below(word, 5);
+    }
+    processor.vector_registers[RD.read(word) as usize] = result;
     processor.floating_point_status |= raised;
     Some(true)
 }
@@ -1257,7 +1733,13 @@ pub fn simulate_stated_lanewise<LevelSpecific>(
             precision,
             lane_operation,
         ),
-        _ => return simulate_stated_conversion(processor, word, operation),
+        _ => {
+            let fixed = simulate_stated_fixed_point(processor, word, operation);
+            if fixed.is_some() {
+                return fixed;
+            }
+            return simulate_stated_conversion(processor, word, operation);
+        },
     };
     let lanewise = match scalar {
         LaneOperation::Scalar(scalar) => match shape {
@@ -1292,10 +1774,16 @@ pub fn simulate_stated_lanewise<LevelSpecific>(
         LaneOperation::AbsoluteDifference => matches!(shape, FloatingPointShape::Same),
         LaneOperation::Compare(_) => matches!(shape, FloatingPointShape::Same | FloatingPointShape::Misc),
         LaneOperation::CompareZeroWith(_) => matches!(shape, FloatingPointShape::Misc),
-        LaneOperation::ToInteger { rounding, fraction_bits, .. } => matches!(shape, FloatingPointShape::Misc)
-            && rounding.is_some() && fraction_bits == 0,
-        LaneOperation::FromInteger { fraction_bits, .. } => matches!(shape, FloatingPointShape::Misc)
-            && fraction_bits == 0,
+        LaneOperation::ToInteger { fraction_bits, .. } | LaneOperation::FromInteger { fraction_bits, .. } => matches!(
+            shape,
+            FloatingPointShape::Misc
+        ) && fraction_bits <= 64,
+        LaneOperation::ReciprocalStep | LaneOperation::ReciprocalSquareRootStep => matches!(
+            shape,
+            FloatingPointShape::Same
+        ),
+        LaneOperation::ReciprocalEstimate | LaneOperation::ReciprocalSquareRootEstimate
+        | LaneOperation::ReciprocalExponent => matches!(shape, FloatingPointShape::Misc),
         _ => false,
     };
     if !lanewise {

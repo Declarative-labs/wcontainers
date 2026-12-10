@@ -72,6 +72,9 @@ use crate::simd::shift::{saturating_shift_effect, shift_effect};
 use crate::simd::shift::{simulate_stated_saturating_shift, simulate_stated_shift};
 #[cfg(verus_keep_ghost)]
 use crate::simd::vector_effect;
+use crate::simd::widening::simulate_stated_widening;
+#[cfg(verus_keep_ghost)]
+use crate::simd::widening::widening_effect;
 use crate::simd::{VectorOperation, simulate_stated_vector};
 #[cfg(verus_keep_ghost)]
 use crate::structure::{
@@ -488,7 +491,7 @@ pub open spec fn floating_point_effect<L>(
     }
 }
 
-/// What an Advanced SIMD instruction of `simd::copy`, `simd::rearrange`, `simd::shift` or `simd::polynomial` does with the word: the general-purpose
+/// What an Advanced SIMD instruction of `simd::copy`, `simd::rearrange`, `simd::shift`, `simd::polynomial` or `simd::widening` does with the word: the general-purpose
 /// register and the SIMD and floating-point register it writes, each where it writes one; none inside (UNDEFINED) where
 /// its decode ends so; none for any other Advanced SIMD operation.
 pub open spec fn advanced_simd_effect<L>(processor: Processor<L>, word: u32, operation: AdvancedSimdOperation) -> Option<
@@ -505,7 +508,11 @@ pub open spec fn advanced_simd_effect<L>(processor: Processor<L>, word: u32, ope
                 None => match polynomial_effect(processor, word, operation) {
                     Some(Some(vector)) => Some(Some((None, Some(vector)))),
                     Some(None) => Some(None),
-                    None => None,
+                    None => match widening_effect(processor, word, operation) {
+                        Some(Some(vector)) => Some(Some((None, Some(vector)))),
+                        Some(None) => Some(None),
+                        None => None,
+                    },
                 },
             },
         },
@@ -648,6 +655,7 @@ fn simulate_chip<LevelSpecific>(
 /// The documented operation applied: each family is one call whose postcondition states that family's part of
 /// [`operation_effect`], so a wrong outcome fails there, and the operations are matched apart from the encodings, so a
 /// wrong arm fails here.
+#[verifier::spinoff_prover]
 fn simulate_operation<LevelSpecific>(
     instruction: Instruction<Infallible>,
     operation: Option<DocumentedOperation>,
@@ -840,7 +848,11 @@ fn simulate_advanced_simd_outcome<LevelSpecific>(
             Some(false) => Some(Err(Exception::UndefinedInstruction)),
             None => match simulate_stated_shift(processor, word, operation) {
                 None => match simulate_stated_polynomial(processor, word, operation) {
-                    None => None,
+                    None => match simulate_stated_widening(processor, word, operation) {
+                        None => None,
+                        Some(true) => Some(Ok(None)),
+                        Some(false) => Some(Err(Exception::UndefinedInstruction)),
+                    },
                     Some(true) => Some(Ok(None)),
                     Some(false) => Some(Err(Exception::UndefinedInstruction)),
                 },

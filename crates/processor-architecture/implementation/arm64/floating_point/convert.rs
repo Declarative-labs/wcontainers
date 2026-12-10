@@ -65,12 +65,12 @@ pub open spec fn converted_nan(op: u64, from: Precision, to: Precision) -> u64 {
     }
 }
 
-/// FPConvert of the operand from one precision to another in FPCR's rounding mode: its bits and the FPSR flags it
-/// raises. FPUnpackCV may raise Input Denormal; then for a NaN a zero of its sign where the destination is half
+/// FPConvert of the operand from one precision to another, in FPRounding_ODD where `odd` (FCVTXN), else in FPCR's
+/// rounding mode: its bits and the FPSR flags it raises. FPUnpackCV may raise Input Denormal; then for a NaN a zero of its sign where the destination is half
 /// precision in the alternative format, else the default NaN where FPCR.DN is set, else FPConvertNaN, with Invalid
 /// Operation for a signaling NaN or the alternative format; for an infinity the largest value of its sign and Invalid
 /// Operation in the alternative format, else the infinity; a zero of its sign; or the value rounded by FPRoundCV.
-pub open spec fn converted(op: u64, from: Precision, to: Precision, fpcr: u64) -> (u64, u64) {
+pub open spec fn converted(op: u64, from: Precision, to: Precision, fpcr: u64, odd: bool) -> (u64, u64) {
     let fptype = converted_type(op, from, fpcr);
     let alternative = is_alternative(to, fpcr);
     let sign = op & sign_bit(from) != 0;
@@ -115,18 +115,19 @@ pub open spec fn converted(op: u64, from: Precision, to: Precision, fpcr: u64) -
             to,
             without_half_flush(fpcr),
             alternative,
+            odd,
         )
     };
     (result, raised | denormal)
 }
 
 /// FPConvert, as `converted` states.
-pub fn to_converted(op: u64, from: Precision, to: Precision, fpcr: u64) -> (result: (u64, u64))
+pub fn to_converted(op: u64, from: Precision, to: Precision, fpcr: u64, odd: bool) -> (result: (u64, u64))
     requires
         !(from is BFloat16),
         !(to is BFloat16),
     ensures
-        result == converted(op, from, to, fpcr),
+        result == converted(op, from, to, fpcr, odd),
 {
     let (bits, f, e) = to_widths(from);
     let (to_bits, to_f, to_e) = to_widths(to);
@@ -246,13 +247,14 @@ pub fn to_converted(op: u64, from: Precision, to: Precision, fpcr: u64) -> (resu
                     to,
                     without_half_flush(fpcr),
                     alternative,
+                    odd,
                 );
             }
             // The planted bug flushes a half-precision denormal input where FZ16 is set.
             if crate::planted::is(73) && matches!(from, Precision::Half) && exp == 0 && fpcr & FLUSH_HALF_TO_ZERO != 0 {
                 (sign_bits, 0)
             } else {
-                to_rounded_in(sign, m as u128, k as i64 + minimum - f as i64, to, unflushed, alternative)
+                to_rounded_in(sign, m as u128, k as i64 + minimum - f as i64, to, unflushed, alternative, odd)
             }
         },
     };

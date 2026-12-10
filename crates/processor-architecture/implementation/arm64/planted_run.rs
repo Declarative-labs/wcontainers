@@ -1243,7 +1243,7 @@ fn each_planted_lane_bug_does_what_it_says() {
             (halves(&[0xBC00, 0x3C00]), 0),
             (halves(&[0x7C00, 0x3C00]), ofc | ixc),
         ),
-        // FCVTXN of 1 + 2^-25 and 1.0: to odd, the lowest bit set; to nearest, 1.0.
+        // FCVTXN of 1 + 2^-25 and 1.0: to odd, the lowest bit set; without it, 1.0.
         (
             3040,
             &[],

@@ -1,8 +1,9 @@
 //! [FPRound](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#impl-shared.FPRoundBase.5)
 //! with FPCR.AH clear, of a nonzero value held exactly as a sign, a whole number and a power of two: NormalizeReal's
 //! exponent, the flush to zero below the minimum exponent, the mantissa rounded down at the precision's last place with
-//! the error compared with one half, each rounding mode's choice, and the overflow, underflow and inexact exceptions;
-//! and half precision's alternative format, which FPConvert's FPRoundCV reads FPCR.AHP for.
+//! the error compared with one half, each rounding mode's choice (FPCR's, or FPRounding_ODD, which FCVTXN's FPConvert
+//! passes), and the overflow, underflow and inexact exceptions; and half precision's alternative format, which
+//! FPConvert's FPRoundCV reads FPCR.AHP for.
 
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::{
@@ -88,20 +89,26 @@ pub open spec fn overflows_to_infinity(rmode: u64, sign: bool) -> bool {
 
 /// FPRound of the nonzero value `(-1)^sign * num * 2^exp`, which leaves FPCR.AHP out: FPRoundBase in IEEE format.
 pub open spec fn rounded(sign: bool, num: nat, exp: int, precision: Precision, fpcr: u64) -> (u64, u64) {
-    rounded_in(sign, num, exp, precision, fpcr, false)
+    rounded_in(sign, num, exp, precision, fpcr, false, false)
 }
 
 /// FPRoundBase of the nonzero value `(-1)^sign * num * 2^exp`: its bits and the FPSR flags it raises, in half
-/// precision's alternative format where `alternative`. Below the minimum exponent, where FPCR flushes the precision
-/// (FZ16 for half precision, FZ otherwise), a zero and Underflow; else the mantissa `RoundDown(value * 2^(F - scale))`,
-/// its scale the exponent or for a denormal the minimum exponent, rounded up as the mode says, Underflow for an inexact
-/// denormal; in IEEE format Overflow and Inexact where the biased exponent reaches all ones (infinity or the largest
-/// normal value), in the alternative format, which has no infinity, the largest value and Invalid Operation where the
-/// biased exponent passes all ones; Inexact where inexact.
-pub open spec fn rounded_in(sign: bool, num: nat, exp: int, precision: Precision, fpcr: u64, alternative: bool) -> (
-    u64,
-    u64,
-) {
+/// precision's alternative format where `alternative`, and in FPRounding_ODD where `odd`, else in FPCR's mode. Below the
+/// minimum exponent, where FPCR flushes the precision (FZ16 for half precision, FZ otherwise), a zero and Underflow;
+/// else the mantissa `RoundDown(value * 2^(F - scale))`, its scale the exponent or for a denormal the minimum exponent,
+/// rounded up as the mode says (never to odd), its lowest bit then set to odd where inexact, Underflow for an inexact
+/// denormal; in IEEE format Overflow and Inexact where the biased exponent reaches all ones (infinity, or the largest
+/// normal value toward zero, to odd and toward the other infinity), in the alternative format, which has no infinity,
+/// the largest value and Invalid Operation where the biased exponent passes all ones; Inexact where inexact.
+pub open spec fn rounded_in(
+    sign: bool,
+    num: nat,
+    exp: int,
+    precision: Precision,
+    fpcr: u64,
+    alternative: bool,
+    odd: bool,
+) -> (u64, u64) {
     let (e, f) = (exponent_width(precision), fraction_width(precision));
     let minimum = minimum_exponent(precision);
     let exponent = floor_log2(num) + exp;
@@ -124,7 +131,7 @@ pub open spec fn rounded_in(sign: bool, num: nat, exp: int, precision: Precision
             exponent
         };
         let (mantissa, half, inexact) = scaled_down(num, exp + f - scale);
-        let up = rounds_up(rounding_mode(fpcr), sign, mantissa % 2 == 1, half, inexact);
+        let up = !odd && rounds_up(rounding_mode(fpcr), sign, mantissa % 2 == 1, half, inexact);
         let incremented = if up {
             mantissa + 1
         } else {
@@ -146,11 +153,17 @@ pub open spec fn rounded_in(sign: bool, num: nat, exp: int, precision: Precision
         } else {
             0
         };
+        // Rounding to odd sets the lowest bit of an inexact mantissa, which rounding never raised.
+        let kept = if odd && inexact && incremented % 2 == 0 {
+            incremented + 1
+        } else {
+            incremented
+        };
         if alternative && final_biased > low_ones(e) {
             (sign_bits | (low_ones(e) << f) | low_ones(f), underflow | INVALID_OPERATION)
         } else if !alternative && final_biased >= low_ones(e) {
             (
-                if overflows_to_infinity(rounding_mode(fpcr), sign) {
+                if !odd && overflows_to_infinity(rounding_mode(fpcr), sign) {
                     sign_bits | (low_ones(e) << f)
                 } else {
                     sign_bits | (((low_ones(e) - 1) as u64) << f) | low_ones(f)
@@ -159,7 +172,7 @@ pub open spec fn rounded_in(sign: bool, num: nat, exp: int, precision: Precision
             )
         } else {
             (
-                sign_bits | ((final_biased as u64) << f) | ((incremented as u64) & low_ones(f)),
+                sign_bits | ((final_biased as u64) << f) | ((kept as u64) & low_ones(f)),
                 underflow | if inexact {
                     INEXACT
                 } else {
@@ -391,17 +404,17 @@ pub fn to_rounded(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64) 
     ensures
         result == rounded(sign, m as nat, e as int, precision, fpcr),
 {
-    to_rounded_in(sign, m, e, precision, fpcr, false)
+    to_rounded_in(sign, m, e, precision, fpcr, false, false)
 }
 
 /// FPRoundBase of the nonzero value `(-1)^sign * m * 2^e`, as `rounded_in` states.
-pub fn to_rounded_in(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64, alternative: bool) -> (result: (u64, u64))
+pub fn to_rounded_in(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u64, alternative: bool, odd: bool) -> (result: (u64, u64))
     requires
         m > 0,
         -0x10000 <= e <= 0x10000,
         !(precision is BFloat16),
     ensures
-        result == rounded_in(sign, m as nat, e as int, precision, fpcr, alternative),
+        result == rounded_in(sign, m as nat, e as int, precision, fpcr, alternative, odd),
 {
     let (bits, f, width) = crate::floating_point::unrounded::to_widths(precision);
     proof {
@@ -450,10 +463,12 @@ pub fn to_rounded_in(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u6
     };
     let (mantissa, half, inexact) = to_scaled_down(m, e + f as i64 - scale, Ghost(f), Ghost(log));
     let rmode = (fpcr >> ROUNDING_MODE_SHIFT) & 3;
-    let odd = mantissa % 2 == 1;
+    let mantissa_odd = mantissa % 2 == 1;
     // The planted bugs round a tie away from zero.
-    let up = if rmode == 0 {
-        half > 0 || (half == 0 && (odd || crate::planted::is(496) || crate::planted::is(61) || crate::planted::is(311)
+    let up = if odd {
+        false
+    } else if rmode == 0 {
+        half > 0 || (half == 0 && (mantissa_odd || crate::planted::is(496) || crate::planted::is(61) || crate::planted::is(311)
             || crate::planted::is(481)))
     } else if rmode == 1 {
         inexact && !sign
@@ -483,6 +498,12 @@ pub fn to_rounded_in(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u6
     } else {
         0
     };
+    // The planted bug rounds to odd only where the mantissa is exact.
+    let kept = if odd && inexact && incremented % 2 == 0 && !crate::planted::is(3040) {
+        incremented + 1
+    } else {
+        incremented
+    };
     let ones = (1u64 << width) - 1;
     // The planted bugs raise no Overflow, or no Inexact.
     let overflow = if crate::planted::is(328) {
@@ -498,7 +519,7 @@ pub fn to_rounded_in(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u6
     if alternative && final_biased > ones as i64 {
         (sign_bits | (ones << f) | ((1u64 << f) - 1), underflow | INVALID_OPERATION)
     } else if !alternative && final_biased >= ones as i64 {
-        let infinity = rmode == 0 || (rmode == 1 && !sign) || (rmode == 2 && sign);
+        let infinity = !odd && (rmode == 0 || (rmode == 1 && !sign) || (rmode == 2 && sign));
         (
             if infinity {
                 sign_bits | (ones << f)
@@ -509,7 +530,7 @@ pub fn to_rounded_in(sign: bool, m: u128, e: i64, precision: Precision, fpcr: u6
         )
     } else {
         (
-            sign_bits | ((final_biased as u64) << f) | (incremented & ((1u64 << f) - 1)),
+            sign_bits | ((final_biased as u64) << f) | (kept & ((1u64 << f) - 1)),
             underflow | if inexact {
                 inexact_flag
             } else {

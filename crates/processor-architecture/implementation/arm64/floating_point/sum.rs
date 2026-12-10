@@ -654,7 +654,7 @@ proof fn lemma_sticky_rounds(
     } else {
         value
     }) == magnitude);
-    lemma_rounded_scales(nx, m, (place - 1) as nat, exp, precision, fpcr, false);
+    lemma_rounded_scales(nx, m, (place - 1) as nat, exp, precision, fpcr, false, false);
     assert(rounded(nx, m * h, exp, precision, fpcr) == rounded(nx, m, exp + place - 1, precision, fpcr));
     let exact = (if nx == ny {
         (z + yl) as int
@@ -932,7 +932,7 @@ fn to_exact_sum(x: Term, y: Term, e0: u32, exp: i64, precision: Precision, fpcr:
                 magnitude >= 1,
                 pow2(e0 as nat) >= 1,
         ;
-        lemma_rounded_scales(negative, magnitude as nat, e0 as nat, exp as int, precision, fpcr, false);
+        lemma_rounded_scales(negative, magnitude as nat, e0 as nat, exp as int, precision, fpcr, false, false);
     }
     to_rounded(negative, magnitude, exp + e0 as i64, precision, fpcr)
 }
@@ -970,7 +970,16 @@ pub fn to_rounded_sum(x: Term, y: Term, exp: i64, precision: Precision, fpcr: u6
                     alone.mantissa >= 1,
                     pow2(alone.exponent as nat) >= 1,
             ;
-            lemma_rounded_scales(alone.negative, alone.mantissa as nat, alone.exponent as nat, exp as int, precision, fpcr, false);
+            lemma_rounded_scales(
+                alone.negative,
+                alone.mantissa as nat,
+                alone.exponent as nat,
+                exp as int,
+                precision,
+                fpcr,
+                false,
+                false,
+            );
         }
         return to_rounded(alone.negative, alone.mantissa, exp + alone.exponent as i64, precision, fpcr);
     }

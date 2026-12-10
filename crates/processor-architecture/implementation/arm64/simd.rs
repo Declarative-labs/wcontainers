@@ -35,6 +35,7 @@ pub mod floating_point;
 pub mod polynomial;
 pub mod rearrange;
 pub mod shift;
+pub mod widening;
 
 verus! {
 

@@ -733,9 +733,9 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
         }
         tried_rows += usize::from(stated);
     }
-    // 335 rows, 8,428 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 13,480
-    // tries of a bit the table says the family reads change the step 2,787 times, and 3,224 of DN change a NaN (or a
-    // lane's) 484 times.
+    // 363 rows, 9,052 stated (row, start, word) tries, each against 9 refused bits and 55 others; of those, 14,832
+    // tries of a bit the table says the family reads change the step 3,039 times, and 3,744 of DN change a NaN (or a
+    // lane's) 562 times.
     assert_eq!(
         (
             tried_rows,
@@ -747,13 +747,13 @@ fn every_stated_family_against_every_control_it_reads_or_ignores() {
             changed_by_default_nan
         ),
         (
-            335,
-            8428 * 9,
-            8428 * 55 - 13480 - 3224,
-            13480,
-            3224,
-            2787,
-            484
+            363,
+            9052 * 9,
+            9052 * 55 - 14832 - 3744,
+            14832,
+            3744,
+            3039,
+            562
         )
     );
 }

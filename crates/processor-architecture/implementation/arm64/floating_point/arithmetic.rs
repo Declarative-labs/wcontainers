@@ -384,7 +384,7 @@ pub open spec fn operated(
         FloatingPointOperation::Add => added(op1, op2, false, precision, fpcr),
         FloatingPointOperation::Divide => divided(op1, op2, precision, fpcr),
         FloatingPointOperation::SquareRoot => square_root(op1, precision, fpcr),
-        FloatingPointOperation::ConvertPrecision { to } => converted(op1, precision, to, fpcr),
+        FloatingPointOperation::ConvertPrecision { to } => converted(op1, precision, to, fpcr, false),
         FloatingPointOperation::Maximum => extremum(op1, op2, true, precision, fpcr),
         FloatingPointOperation::Minimum => extremum(op1, op2, false, precision, fpcr),
         FloatingPointOperation::MaximumNumber => {
@@ -606,18 +606,28 @@ pub(crate) proof fn lemma_scaled_down_scales(num: nat, j: nat, t: int)
 }
 
 /// FPRoundBase of a number times `2^j` at an exponent is FPRoundBase of the number at that exponent plus j, in either
-/// format.
-pub proof fn lemma_rounded_scales(sign: bool, num: nat, j: nat, exp: int, precision: Precision, fpcr: u64, alternative: bool)
+/// format and either rounding.
+pub proof fn lemma_rounded_scales(
+    sign: bool,
+    num: nat,
+    j: nat,
+    exp: int,
+    precision: Precision,
+    fpcr: u64,
+    alternative: bool,
+    odd: bool,
+)
     requires
         num >= 1,
     ensures
-        rounded_in(sign, num * pow2(j), exp, precision, fpcr, alternative) == rounded_in(
+        rounded_in(sign, num * pow2(j), exp, precision, fpcr, alternative, odd) == rounded_in(
             sign,
             num,
             exp + j,
             precision,
             fpcr,
             alternative,
+            odd,
         ),
 {
     lemma_floor_log2_scales(num, j);
@@ -827,6 +837,7 @@ pub(crate) fn to_multiplied(op1: u64, op2: u64, precision: Precision, fpcr: u64)
                     2 * (minimum_exponent(precision) - fraction_width(precision)),
                     precision,
                     fpcr,
+                    false,
                     false,
                 );
             }
@@ -1285,7 +1296,7 @@ pub(crate) fn to_operated(
             return to_square_root(op1, precision, fpcr);
         },
         FloatingPointOperation::ConvertPrecision { to } => {
-            return to_converted(op1, precision, to, fpcr);
+            return to_converted(op1, precision, to, fpcr, false);
         },
         FloatingPointOperation::Maximum | FloatingPointOperation::Minimum | FloatingPointOperation::MaximumNumber
         | FloatingPointOperation::MinimumNumber => {

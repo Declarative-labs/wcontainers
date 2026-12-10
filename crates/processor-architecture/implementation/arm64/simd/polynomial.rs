@@ -85,7 +85,7 @@ pub open spec fn polynomial_effect<L>(processor: Processor<L>, word: u32, operat
 }
 
 /// `Vpart[number, part]`, as `part_of` states.
-fn to_part<LevelSpecific>(processor: &Processor<LevelSpecific>, word: u32, number: u32) -> (part: u128)
+pub(crate) fn to_part<LevelSpecific>(processor: &Processor<LevelSpecific>, word: u32, number: u32) -> (part: u128)
     requires
         number < 32,
     ensures

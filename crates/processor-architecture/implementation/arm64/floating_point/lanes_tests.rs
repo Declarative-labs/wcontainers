@@ -1,5 +1,6 @@
 //! The lane operations against Arm's shared floating-point pseudocode: every case of `lanes_cases.txt` was worked out
-//! by a transcription of Arm's pseudocode with exact rationals, apart from the model and sharing none of its code.
+//! by a transcription of Arm's pseudocode with exact rationals, apart from the model and sharing none of its code. The
+//! cases of the operations the step relation states are checked against its proven lanes as well.
 //! https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float
 
 use alloc::format;
@@ -68,12 +69,51 @@ fn to_precision(name: &str) -> Precision {
     }
 }
 
+/// The proven lane of an operation the step relation states (the steps, the estimates, FRECPX, the conversions to and
+/// from an integer with the instruction's rounding, and FCVTXN's conversion to odd), its bits and the flags it raises;
+/// none for another.
+fn proven_lane(
+    operation: LaneOperation,
+    sources: &[u64],
+    precision: Precision,
+    fpcr: u64,
+) -> Option<(u64, u64)> {
+    let source = |index: usize| sources.get(index).copied().unwrap_or(0);
+    match operation {
+        LaneOperation::ConvertToOdd => Some(crate::floating_point::convert::to_converted(
+            source(0),
+            precision,
+            Precision::Single,
+            fpcr,
+            true,
+        )),
+        LaneOperation::ReciprocalStep
+        | LaneOperation::ReciprocalSquareRootStep
+        | LaneOperation::ReciprocalEstimate
+        | LaneOperation::ReciprocalSquareRootEstimate
+        | LaneOperation::ReciprocalExponent
+        | LaneOperation::ToInteger {
+            rounding: Some(_), ..
+        }
+        | LaneOperation::FromInteger { .. } => Some(crate::simd::floating_point::to_lane_operated(
+            operation,
+            source(0),
+            source(1),
+            0,
+            precision,
+            fpcr,
+        )),
+        _ => None,
+    }
+}
+
 /// Each case gives Arm's bits and adds Arm's flags to those already raised: the lane operations, FMLAL's FPMulAddH,
-/// BFCVT's FPConvertBF and BFDOT's BFDotAdd (which raises nothing).
+/// BFCVT's FPConvertBF and BFDOT's BFDotAdd (which raises nothing); the step relation's proven lanes give the same.
 #[test]
 fn each_lane_gives_arms_value_and_flags() {
     let mut failures: Vec<String> = Vec::new();
     let mut checked = 0;
+    let mut proven = 0;
     for line in CASES.lines().filter(|line| !line.starts_with('#')) {
         let fields: Vec<&str> = line.split(' ').collect();
         let number = |text: &str| u64::from_str_radix(text, 16).expect("hexadecimal");
@@ -91,6 +131,8 @@ fn each_lane_gives_arms_value_and_flags() {
                 [sources[1], sources[2]],
                 [sources[3], sources[4]],
             ),
+            // The steps are only the step relation's.
+            "recps" | "rsqrts" => value,
             _ => compute_lane(
                 to_operation(name),
                 &sources,
@@ -99,8 +141,20 @@ fn each_lane_gives_arms_value_and_flags() {
                 &mut raised,
             ),
         };
+        if matches!(name, "recps" | "rsqrts") {
+            raised |= flags;
+        }
         if (lane, raised) != (value, flags | KEPT) {
             failures.push(format!("{line}: gave {lane:x} {:x}", raised & !KEPT));
+        }
+        if let Some(operation) =
+            (!matches!(name, "fmlal" | "bfcvt" | "bfdot")).then(|| to_operation(name))
+            && let Some(lane) = proven_lane(operation, &sources, to_precision(precision), fpcr)
+        {
+            if lane != (value, flags) {
+                failures.push(format!("{line}: proven gave {:x} {:x}", lane.0, lane.1));
+            }
+            proven += 1;
         }
         checked += 1;
     }
@@ -111,6 +165,9 @@ fn each_lane_gives_arms_value_and_flags() {
         failures.join("\n")
     );
     assert_eq!(checked, 1483);
+    // recpe 117, rsqrte 105, recpx 105, recps 67, rsqrts 67, cvtxn 19, the conversions to an integer of the instruction's
+    // rounding 154 and from one 123.
+    assert_eq!(proven, 117 + 105 + 105 + 67 + 67 + 19 + 154 + 123);
 }
 
 /// RecipEstimate of 256 to 511 and RecipSqrtEstimate of 128 to 511, each an integer in 256 to 511.
@@ -159,8 +216,18 @@ fn the_estimate_tables_are_arms() {
     ];
     for (a, estimate) in (256..).zip(reciprocal) {
         assert_eq!(estimate_reciprocal_fraction(a), estimate, "{a}");
+        assert_eq!(
+            crate::floating_point::estimate::to_reciprocal_estimate(a),
+            estimate,
+            "{a}"
+        );
     }
     for (a, estimate) in (128..).zip(square_root) {
         assert_eq!(estimate_reciprocal_square_root_fraction(a), estimate, "{a}");
+        assert_eq!(
+            crate::floating_point::estimate::to_reciprocal_square_root_estimate(a),
+            estimate,
+            "{a}"
+        );
     }
 }

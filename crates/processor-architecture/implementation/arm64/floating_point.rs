@@ -30,6 +30,7 @@ pub mod arithmetic;
 pub mod convert;
 #[cfg(test)]
 pub(crate) mod documented_bits;
+pub mod estimate;
 pub mod extremum;
 pub mod fixed;
 pub mod lanes;

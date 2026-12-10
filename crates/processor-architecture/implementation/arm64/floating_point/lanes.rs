@@ -5,8 +5,7 @@
 use super::{
     Context, DIVIDE_BY_ZERO, Destination, FloatingPointOperation, INEXACT, INVALID_OPERATION, Kind,
     OVERFLOW, Outcome, Precision, Real, Rounding, Source, UNDERFLOW, apply, compare, convert,
-    low_ones, process_nan, process_nans, round, round_sum, to_integral, to_real, to_rounding,
-    unpack,
+    low_ones, process_nan, process_nans, round, to_integral, to_real, to_rounding, unpack,
 };
 use crate::condition_flags::ConditionFlags;
 
@@ -168,44 +167,9 @@ fn compute(
             }
             difference & !precision.to_sign_bit()
         }
+        // `simd::floating_point` states FRECPS and FRSQRTS.
         LaneOperation::ReciprocalStep | LaneOperation::ReciprocalSquareRootStep => {
-            let square_root = operation == LaneOperation::ReciprocalSquareRootStep;
-            let negated = if crate::planted::is(3032) {
-                0
-            } else {
-                precision.to_sign_bit()
-            };
-            let first = unpack(source(0) ^ negated, precision, context);
-            let second = unpack(source(1), precision, context);
-            if let Some(nan) = process_nans(&[first, second], precision, context) {
-                return nan;
-            }
-            let sign = first.sign != second.sign;
-            match (first.kind, second.kind) {
-                (Kind::Infinity, Kind::Zero) | (Kind::Zero, Kind::Infinity) => {
-                    if square_root {
-                        to_one_point_five(precision)
-                    } else {
-                        to_two(false, precision)
-                    }
-                }
-                (Kind::Infinity, _) | (_, Kind::Infinity) => precision.to_infinity(sign),
-                _ => {
-                    // Two, or three, plus the exact product, halved for the square root's step.
-                    let constant = Real {
-                        sign: false,
-                        significand: if square_root { 3 } else { 2 },
-                        exponent: 0,
-                        sticky: false,
-                    };
-                    let product = super::multiply_reals(to_real(first), to_real(second));
-                    let mut sum = super::add_reals(constant, product);
-                    if square_root {
-                        sum.exponent -= 1;
-                    }
-                    round_sum(sum, precision, rounding, context)
-                }
-            }
+            unreachable!("the step relation states FRECPS and FRSQRTS")
         }
         LaneOperation::Compare(comparison) => {
             let holds = compare_lane(comparison, source(0), source(1), precision, context);
@@ -293,15 +257,6 @@ fn compute(
                 Rounding::TowardZero,
                 context,
             );
-            if crate::planted::is(3040) {
-                // Rounding to nearest raises what rounding toward zero raised, Inexact, Underflow and Overflow alike.
-                return round(
-                    Real::from_number(operand),
-                    Precision::Single,
-                    Rounding::TiesToEven,
-                    context,
-                );
-            }
             if context.flags & INEXACT != 0 {
                 rounded | 1
             } else {
@@ -315,12 +270,6 @@ fn compute(
 fn to_two(sign: bool, precision: Precision) -> u64 {
     // The sign bit and the exponent field, which share no bit.
     precision.to_zero(sign) + ((precision.to_bias() as u64 + 1) << precision.to_fraction_bits())
-}
-
-/// One and a half, as FPOnePointFive gives it.
-fn to_one_point_five(precision: Precision) -> u64 {
-    // The exponent field and the fraction's top bit, which share no bit.
-    ((precision.to_bias() as u64) << precision.to_fraction_bits()) + precision.to_quiet_bit()
 }
 
 /// FPCompareEQ, FPCompareGE and FPCompareGT: a NaN compares false, raising Invalid Operation where it signals or the
@@ -374,11 +323,7 @@ fn to_double_fraction(bits: u64, precision: Precision) -> (u64, i64) {
 pub fn estimate_reciprocal_fraction(a: u64) -> u64 {
     let a = a * 2 + 1;
     let b = (1 << 19) / a;
-    if crate::planted::is(3035) {
-        b / 2
-    } else {
-        b.div_ceil(2)
-    }
+    b.div_ceil(2)
 }
 
 /// [RecipSqrtEstimate](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/shared-functions-float#:~:text=RecipSqrtEstimate): of `a` in 128 to 511, standing for 0.25 to 1.0, an estimate in 256 to 511.
@@ -481,7 +426,7 @@ fn estimate_reciprocal_square_root(bits: u64, precision: Precision, context: &mu
         exponent -= i64::from(places);
         fraction = (fraction << (places + 1)) & low_ones(DOUBLE_FRACTION_BITS);
     }
-    let scaled = if (exponent & 1 == 1) != crate::planted::is(3036) {
+    let scaled = if exponent & 1 == 1 {
         (1 << 7) + (fraction >> (DOUBLE_FRACTION_BITS - 7))
     } else {
         (1 << 8) + (fraction >> (DOUBLE_FRACTION_BITS - 8))
