@@ -2663,6 +2663,15 @@ pub fn measure_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) 
     }
 }
 
+/// `triangle_made` refuses names that are not their objects: over an implementation that answers nothing (each answer
+/// left as the caller wrote it), the program is not a linked one.
+#[cfg(test)]
+#[test]
+#[should_panic(expected = "the program is linked")]
+fn names_not_their_objects_are_refused() {
+    triangle_made(&LoggedGl::default(), [1, 2, 3, 4, 5]);
+}
+
 /// A call is told refused given the foreign display only where it was given that display (not another, not none where
 /// there is none) and the count of refusals rose (by one; not where it stayed).
 #[cfg(test)]
