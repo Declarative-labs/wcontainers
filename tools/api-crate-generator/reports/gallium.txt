@@ -7,5 +7,5 @@ GALLIUM GLUE: 47 flat structures (37 with a flattening function), 681 fields; co
 GALLIUM SERVED: 98 pointers of the slice (of 100 planned): 94 by a trampoline, 4 with Mesa's own function; 2 reached by nothing, left unset
   u_transfer_vtbl.resource_create: called only from u_transfer_helper_resource_create, which the glue's screen does not use
   u_transfer_vtbl.resource_destroy: called only from u_transfer_helper_resource_destroy, which the glue's screen does not use
-PLANTS gallium-recording: 15 plants, FNV-1a 9bdcfdd44189bce0
+PLANTS gallium-recording: 15 plants, FNV-1a 62e123d19ecd7e94
 GALLIUM RECORDING: 97 methods, 5 lent a copy

@@ -246,6 +246,13 @@ fn read_flat<T: Copy>(bytes: &[u8]) -> T {
     }
 }
 
+/// A flat copy is read from bytes of exactly its size, and from more (the first of them).
+#[test]
+fn a_flat_copy_is_read_from_its_own_bytes() {
+    assert_eq!(read_flat::<[u8; 4]>(&[1, 2, 3, 4]), [1, 2, 3, 4]);
+    assert_eq!(read_flat::<[u8; 2]>(&[5, 6, 7]), [5, 6]);
+}
+
 /// Every plain structure Mesa passes (numbers and flags alone) reaches the trait with each field its own value: caller.c
 /// fills it for each seed of the generator's `filled_seeded` (seed 0 every number a value of its own; each later seed
 /// every flag and narrow number one bit of its own number, so that any two fields differ in some seed), flat.c copies it
@@ -338,10 +345,9 @@ fn run(which: i32) -> (i32, Vec<String>) {
     (status, log.calls())
 }
 
-/// Checks one case: its status 0, the methods that reached the implementation exactly those expected, and the first
-/// case's arguments.
-fn holds(which: i32) -> Result<(), String> {
-    let (status, calls) = run(which);
+/// Judges one case by what `run` gave: its status 0, the methods that reached the implementation exactly those
+/// expected, the context made as every case makes it, and the first case's arguments.
+fn judged(which: i32, (status, calls): (i32, Vec<String>)) -> Result<(), String> {
     let names: Vec<&str> = calls.iter().map(|call| call.split(' ').next().unwrap_or_default()).collect();
     let case = EXPECTED.get(usize::try_from(which).unwrap_or(usize::MAX)).ok_or("no such case")?;
     let expected: Vec<&str> = SCREEN_MADE.iter().chain(case.iter()).copied().collect();
@@ -362,6 +368,28 @@ fn holds(which: i32) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A case's judge, for fixed logs: the first case's whole log and the second case's methods (with the context made as
+/// stated) hold; a status not 0, a method missing, a context made otherwise, an argument of the first case otherwise and
+/// a case with no log each fail, telling what.
+#[test]
+fn a_case_is_judged_by_its_log() {
+    let whole = first_case();
+    assert_eq!(judged(0, (0, whole.clone())), Ok(()));
+    let second: Vec<String> = SCREEN_MADE.iter().chain(EXPECTED[1].iter()).map(|name| (*name).to_string()).collect();
+    let mut made = second.clone();
+    made[SCREEN_MADE.len()] = CONTEXT_CREATED.to_string();
+    assert_eq!(judged(1, (0, made.clone())), Ok(()));
+    let told = |result: Result<(), String>| result.err().unwrap_or_default();
+    assert!(told(judged(1, (3, made.clone()))).starts_with("case 1: C saw status 3"));
+    assert!(told(judged(1, (0, made[..made.len() - 1].to_vec()))).starts_with("case 1: calls "));
+    assert!(told(judged(1, (0, second))).starts_with("case 1: the context made as "));
+    let mut other = whole.clone();
+    let last = other.len() - 3;
+    other[last] = format!("{} ", other[last]);
+    assert!(told(judged(0, (0, other))).starts_with("case 0: the log differs"));
+    assert_eq!(judged(i32::try_from(EXPECTED.len()).unwrap_or(i32::MAX), (0, whole)), Err("no such case".to_string()));
 }
 
 /// How long one process of this test binary may run before it is ended and its test fails.
@@ -545,6 +573,23 @@ fn a_resource_let_go_of_elsewhere_lives_on() {
 #[test]
 fn a_refused_allocation_gives_mesa_nothing() {
     panicking_runs(&["refused allocations".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// The methods of a log's calls that panicked (each call's first word), in the order they panicked.
+fn panicked_methods(log: &wcontainers_gallium_recording::Log) -> Vec<String> {
+    let calls = log.calls();
+    log.panicked().iter().map(|number| calls.get(*number).and_then(|call| call.split(' ').next()).unwrap_or_default().to_string()).collect()
+}
+
+/// A log whose calls 1 and 2 (from 0) panic names their methods, in order; one with none panicking names none.
+#[test]
+fn the_methods_that_panicked_are_named() {
+    let log = wcontainers_gallium_recording::Log::panicking(1, 3, Drops::Quiet);
+    for call in ["first one", "second two", "third", "fourth four"] {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| log.record(call.to_string())));
+    }
+    assert_eq!(panicked_methods(&log), ["second", "third"]);
+    assert_eq!(panicked_methods(&wcontainers_gallium_recording::Log::default()), Vec::<String>::new());
 }
 
 /// `got` as `expected`, else what differs.
@@ -915,7 +960,7 @@ fn view_run(run: &str) -> Option<Result<(), String>> {
             }
             expected.extend(destroys());
             same(after(&log), Some(expected), "after the screen was made")?;
-            same(log.panicked_calls(), usize::from(run == "panicking view"), "the calls that panicked")?;
+            same(panicked_methods(&log), if run == "panicking view" { vec!["create_sampler_view".to_string()] } else { Vec::new() }, "the calls that panicked")?;
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
         })(),
@@ -991,7 +1036,7 @@ fn framebuffer_run(run: &str) -> Option<Result<(), String>> {
         let expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), RESOURCE_FILLED.to_string(), framebuffer_set(true, false), framebuffer_set(false, true), "destroy".to_string(), "destroy".to_string()];
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1083,8 +1128,8 @@ fn blit_run(run: &str) -> Option<Result<(), String>> {
         ];
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
-        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((panicked_methods(&first_log), panicked_methods(&second_log)), (if panicking { vec!["blit".to_string()] } else { Vec::new() }, Vec::new()), "the calls that panicked")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1172,12 +1217,12 @@ fn frontbuffer_run(run: &str) -> Option<Result<(), String>> {
         let expected = vec![PLAIN_CONTEXT.to_string(), PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), plain, boxed, one_box, destroyed.clone(), destroyed.clone(), destroyed.clone()];
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), destroyed.clone(), destroyed]), "the second screen's implementation")?;
-        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
+        same((panicked_methods(&first_log), panicked_methods(&second_log)), (if panicking { vec!["flush_frontbuffer".to_string()] } else { Vec::new() }, Vec::new()), "the calls that panicked")?;
         // (The hook runs as each of the three flushes reaching the implementation begins, before it is recorded: given the
         // calls recorded before it. C refills the boxes before each, so each record shows C's copy, made before the hook.)
         let hooked = if scribbled { vec![flush, flush + 1, flush + 2] } else { Vec::new() };
         same(scribbled_at(), hooked, "the calls the hook ran at, by the calls recorded before each")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1231,8 +1276,8 @@ fn copy_run(run: &str) -> Option<Result<(), String>> {
         let expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), RESOURCE_FILLED.to_string(), copy_call, flush_call, "destroy".to_string(), "destroy".to_string()];
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
-        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((panicked_methods(&first_log), panicked_methods(&second_log)), (if panicking { vec!["resource_copy_region".to_string()] } else { Vec::new() }, Vec::new()), "the calls that panicked")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1359,7 +1404,7 @@ fn clear_surfaces_run(run: &str) -> Option<Result<(), String>> {
         let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1460,7 +1505,7 @@ fn mappings_run(run: &str) -> Option<Result<(), String>> {
         let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(elsewhere), "the second screen's implementation")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1513,7 +1558,7 @@ fn images_run(run: &str) -> Option<Result<(), String>> {
         let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![buffer_made, "destroy".to_string()]), "the second screen's implementation")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1562,7 +1607,7 @@ fn constant_buffers_run(run: &str) -> Option<Result<(), String>> {
         let set_first = SCREEN_MADE.len() + 2;
         let hooked = if scribbled { vec![set_first, set_first + 1, set_first + 2, set_first + 3] } else { Vec::new() };
         same(scribbled_at(), hooked, "the calls the hook ran at, by the calls recorded before each")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1572,7 +1617,7 @@ const CONSTANTS: std::ops::Range<u32> = 0..24;
 
 /// The constants caller.c gives in client memory: the bytes 3 + 7 * i.
 fn constants() -> Vec<u8> {
-    CONSTANTS.map(|at| u8::try_from((3 + 7 * at) % 256).unwrap_or(u8::MAX)).collect()
+    CONSTANTS.map(|at| u8::try_from(3 + 7 * at).unwrap_or(u8::MAX)).collect()
 }
 
 /// Constant buffers reach the implementation as given: a resource with its range, constants in client memory (C's copy
@@ -1625,7 +1670,7 @@ fn buffers_run(run: &str) -> Option<Result<(), String>> {
         let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1676,8 +1721,8 @@ fn mipmap_run(run: &str) -> Option<Result<(), String>> {
         same(after(&first_log), Some(expected), "the first screen's implementation")?;
         same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
         same(answers, [u8::from(truth && !panicking), 0, 0], "the answers Mesa was given")?;
-        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((panicked_methods(&first_log), panicked_methods(&second_log)), (if panicking { vec!["generate_mipmap".to_string()] } else { Vec::new() }, Vec::new()), "the calls that panicked")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1732,7 +1777,7 @@ fn query_run(run: &str) -> Option<Result<(), String>> {
     let ready = match run {
         "queries" => true,
         "queries not ready" => false,
-        "panicking queries" => return Some(panicking_queries()),
+        "panicking queries" => return Some(panicking_queries(Recording::panicking)),
         _ => return None,
     };
     Some((|| -> Result<(), String> {
@@ -1756,7 +1801,7 @@ fn query_run(run: &str) -> Option<Result<(), String>> {
         let elsewhere = wcontainers_gallium_recording::Object::new("Query", 0);
         let other = vec![PLAIN_CONTEXT.to_string(), format!("create_query query_type {:?} index 4", wcontainers_gallium::values::QueryType::PIPE_QUERY_OCCLUSION_COUNTER), format!("destroy_query q {elsewhere:?}"), "destroy".to_string(), "destroy".to_string()];
         same(after(&second_log), Some(other), "the second screen's implementation")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1764,21 +1809,32 @@ fn query_run(run: &str) -> Option<Result<(), String>> {
 /// `wc_caller_query_life` on an implementation panicking at each of its calls in turn.
 ///
 /// Each call is recorded where it panics, every value dies, and nothing is left.
-fn panicking_queries() -> Result<(), String> {
+fn panicking_queries(make: fn(usize, usize, Drops) -> Recording) -> Result<(), String> {
     // (The calls of the life after the context: two makes, then the counter's six and the timestamp's four.)
     let calls = 12;
     for at in 0..calls {
         let panicking = SCREEN_MADE.len() + 1 + at;
-        let recording = Recording::panicking(panicking, panicking + 1, Drops::Quiet);
+        let recording = make(panicking, panicking + 1, Drops::Quiet);
         let log = Arc::clone(&recording.log);
         let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
         #[expect(unsafe_code, reason = "caller.c: wc_caller_query_life takes the address serve returned (serve.c's live struct pipe_screen), lives queries' lives through a context of it and destroys it")]
         // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
         unsafe { wc_caller_query_life(address) };
-        same(log.panicked_calls(), 1, &format!("the calls that panicked (the call {at} of the life)"))?;
+        same(log.panicked(), vec![SCREEN_MADE.len() + 1 + at], &format!("the calls that panicked (the call {at} of the life, after the context)"))?;
         same(log.alive(), 0, &format!("values of the implementation alive (panicking at {at})"))?;
     }
     same(leaks_now(), false, "memory serve.c allocated is left")
+}
+
+/// A recording that panics at none of its calls fails each life's judge: no call of the life panicked.
+#[test]
+fn a_life_with_no_panic_fails_its_judge() {
+    alone("a_life_with_no_panic_fails_its_judge", || {
+        let quiet: fn(usize, usize, Drops) -> Recording = |_, _, _| Recording::new();
+        let refused = |result: Result<(), String>| result.err().unwrap_or_default();
+        assert!(refused(panicking_queries(quiet)).starts_with("the calls that panicked (the call 0 of the life, after the context): "), "the queries' life");
+        assert!(refused(panicking_fences(quiet)).starts_with("the calls that panicked (the call 0 of the life, after the context): "), "the fences' life");
+    });
 }
 
 /// Fences live as Mesa keeps them, the glue's handle let go at the last reference.
@@ -1794,7 +1850,7 @@ fn fences_counted_waited_on_and_let_go() {
 fn fence_run(run: &str) -> Option<Result<(), String>> {
     match run {
         "fences" => {}
-        "panicking fences" => return Some(panicking_fences()),
+        "panicking fences" => return Some(panicking_fences(Recording::panicking)),
         _ => return None,
     }
     Some((|| -> Result<(), String> {
@@ -1827,7 +1883,7 @@ fn fence_run(run: &str) -> Option<Result<(), String>> {
         // (The four fences die before the context: the first at its last reference, those no flush kept as they are made,
         // the second at its last reference.)
         same(first_log.deaths(), vec!["Fence", "Fence", "Fence", "Fence", "context", "screen"], "what died, in order")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -1835,18 +1891,18 @@ fn fence_run(run: &str) -> Option<Result<(), String>> {
 /// `wc_caller_fence_life` on an implementation panicking at each of its fence calls in turn.
 ///
 /// Each call is recorded where it panics, every value dies, and nothing is left.
-fn panicking_fences() -> Result<(), String> {
+fn panicking_fences(make: fn(usize, usize, Drops) -> Recording) -> Result<(), String> {
     // (The calls of the life after the context: three flushes and two waits.)
     let calls = 5;
     for at in 0..calls {
         let panicking = SCREEN_MADE.len() + 1 + at;
-        let recording = Recording::panicking(panicking, panicking + 1, Drops::Quiet);
+        let recording = make(panicking, panicking + 1, Drops::Quiet);
         let log = Arc::clone(&recording.log);
         let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
         #[expect(unsafe_code, reason = "caller.c: wc_caller_fence_life takes the address serve returned (serve.c's live struct pipe_screen), lives a fence's life through a context of it and destroys it")]
         // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
         unsafe { wc_caller_fence_life(address) };
-        same(log.panicked_calls(), 1, &format!("the calls that panicked (the call {at} of the life)"))?;
+        same(log.panicked(), vec![SCREEN_MADE.len() + 1 + at], &format!("the calls that panicked (the call {at} of the life, after the context)"))?;
         same(log.alive(), 0, &format!("values of the implementation alive (panicking at {at})"))?;
     }
     same(leaks_now(), false, "memory serve.c allocated is left")
@@ -1920,8 +1976,8 @@ fn subdata_run(run: &str) -> Option<Result<(), String>> {
         same(scribbled_at(), hooked, "the calls the hook ran at, by the calls recorded before each")?;
         let client = if scribbled { vec![SCRIBBLED; SUBDATA] } else { bytes };
         same(client_bytes(), client, "the client's bytes after the calls")?;
-        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((panicked_methods(&first_log), panicked_methods(&second_log)), (if panicking { vec!["buffer_subdata".to_string()] } else { Vec::new() }, Vec::new()), "the calls that panicked")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -2035,8 +2091,8 @@ fn texture_subdata_run(run: &str) -> Option<Result<(), String>> {
         // (The hook runs as each call reaching the implementation begins, given the calls recorded before it.)
         let hooked: Vec<usize> = if scribbled { (set..set + TEXTURE_SET.len()).collect() } else { Vec::new() };
         same(scribbled_at(), hooked, "the calls the hook ran at, by the calls recorded before each")?;
-        same((first_log.panicked_calls(), second_log.panicked_calls()), (usize::from(panicking), 0), "the calls that panicked")?;
-        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same((panicked_methods(&first_log), panicked_methods(&second_log)), (if panicking { vec!["texture_subdata".to_string()] } else { Vec::new() }, Vec::new()), "the calls that panicked")?;
+        same((first_log.alive(), second_log.alive()), (0, 0), "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
 }
@@ -2125,6 +2181,17 @@ fn slot_cases(bound: u32, unbinds: bool, slots: bool) -> Vec<[u32; 3]> {
     cases
 }
 
+/// The slot cases for a bound of 4, worked by a separate script from `slot_cases`'s doc: with no unbind (start and count
+/// moved in turn) and with no start (count and unbind moved in turn).
+#[test]
+fn the_slot_cases_are_each_term_at_each_edge() {
+    let max = u32::MAX;
+    let moved_two = [[0, 0, 0], [1, 0, 0], [2, 0, 0], [4, 0, 0], [5, 0, 0], [max, 0, 0], [0, 1, 0], [1, 1, 0], [2, 1, 0], [3, 1, 0], [4, 1, 0], [max, 1, 0], [0, 2, 0], [0, 4, 0], [0, 5, 0], [0, max, 0], [1, 2, 0], [1, 3, 0], [1, 4, 0], [1, max, 0]];
+    assert_eq!(slot_cases(4, false, true), moved_two);
+    let unbinds = [[0, 0, 0], [0, 1, 0], [0, 2, 0], [0, 4, 0], [0, 5, 0], [0, max, 0], [0, 0, 1], [0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1], [0, max, 1], [0, 0, 2], [0, 0, 4], [0, 0, 5], [0, 0, max], [0, 1, 2], [0, 1, 3], [0, 1, 4], [0, 1, max]];
+    assert_eq!(slot_cases(4, true, false), unbinds);
+}
+
 /// Whether a list at slots is within its bound: start + count + unbind at most the bound, summed without wrapping.
 ///
 /// p_context.h: the slots are start_slot to start_slot + count, the unbound ones after them.
@@ -2210,7 +2277,7 @@ fn slot_run(run: &str) -> Option<Result<(), String>> {
                         made += 1;
                     }
                     let reached = log.calls().get(before..).map(<[String]>::to_vec).unwrap_or_default();
-                    if status != 0 || reached != expected {
+                    if (status, &reached) != (0, &expected) {
                         wrong.push(format!("call {call} (bound {bound}) start {start} count {count} unbind {unbind}: status {status}, reached {} calls, expected {} ({})", reached.len(), expected.len(), if expected.is_empty() { "refused" } else { "accepted" }));
                     }
                     tried += 1;
@@ -2561,9 +2628,13 @@ fn target_run(run: &str) -> Option<Result<(), String>> {
             #[expect(unsafe_code, reason = "caller.c: wc_caller_context and wc_caller_resource take an address serve returned (serve.c's live struct pipe_screen) and make a context or a resource of it")]
             // SAFETY: both screens were made just now, not yet destroyed.
             let (context, resource, other_context, elsewhere) = unsafe { (wc_caller_context(address), wc_caller_resource(address), wc_caller_context(other), wc_caller_resource(other)) };
-            same([context, resource, other_context, elsewhere].iter().all(|made| *made != 0), true, "two contexts and two resources made")?;
+            for (made, what) in [(context, "the context"), (resource, "the resource"), (other_context, "the other context"), (elsewhere, "the resource elsewhere")] {
+                same(made != 0, true, &format!("{what} made"))?;
+            }
             let (first, second, other_target) = (target_made(context, resource, TARGET_RANGE), target_made(context, resource, (0, 0)), target_made(other_context, elsewhere, TARGET_RANGE));
-            same([first, second, other_target].iter().all(|made| *made != 0), true, "three targets made")?;
+            for (made, what) in [(first, "the first target"), (second, "the second target"), (other_target, "the other's target")] {
+                same(made != 0, true, &format!("{what} made"))?;
+            }
             same((target_made(context, 0, TARGET_RANGE), target_made(context, elsewhere, TARGET_RANGE)), (0, 0), "a target of no resource, and of another screen's resource")?;
             #[expect(unsafe_code, reason = "caller.c: wc_caller_target_as_made, wc_caller_resource_count and wc_gallium_held read live objects made above")]
             // SAFETY: the target, the resources and the screen are live.
@@ -2627,7 +2698,8 @@ fn target_run(run: &str) -> Option<Result<(), String>> {
             #[expect(unsafe_code, reason = "caller.c: wc_caller_context and wc_caller_resource take an address serve returned (serve.c's live struct pipe_screen) and make a context or a resource of it")]
             // SAFETY: the screen was made just now, not yet destroyed.
             let (context, resource) = unsafe { (wc_caller_context(address), wc_caller_resource(address)) };
-            same(context != 0 && resource != 0, true, "a context and a resource made")?;
+            same(context != 0, true, "the context made")?;
+            same(resource != 0, true, "the resource made")?;
             let allocation = run == "refused target allocation";
             if allocation {
                 #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
@@ -2644,7 +2716,7 @@ fn target_run(run: &str) -> Option<Result<(), String>> {
             same((target, count, held), (0, 1, 2), "the target, the resource's count, what serve.c holds")?;
             let asked = if allocation { Vec::new() } else { vec![format!("create_stream_output_target arg1 {} buffer_offset {} buffer_size {}", object("Resource", 0), TARGET_RANGE.0, TARGET_RANGE.1)] };
             same(made(&log), asked, "the targets reaching the implementation")?;
-            same(log.panicked_calls(), usize::from(run == "panicking target"), "the calls that panicked")?;
+            same(panicked_methods(&log), if run == "panicking target" { vec!["create_stream_output_target".to_string()] } else { Vec::new() }, "the calls that panicked")?;
             #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and lets go of it or destroys it once")]
             // SAFETY: the resource, the context and the screen are live and each let go of or destroyed once, here.
             unsafe {
@@ -2685,6 +2757,42 @@ fn refused_bytes() -> u128 {
     // SAFETY: a plain call of our own C function.
     let size = unsafe { wc_gallium_refused_size() };
     u128::try_from(count).unwrap_or(u128::MAX).saturating_mul(u128::try_from(size).unwrap_or(u128::MAX))
+}
+
+/// A draw's start, count and index bias: 12 bytes (p_state.h's struct pipe_draw_start_count_bias, three of 32 bits).
+/// The lists of the draw-length cases (by that size: 2^32 bytes are first passed at 357,913,942 draws) and their
+/// furthest index ends (2^30 for 4 bytes, 2^31 for 2, none below u32::MAX for 1), each with the bytes its refused
+/// allocation must ask for; and the draws of the case of 300 (start 70,000 times its place, count 1, bias less its
+/// place).
+#[test]
+fn the_draw_cases_are_as_stated() {
+    assert_eq!(draw_bytes(), 12);
+    let cases = draw_length_cases(7, 9);
+    let stated: Vec<(&str, i64, u128)> = cases.iter().map(|(name, which, _, _, bytes)| (name.as_str(), *which, *bytes)).collect();
+    let expected = [
+        ("a list of 357913941 draws", 0, 4_294_967_292),
+        ("a list of 357913942 draws", 0, 4_294_967_304),
+        ("a list of 4294967295 draws", 0, 51_539_607_540),
+        ("user indices of 4 bytes to the end 1073741823", 1, 4_294_967_292),
+        ("user indices of 4 bytes to the end 1073741824", 1, 4_294_967_296),
+        ("user indices of 4 bytes to the end 1073741825", 1, 4_294_967_300),
+        ("user indices of 4 bytes to the end 4294967295", 1, 17_179_869_180),
+        ("user indices of 2 bytes to the end 2147483647", 1, 4_294_967_294),
+        ("user indices of 2 bytes to the end 2147483648", 1, 4_294_967_296),
+        ("user indices of 2 bytes to the end 2147483649", 1, 4_294_967_298),
+        ("user indices of 2 bytes to the end 4294967295", 1, 8_589_934_590),
+        ("user indices of 1 bytes to the end 4294967295", 1, 4_294_967_295),
+    ];
+    assert_eq!(stated, expected);
+    let draws: Vec<(u32, usize)> = cases.iter().map(|(_, _, draw, _, _)| (draw.num_draws, draw.draws)).collect();
+    let lists: Vec<Vec<(u32, u32, i32)>> = cases.iter().map(|(_, _, _, list, _)| list.iter().map(|draw| (draw.start, draw.count, draw.index_bias)).collect()).collect();
+    assert_eq!(draws[..3], [(357_913_941, 7), (357_913_942, 7), (u32::MAX, 7)]);
+    assert_eq!(lists[3], [(536_870_911, 536_870_912, 0)]);
+    assert_eq!(lists[11], [(2_147_483_647, 2_147_483_648, 0)]);
+    let indices = user_indices();
+    let all = draw_cases([1, 2], 3, [4, 5], &indices);
+    let many = all.iter().find(|(name, _, _, _)| *name == "300 draws").map(|(_, _, list, _)| list.iter().map(|draw| (draw.start, draw.count, draw.index_bias)).collect::<Vec<_>>()).unwrap_or_default();
+    assert_eq!((many.len(), many.first().copied(), many.get(1).copied(), many.last().copied()), (300, Some((0, 1, 0)), Some((70_000, 1, -1)), Some((20_930_000, 1, -299))));
 }
 
 /// One case of `draw_length_cases`.
@@ -2736,14 +2844,18 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
             #[expect(unsafe_code, reason = "caller.c: wc_caller_context and wc_caller_resource take an address serve returned (serve.c's live struct pipe_screen) and make a context or a resource of it")]
             // SAFETY: both screens were made just now, not yet destroyed.
             let (context, resources, elsewhere) = unsafe { (wc_caller_context(address), [wc_caller_resource(address), wc_caller_resource(address)], wc_caller_resource(other)) };
-            same(context != 0 && resources.iter().all(|resource| *resource != 0) && elsewhere != 0, true, "a context and three resources made")?;
+            for (made, what) in [(context, "the context"), (resources[0], "the first resource"), (resources[1], "the second resource"), (elsewhere, "the resource elsewhere")] {
+                same(made != 0, true, &format!("{what} made"))?;
+            }
             #[expect(unsafe_code, reason = "caller.c: wc_caller_context makes a context of a live screen; wc_caller_target makes a target of a live context and a live resource of the same screen")]
             // SAFETY: the screens, the context and both resources were made just now, not yet destroyed.
             let (other_context, targets) = unsafe {
                 let other_context = wc_caller_context(other);
                 (other_context, [wc_caller_target(context, resources[0], 0, 0), wc_caller_target(other_context, elsewhere, 0, 0)])
             };
-            same(other_context != 0 && targets.iter().all(|target| *target != 0), true, "the other's context and two targets made")?;
+            for (made, what) in [(other_context, "the other's context"), (targets[0], "the first target"), (targets[1], "the second target")] {
+                same(made != 0, true, &format!("{what} made"))?;
+            }
             let indices = user_indices();
             let mut wrong = Vec::new();
             let cases = draw_cases(resources, elsewhere, targets, &indices);
@@ -2852,7 +2964,7 @@ fn draw_run(run: &str) -> Option<Result<(), String>> {
                 // SAFETY: a plain call of our own C function.
                 unsafe { wc_gallium_refuse_allocation(-1) };
                 let reached = log.calls().get(before..).map(<[String]>::to_vec).unwrap_or_default();
-                if asked != bytes || !reached.is_empty() {
+                if (asked, reached.is_empty()) != (bytes, true) {
                     wrong.push(format!("{name}: asked {asked} bytes and reached {reached:?}, expected {bytes} bytes and nothing reached"));
                 }
             };
@@ -3073,7 +3185,7 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
                     for (what, given, form, program, filled, outputs) in refused {
                         let before = log.calls().len();
                         let state = program_made(context, which, given, form, program, filled, outputs);
-                        if state != 0 || log.calls().len() != before {
+                        if (state, log.calls().len()) != (0, before) {
                             wrong.push(format!("{short}, {what}: made {state:#x}, {} calls reached", log.calls().len() - before));
                         }
                         if !given {
@@ -3200,7 +3312,7 @@ fn answer_runs() -> Vec<(Answers, Answered)> {
 /// Each run is alone in a process of its own.
 #[test]
 fn every_answer_reaches_mesa() {
-    let runs: Vec<String> = (0..answer_runs().len()).map(|k| format!("answers {k}")).collect();
+    let runs = ["answers 0", "answers 1", "answers 2", "answers 3"].map(str::to_string);
     panicking_runs(&runs).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
@@ -3243,7 +3355,7 @@ fn a_case_that_fails_fails_the_cases() {
 fn one_case() {
     let Ok(which) = std::env::var(CASE_VARIABLE) else { return };
     let which: i32 = which.parse().expect("a case number");
-    match holds(which).and_then(|()| if leaks_now() { Err(format!("case {which}: memory nothing reaches is left")) } else { Ok(()) }) {
+    match judged(which, run(which)).and_then(|()| if leaks_now() { Err(format!("case {which}: memory nothing reaches is left")) } else { Ok(()) }) {
         Ok(()) => println!("CASE {which} HELD"),
         Err(problem) => panic!("{problem}"),
     }
@@ -3252,23 +3364,17 @@ fn one_case() {
 /// The environment variable naming the hostile run a child process makes (`one_panicking_run`).
 const PANIC_VARIABLE: &str = "WCONTAINERS_GALLIUM_PANIC";
 
-/// A panic payload whose drop panics (where no other panic unwinds), counting its drops.
-struct Exploding(Arc<AtomicUsize>);
+/// A panic payload whose drop panics (where no other panic unwinds), counting its drops and the panics of its drops.
+struct Exploding(Arc<AtomicUsize>, Arc<AtomicUsize>);
 
 impl Drop for Exploding {
     fn drop(&mut self) {
         self.0.fetch_add(1, Ordering::SeqCst);
         if !std::thread::panicking() {
+            self.1.fetch_add(1, Ordering::SeqCst);
             panic!("a panic payload's drop panics");
         }
     }
-}
-
-/// Whether a panic is one a hostile run makes on purpose (the recording's or `Exploding`'s), whose message is not printed.
-fn planted(info: &std::panic::PanicHookInfo<'_>) -> bool {
-    let payload = info.payload();
-    let text = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or_default();
-    payload.is::<Exploding>() || ["the recording's call", "a drop of the recording", "a panic payload's drop"].iter().any(|start| text.starts_with(start))
 }
 
 /// What case 0 must give with the implementation's call `k` (in the order received) panicking.
@@ -3315,25 +3421,26 @@ fn panicking_run(run: &str) -> Result<(), String> {
         // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
         let status = unsafe { wc_caller_refused_resource(address) };
         let calls = log.calls();
-        if status != 0 || calls.get(SCREEN_MADE.len()..) != Some(&[RESOURCE_FILLED.to_string(), "destroy".to_string()][..]) {
+        if (status, calls.get(SCREEN_MADE.len()..)) != (0, Some(&[RESOURCE_FILLED.to_string(), "destroy".to_string()][..])) {
             return Err(format!("{run}: status {status} (0 expected), log after the screen was made {:?}", calls.get(SCREEN_MADE.len()..)));
         }
-        if log.panicked_calls() != usize::from(run == "panicking resource") {
-            return Err(format!("{run}: {} calls panicked", log.panicked_calls()));
+        if panicked_methods(&log) != if run == "panicking resource" { vec!["resource_create".to_string()] } else { Vec::new() } {
+            return Err(format!("{run}: the calls {:?} panicked", panicked_methods(&log)));
         }
-        if log.alive() != 0 || leaks_now() {
+        if (log.alive(), leaks_now()) != (0, false) {
             return Err(format!("{run}: {} values of the implementation live, or memory is left", log.alive()));
         }
         return Ok(());
     }
     if run == "payload" {
-        let dropped = Arc::new(AtomicUsize::new(0));
-        let payload = Arc::clone(&dropped);
-        let answer = registry::guarded(7_u32, move || std::panic::panic_any(Exploding(payload)));
+        let (dropped, exploded) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let payload = Exploding(Arc::clone(&dropped), Arc::clone(&exploded));
+        let answer = registry::guarded(7_u32, move || std::panic::panic_any(payload));
         if leaks_now() {
             return Err("payload: memory nothing reaches is left (a payload not dropped)".to_string());
         }
-        return if answer == 7 && dropped.load(Ordering::SeqCst) == 1 { Ok(()) } else { Err(format!("payload: answered {answer}, the payload dropped {} times (7 and once expected)", dropped.load(Ordering::SeqCst))) };
+        let counted = (answer, dropped.load(Ordering::SeqCst), exploded.load(Ordering::SeqCst));
+        return if counted == (7, 1, 1) { Ok(()) } else { Err(format!("payload: answered, dropped and its drop panicked {counted:?} ((7, 1, 1) expected)")) };
     }
     // The names (asked while the screen is made) or the readers (the three calls after the context is made) panicking: C
     // is given Mesa's empty name, an unsupported format, timestamp 0 and a reset of unknown cause in their place.
@@ -3353,19 +3460,19 @@ fn panicking_run(run: &str) -> Result<(), String> {
         let log = Arc::clone(&recording.log);
         let status = answered(recording, &expected)?;
         let calls = log.calls();
-        if status != 0 || calls.get(SCREEN_MADE.len() - NAMES..) != Some(&answers_log()[..]) {
+        if (status, calls.get(SCREEN_MADE.len() - NAMES..)) != (0, Some(&answers_log()[..])) {
             return Err(format!("{run}: answer {status} differs (0 expected), log after the capabilities {:?}", calls.get(SCREEN_MADE.len() - NAMES..)));
         }
-        // (The names: each of the NAMES; the readers: the three after the context.)
-        let panicked = match run {
-            "names" => NAMES,
-            "readers" => READERS,
-            _ => 0,
+        // (The names: each of the NAMES, the last of the screen's calls; the readers: the three after the context.)
+        let panicked: Vec<usize> = match run {
+            "names" => (SCREEN_MADE.len() - NAMES..SCREEN_MADE.len()).collect(),
+            "readers" => (SCREEN_MADE.len() + 1..SCREEN_MADE.len() + 1 + READERS).collect(),
+            _ => Vec::new(),
         };
-        if log.panicked_calls() != panicked {
-            return Err(format!("{run}: {} calls panicked ({panicked} expected)", log.panicked_calls()));
+        if log.panicked() != panicked {
+            return Err(format!("{run}: the calls {:?} panicked ({panicked:?} expected)", log.panicked()));
         }
-        if log.alive() != 0 || leaks_now() {
+        if (log.alive(), leaks_now()) != (0, false) {
             return Err(format!("{run}: {} values of the implementation live, or memory is left", log.alive()));
         }
         return Ok(());
@@ -3435,8 +3542,8 @@ fn panicking_run(run: &str) -> Result<(), String> {
                 return Err(format!("call {k}: status {status} ({expected_status} expected), log:\n{}\nexpected:\n{}", calls.join("\n"), expected.join("\n")));
             }
             // (The call k is reached where the stated calls are more than k.)
-            if log.panicked_calls() != usize::from(k < expected.len()) {
-                return Err(format!("call {k}: {} calls panicked", log.panicked_calls()));
+            if log.panicked() != if k < expected.len() { vec![k] } else { Vec::new() } {
+                return Err(format!("call {k}: the calls {:?} panicked", log.panicked()));
             }
         }
         _ => return Err(format!("no such run: {run}")),
@@ -3514,17 +3621,9 @@ fn each_call_panicking_stays_in_rust() {
 }
 
 /// The run PANIC_VARIABLE names, in the process `panicking_runs` makes for it; where it names none, nothing.
-///
-/// The planted panics' messages are not printed.
 #[test]
 fn one_panicking_run() {
     let Ok(run) = std::env::var(PANIC_VARIABLE) else { return };
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if !planted(info) {
-            default(info);
-        }
-    }));
     match panicking_run(&run) {
         Ok(()) => println!("RUN {run} HELD"),
         Err(problem) => panic!("{problem}"),
@@ -3773,6 +3872,15 @@ fn usages_reached(calls: &[String], name: &str) -> Vec<u32> {
         .filter(|call| call.split(' ').next() == Some(name))
         .filter_map(|call| call.split("usage MapFlags(").nth(1)?.split(')').next()?.parse().ok())
         .collect()
+}
+
+/// The usages read from a log: each line of the method named, in order, by the number after "usage MapFlags("; lines of
+/// other methods, and the method's lines with no usage, give none.
+#[test]
+fn the_usages_reached_are_read_by_method() {
+    let calls = ["buffer_map resource 1 usage MapFlags(3) box", "texture_map resource 2 usage MapFlags(5) box", "buffer_map resource 3 usage MapFlags(64) box", "buffer_map_twice usage MapFlags(9)", "buffer_map nothing"].map(str::to_string);
+    assert_eq!(usages_reached(&calls, "buffer_map"), [3, 64]);
+    assert_eq!(usages_reached(&calls, "texture_map"), [5]);
 }
 
 /// A map is refused only when it is persistent or coherent (Mesa is lent a copy, which reaches it only at a flush or an

@@ -56,8 +56,8 @@ pub struct Log {
     alive: AtomicIsize,
     /// How many drops of this log's values panicked.
     panicked_drops: AtomicUsize,
-    /// How many of its calls panicked (those `panicking_calls` numbers).
-    panicked_calls: AtomicUsize,
+    /// The numbers of its calls that panicked (of the `panicking_calls` numbers), in order.
+    panicked: Mutex<Vec<usize>>,
     /// What died, in order: `screen`, `context`, or an object's kind.
     deaths: Mutex<Vec<&'static str>>,
     /// How many contexts it made: each is numbered by those made before it.
@@ -107,7 +107,7 @@ impl Log {
     ///
     /// Its values' drops behave as `drops` says.
     pub fn panicking(first: usize, past: usize, drops: Drops) -> Log {
-        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), panicked_calls: AtomicUsize::default(), deaths: Mutex::default(), contexts: AtomicUsize::default(), answers: Answers::default(), kept: Mutex::default() }
+        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), panicked: Mutex::default(), deaths: Mutex::default(), contexts: AtomicUsize::default(), answers: Answers::default(), kept: Mutex::default() }
     }
 
     /// Records one call; then panics if it is one of the panicking calls.
@@ -118,7 +118,7 @@ impl Log {
             calls.len()
         };
         if number > self.panicking_calls.0 && number <= self.panicking_calls.1 {
-            self.panicked_calls.fetch_add(1, Ordering::SeqCst);
+            self.panicked.lock().unwrap_or_else(PoisonError::into_inner).push(number - 1);
             panic!("the recording's call {} panics", number - 1);
         }
     }
@@ -177,7 +177,12 @@ impl Log {
 
     /// How many of its calls panicked.
     pub fn panicked_calls(&self) -> usize {
-        self.panicked_calls.load(Ordering::SeqCst)
+        self.panicked.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    /// The numbers of its calls that panicked (from 0, in the order received), in the order they panicked.
+    pub fn panicked(&self) -> Vec<usize> {
+        self.panicked.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// The number every method answering a number or a declared value gives, in its type (0 where it does not fit).
