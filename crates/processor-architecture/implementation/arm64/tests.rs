@@ -7326,3 +7326,48 @@ fn every_msr_immediate_behavior_steps_the_flag_instructions_and_controls_by_its_
     assert_eq!(flag_steps, 32 * (24 + 12 + 12));
     assert_eq!(control_steps, 18 + 18 + 24);
 }
+
+/// Through the Simulator, the system instruction behaviors whose steps the relation does not state: WFI (hint 3) traps
+/// to EL1 where the behavior says SCTLR_EL1.nTWI is clear and completes where it says WFI completes, and SYSL of an
+/// encoding that is no stack instruction of FEAT_GCS is undefined at EL0, with or without FEAT_GCS:
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SYSL--System-instruction-with-result-
+#[test]
+fn wfi_traps_or_completes_and_sysl_is_undefined_through_the_simulator() {
+    use crate::system_instruction::{SystemFeatures, SystemInstructionBehavior};
+    // WFI: HINT with CRm:op2 0000:011.
+    const WFI: u32 = 0xD503_207F;
+    // SYSL X0, #0, C7, C5, #0: 1101 0101 0010 1 op1 CRn CRm op2 Rt.
+    const SYSL: u32 = 0xD528_7500;
+    let trapped = run(
+        PreciseInstruction::SystemInstruction(SystemInstructionBehavior::Hint(
+            WaitForInterruptBehavior::Traps,
+            SystemFeatures::NONE,
+        )),
+        to_state(WFI, READ_WRITE, READ_WRITE),
+    )
+    .0;
+    assert_raised(
+        &trapped,
+        Exception::WaitTrapped(WaitInstruction::WaitForInterrupt),
+    );
+    let before = to_state(WFI, READ_WRITE, READ_WRITE).processor;
+    let completed = run(
+        PreciseInstruction::SystemInstruction(SystemInstructionBehavior::Hint(
+            WaitForInterruptBehavior::Completes,
+            SystemFeatures::NONE,
+        )),
+        to_state(WFI, READ_WRITE, READ_WRITE),
+    )
+    .0;
+    assert_completed(&before, &completed);
+    for features in [SystemFeatures::NONE, SystemFeatures::GUARDED_CONTROL_STACK] {
+        let after = run(
+            PreciseInstruction::SystemInstruction(SystemInstructionBehavior::SystemWithResult(
+                features,
+            )),
+            to_state(SYSL, READ_WRITE, READ_WRITE),
+        )
+        .0;
+        assert_raised(&after, Exception::UndefinedInstruction);
+    }
+}
