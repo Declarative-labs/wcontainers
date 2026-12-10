@@ -24,10 +24,7 @@ pub(super) fn line_diamond(module: &mut Module, w: &mut Wrapped, location: u32) 
     let parsed = naga::front::wgsl::parse_str(LIBRARY).map_err(|e| {
         ConvertError::Malformed(format!("the line rule library does not parse: {e}"))
     })?;
-    let (f, _) = parsed
-        .functions
-        .iter()
-        .find(|(_, f)| f.name.as_deref() == Some(DIAMOND_EXIT))
+    let f = crate::named_function(&parsed, DIAMOND_EXIT)
         .ok_or_else(|| ConvertError::Malformed(format!("the library has no {DIAMOND_EXIT}")))?;
     let mut library = super::filter::Library::default();
     library.import(module, &parsed, f)?;

@@ -144,11 +144,8 @@ impl Library {
                         ConvertError::Malformed(format!("the filter library does not parse: {e}"))
                     })?;
                 if let Some(format) = decoded {
-                    let (stub, vec4f) = parsed
-                        .functions
-                        .iter()
-                        .find(|(_, f)| f.name.as_deref() == Some(DECODE_FUNCTION))
-                        .and_then(|(h, f)| Some((h, f.result.as_ref()?.ty)))
+                    let (stub, vec4f) = crate::named_function(&parsed, DECODE_FUNCTION)
+                        .and_then(|h| Some((h, parsed.functions[h].result.as_ref()?.ty)))
                         .ok_or_else(|| ConvertError::Malformed(NO_DECODE_FUNCTION.into()))?;
                     parsed.functions[stub] =
                         super::decoded::texel_function(&parsed.functions[stub], vec4f, format)?;
@@ -158,11 +155,7 @@ impl Library {
             }
         };
         let library = core::mem::take(&mut self.parsed[at].1);
-        let found = library
-            .functions
-            .iter()
-            .find(|(_, f)| f.name.as_deref() == Some(name))
-            .map(|(h, _)| h);
+        let found = crate::named_function(&library, name);
         let imported = match found {
             Some(f) => self.import(module, &library, f),
             None => Err(ConvertError::Malformed(format!(

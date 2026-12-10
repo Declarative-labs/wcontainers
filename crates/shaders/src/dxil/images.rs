@@ -17,7 +17,7 @@ use naga::{
     ImageDimension, ImageQuery, Literal, Module, Range, Scalar, ScalarKind, Span, Statement, Type,
     TypeInner, VectorSize,
 };
-use spirv::{Decoration, Dim, ImageFormat, Op, StorageClass};
+use spirv::{Decoration, Dim, ImageFormat, Op};
 use wcontainers_gpu::{
     reflect::Reflection, reflect::SLOT_KINDS, reflect::TexelBufferRoute, reflect::VariantKey,
     shader::ShaderStage,
@@ -76,8 +76,7 @@ const STORAGE: u32 = 2;
 /// typed buffers and formatless storage images in place into ones naga's reader takes.
 pub(super) fn prepare(spirv: &mut rspirv::dr::Module) -> Vec<Declared> {
     use super::staged::{
-        DECORATION_LITERAL, DECORATION_TARGET, POINTEE, SIGNEDNESS, STORAGE_CLASS, decorates, id,
-        literal,
+        DECORATION_LITERAL, DECORATION_TARGET, POINTEE, SIGNEDNESS, decorates, id, literal,
     };
     use rspirv::dr::{Instruction, Operand};
     /// `OpTypeImage`'s operands (3.32.6) used here.
@@ -126,10 +125,9 @@ pub(super) fn prepare(spirv: &mut rspirv::dr::Module) -> Vec<Declared> {
             Op::TypeArray | Op::TypeRuntimeArray => {
                 elements.extend(id(i, 0).map(|e| (result, e)));
             }
-            Op::Variable
-                if i.operands.get(STORAGE_CLASS)
-                    == Some(&Operand::StorageClass(StorageClass::UniformConstant)) =>
-            {
+            // An image's variable is in UniformConstant, as SPIR-V for Vulkan requires; the
+            // variables of other classes hold no image and are passed over below.
+            Op::Variable => {
                 variables.extend(i.result_type.map(|t| (t, result)));
             }
             _ => {}
@@ -137,9 +135,10 @@ pub(super) fn prepare(spirv: &mut rspirv::dr::Module) -> Vec<Declared> {
     }
     let buffer = |i: &Instruction| i.operands.get(DIM) == Some(&Operand::Dim(Dim::DimBuffer));
     let storage = |i: &Instruction| literal(i, SAMPLED) == Some(STORAGE);
-    let formatless = |i: &Instruction| {
-        storage(i) && i.operands.get(FORMAT) == Some(&Operand::ImageFormat(ImageFormat::Unknown))
-    };
+    // dxil-spirv names a storage image's format only where it reads it without the format
+    // (dxil_converter.cpp, `get_uav_image_format`): R32ui, R32i or R32f, its kind's placeholder below,
+    // so every storage image takes the placeholder.
+    let formatless = storage;
     let globals = &mut spirv.types_global_values;
     let mut declared = Vec::new();
     for (ty, id) in variables {

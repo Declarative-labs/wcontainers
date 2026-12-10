@@ -333,11 +333,7 @@ fn library_functions(module: &mut Module) -> Result<[Handle<Function>; LIBRARY_F
     let mut library = super::filter::Library::default();
     let mut imported = Vec::new();
     for name in LIBRARY_FUNCTIONS {
-        let f = parsed
-            .functions
-            .iter()
-            .find(|(_, f)| f.name.as_deref() == Some(name))
-            .map(|(h, _)| h)
+        let f = crate::named_function(&parsed, name)
             .ok_or_else(|| ConvertError::Malformed(format!("the combine library has no {name}")))?;
         imported.push(library.import(module, &parsed, f)?);
     }

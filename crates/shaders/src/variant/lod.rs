@@ -28,11 +28,7 @@ fn import(module: &mut Module, name: &str) -> Result<Function> {
     let parsed = naga::front::wgsl::parse_str(LIBRARY).map_err(|e| {
         ConvertError::Malformed(format!("the level-of-detail library does not parse: {e}"))
     })?;
-    let f = parsed
-        .functions
-        .iter()
-        .find(|(_, f)| f.name.as_deref() == Some(name))
-        .map(|(h, _)| h)
+    let f = crate::named_function(&parsed, name)
         .ok_or_else(|| ConvertError::Malformed(format!("the library has no {name}")))?;
     let mut library = super::filter::Library::default();
     library.import(module, &parsed, f)?;
@@ -58,11 +54,7 @@ pub(crate) fn imported_gradients(module: &mut Module) -> Result<Function> {
 /// The library's function `name` in `module`, imported on first use (it calls no other function, so
 /// it may go before any caller made after it).
 fn appended(module: &mut Module, name: &str) -> Result<Handle<Function>> {
-    if let Some((h, _)) = module
-        .functions
-        .iter()
-        .find(|(_, f)| f.name.as_deref() == Some(name))
-    {
+    if let Some(h) = crate::named_function(module, name) {
         return Ok(h);
     }
     let g = import(module, name)?;

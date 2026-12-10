@@ -9,6 +9,7 @@ use crate::ConvertError;
 use crate::container::Element;
 use crate::ir::{Basic, interp, scalar};
 use crate::lower::{self, Placed};
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use naga::{
     Binding, Expression, FunctionArgument, Interpolation, Module, Scalar, ScalarKind, Span,
@@ -81,16 +82,15 @@ pub(crate) fn prepare(spirv: &mut dr::Module) -> Result<Vec<Selected>, ConvertEr
         .filter(|i| is_variable(i))
         .filter_map(|i| i.result_type)
         .collect();
-    let mut privates: Vec<(u32, u32)> = Vec::new();
+    // Each stage variable's pointer type, with the private pointer type made for it.
+    let mut privates: BTreeMap<u32, u32> = BTreeMap::new();
     let mut globals = Vec::with_capacity(spirv.types_global_values.len());
     for mut i in core::mem::take(&mut spirv.types_global_values) {
         if is_variable(&i) {
             i.result_type = Some(
-                privates
-                    .iter()
-                    .find(|p| Some(p.0) == i.result_type)
-                    .ok_or_else(|| ConvertError::Malformed(NO_POINTER.into()))?
-                    .1,
+                i.result_type
+                    .and_then(|t| privates.get(&t).copied())
+                    .ok_or_else(|| ConvertError::Malformed(NO_POINTER.into()))?,
             );
             i.operands[staged::STORAGE_CLASS] = Operand::StorageClass(StorageClass::Private);
             globals.push(i);
@@ -114,7 +114,7 @@ pub(crate) fn prepare(spirv: &mut dr::Module) -> Result<Vec<Selected>, ConvertEr
                 Some(private),
                 operands,
             ));
-            privates.push((pointer, private));
+            privates.insert(pointer, private);
         }
     }
     spirv.types_global_values = globals;

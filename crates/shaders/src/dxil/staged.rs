@@ -124,10 +124,11 @@ pub(super) fn entry(spirv: &dr::Module, model: ExecutionModel) -> Option<Entry> 
         );
     }
     let main = main?;
+    // dxil-spirv declares one entry point (spirv_module.cpp adds it in one place), so every
+    // execution mode is main's.
     let modes = spirv
         .execution_modes
         .iter()
-        .filter(|m| id(m, MODE_ENTRY) == Some(main))
         .filter_map(|m| match m.operands.get(MODE_ENTRY + 1) {
             Some(&Operand::ExecutionMode(mode)) => Some((
                 mode,
@@ -298,9 +299,8 @@ pub(super) fn privatise(
     {
         *model = Operand::ExecutionModel(p.model);
     }
-    spirv
-        .execution_modes
-        .retain(|m| id(m, MODE_ENTRY) != Some(main));
+    // Every mode is main's (`entry`).
+    spirv.execution_modes.clear();
     if p.model == ExecutionModel::GLCompute {
         let mut operands = alloc::vec![
             Operand::IdRef(main),
@@ -346,12 +346,7 @@ pub(super) fn function(
     module: &Module,
     name: &str,
 ) -> Result<Handle<naga::Function>, ConvertError> {
-    module
-        .functions
-        .iter()
-        .find(|(_, f)| f.name.as_deref() == Some(name))
-        .map(|(h, _)| h)
-        .ok_or(ConvertError::Malformed(NO_MAIN.into()))
+    crate::named_function(module, name).ok_or(ConvertError::Malformed(NO_MAIN.into()))
 }
 
 /// The private global the reader made of value `k` of `prefix`.

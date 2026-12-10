@@ -102,9 +102,6 @@ pub(crate) fn views(dxil: &[u8]) -> Result<Vec<u32>, ConvertError> {
     resource_list(dxil, &converters::DXIL_VIEWS)
 }
 
-/// The largest constant buffer, in bytes, which dxil-spirv declares for every dynamically indexed one.
-const MAX_CONSTANT_BYTES: u32 = 64 * 1024;
-
 /// dxil-spirv declares every dynamically indexed constant buffer 64 KiB long, so WebGPU would require
 /// 64 KiB bound. Such a buffer is declared with the size the bytecode gives it, which a program binds
 /// at least. Runs before `bindings`, while a binding still indexes `resources`.
@@ -133,9 +130,8 @@ fn declared_sizes(
         else {
             continue;
         };
-        if length.get().checked_mul(stride) != Some(MAX_CONSTANT_BYTES) {
-            continue;
-        }
+        // dxil-spirv declares a buffer it indexes statically with its declared size, so only the
+        // 64 KiB arrays it declares for dynamically indexed ones are longer (`declared >= length`).
         let sizes = match &sizes {
             Some(s) => s,
             None => sizes.insert(constant_sizes(dxil)?),
@@ -875,10 +871,11 @@ fn float_to_ints(module: &Module, f: &Function) -> Result<Vec<Conversion>, Conve
     let ctx = naga::proc::ResolveContext::with_locals(module, &f.local_variables, &f.arguments);
     let mut found = Vec::new();
     for (h, e) in f.expressions.iter() {
+        // The integer is 32-bit: `widths` gave 16-bit integers 32 bits and refused 64-bit ones.
         let Expression::As {
             expr,
             kind: kind @ (ScalarKind::Sint | ScalarKind::Uint),
-            convert: Some(width),
+            convert: Some(_),
         } = *e
         else {
             continue;
@@ -894,7 +891,7 @@ fn float_to_ints(module: &Module, f: &Function) -> Result<Vec<Conversion>, Conve
         if scalar.kind != ScalarKind::Float {
             continue;
         }
-        if (scalar.width, width) != (FLOAT_BYTES, FLOAT_BYTES) {
+        if scalar.width != FLOAT_BYTES {
             return Err(ConvertError::Unsupported(
                 crate::refusal::FLOAT_TO_INT_WIDTH,
             ));
@@ -1851,6 +1848,36 @@ fn atomic_signedness_differs(spirv: &rspirv::dr::Module) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each f32 to integer conversion becomes a call of a helper of its own kind and vector size, so
+    /// conversions of two sizes each call a helper taking and giving that size, and the module
+    /// validates.
+    #[test]
+    fn conversions_of_each_vector_size_call_a_helper_of_that_size() {
+        let mut module = naga::front::wgsl::parse_str(
+            "@fragment fn main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<i32> {
+                 let a = vec2<i32>(p.xy);
+                 let b = vec3<i32>(p.xyz);
+                 return vec4<i32>(a, b.z, 0);
+             }",
+        )
+        .expect("parses");
+        direct3d_float_to_int(&mut module).expect("converted");
+        let mut sizes: Vec<Option<naga::VectorSize>> = module
+            .functions
+            .iter()
+            .map(|(_, f)| match module.types[f.arguments[0].ty].inner {
+                TypeInner::Vector { size, .. } => Some(size),
+                _ => None,
+            })
+            .collect();
+        sizes.sort_by_key(|s| s.map(|s| s as u8));
+        assert_eq!(
+            sizes,
+            [Some(naga::VectorSize::Bi), Some(naga::VectorSize::Tri)]
+        );
+        crate::validate(&module).expect("the module validates");
+    }
 
     /// Registers the resource list declares but the program leaves unused still take their slots, as
     /// a front reading the container numbers them.

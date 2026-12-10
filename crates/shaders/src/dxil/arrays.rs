@@ -839,3 +839,35 @@ fn any_statement(block: &Block, is: &impl Fn(&Statement) -> bool) -> bool {
             }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Conversions of one value to integers of two widths give two values.
+    #[test]
+    fn conversions_to_two_widths_are_two_values() {
+        let module = naga::front::wgsl::parse_str(
+            "fn f(x: f32) -> i32 { let a = i32(x); let b = i64(x); return a + i32(b); }",
+        )
+        .expect("parses");
+        let (_, f) = module.functions.iter().next().expect("f");
+        let widths: Vec<(Handle<Expression>, u8)> = f
+            .expressions
+            .iter()
+            .filter_map(|(h, e)| match *e {
+                Expression::As {
+                    convert: Some(w),
+                    expr,
+                    ..
+                } if matches!(f.expressions[expr], Expression::FunctionArgument(0)) => Some((h, w)),
+                _ => None,
+            })
+            .collect();
+        let [(a, 4), (b, 8)] = widths[..] else {
+            panic!("{widths:?}");
+        };
+        assert!(same_value(f, a, a));
+        assert!(!same_value(f, a, b));
+    }
+}

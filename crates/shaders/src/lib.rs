@@ -494,6 +494,19 @@ pub fn capabilities(module: &naga::Module) -> Capabilities {
     capabilities
 }
 
+/// `module`'s function named `name`, if it has one: how a program's own functions and a library's
+/// are found.
+pub(crate) fn named_function(
+    module: &naga::Module,
+    name: &str,
+) -> Option<naga::Handle<naga::Function>> {
+    module
+        .functions
+        .iter()
+        .find(|(_, f)| f.name.as_deref() == Some(name))
+        .map(|(h, _)| h)
+}
+
 /// Validates a module with the capabilities it needs ([`capabilities`]). Contained, since a module read
 /// from a cache file may hold handles nothing has checked yet.
 fn validate(module: &naga::Module) -> Result<naga::valid::ModuleInfo, ConvertError> {
@@ -515,6 +528,23 @@ fn validate(module: &naga::Module) -> Result<naga::valid::ModuleInfo, ConvertErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A function is found by its name wherever it stands among the module's functions, and a name
+    /// no function has finds none.
+    #[test]
+    fn functions_are_found_by_name_wherever_they_stand() {
+        let module = naga::front::wgsl::parse_str(
+            "fn first() -> f32 { return 1.0; }
+             fn second() -> f32 { return 2.0; }
+             fn third() -> f32 { return first() + second(); }",
+        )
+        .expect("parses");
+        for name in ["first", "second", "third"] {
+            let h = named_function(&module, name).expect(name);
+            assert_eq!(module.functions[h].name.as_deref(), Some(name));
+        }
+        assert_eq!(named_function(&module, "fourth"), None);
+    }
 
     /// A program reading the primitive number needs PRIMITIVE_INDEX, as an argument of its own or a
     /// member of one; a program reading only locations and other built-ins, plainly or as members,

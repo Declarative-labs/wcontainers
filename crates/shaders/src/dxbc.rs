@@ -42,3 +42,35 @@ fn declared_sizes(ir: &mut Ir, declared: &[u32]) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{Basic, Op, Ty};
+
+    /// A constant buffer declared at the largest size takes the size its bytecode declares for its
+    /// own space and register: two buffers at one register of two spaces each take their own.
+    #[test]
+    fn each_buffer_takes_the_size_declared_for_its_space_and_register() {
+        let buffer = |space: u64| Op {
+            code: code::DCL_CBV,
+            flags: 0,
+            ty: Ty {
+                dims: alloc::vec![MAX_CONSTANTS],
+                members: alloc::vec![Basic {
+                    scalar: crate::ir::scalar::F32,
+                    size: 4,
+                }],
+            },
+            refs: alloc::vec![],
+            lits: alloc::vec![space, 2],
+        };
+        let mut ir = Ir {
+            ops: alloc::vec![buffer(0), buffer(1)],
+            spaces: true,
+        };
+        declared_sizes(&mut ir, &[0, 2, 16, 1, 2, 64]);
+        let dims: alloc::vec::Vec<_> = ir.ops.iter().map(|op| op.ty.dims.clone()).collect();
+        assert_eq!(dims, [[16], [64]]);
+    }
+}
