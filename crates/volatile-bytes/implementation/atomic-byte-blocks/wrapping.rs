@@ -16,8 +16,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 /// How many bytes the allocation of the views holds; its neighbour in the same block holds as many.
 const ALLOCATION: usize = 4;
 
-/// How many cases each search draws: a call that lands inside the allocation but past its view comes from a few draws in a
-/// hundred, so every run draws it many times.
+/// How many cases each search draws, so that every run draws many times a call that lands inside the allocation past its view.
+///
+/// Such a call comes from a few draws in a hundred.
 const CASES: u32 = 4096;
 
 /// Draws any number of the type, or one next to either of its ends, most often next to zero.

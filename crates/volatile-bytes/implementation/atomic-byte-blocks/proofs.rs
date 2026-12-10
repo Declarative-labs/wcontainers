@@ -268,8 +268,7 @@ fn stops_a_split_past_the_views_end() {
 /// Returns where the stated rule puts allocations of the lengths, made in order by one core, and the size of each block.
 ///
 /// An allocation goes in the last block right after the one before when it fits, else at the start of a new block as large as it
-/// and as all blocks before together. Gives each allocation's block and place (none for one of no bytes before the first block),
-/// and each block's size, none past the last.
+/// and as all blocks before together; one of no bytes before the first block has no place, and no block past the last a size.
 fn placed(lengths: [usize; MADE]) -> ([Option<(usize, usize)>; MADE], [Option<usize>; MADE]) {
     let mut places = [None; MADE];
     let mut sizes = [None; MADE];

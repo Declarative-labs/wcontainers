@@ -1,7 +1,8 @@
-//! Loom's models of every pair of operations two threads can run at once on the same bytes, each in every order of their steps.
+//! Loom's thread-order models of the atomic bytes, with no bound on the orders tried.
 //!
-//! Each model runs every order of the threads' loads and stores, with no bound. Two more models run a copy inside one allocation
-//! that overlaps itself beside a write over its bytes, and two parts of one allocation, and its neighbour, on two threads.
+//! A model for each pair of operations two threads can run at once on the same bytes tries every order of their loads and stores.
+//! Two more run a copy inside one allocation that overlaps itself beside a write over its bytes, and two parts of one allocation,
+//! and its neighbour, on two threads.
 //!
 //! The operations that touch bytes are a read, a write and a copy, which reads its source and writes its target; every pair of
 //! them on the same bytes has a model below:
@@ -356,8 +357,9 @@ fn overlapping_reference(into: usize, from: usize) -> [BTreeSet<u8>; SPAN] {
     })
 }
 
-/// Runs, in every order Loom finds, a copy of `LENGTH` bytes from `from` to `into` inside one allocation of `SPAN` bytes, while
-/// another thread writes `SPAN_WRITTEN` over all of it, and returns the values each byte ended with.
+/// Runs a copy inside one allocation beside a write over it, in every order Loom finds, and returns what each byte ended with.
+///
+/// The copy moves `LENGTH` bytes from `from` to `into` in an allocation of `SPAN` bytes; the other thread writes `SPAN_WRITTEN`.
 fn observe_overlapping(into: usize, from: usize) -> [BTreeSet<u8>; SPAN] {
     let seen = Arc::new(Mutex::new(core::array::from_fn(|_| BTreeSet::new())));
     let kept = Arc::clone(&seen);
