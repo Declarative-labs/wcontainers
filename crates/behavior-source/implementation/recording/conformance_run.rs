@@ -235,8 +235,9 @@ const CONVERSION_CASES: usize = 2;
 /// gives).
 const POLYNOMIAL_CASES: usize = 2;
 
-/// The deciding state of MSR (register), stated with the Neoverse V2's choices.
-const MSR_CASES: usize = 1;
+/// The deciding states of MSR (register), stated with the Neoverse V2's choices: one of a register the state holds,
+/// and one of SVCR, a register of FEAT_SME, which the Neoverse V2 lacks (undefined).
+const MSR_CASES: usize = 2;
 
 /// The deciding states of MSR (immediate) whose word is its own (its states of CFINV's and XAFLAG's words are among the
 /// 250): a write of SSBS, one of DIT and two of TCO, stated with the Neoverse V2's choices.
