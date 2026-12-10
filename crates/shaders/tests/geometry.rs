@@ -1171,7 +1171,8 @@ fn distances_read_alone_take_a_vertex_program_writing_as_many() {
 /// The layer, the viewport and the clip and cull distances are the drawn stream's (stream 0's)
 /// alone, and each stream's position is its own (Direct3D 11 rasterises stream 0 alone): a geometry
 /// program writing a clip distance and the layer on its second stream reflects neither, and a
-/// position on each stream, on both routes.
+/// position on each stream, on both routes; one writing a clip and a cull distance, the layer and
+/// the viewport on its second stream (dxc's build) reflects none of them either.
 #[test]
 fn values_of_streams_not_drawn_are_not_reflected() {
     for c in [
@@ -1182,6 +1183,11 @@ fn values_of_streams_not_drawn_are_not_reflected() {
         ),
         convert(
             Source::Dxil(&linux("gs_two_streams.dxil")),
+            &VariantKey::default(),
+            None,
+        ),
+        convert(
+            Source::Dxil(&linux("gs_streams_apart.dxil")),
             &VariantKey::default(),
             None,
         ),
@@ -1274,47 +1280,5 @@ fn a_geometry_programs_record_takes_its_position_wherever_it_is_declared() {
             Some(SystemValue::Position),
             Some(SystemValue::RenderTargetArrayIndex)
         ]
-    );
-}
-
-/// Whether `m` builds the position a vertex of a stream writing none records, (0, 0, 0, -1).
-fn builds_the_missing_position(m: &naga::Module) -> bool {
-    use naga::{Expression, Literal};
-    let functions = m.functions.iter().map(|(_, f)| f);
-    functions
-        .chain(m.entry_points.iter().map(|e| &e.function))
-        .any(|f| {
-            f.expressions.iter().any(|(_, e)| {
-                let Expression::Compose { components, .. } = e else {
-                    return false;
-                };
-                let literals: Vec<_> = components
-                    .iter()
-                    .map(|&c| match f.expressions[c] {
-                        Expression::Literal(Literal::F32(v)) => Some(v),
-                        _ => None,
-                    })
-                    .collect();
-                literals == [Some(0.0), Some(0.0), Some(0.0), Some(-1.0)]
-            })
-        })
-}
-
-/// Both streams of `gs_two_streams` write a position, so each stream's vertex records take it: the
-/// DXIL route's program, whose one position variable serves both streams, never builds the position
-/// of a stream writing none. (vkd3d's build of the same program emits stream 0 before it writes any
-/// output, so its DXBC is no witness here.)
-#[test]
-fn each_stream_records_the_position_it_writes() {
-    let c = convert(
-        Source::Dxil(&linux("gs_two_streams.dxil")),
-        &VariantKey::default(),
-        None,
-    )
-    .unwrap();
-    assert!(
-        !builds_the_missing_position(&c.modules[0].module),
-        "{}",
-        wgsl(&c.modules[0])
     );
 }

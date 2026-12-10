@@ -10,6 +10,7 @@ use crate::lower::geometry::{
     CUT, EMIT, Geometry, GeometryPass, GeometryValue, STREAM_PAST_DIRECT3D, Side,
 };
 use crate::{ConvertError, stage};
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -175,18 +176,18 @@ fn stream_first_rows(outputs: &[Element]) -> [u32; stage::STREAMS] {
     first
 }
 
-/// The system value name (`D3D_NAME`) of a geometry output built-in as `ir::builtin` numbers it.
-fn system_of(builtin: u64) -> Option<u32> {
+/// The system value name (`D3D_NAME`) of a clip or cull distance built-in as `ir::builtin` numbers
+/// it. dxil-spirv declares each stage value of a geometry shader a variable of its own decorated with
+/// its stream, but gathers every clip distance, and every cull distance, into one array variable of
+/// no stream (`emit_stage_output_variables`: a distance's element is counted before the variable and
+/// its stream decoration are made).
+fn distance_system(builtin: u64) -> Option<u32> {
     use crate::ir::sysval;
-    Some(match builtin {
-        builtin::POSITION => sysval::POSITION,
-        builtin::PRIMITIVE_ID => sysval::PRIMITIVE_ID,
-        builtin::LAYER_INDEX => sysval::RENDER_TARGET_ARRAY_INDEX,
-        builtin::VIEWPORT_INDEX => sysval::VIEWPORT_INDEX,
-        builtin::CLIP_DISTANCE => sysval::CLIP_DISTANCE,
-        builtin::CULL_DISTANCE => sysval::CULL_DISTANCE,
-        _ => return None,
-    })
+    match builtin {
+        builtin::CLIP_DISTANCE => Some(sysval::CLIP_DISTANCE),
+        builtin::CULL_DISTANCE => Some(sysval::CULL_DISTANCE),
+        _ => None,
+    }
 }
 
 /// A SPIR-V built-in as `ir::builtin` numbers it, or the refusal naming it on `side`.
@@ -249,21 +250,24 @@ pub(crate) fn finish(
             module.global_variables[var].ty,
             crate::refusal::GEOMETRY_INPUT_SHAPE,
         )?;
-        // SPIR-V's built-ins carry no stream, so dxil-spirv declares one variable of a built-in
-        // output for every stream: it is each stream's whose output signature holds its system
-        // value, a value of its own per stream.
-        let mut streams: Vec<u32> = match (v.side, builtin.and_then(system_of)) {
-            (Side::Output, Some(name)) => signatures[1]
-                .iter()
-                .filter(|e| e.system == name)
-                .map(|e| e.stream)
-                .collect(),
-            _ => Vec::new(),
+        // A distance's variable is each stream's whose signature on its side holds that distance
+        // (in one register or several), a value of its own per stream; any other value is its own
+        // stream's.
+        let side = match v.side {
+            Side::Input => signatures[0],
+            Side::Output => signatures[1],
         };
-        streams.sort_unstable();
-        streams.dedup();
+        let mut streams: BTreeSet<u32> = builtin
+            .and_then(distance_system)
+            .map(|name| {
+                side.iter()
+                    .filter(|e| e.system == name)
+                    .map(|e| e.stream)
+                    .collect()
+            })
+            .unwrap_or_default();
         if streams.is_empty() {
-            streams.push(v.stream);
+            streams.insert(v.stream);
         }
         for stream in streams {
             values.push(GeometryValue {

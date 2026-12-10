@@ -85,6 +85,19 @@ void gs_two_streams(point Drawn p[1], inout PointStream<Drawn> s0, inout PointSt
     Second e; e.pos = p[0].pos; e.clip = 1; e.layer = 1; s1.Append(e);
 }
 
+// A geometry program writing two streams, each its own position, the second also a clip and a cull
+// distance, the layer and the viewport, which only the drawn stream's (the first's) reach the
+// rasteriser.
+struct Apart {
+    float4 pos : SV_Position; float clip : SV_ClipDistance0; float cull : SV_CullDistance0;
+    uint layer : SV_RenderTargetArrayIndex; uint viewport : SV_ViewportArrayIndex;
+};
+[maxvertexcount(2)]
+void gs_streams_apart(point Drawn p[1], inout PointStream<Drawn> s0, inout PointStream<Apart> s1) {
+    Drawn d; d.pos = p[0].pos; s0.Append(d);
+    Apart e; e.pos = p[0].pos * 2; e.clip = 1; e.cull = 1; e.layer = 1; e.viewport = 1; s1.Append(e);
+}
+
 // The position read at the centroid after another system value; the position read plainly beside
 // texture coordinates read at the centroid.
 float4 ps_front_then_centroid(bool front : SV_IsFrontFace, centroid float4 p : SV_Position) : SV_Target {
@@ -192,4 +205,15 @@ RWTexture1D<float4> lines[2] : register(u1);
 [numthreads(1, 1, 1)]
 void cs_line_arrays(uint3 id : SV_DispatchThreadID) {
     line_texels[id.x] = lines[id.y & 1][id.x];
+}
+
+// Structured buffers dxil-spirv declares in two views each (words, and vectors of four words), read
+// and written whole and by one component.
+RWStructuredBuffer<float4> doubled : register(u0);
+RWStructuredBuffer<float4> halves : register(u1);
+[numthreads(4, 1, 1)]
+void cs_vector_views(uint3 id : SV_DispatchThreadID) {
+    uint i = id.x;
+    doubled[i] = halves[i] * 2;
+    doubled[i + 4].z = halves[i + 1].w;
 }
