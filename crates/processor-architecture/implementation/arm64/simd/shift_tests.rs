@@ -316,15 +316,47 @@ fn saturating_kinds() -> [(Instruction<Infallible>, Instruction<Infallible>, Sat
         result_unsigned,
     };
     [
-        (I::SqshlVectorImmediate, I::SqshlScalarImmediate, left(false, false)),
+        (
+            I::SqshlVectorImmediate,
+            I::SqshlScalarImmediate,
+            left(false, false),
+        ),
         (I::SqshluVectorImmediate, I::SqshluScalar, left(false, true)),
-        (I::UqshlVectorImmediate, I::UqshlScalarImmediate, left(true, true)),
-        (I::SqshrnVectorImmediate, I::SqshrnScalar, narrow(false, false, false)),
-        (I::SqrshrnVectorImmediate, I::SqrshrnScalar, narrow(true, false, false)),
-        (I::SqshrunVectorImmediate, I::SqshrunScalar, narrow(false, false, true)),
-        (I::SqrshrunVectorImmediate, I::SqrshrunScalar, narrow(true, false, true)),
-        (I::UqshrnVectorImmediate, I::UqshrnScalar, narrow(false, true, true)),
-        (I::UqrshrnVectorImmediate, I::UqrshrnScalar, narrow(true, true, true)),
+        (
+            I::UqshlVectorImmediate,
+            I::UqshlScalarImmediate,
+            left(true, true),
+        ),
+        (
+            I::SqshrnVectorImmediate,
+            I::SqshrnScalar,
+            narrow(false, false, false),
+        ),
+        (
+            I::SqrshrnVectorImmediate,
+            I::SqrshrnScalar,
+            narrow(true, false, false),
+        ),
+        (
+            I::SqshrunVectorImmediate,
+            I::SqshrunScalar,
+            narrow(false, false, true),
+        ),
+        (
+            I::SqrshrunVectorImmediate,
+            I::SqrshrunScalar,
+            narrow(true, false, true),
+        ),
+        (
+            I::UqshrnVectorImmediate,
+            I::UqshrnScalar,
+            narrow(false, true, true),
+        ),
+        (
+            I::UqrshrnVectorImmediate,
+            I::UqrshrnScalar,
+            narrow(true, true, true),
+        ),
     ]
 }
 
@@ -379,18 +411,23 @@ fn every_saturating_shift_by_immediate_gives_each_lane_and_qc_arm_describes() {
         0x0000_0001_0000_0002_0000_0003_0000_0004,
     ];
     let destination = 0x1234_5678_9ABC_DEF0_0FED_CBA9_8765_4321_u128;
-    let run_saturating = |instruction: Instruction<Infallible>, q: u32, immediate: u32, operand: u128| {
-        let word = [(RD, 0), (RN, 1), (Q, q), (IMMH_IMMB, immediate)]
-            .iter()
-            .fold(instruction.to_fixed_bits().value, |word, (field, value)| {
-                (word & !field.to_bits(u32::MAX)) | field.to_bits(*value)
-            });
-        let mut processor = ZERO_PROCESSOR;
-        processor.vector_registers[0] = destination;
-        processor.vector_registers[1] = operand;
-        let outcome = simulate_stated(instruction, &mut processor, word);
-        (outcome, processor.vector_registers[0], processor.floating_point_status)
-    };
+    let run_saturating =
+        |instruction: Instruction<Infallible>, q: u32, immediate: u32, operand: u128| {
+            let word = [(RD, 0), (RN, 1), (Q, q), (IMMH_IMMB, immediate)]
+                .iter()
+                .fold(instruction.to_fixed_bits().value, |word, (field, value)| {
+                    (word & !field.to_bits(u32::MAX)) | field.to_bits(*value)
+                });
+            let mut processor = ZERO_PROCESSOR;
+            processor.vector_registers[0] = destination;
+            processor.vector_registers[1] = operand;
+            let outcome = simulate_stated(instruction, &mut processor, word);
+            (
+                outcome,
+                processor.vector_registers[0],
+                processor.floating_point_status,
+            )
+        };
     let (mut cases, mut saturations) = (0, 0);
     for (vector, scalar, kind) in saturating_kinds() {
         for immediate in 8..128_u32 {
@@ -404,19 +441,37 @@ fn every_saturating_shift_by_immediate_gives_each_lane_and_qc_arm_describes() {
                     if !kind.narrow && esize == 64 && q == 0 {
                         continue;
                     }
-                    let elements = if kind.narrow { 64 / esize } else { (64 << q) / esize };
-                    let (want, saturated) =
-                        expected_saturating(kind, operand, destination, immediate, elements, kind.narrow && q == 1);
+                    let elements = if kind.narrow {
+                        64 / esize
+                    } else {
+                        (64 << q) / esize
+                    };
+                    let (want, saturated) = expected_saturating(
+                        kind,
+                        operand,
+                        destination,
+                        immediate,
+                        elements,
+                        kind.narrow && q == 1,
+                    );
                     let got = run_saturating(vector, q, immediate, operand);
                     let what = format!("{vector:?} Q {q} immh:immb {immediate} {operand:#x}");
-                    assert_eq!(got, (Some(Ok(None)), want, if saturated { QC } else { 0 }), "{what}");
+                    assert_eq!(
+                        got,
+                        (Some(Ok(None)), want, if saturated { QC } else { 0 }),
+                        "{what}"
+                    );
                     saturations += usize::from(saturated);
                     cases += 1;
                 }
                 let (want, saturated) = expected_saturating(kind, operand, 0, immediate, 1, false);
                 let got = run_saturating(scalar, 1, immediate, operand);
                 let what = format!("{scalar:?} immh:immb {immediate} {operand:#x}");
-                assert_eq!(got, (Some(Ok(None)), want, if saturated { QC } else { 0 }), "{what}");
+                assert_eq!(
+                    got,
+                    (Some(Ok(None)), want, if saturated { QC } else { 0 }),
+                    "{what}"
+                );
                 saturations += usize::from(saturated);
                 cases += 1;
             }
@@ -426,7 +481,10 @@ fn every_saturating_shift_by_immediate_gives_each_lane_and_qc_arm_describes() {
     // narrowing 56 of each of the three.
     assert_eq!(cases, 3 * 4 * (120 + 120 + 56) + 6 * 4 * 3 * 56);
     // Both outcomes are reached: some lanes clamp, some do not.
-    assert!(saturations > 0 && saturations < cases, "{saturations} of {cases}");
+    assert!(
+        saturations > 0 && saturations < cases,
+        "{saturations} of {cases}"
+    );
 }
 
 /// A saturating shift's UNDEFINED encodings end so, changing nothing, FPSR included: a vector of one doubleword shifted
