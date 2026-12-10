@@ -1,11 +1,10 @@
 //! The reservations under host memories and the engine's own memories, as the process's own map shows them and as they grow.
 #![cfg(target_os = "linux")]
 
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
-use std::path::Path;
+use std::os::fd::{AsFd, OwnedFd};
 use std::time::{Duration, Instant};
 
-use rustix::fs::{MemfdFlags, Mode, OFlags, SealFlags};
+use rustix::fs::{MemfdFlags, SealFlags};
 use wasmtime::{Config, Engine, Instance, Store, TypedFunc};
 use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_wasmtime::{Errno, Wasmtime};
@@ -42,10 +41,8 @@ const PERMISSIONS_FILE_NAME: &str = "a host memory whose permissions are read";
 const REFUSED_FILE_NAME: &str = "a host memory over which a mapping is refused";
 /// The host pages of the refused mapping test's memory, so that its page in the middle has a page on each side.
 const REFUSED_PAGES: usize = 3;
-/// The folder whose entries open this process's descriptors again, each by its number.
-///
-/// <https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html>
-const OWN_DESCRIPTORS: &str = "/proc/self/fd";
+/// The name of the file the refused mapping test asks to map, sealed against writing.
+const WRITE_SEALED_FILE_NAME: &str = "a file sealed against writing";
 /// The name of the overflow test's memory file.
 const OVERFLOW_FILE_NAME: &str = "a host memory whose guard passes the address space";
 /// The flag of a mapping that reserves no swap space, which `MAP_NORESERVE` gives.
@@ -182,11 +179,12 @@ fn host_memory_is_readable_writable_and_shared() {
     drop(memory);
 }
 
-/// A file mapping the kernel refuses, of a file open only for reading, leaves the memory's map as it was.
+/// A file mapping the kernel refuses, of a file sealed against writing, leaves the memory's map as it was.
 ///
 /// The memory stays one readable, writable and shared mapping of its file, so no byte of it faults. The map is read, not
-/// the bytes, so that a page left inaccessible shows as a failure here rather than as a fault.
-/// <https://man7.org/linux/man-pages/man2/mmap.2.html> (`EACCES`)
+/// the bytes, so that a page left inaccessible shows as a failure here rather than as a fault. The kernel refuses a shared
+/// writable mapping of a file sealed against writing with `EPERM`.
+/// <https://man7.org/linux/man-pages/man2/fcntl.2.html#File_Sealing>
 #[test]
 fn refused_file_mapping_leaves_the_map_as_it_was() {
     let _alone = alone();
@@ -218,18 +216,17 @@ fn refused_file_mapping_leaves_the_map_as_it_was() {
         [(length as u64, Some(SHARED_READ_WRITE))],
         "the memory's mapping before the refused one"
     );
-    let path = Path::new(OWN_DESCRIPTORS).join(file.as_raw_fd().to_string());
-    let read_only = rustix::fs::open(path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
-        .expect("the file opened again for reading");
+    let write_sealed = sealed_file(WRITE_SEALED_FILE_NAME, length);
+    rustix::fs::fcntl_add_seals(&write_sealed, SealFlags::WRITE).expect("the file's seal");
     assert_eq!(
         wasmtime.map_file(
             &memory,
             page as u64..2 * page as u64,
-            read_only.as_fd(),
+            write_sealed.as_fd(),
             page as u64
         ),
-        Err(Errno::ACCESS),
-        "the middle page of a file open only for reading"
+        Err(Errno::PERM),
+        "the middle page of a file sealed against writing"
     );
     assert_eq!(
         lines_of_the_file(),

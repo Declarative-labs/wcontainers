@@ -17,9 +17,10 @@ use process_map::{MAPS, PRIVATE_NOTHING, addresses, alone, permissions};
 
 /// The name of the test's memory file, which the process's map shows beside its mapping.
 const FILE_NAME: &str = "a host memory whose guard is unmapped when dropped";
-/// The host pages of the test's memories and of their guards: a guard longer than the length, then one shorter than the
-/// length but more than half of it, so that a reservation that holds the length but not the whole guard shows here as a
-/// guard cut short, while no mapping passes it.
+/// The host pages of the test's memories and of their guards.
+///
+/// A guard longer than the length, then one shorter than the length but more than half of it, so that a reservation that
+/// holds the length but not the whole guard shows here as a guard cut short, while no mapping passes it.
 const SHAPES: [(usize, usize); 2] = [(2, 3), (3, 2)];
 /// The pages the moving test grows its memory to from one reserved, and its moves: doubling, at 2 and 3 pages.
 const MOVING_PAGES: u64 = 3;
@@ -47,8 +48,9 @@ fn sealed_file(name: &str, length: usize) -> OwnedFd {
     file
 }
 
-/// For each shape, the memory's mapping is its length, one mapping allowing nothing holds its whole guard right after it,
-/// and nothing of either is left once it is dropped.
+/// Each shape's mapping is its length, its whole guard allows nothing, and neither is left once dropped.
+///
+/// One mapping allowing nothing holds the whole guard right after the length.
 #[test]
 fn guard_is_unmapped_with_the_memory() {
     let _alone = alone();
