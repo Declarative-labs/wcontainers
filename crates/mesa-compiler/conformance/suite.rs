@@ -1964,6 +1964,242 @@ mod picks_tests {
         u64::try_from(place).expect("a place of 64 bits")
     }
 
+    /// The number that picks `value` from a list whose values are `stated`: its place there.
+    fn place_in<T: PartialEq + std::fmt::Debug>(stated: &[T], value: &T) -> u64 {
+        at(stated.iter().position(|listed| listed == value).unwrap_or_else(|| panic!("{value:?} is not among {stated:?}")))
+    }
+
+    /// The number that picks the number `value` (STATED_NUMBERS).
+    pub(super) fn place_of_number(value: u32) -> u64 {
+        place_in(&STATED_NUMBERS, &value)
+    }
+
+    /// The number that picks the float `value` (STATED_FLOATS, as `Debug` writes it).
+    fn place_of_float(value: f32) -> u64 {
+        place_in(&STATED_FLOATS, &format!("{value:?}").as_str())
+    }
+
+    /// The number a flag takes: 0 picks yes, 1 no (YES_OR_NO's doc).
+    fn flag_number(value: bool) -> u64 {
+        if value { 0 } else { 1 }
+    }
+
+    /// The numbers that pick `transform` (the walks' order, `Picks::transform`): yes to "none" where every flag is
+    /// no, else no, then each flag in the order of the fields.
+    pub(super) fn transform_numbers(transform: &PositionTransform) -> Vec<u64> {
+        let each = [transform.flip_y, transform.half_z, transform.reverse_z, transform.fixed_point_size];
+        if each == [false; 4] { vec![0] } else { std::iter::once(1).chain(each.map(flag_number)).collect() }
+    }
+
+    /// The numbers that pick `ranges`: the one first slot of those not zero (every one of them the same), then each
+    /// range's "first slot zero" flag and its slots.
+    pub(super) fn ranges_numbers(ranges: &[SlotRange; 4]) -> Vec<u64> {
+        let firsts: std::collections::BTreeSet<u32> = ranges.iter().map(|range| range.first).filter(|first| *first != 0).collect();
+        assert!(firsts.len() <= 1, "ranges of two first slots not zero are not picked: {ranges:?}");
+        let first = firsts.first().copied().unwrap_or(0);
+        std::iter::once(place_of_number(first)).chain(ranges.iter().flat_map(|range| [flag_number(range.first == 0), place_in(&STATED_SLOTS, &range.slots)])).collect()
+    }
+
+    /// The numbers that pick `settings`: its transform, then yes to "key transform same" where the key transform is
+    /// the transform (else no, then the key transform), the fetch unit, both flags, the samples, the set, the ranges.
+    pub(super) fn settings_numbers(settings: &VariantSettings) -> Vec<u64> {
+        let key = if settings.key_transform == settings.transform { vec![0] } else { [vec![1], transform_numbers(&settings.key_transform)].concat() };
+        let scalars = [
+            place_of_number(settings.fetch_unit),
+            flag_number(settings.fetch_multisampled),
+            flag_number(settings.single_sampled),
+            place_in(&STATED_SAMPLES, &settings.samples),
+            place_of_number(settings.set),
+        ];
+        [transform_numbers(&settings.transform), key, scalars.to_vec(), ranges_numbers(&settings.ranges)].concat()
+    }
+
+    /// The numbers that pick `swizzles`: yes to "none" where there are none, else no, the length's place, and each
+    /// swizzle's unit and four bytes.
+    pub(super) fn swizzles_numbers(swizzles: &[TextureSwizzle]) -> Vec<u64> {
+        if swizzles.is_empty() {
+            return vec![0];
+        }
+        let each = swizzles.iter().flat_map(|swizzle| std::iter::once(place_of_number(swizzle.unit)).chain(swizzle.swizzle.map(|byte| place_in(&STATED_BYTES, &byte))));
+        [1, place_in(&STATED_LENGTHS, &swizzles.len())].into_iter().chain(each).collect()
+    }
+
+    /// The numbers that pick `samplers`: yes to "none" where there are none, else no, the length's place, and each
+    /// sampler's unit, three wraps, mipmapped, least and greatest level and four border words.
+    pub(super) fn samplers_numbers(samplers: &[NearestSampler]) -> Vec<u64> {
+        if samplers.is_empty() {
+            return vec![0];
+        }
+        let each = samplers.iter().flat_map(|sampler| {
+            let wraps = sampler.wrap.map(|wrap| place_in(&STATED_BYTES, &wrap));
+            let levels = [flag_number(sampler.mipmapped), place_of_float(sampler.min_lod), place_of_float(sampler.max_lod)];
+            [vec![place_of_number(sampler.unit)], wraps.to_vec(), levels.to_vec(), sampler.border.map(place_of_number).to_vec()].concat()
+        });
+        [1, place_in(&STATED_LENGTHS, &samplers.len())].into_iter().chain(each).collect()
+    }
+
+    /// Every transform: none, and each of the sixteen combinations of the four flags (all no also by four noes).
+    fn every_transform() -> Vec<PositionTransform> {
+        (0..16_u8).map(|bits| PositionTransform { flip_y: bits & 1 != 0, half_z: bits & 2 != 0, reverse_z: bits & 4 != 0, fixed_point_size: bits & 8 != 0 }).collect()
+    }
+
+    /// The transform picker gives every combination of its four flags: each as its numbers pick it, taking them all;
+    /// and every flag no picked by four noes is the transform of none.
+    #[test]
+    fn transforms_give_every_combination() {
+        for transform in every_transform() {
+            let numbers = transform_numbers(&transform);
+            let mut picks = picks_of(numbers.clone());
+            assert_eq!(picks.transform(), transform, "numbers {numbers:?}");
+            assert!(spent(&mut picks), "numbers {numbers:?} all taken");
+        }
+        let mut picks = picks([1, 1, 1, 1, 1]);
+        assert_eq!(picks.transform(), PositionTransform { flip_y: false, half_z: false, reverse_z: false, fixed_point_size: false });
+        assert!(spent(&mut picks), "five numbers taken");
+    }
+
+    /// The ranges picker gives every combination of its parts: every first slot, every pattern of the four "first slot
+    /// zero" flags and every count of slots in each of the four ranges (9 x 16 x 625 combinations).
+    #[test]
+    fn ranges_give_every_combination() {
+        for first in STATED_NUMBERS.into_iter().filter(|first| *first != 0) {
+            for zeros in 0..16_usize {
+                for slots in 0..625_usize {
+                    let each: [usize; 4] = [slots % 5, slots / 5 % 5, slots / 25 % 5, slots / 125];
+                    let expected: [SlotRange; 4] = std::array::from_fn(|range| SlotRange { first: if zeros >> range & 1 == 1 { 0 } else { first }, slots: STATED_SLOTS[each[range]] });
+                    let mut picks = picks_of(ranges_numbers(&expected));
+                    assert_eq!(picks.ranges(), expected);
+                    assert!(spent(&mut picks), "{expected:?}: every number taken");
+                }
+            }
+        }
+    }
+
+    /// One value of each part of a draw's settings, by part: every transform for the transform; the same, or every
+    /// transform, for the key transform; every fetch unit, both flags, every sample count, every set; every pattern of
+    /// zero flags and every first slot and count of slots for the ranges (the ranges picker's own test holds every
+    /// combination of those).
+    fn settings_parts() -> Vec<Vec<SettingsPart>> {
+        fn part(write: impl Fn(&mut VariantSettings) + 'static) -> SettingsPart {
+            Box::new(write)
+        }
+        let mut keys = vec![part(|settings| settings.key_transform = settings.transform.clone())];
+        keys.extend(every_transform().into_iter().map(|key| part(move |settings| settings.key_transform = key.clone())));
+        let ranges = (0..16_usize * STATED_NUMBERS.len()).map(|at| {
+            let (zeros, first) = (at % 16, STATED_NUMBERS[at / 16]);
+            part(move |settings| settings.ranges = std::array::from_fn(|range| SlotRange { first: if zeros >> range & 1 == 1 { 0 } else { first }, slots: STATED_SLOTS[(at + range) % STATED_SLOTS.len()] }))
+        });
+        vec![
+            every_transform().into_iter().map(|transform| part(move |settings| settings.transform = transform.clone())).collect(),
+            keys,
+            STATED_NUMBERS.into_iter().map(|unit| part(move |settings| settings.fetch_unit = unit)).collect(),
+            [true, false].into_iter().map(|value| part(move |settings| settings.fetch_multisampled = value)).collect(),
+            [true, false].into_iter().map(|value| part(move |settings| settings.single_sampled = value)).collect(),
+            STATED_SAMPLES.into_iter().map(|samples| part(move |settings| settings.samples = samples)).collect(),
+            STATED_NUMBERS.into_iter().map(|set| part(move |settings| settings.set = set)).collect(),
+            ranges.collect(),
+        ]
+    }
+
+    /// A value of one part of a draw's settings, written into them.
+    type SettingsPart = Box<dyn Fn(&mut VariantSettings)>;
+
+    /// The settings picker gives every combination of every two of its parts (each value of one part with each value
+    /// of another, the rest at their first value): a picker whose part depended on another's value is told. (Every
+    /// combination of all eight parts, about 40 million, is past a test's time; each part alone holds every value.)
+    #[test]
+    fn settings_give_every_two_parts_together() {
+        let parts = settings_parts();
+        let base = || {
+            let none = PositionTransform { flip_y: false, half_z: false, reverse_z: false, fixed_point_size: false };
+            let mut settings = VariantSettings { transform: none.clone(), key_transform: none, fetch_unit: 0, fetch_multisampled: true, single_sampled: true, samples: 0, set: 0, ranges: std::array::from_fn(|_| SlotRange { first: 0, slots: 64 }) };
+            for part in &parts {
+                part[0](&mut settings);
+            }
+            settings
+        };
+        let mut tried = 0_usize;
+        for (one, first) in parts.iter().enumerate() {
+            for second in &parts[one + 1..] {
+                for set_first in first {
+                    for set_second in second {
+                        let mut expected = base();
+                        set_first(&mut expected);
+                        set_second(&mut expected);
+                        let mut picks = picks_of(settings_numbers(&expected));
+                        assert_eq!(picks.settings(), expected);
+                        assert!(spent(&mut picks), "{expected:?}: every number taken");
+                        tried += 1;
+                    }
+                }
+            }
+        }
+        // Each pair of the eight parts' counts (16, 17, 9, 2, 2, 8, 9 and 144 values) multiplied, and summed.
+        assert_eq!(tried, 16 * (17 + 9 + 2 + 2 + 8 + 9 + 144) + 17 * (9 + 2 + 2 + 8 + 9 + 144) + 9 * (2 + 2 + 8 + 9 + 144) + 2 * (2 + 8 + 9 + 144) + 2 * (8 + 9 + 144) + 8 * (9 + 144) + 9 * 144);
+    }
+
+    /// The swizzles picker gives every combination of one swizzle's parts (every unit with every byte in each of the
+    /// four places, 9 x 7^4), and every length.
+    #[test]
+    fn swizzles_give_every_combination() {
+        for at in 0..STATED_NUMBERS.len() * 2401 {
+            let bytes: [u8; 4] = std::array::from_fn(|place| STATED_BYTES[at / 7_usize.pow(u32::try_from(place).expect("small")) % 7]);
+            let expected = vec![TextureSwizzle { unit: STATED_NUMBERS[at / 2401], swizzle: bytes }];
+            let mut picks = picks_of(swizzles_numbers(&expected));
+            assert_eq!(picks.swizzles(), expected);
+            assert!(spent(&mut picks), "{expected:?}: every number taken");
+        }
+        for length in STATED_LENGTHS {
+            let expected: Vec<TextureSwizzle> = (0..length).map(|at| TextureSwizzle { unit: STATED_NUMBERS[at % 9], swizzle: [STATED_BYTES[at % 7]; 4] }).collect();
+            let mut picks = picks_of(swizzles_numbers(&expected));
+            assert_eq!(picks.swizzles(), expected, "length {length}");
+            assert!(spent(&mut picks), "length {length}: every number taken");
+        }
+    }
+
+    /// The samplers picker gives every combination of every two of one sampler's eleven parts (the unit, three wraps,
+    /// mipmapped, two levels, four border words), each value of one with each value of another and the rest at their
+    /// first value, and every length. (Every combination of all eleven, about 2 billion, is past a test's time.)
+    #[test]
+    fn samplers_give_every_two_parts_together() {
+        // Each part's count of values, and the value at a place of it written into a sampler.
+        let counts = [9, 7, 7, 7, 2, 7, 7, 9, 9, 9, 9];
+        let write = |sampler: &mut NearestSampler, part: usize, value: usize| match part {
+            0 => sampler.unit = STATED_NUMBERS[value],
+            1..=3 => sampler.wrap[part - 1] = STATED_BYTES[value],
+            4 => sampler.mipmapped = value == 0,
+            5 => sampler.min_lod = STATED_FLOATS[value].parse().expect("a float"),
+            6 => sampler.max_lod = STATED_FLOATS[value].parse().expect("a float"),
+            _ => sampler.border[part - 7] = STATED_NUMBERS[value],
+        };
+        let mut tried = 0_usize;
+        for one in 0..counts.len() {
+            for other in one + 1..counts.len() {
+                for first in 0..counts[one] {
+                    for second in 0..counts[other] {
+                        let mut sampler = NearestSampler { unit: 0, wrap: [0; 3], mipmapped: true, min_lod: 0.0, max_lod: 0.0, border: [0; 4] };
+                        write(&mut sampler, one, first);
+                        write(&mut sampler, other, second);
+                        let expected = vec![sampler];
+                        let mut picks = picks_of(samplers_numbers(&expected));
+                        assert_eq!(format!("{:?}", picks.samplers()), format!("{expected:?}"));
+                        assert!(spent(&mut picks), "{expected:?}: every number taken");
+                        tried += 1;
+                    }
+                }
+            }
+        }
+        let total: usize = counts.iter().sum();
+        let squares: usize = counts.iter().map(|count| count * count).sum();
+        assert_eq!(tried, (total * total - squares) / 2, "every two parts");
+        for length in STATED_LENGTHS {
+            let expected: Vec<NearestSampler> = (0..length).map(|at| NearestSampler { unit: STATED_NUMBERS[at % 9], wrap: [STATED_BYTES[at % 7]; 3], mipmapped: at % 2 == 0, min_lod: 1.0, max_lod: 64.0, border: [STATED_NUMBERS[at % 9]; 4] }).collect();
+            let mut picks = picks_of(samplers_numbers(&expected));
+            assert_eq!(picks.samplers(), expected, "length {length}");
+            assert!(spent(&mut picks), "length {length}: every number taken");
+        }
+    }
+
     /// The ranges pass on every first slot picked (each range's own zero flag no) and every count of slots picked.
     #[test]
     fn ranges_pass_every_first_slot_and_count() {
@@ -2177,10 +2413,12 @@ mod walks_tests {
     use super::{Calls, Picks, STAGES, glsl_walk, spirv_walk};
     use std::cell::RefCell;
     use std::ffi::CStr;
-    use wcontainers_mesa_compiler::{Flat, GlslProgram, MesaCompiler, NearestSampler, PreparedForm, SlotRange, SpirvCommonForm, Squares, TextureSwizzle, VariantForm, VariantSettings};
+    use wcontainers_mesa_compiler::{Flat, GlslProgram, MesaCompiler, NearestSampler, PositionTransform, PreparedForm, SlotRange, SpirvCommonForm, Squares, TextureSwizzle, VariantForm, VariantSettings};
 
     /// A compiler that makes every shader it is asked for (each the name of what made it) and an empty flat form, and
-    /// logs each call with the arguments the walks pick.
+    /// logs each call with every argument it is given, whole: each plain argument as its derived `Debug` writes it,
+    /// which names every field (a field added to a type is in the text with no change here), and each shader as the
+    /// name of what made it.
     struct Logged(RefCell<Vec<String>>);
 
     impl Logged {
@@ -2211,7 +2449,7 @@ mod walks_tests {
         }
 
         fn variant(&self, method: &str, shader: &str, settings: &VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<String> {
-            self.log(format!("{method} {shader} samples {} swizzles {} samplers {}", settings.samples, swizzles.len(), samplers.len()));
+            self.log(variant_line(method, shader, settings, swizzles, samplers));
             VariantForm { shader: Some(format!("variant {shader}")), result: 0, key: Vec::new(), bindings: Vec::new() }
         }
 
@@ -2254,7 +2492,7 @@ mod walks_tests {
         }
 
         fn spirv_to_common_form(&self, taken: String, set: u32, ranges: &[SlotRange; 4]) -> SpirvCommonForm<String> {
-            self.log(format!("spirv_to_common_form {taken} set {set} first slots {}", ranges[0].slots));
+            self.log(common_form_line(&taken, set, ranges));
             SpirvCommonForm { shader: Some(format!("common {taken}")), bindings: Vec::new(), result: 0 }
         }
 
@@ -2351,15 +2589,51 @@ mod walks_tests {
         }
     }
 
+    /// The line `Logged` writes for a draw's variant: the method, the shader, then each argument whole as its derived
+    /// `Debug` writes it.
+    fn variant_line(method: &str, shader: &str, settings: &VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> String {
+        format!("{method} {shader} {settings:?} swizzles {swizzles:?} samplers {samplers:?}")
+    }
+
+    /// The line `Logged` writes for a common form: the shader, the set, and the four ranges whole.
+    fn common_form_line(taken: &str, set: u32, ranges: &[SlotRange; 4]) -> String {
+        format!("spirv_to_common_form {taken} set {set} ranges {ranges:?}")
+    }
+
+    /// A position transform of the flags `[flip_y, half_z, reverse_z, fixed_point_size]`.
+    fn flags([flip_y, half_z, reverse_z, fixed_point_size]: [bool; 4]) -> PositionTransform {
+        PositionTransform { flip_y, half_z, reverse_z, fixed_point_size }
+    }
+
+    /// Four ranges, each `(first, slots)`.
+    fn ranges(each: [(u32, u32); 4]) -> [SlotRange; 4] {
+        each.map(|(first, slots)| SlotRange { first, slots })
+    }
+
+    fn swizzle(unit: u32, swizzle: [u8; 4]) -> TextureSwizzle {
+        TextureSwizzle { unit, swizzle }
+    }
+
+    fn sampler(unit: u32, wrap: [u8; 3], mipmapped: bool, min_lod: f32, max_lod: f32, border: [u32; 4]) -> NearestSampler {
+        NearestSampler { unit, wrap, mipmapped, min_lod, max_lod, border }
+    }
+
+    /// A draw with no transform, no swizzle and no sampler: the fetch unit, flags, samples, set and ranges given.
+    fn plain(fetch_unit: u32, multisampled: (bool, bool), samples: u32, set: u32, each: [(u32, u32); 4]) -> VariantSettings {
+        let none = flags([false; 4]);
+        VariantSettings { transform: none.clone(), key_transform: none, fetch_unit, fetch_multisampled: multisampled.0, single_sampled: multisampled.1, samples, set, ranges: ranges(each) }
+    }
+
     /// Picks whose every answer is the `answer`th (0: every yes, and the first of every list; 1: every no, and the
     /// second).
     fn every(answer: u64) -> Picks {
         Picks::from_numbers(std::iter::repeat(answer))
     }
 
-    /// The SPIR-V walk with every first answer: read with alpha to one, its key taken, the common form (set 0, a
-    /// range of 64 slots), then dropped before its flat form; with every second: no alpha to one, no key, set 1 and
-    /// 16 slots, then flattened. The calls kept are those that made something.
+    /// The SPIR-V walk with every first answer: read with alpha to one, its key taken, the common form (set 0, each
+    /// range of first slot 0 and 64 slots), then dropped before its flat form; with every second: no alpha to one, no
+    /// key, set 1 and each range of first slot 1 and 16 slots, then flattened. The calls kept are those that made
+    /// something.
     #[test]
     fn the_spirv_walk_is_the_picked_calls() {
         let compiler = Logged::new();
@@ -2369,12 +2643,12 @@ mod walks_tests {
         assert_eq!(
             compiler.0.into_inner(),
             [
-                "spirv_read stage 0 entry \"main\" alpha true words [7, 8, 9]",
-                "spirv_shader_key read",
-                "spirv_to_common_form read set 0 first slots 64",
-                "spirv_read stage 1 entry \"main\" alpha false words [7]",
-                "spirv_to_common_form read set 1 first slots 16",
-                "spirv_common_flatten common read",
+                "spirv_read stage 0 entry \"main\" alpha true words [7, 8, 9]".to_string(),
+                "spirv_shader_key read".to_string(),
+                common_form_line("read", 0, &ranges([(0, 64); 4])),
+                "spirv_read stage 1 entry \"main\" alpha false words [7]".to_string(),
+                common_form_line("read", 1, &ranges([(1, 16); 4])),
+                "spirv_common_flatten common read".to_string(),
             ]
         );
         assert_eq!(calls.0, ["spirv_read", "spirv_shader_key", "spirv_to_common_form", "spirv_common_flatten"].into_iter().collect());
@@ -2383,7 +2657,8 @@ mod walks_tests {
     /// The GLSL walk of a program of a vertex stage, with every first answer: compiled, the stage prepared, its
     /// pass-through program walked (its key, its layer, one draw not flattened), one draw of the stage not flattened, and
     /// its points drawn as squares at 0, largest 0, whose program is walked as the pass-through was. Each draw of no
-    /// transform, no swizzle and no sampler, and 0 samples.
+    /// transform, fetch unit 0 multisampled, single sampled, 0 samples, set 0, each range of first slot 0 and 64 slots,
+    /// no swizzle and no sampler.
     #[test]
     fn the_glsl_walk_with_every_first_answer() {
         let compiler = Logged::new();
@@ -2391,19 +2666,20 @@ mod walks_tests {
         let mut sources = [None; STAGES];
         sources[0] = Some("v");
         glsl_walk(&compiler, sources, &mut every(0), &mut calls);
+        let settings = plain(0, (true, true), 0, 0, [(0, 64); 4]);
         assert_eq!(
             compiler.0.into_inner(),
             [
-                "glsl_to_nir v none none none none none",
-                "received_vertex_prepare received 0",
-                "made_key pass through received 0",
-                "made_named_layer_location pass through received 0",
-                "made_variant pass through received 0 samples 0 swizzles 0 samplers 0",
-                "prepared_vertex_variant prepared received 0 samples 0 swizzles 0 samplers 0",
-                "prepared_vertex_points_as_squares prepared received 0 at 0 largest 0",
-                "made_key squares prepared received 0",
-                "made_named_layer_location squares prepared received 0",
-                "made_variant squares prepared received 0 samples 0 swizzles 0 samplers 0",
+                "glsl_to_nir v none none none none none".to_string(),
+                "received_vertex_prepare received 0".to_string(),
+                "made_key pass through received 0".to_string(),
+                "made_named_layer_location pass through received 0".to_string(),
+                variant_line("made_variant", "pass through received 0", &settings, &[], &[]),
+                variant_line("prepared_vertex_variant", "prepared received 0", &settings, &[], &[]),
+                "prepared_vertex_points_as_squares prepared received 0 at 0 largest 0".to_string(),
+                "made_key squares prepared received 0".to_string(),
+                "made_named_layer_location squares prepared received 0".to_string(),
+                variant_line("made_variant", "squares prepared received 0", &settings, &[], &[]),
             ]
         );
         let expected = ["glsl_to_nir", "received_vertex_prepare", "made_key", "made_named_layer_location", "made_variant", "prepared_vertex_variant", "prepared_vertex_points_as_squares"];
@@ -2413,12 +2689,16 @@ mod walks_tests {
     /// The GLSL walk of a program of each stage, with every second answer: compiled, then each stage in the driver's
     /// order (vertex, control, evaluation, geometry, fragment, compute) prepared, its pass-through program walked (its
     /// key, its layer, two draws, each flattened with 1 point), two draws of the stage, each flattened, and no squares.
-    /// Each draw of 1 sample, one swizzle and one sampler.
+    /// Each draw of a transform of every flag no, a key transform of its own (every flag no), fetch unit 1 not
+    /// multisampled, not single sampled, 1 sample, set 1, each range of first slot 1 and 16 slots, one swizzle (unit 1,
+    /// every byte 1) and one sampler (unit 1, every wrap 1, not mipmapped, levels 1 to 1, every border word 1).
     #[test]
     fn the_glsl_walk_with_every_second_answer() {
         let compiler = Logged::new();
         let mut calls = Calls::new();
         glsl_walk(&compiler, [Some("v"), Some("f"), Some("k"), Some("g"), Some("c"), Some("e")], &mut every(1), &mut calls);
+        let settings = plain(1, (false, false), 1, 1, [(1, 16); 4]);
+        let (swizzles, samplers) = ([swizzle(1, [1; 4])], [sampler(1, [1; 3], false, 1.0, 1.0, [1; 4])]);
         let mut expected = vec!["glsl_to_nir v f k g c e".to_string()];
         for (at, stage) in [(0, "vertex"), (4, "tess_control"), (5, "tess_evaluation"), (3, "geometry"), (1, "fragment"), (2, "compute")] {
             expected.push(format!("received_{stage}_prepare received {at}"));
@@ -2426,14 +2706,223 @@ mod walks_tests {
             expected.push(format!("made_key {made}"));
             expected.push(format!("made_named_layer_location {made}"));
             for _ in 0..2 {
-                expected.push(format!("made_variant {made} samples 1 swizzles 1 samplers 1"));
+                expected.push(variant_line("made_variant", &made, &settings, &swizzles, &samplers));
                 expected.push(format!("variant_flatten variant {made} points 1"));
             }
             for _ in 0..2 {
-                expected.push(format!("prepared_{stage}_variant prepared received {at} samples 1 swizzles 1 samplers 1"));
+                expected.push(variant_line(&format!("prepared_{stage}_variant"), &format!("prepared received {at}"), &settings, &swizzles, &samplers));
                 expected.push(format!("variant_flatten variant prepared received {at} points 1"));
             }
         }
+        assert_eq!(compiler.0.into_inner(), expected);
+    }
+
+    /// One draw's arguments.
+    struct Draw {
+        settings: VariantSettings,
+        swizzles: Vec<TextureSwizzle>,
+        samplers: Vec<NearestSampler>,
+    }
+
+    impl Draw {
+        /// The numbers that pick this draw: its settings, swizzles and samplers, in the walks' order.
+        fn numbers(&self) -> Vec<u64> {
+            use super::picks_tests::{samplers_numbers, settings_numbers, swizzles_numbers};
+            [settings_numbers(&self.settings), swizzles_numbers(&self.swizzles), samplers_numbers(&self.samplers)].concat()
+        }
+
+        /// The line of this draw's variant by `method` of `shader`.
+        fn line(&self, method: &str, shader: &str) -> String {
+            variant_line(method, shader, &self.settings, &self.swizzles, &self.samplers)
+        }
+    }
+
+    /// Six draws in which every field differs, in some draw, from 0, 1 and its type's largest value (a flag: from yes
+    /// and from no) and from every other field of its type in the first two places of each list; a transform differs
+    /// from the key transform, and each range from each other, in some draw. So a walk that passed on a constant, or
+    /// another value it picked, in any field's place changes some line. (Found by a seeded search,
+    /// r53/design/draws6.py, and written here as found.)
+    fn draws() -> [Draw; 6] {
+        [
+            Draw {
+                settings: VariantSettings {
+                    transform: flags([false, true, true, true]),
+                    key_transform: flags([true, false, true, false]),
+                    fetch_unit: 64,
+                    fetch_multisampled: true,
+                    single_sampled: false,
+                    samples: 16,
+                    set: 1,
+                    ranges: ranges([(u32::MAX, 1), (0, 16), (0, 64), (u32::MAX, 64)]),
+                },
+                swizzles: vec![swizzle(32, [5, 5, 255, 1]), swizzle(1, [6, 200, 3, 5]), swizzle(31, [6, 5, 6, 1]), swizzle(1000, [0, 5, 6, 3])],
+                samplers: vec![
+                    sampler(0, [5, 255, 5], false, f32::INFINITY, f32::INFINITY, [1, 1, 4, 32]),
+                    sampler(1, [5, 6, 5], false, f32::NAN, 0.0, [64, 1000, u32::MAX, 32]),
+                    sampler(1, [3, 5, 0], true, 1.0, f32::MAX, [31, 64, 32, 4]),
+                    sampler(0, [1, 255, 0], true, f32::MAX, 64.0, [1000, 0, 64, 0]),
+                ],
+            },
+            Draw {
+                settings: VariantSettings {
+                    transform: flags([false, false, true, true]),
+                    key_transform: flags([true, true, false, false]),
+                    fetch_unit: 32,
+                    fetch_multisampled: false,
+                    single_sampled: false,
+                    samples: 2,
+                    set: 64,
+                    ranges: ranges([(4, 16), (4, u32::MAX), (4, 16), (4, 64)]),
+                },
+                swizzles: vec![swizzle(31, [5, 255, 255, 6]), swizzle(1000, [5, 5, 6, 1]), swizzle(2, [6, 6, 200, 6]), swizzle(1000, [255, 6, 200, 1])],
+                samplers: vec![
+                    sampler(1000, [1, 5, 3], false, -1.0, 0.0, [31, 4, 2, 31]),
+                    sampler(64, [1, 200, 200], true, f32::INFINITY, f32::MAX, [1000, 32, 1, 32]),
+                    sampler(4, [255, 5, 1], false, f32::INFINITY, -1.0, [32, 31, 32, 1]),
+                    sampler(2, [0, 0, 5], true, 0.0, f32::MAX, [2, 32, u32::MAX, 1]),
+                ],
+            },
+            Draw {
+                settings: VariantSettings {
+                    transform: flags([false, false, true, true]),
+                    key_transform: flags([false, false, true, false]),
+                    fetch_unit: 1000,
+                    fetch_multisampled: false,
+                    single_sampled: true,
+                    samples: 8,
+                    set: u32::MAX,
+                    ranges: ranges([(0, 0), (0, 0), (4, 64), (0, u32::MAX)]),
+                },
+                swizzles: vec![swizzle(u32::MAX, [3, 5, 6, 200]), swizzle(u32::MAX, [3, 5, 200, 255]), swizzle(31, [0, 3, 3, 6]), swizzle(1, [3, 1, 5, 5])],
+                samplers: vec![
+                    sampler(u32::MAX, [255, 5, 0], true, 64.0, f32::MAX, [1000, 32, 2, 1000]),
+                    sampler(31, [6, 6, 200], true, 64.0, 1.0, [1, u32::MAX, 0, 64]),
+                    sampler(31, [3, 1, 0], false, f32::MAX, f32::NAN, [32, u32::MAX, 1000, 4]),
+                    sampler(1000, [0, 200, 5], true, -1.0, 0.0, [u32::MAX, 1, 2, 0]),
+                ],
+            },
+            Draw {
+                settings: VariantSettings {
+                    transform: flags([true, false, true, false]),
+                    key_transform: flags([false, false, false, false]),
+                    fetch_unit: 32,
+                    fetch_multisampled: true,
+                    single_sampled: false,
+                    samples: 4,
+                    set: 64,
+                    ranges: ranges([(1000, u32::MAX), (1000, 0), (1000, 1), (1000, 0)]),
+                },
+                swizzles: vec![swizzle(1, [6, 200, 5, 1]), swizzle(1000, [200, 255, 5, 5]), swizzle(2, [1, 6, 200, 3]), swizzle(1, [6, 255, 3, 0])],
+                samplers: vec![
+                    sampler(1, [3, 255, 3], true, 1.0, 64.0, [u32::MAX, 31, 1, u32::MAX]),
+                    sampler(32, [1, 0, 255], true, f32::MAX, 0.0, [u32::MAX, 2, 64, 1]),
+                    sampler(4, [255, 5, 5], true, 1.0, 0.0, [0, 1000, 1, 0]),
+                    sampler(31, [6, 6, 200], false, 1.0, f32::INFINITY, [4, 1000, 4, 1]),
+                ],
+            },
+            Draw {
+                settings: VariantSettings {
+                    transform: flags([true, true, false, true]),
+                    key_transform: flags([true, false, false, true]),
+                    fetch_unit: 1000,
+                    fetch_multisampled: false,
+                    single_sampled: true,
+                    samples: 16,
+                    set: u32::MAX,
+                    ranges: ranges([(0, 1), (0, 64), (0, 64), (u32::MAX, 16)]),
+                },
+                swizzles: vec![swizzle(31, [5, 1, 3, 255]), swizzle(1000, [1, 0, 0, 1]), swizzle(u32::MAX, [3, 5, 0, 255]), swizzle(64, [6, 5, 3, 6])],
+                samplers: vec![
+                    sampler(u32::MAX, [3, 1, 3], false, -1.0, 1.0, [u32::MAX, 2, 31, u32::MAX]),
+                    sampler(31, [1, 255, 5], true, f32::INFINITY, f32::NAN, [31, 1, u32::MAX, 32]),
+                    sampler(u32::MAX, [200, 5, 255], true, 1.0, f32::MAX, [1, 2, 1000, 32]),
+                    sampler(1, [0, 255, 3], true, 0.0, 0.0, [31, 64, u32::MAX, u32::MAX]),
+                ],
+            },
+            Draw {
+                settings: VariantSettings {
+                    transform: flags([true, false, false, true]),
+                    key_transform: flags([true, false, true, false]),
+                    fetch_unit: 32,
+                    fetch_multisampled: false,
+                    single_sampled: true,
+                    samples: 16,
+                    set: 4,
+                    ranges: ranges([(0, 0), (0, 1), (32, u32::MAX), (32, 16)]),
+                },
+                swizzles: vec![swizzle(1, [1, 5, 255, 5]), swizzle(u32::MAX, [0, 1, 6, 255]), swizzle(2, [1, 200, 3, 200]), swizzle(1000, [3, 0, 200, 1])],
+                samplers: vec![
+                    sampler(1000, [1, 200, 255], true, f32::MAX, 64.0, [1, 31, 64, 2]),
+                    sampler(0, [5, 0, 200], true, 64.0, 64.0, [64, 2, 1000, 1]),
+                    sampler(32, [0, 1, 6], false, -1.0, f32::NAN, [2, 1, u32::MAX, u32::MAX]),
+                    sampler(31, [1, 200, 5], true, f32::INFINITY, -1.0, [64, 2, 64, 0]),
+                ],
+            },
+        ]
+    }
+
+    /// The walks pass on every field of every draw they pick, at both places a draw is made: a program of a vertex and a
+    /// fragment stage, each stage's pass-through program drawn twice (the first draw flattened with 31 points, the
+    /// second not), each stage drawn three times (the first flattened with 1000 points), and the vertex stage's points
+    /// drawn as squares (at 32, largest -1) whose program is drawn twice. The made programs' draws are the six draws in
+    /// order (pass-through of the vertex stage, the squares, pass-through of the fragment stage), and so are the
+    /// stages' (the vertex stage's three, then the fragment stage's).
+    #[test]
+    fn the_walks_pass_every_field_of_every_draw() {
+        let draws = draws();
+        // A draw, then a flat form (31 or 1000 points: "variant flattened" second, then the unit's place) or none.
+        let drawn = |draw: &Draw, points: Option<u64>| [draw.numbers(), points.map_or(vec![0], |points| vec![1, points])].concat();
+        let (thirty_one, thousand) = (Some(4), Some(7));
+        let mut numbers = Vec::new();
+        for (made, stage, squares) in [((0, 1), [0, 1, 2], Some((2, 3))), ((4, 5), [3, 4, 5], None)] {
+            // The pass-through program's two draws, then the stage's three.
+            numbers.extend([vec![1], drawn(&draws[made.0], thirty_one), drawn(&draws[made.1], None)].concat());
+            numbers.extend([vec![2], drawn(&draws[stage[0]], thousand), drawn(&draws[stage[1]], None), drawn(&draws[stage[2]], None)].concat());
+            if let Some((first, second)) = squares {
+                // Squares drawn (yes), at 32, largest -1, then the squares' program drawn twice.
+                numbers.extend([vec![0, 5, 3, 1], drawn(&draws[first], thirty_one), drawn(&draws[second], None)].concat());
+            }
+        }
+        let compiler = Logged::new();
+        let mut sources = [None; STAGES];
+        (sources[0], sources[1]) = (Some("v"), Some("f"));
+        let mut picks = Picks::from_numbers(numbers.into_iter());
+        glsl_walk(&compiler, sources, &mut picks, &mut Calls::new());
+        assert!(picks.numbers.next().is_none(), "every number taken");
+        let mut expected = vec!["glsl_to_nir v f none none none none".to_string()];
+        for (at, stage, made, drawn) in [(0, "vertex", (0, 1), [0, 1, 2]), (1, "fragment", (4, 5), [3, 4, 5])] {
+            let (through, prepared) = (format!("pass through received {at}"), format!("prepared received {at}"));
+            expected.push(format!("received_{stage}_prepare received {at}"));
+            expected.extend([format!("made_key {through}"), format!("made_named_layer_location {through}")]);
+            expected.extend([draws[made.0].line("made_variant", &through), format!("variant_flatten variant {through} points 31"), draws[made.1].line("made_variant", &through)]);
+            let method = format!("prepared_{stage}_variant");
+            expected.extend([draws[drawn[0]].line(&method, &prepared), format!("variant_flatten variant {prepared} points 1000")]);
+            expected.extend([draws[drawn[1]].line(&method, &prepared), draws[drawn[2]].line(&method, &prepared)]);
+            if at == 0 {
+                let squares = format!("squares {prepared}");
+                expected.extend([format!("prepared_vertex_points_as_squares {prepared} at 32 largest -1"), format!("made_key {squares}"), format!("made_named_layer_location {squares}")]);
+                expected.extend([draws[2].line("made_variant", &squares), format!("variant_flatten variant {squares} points 31"), draws[3].line("made_variant", &squares)]);
+            }
+        }
+        assert_eq!(compiler.0.into_inner(), expected);
+    }
+
+    /// The SPIR-V walk passes on every set and range it picks: six walks, each read (no alpha to one, no key) into the
+    /// common form of the set and ranges of one of the six draws, then dropped.
+    #[test]
+    fn the_common_forms_take_every_set_and_range_picked() {
+        use super::picks_tests::ranges_numbers;
+        let draws = draws();
+        let compiler = Logged::new();
+        for draw in &draws {
+            let set = super::picks_tests::place_of_number(draw.settings.set);
+            let numbers = [vec![1, 1, set], ranges_numbers(&draw.settings.ranges), vec![0]].concat();
+            let mut picks = Picks::from_numbers(numbers.into_iter());
+            spirv_walk(&compiler, 0, &[7], &mut picks, &mut Calls::new());
+            assert!(picks.numbers.next().is_none(), "every number taken");
+        }
+        let read = "spirv_read stage 0 entry \"main\" alpha false words [7]".to_string();
+        let expected: Vec<String> = draws.iter().flat_map(|draw| [read.clone(), common_form_line("read", draw.settings.set, &draw.settings.ranges)]).collect();
         assert_eq!(compiler.0.into_inner(), expected);
     }
 
@@ -2488,17 +2977,19 @@ mod walks_tests {
         let compiler = Logged::new();
         let made = super::hostile_rounds(&compiler, 2);
         assert_eq!(made, super::METHODS.into_iter().collect(), "every method made something");
-        let spirv: [&[&str]; 6] = [
-            &["spirv_read stage 0 entry \"main\" alpha false", "spirv_shader_key read", "spirv_to_common_form read set 1 first slots 64"],
-            &["spirv_read stage 1 entry \"main\" alpha false", "spirv_to_common_form read set 4 first slots 0", "spirv_common_flatten common read"],
-            &["spirv_read stage 2 entry \"main\" alpha true", "spirv_shader_key read", "spirv_to_common_form read set 0 first slots 4294967295", "spirv_common_flatten common read"],
-            &["spirv_read stage 0 entry \"main\" alpha true", "spirv_shader_key read", "spirv_to_common_form read set 4 first slots 4294967295", "spirv_common_flatten common read"],
-            &["spirv_read stage 1 entry \"main\" alpha true", "spirv_to_common_form read set 2 first slots 16"],
-            &["spirv_read stage 2 entry \"main\" alpha false", "spirv_to_common_form read set 31 first slots 1"],
+        let (key, flatten) = ("spirv_shader_key read".to_string(), "spirv_common_flatten common read".to_string());
+        let read = |stage: u32, alpha: bool| format!("spirv_read stage {stage} entry \"main\" alpha {alpha}");
+        let spirv: [Vec<String>; 6] = [
+            vec![read(0, false), key.clone(), common_form_line("read", 1, &ranges([(1000, 64), (1000, 64), (1000, 64), (1000, 16)]))],
+            vec![read(1, false), common_form_line("read", 4, &ranges([(2, 0), (2, 0), (0, 64), (2, 64)])), flatten.clone()],
+            vec![read(2, true), key.clone(), common_form_line("read", 0, &ranges([(4, u32::MAX), (0, 64), (4, 1), (4, 64)])), flatten.clone()],
+            vec![read(0, true), key, common_form_line("read", 4, &ranges([(0, u32::MAX), (64, 16), (0, 0), (0, 16)])), flatten],
+            vec![read(1, true), common_form_line("read", 2, &ranges([(0, 16), (0, 1), (31, 64), (31, u32::MAX)]))],
+            vec![read(2, false), common_form_line("read", 31, &ranges([(0, 1), (2, 1), (2, 16), (2, 0)]))],
         ];
         let mut expected = Vec::new();
         for round in spirv.chunks(3) {
-            expected.extend(round.iter().flat_map(|lines| lines.iter().map(|line| (*line).to_string())));
+            expected.extend(round.iter().flatten().cloned());
             expected.extend(super::PROGRAMS.map(compiled_line));
         }
         assert_eq!(entries(compiler.0.into_inner()), expected);
@@ -2603,7 +3094,8 @@ mod walks_tests {
             let at = u64::try_from(place).expect("a place of 64 bits");
             let compiler = Logged::new();
             spirv_walk(&compiler, 0, &[7], &mut zeros_after(vec![1, 1, at, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]), &mut Calls::new());
-            assert!(compiler.0.borrow().contains(&format!("spirv_to_common_form read set {number} first slots 64")), "{:?}", compiler.0);
+            let set: u32 = number.parse().expect("a number");
+            assert!(compiler.0.borrow().contains(&common_form_line("read", set, &ranges([(0, 64); 4]))), "{:?}", compiler.0);
             let form = VariantForm { shader: Some("v".to_string()), result: 0, key: Vec::new(), bindings: Vec::new() };
             super::flatten_variant(&compiler, form, &mut zeros_after(vec![1, at]), &mut Calls::new());
             assert_eq!(compiler.0.borrow().last(), Some(&format!("variant_flatten v points {number}")));
