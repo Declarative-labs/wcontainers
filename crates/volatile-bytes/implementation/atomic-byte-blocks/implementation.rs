@@ -12,12 +12,25 @@ extern crate alloc;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+#[cfg(not(loom))]
 use core::sync::atomic::{AtomicU8, Ordering};
+// The thread-order models (threads.rs) run the same code on Loom's atomics, which try every order of two threads' loads and stores.
+#[cfg(loom)]
+use loom::sync::atomic::{AtomicU8, Ordering};
 use vstd::prelude::{Ghost, Tracked};
 use vstd::resource::frac::FracGhost;
 use wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_counted::{BareBytes, HostCoreMemory};
+
+#[cfg(kani)]
+mod proofs;
+#[cfg(all(test, loom))]
+mod threads;
+#[cfg(test)]
+extern crate std;
+#[cfg(all(test, not(loom)))]
+mod wrapping;
 
 /// A range of the bytes of one allocation that a core's memory made.
 ///
@@ -152,26 +165,8 @@ impl StaticCoreMemory {
             .collect()
     }
 
-    /// Reads back the byte at the position in all the memory this core has made, in the order it made it; none past its end.
-    /// Scaffolding for the tests: it reads and never writes.
-    pub fn read_made_byte(&self, position: usize) -> Option<u8> {
-        let mut position = position;
-        for chunk in &self.chunks {
-            if position < chunk.len() {
-                return Some(chunk[position].load(Ordering::SeqCst));
-            }
-            position -= chunk.len();
-        }
-        None
-    }
-}
-
-impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
-    fn make(
-        &mut self,
-        length: u64,
-        _allocation: Ghost<FracGhost<MemoryAllocationIdentifier>>,
-    ) -> Option<StaticBytes> {
+    /// Returns a view of all of a new allocation of `length` bytes, from the last block when they fit in it, else from a new one.
+    fn allocate(&mut self, length: u64) -> Option<StaticBytes> {
         let length = usize::try_from(length).ok()?;
         let room = self
             .chunks
@@ -194,6 +189,16 @@ impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
             start: 0,
             length,
         })
+    }
+}
+
+impl HostCoreMemory<StaticBytes> for StaticCoreMemory {
+    fn make(
+        &mut self,
+        length: u64,
+        _allocation: Ghost<FracGhost<MemoryAllocationIdentifier>>,
+    ) -> Option<StaticBytes> {
+        self.allocate(length)
     }
 
     /// The bytes of an ended allocation are never handed out again, so ending one changes nothing at run time.

@@ -21,6 +21,18 @@ wcontainers-address-space-software-memory-management-unit = { path = "../../../a
 wcontainers-capability-table = { path = "../../../capability-table" }
 wcontainers-logical-core = { path = "../../../logical-core" }
 wcontainers-volatile-bytes-conformance = { path = "../../conformance" }
+proptest = "1.12.0"
 
-[lints]
-workspace = true
+# The thread-order models (threads.rs) build this crate on Loom's atomics: `RUSTFLAGS="--cfg loom" cargo test --release`.
+[target.'cfg(loom)'.dependencies]
+loom = "0.7.2"
+
+# The workspace's lints, with the two search tools' build settings named: Kani's harnesses (proofs.rs, `cargo kani`) and Loom's
+# models. Unsafe code stays forbidden.
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)', 'cfg(kani)', 'cfg(loom)'] }
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+type_complexity = "allow"
