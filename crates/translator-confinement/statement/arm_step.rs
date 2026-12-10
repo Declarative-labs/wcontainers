@@ -1,5 +1,5 @@
 //! ARM'S MODEL AS ONE STEP, THE MODEL'S OWN RELATION: [`arm_step`] takes a word to the first instruction of the
-//! statement's list of names ([`listed`]: arm_rows.rs, then arm_access_rows.rs) that the model's `decodes_as` gives it,
+//! statement's list of names ([`listed`]: arm_rows.rs, then arm_access_rows.rs, then arm_vector.rs) that the model's `decodes_as` gives it,
 //! and steps it by the model's `is_applied` on a chip that lacks the encodings of `lacking` and decides the loads' and
 //! stores' open cases as `decided`, in any memory: the model's `step_reference` with that list. The operands, the
 //! unallocated patterns, the operation and its effect are the model's (`listed_operands`, `listed_reserved`,
@@ -21,7 +21,9 @@
 //! BR, BLR and RET; and, in a table of their own, the loads, stores and prefetches of the load/store register classes
 //! (unsigned immediate, unscaled immediate, immediate post- and pre-indexed, unprivileged, register offset but its
 //! extended forms) and the load/store pair classes, with the bytes they touch read off the model's addressing
-//! ([`touched`]). A word the list does not give an instruction is left unstated (`arbitrary`): a theorem about a piece
+//! ([`touched`]); and, in a third table (arm_vector.rs), the instructions of the model's Advanced SIMD `simd` family
+//! and its cryptography instructions that no other listed instruction shares a word with, whose every word the model
+//! states. A word the list does not give an instruction is left unstated (`arbitrary`): a theorem about a piece
 //! holding one proves nothing of it, as the model states no step for it. arm_complete.rs proves the integer rows
 //! COMPLETE: every word the model's integer decode gives an operation holds a row, but the words Arm leaves unallocated
 //! and the PSTATE flag writes, which it names.
@@ -45,6 +47,7 @@ use super::model::*;
 use super::move_model::*;
 use super::arm_rows::*;
 use super::arm_access_rows::*;
+use super::arm_vector::{vector_count, vector_fixed, vector_instruction};
 use super::access::two_to_64;
 use super::arm_access_frame::*;
 use super::arm_frame::{frame_piece, frame_pieces_are_confined_under_arm, is_frame_access_word, is_frame_piece_word};
@@ -75,19 +78,31 @@ verus! {
 broadcast use vstd::array::group_array_axioms;
 
 /// THE STATEMENT'S LIST: the instructions of the integer and branch rows, then of the load and store rows
-/// (arm_access_rows.rs), in their order.
+/// (arm_access_rows.rs), then of the vector entries (arm_vector.rs), in their order.
 pub open spec fn listed() -> Seq<Instruction<Infallible>> {
-    Seq::new((row_count() + access_count()) as nat, |j: int| listed_instruction(j))
+    Seq::new((row_count() + access_count() + vector_count()) as nat, |j: int| listed_instruction(j))
 }
 
 /// The instruction at place `j` of [`listed`].
 pub open spec fn listed_instruction(j: int) -> Instruction<Infallible> {
-    if j < row_count() { row_instruction(j) } else { access_instruction(j - row_count()) }
+    if j < row_count() {
+        row_instruction(j)
+    } else if j < row_count() + access_count() {
+        access_instruction(j - row_count())
+    } else {
+        vector_instruction(j - row_count() - access_count())
+    }
 }
 
 /// The fixed bits at place `j` of [`listed`].
 pub open spec fn listed_fixed(j: int) -> FixedBits {
-    if j < row_count() { row_fixed(j) } else { access_fixed(j - row_count()) }
+    if j < row_count() {
+        row_fixed(j)
+    } else if j < row_count() + access_count() {
+        access_fixed(j - row_count())
+    } else {
+        vector_fixed(j - row_count() - access_count())
+    }
 }
 
 /// What the chip decides where the manual leaves it open: the loads' and stores' open cases, by their fixed bits (the
@@ -463,7 +478,7 @@ pub open spec fn patterns_agree(n: int) -> bool
     }
 }
 
-proof fn lemma_patterns_agree(n: int, j: int)
+pub proof fn lemma_patterns_agree(n: int, j: int)
     requires
         patterns_agree(n),
         0 <= j < n,
@@ -504,7 +519,7 @@ proof fn lemma_all_apart(patterns: Seq<FixedBits>, n: int, j: int, k: int)
     }
 }
 
-proof fn lemma_apart_before(patterns: Seq<FixedBits>, k: int, n: int, j: int)
+pub proof fn lemma_apart_before(patterns: Seq<FixedBits>, k: int, n: int, j: int)
     requires
         apart_from_before(patterns, k, n),
         0 <= j < n,
@@ -763,7 +778,7 @@ pub open spec fn apart_from_all(patterns: Seq<FixedBits>, g: FixedBits, n: int) 
     }
 }
 
-proof fn lemma_apart_from_all(patterns: Seq<FixedBits>, g: FixedBits, n: int, j: int)
+pub proof fn lemma_apart_from_all(patterns: Seq<FixedBits>, g: FixedBits, n: int, j: int)
     requires
         apart_from_all(patterns, g, n),
         0 <= j < n,
@@ -811,7 +826,7 @@ pub open spec fn access_patterns_agree(n: int) -> bool
     }
 }
 
-proof fn lemma_access_patterns_agree(n: int, a: int)
+pub proof fn lemma_access_patterns_agree(n: int, a: int)
     requires
         access_patterns_agree(n),
         0 <= a < n,

@@ -15,6 +15,8 @@ use super::copy::*;
 use super::arm_step::*;
 use super::arm_rows::*;
 use super::arm_access_rows::*;
+use super::arm_vector::{is_vector_word, vector_count, vector_fixed};
+use super::arm_vector_step::lemma_vector_step;
 use super::branch::frame_in_reach;
 use super::access::two_to_64;
 use super::access_model::{field, lemma_field, lemma_last_operand, lemma_no_operand, lemma_offset_alone, lemma_push_operand, offset_value, unsigned_offset};
@@ -357,15 +359,19 @@ proof fn lemma_frame_piece_word_step(lacking: Seq<FixedBits>, decided: Decided, 
         }
         assert((m.x[28] + frame_offset(w)) % two_to_64() == a.frame + frame_offset(w));
         lemma_arm_frame_access(lacking, decided, m, w);
-    } else {
+    } else if is_integer_row_word(w) && rd_of(w) != frame_register() {
         let k = choose|k: int| 0 <= k < row_count() && !row_is_branch(k) && w & row_fixed(k).mask == row_fixed(k).value;
         lemma_register_only_step(lacking, decided, m, w, k);
+    } else {
+        let v = choose|v: int| 0 <= v < vector_count() && w & vector_fixed(v).mask == vector_fixed(v).value;
+        lemma_vector_step(lacking, decided, m, w, v);
     }
 }
 
-/// A word of a frame piece: an integer row's word that does not write x28, or a frame load or store.
+/// A word of a frame piece: an integer row's word that does not write x28, a frame load or store, or a vector word
+/// (arm_vector.rs).
 pub open spec fn is_frame_piece_word(w: u32) -> bool {
-    (is_integer_row_word(w) && rd_of(w) != frame_register()) || is_frame_access_word(w)
+    (is_integer_row_word(w) && rd_of(w) != frame_register()) || is_frame_access_word(w) || is_vector_word(w)
 }
 
 /// A frame piece: its words, then the exit to the next instruction's slot.
@@ -373,10 +379,11 @@ pub open spec fn frame_piece(words: Seq<u32>, slot: u64) -> Seq<u32> {
     words + exit_words(slot)
 }
 
-/// A PIECE OF INTEGER ROW WORDS AND FRAME LOADS AND STORES IS CONFINED UNDER ARM'S MODEL, WITH NO HYPOTHESIS ON WHAT
-/// ITS WORDS DO: any number of integer row words (any listed variant of the integer classes, Rd not the frame's x28)
-/// and frame loads and stores (LDR and STR (immediate, unsigned offset, 64 bits) through x28 into the frame's own 256
-/// bytes, a load not into x28), in any order, then an exit to a guest instruction's slot, from every machine the
+/// A PIECE OF INTEGER ROW WORDS, FRAME LOADS AND STORES AND VECTOR WORDS IS CONFINED UNDER ARM'S MODEL, WITH NO
+/// HYPOTHESIS ON WHAT ITS WORDS DO: any number of integer row words (any listed variant of the integer classes, Rd not
+/// the frame's x28), frame loads and stores (LDR and STR (immediate, unsigned offset, 64 bits) through x28 into the
+/// frame's own 256 bytes, a load not into x28) and vector words (arm_vector.rs: the model's `simd` family and
+/// cryptography instructions no other listed instruction shares a word with), in any order, then an exit to a guest instruction's slot, from every machine the
 /// entry rule allows, on every chip that has MOVZ, MOVK and BR and, where the piece holds a frame load or store,
 /// decides the open cases of the two rows ([`frame_ready`]), whatever the memory.
 pub proof fn frame_pieces_are_confined_under_arm(lacking: Seq<FixedBits>, decided: Decided, words: Seq<u32>, a: Allowed, guest: int)
