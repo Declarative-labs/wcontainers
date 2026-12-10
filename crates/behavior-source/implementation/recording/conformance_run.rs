@@ -123,7 +123,9 @@ const STEPPED: [(InstructionClass, usize); 11] = [
             + LANE_ONLY_CASES
             + PAIRWISE_CASES
             + CONVERSION_CASES
-            + POLYNOMIAL_CASES,
+            + POLYNOMIAL_CASES
+            + SATURATING_SHIFT_CASES
+            + INTEGER_CONVERSION_CASES,
     ),
     (InstructionClass::Sve, 313),
     (InstructionClass::Sme, 842),
@@ -145,7 +147,7 @@ const OTHER_DECODINGS: usize = 3 + 1;
 /// table's instructions, of the floating-point moves, of those that round nothing and of those that round, of the
 /// Advanced SIMD copies and modified immediates, of the bytewise ones, of the shifts by an immediate and of the
 /// lanewise floating-point ones, of FMULX, FABD, the compares, the pairwise and across-the-lanes ones, FCVTL and FCVTN,
-/// PMULL's two, MRS's two, MSR (register)'s and MSR (immediate)'s,
+/// PMULL's two, the saturating shifts by an immediate and the conversions to and from integers, MRS's two, MSR (register)'s and MSR (immediate)'s,
 /// and that of MRS of CTR_EL0, whose word Arm's decode gives as MRS, stated with the chip's choices; and the states of
 /// the instructions the Neoverse V2 lacks but the 10 hints among them.
 const STEPPED_BY_DECODE: usize = 250
@@ -165,6 +167,8 @@ const STEPPED_BY_DECODE: usize = 250
     + PAIRWISE_CASES
     + CONVERSION_CASES
     + POLYNOMIAL_CASES
+    + SATURATING_SHIFT_CASES
+    + INTEGER_CONVERSION_CASES
     + LACKED_CASES
     - 10;
 
@@ -234,6 +238,15 @@ const CONVERSION_CASES: usize = 2;
 /// The deciding states of PMULL: of bytes (size 00) and of doublewords (size 11, which the Neoverse V2's FEAT_PMULL
 /// gives).
 const POLYNOMIAL_CASES: usize = 2;
+
+/// The deciding state of each saturating shift by an immediate, of vectors and scalar: SQSHL, SQSHLU, UQSHL, SQSHRN,
+/// SQRSHRN, SQSHRUN, SQRSHRUN, UQSHRN and UQRSHRN (18).
+const SATURATING_SHIFT_CASES: usize = 9 * 2;
+
+/// The deciding state of each conversion to an integer as wide as the lane (FCVTNS, FCVTNU, FCVTPS, FCVTPU, FCVTMS,
+/// FCVTMU, FCVTZS, FCVTZU, FCVTAS, FCVTAU) and from one (SCVTF, UCVTF), of vectors and scalar, of half precision and of
+/// single or double (48).
+const INTEGER_CONVERSION_CASES: usize = 12 * 2 * 2;
 
 /// The deciding states of MSR (register), stated with the Neoverse V2's choices: one of a register the state holds,
 /// and one of SVCR, a register of FEAT_SME, which the Neoverse V2 lacks (undefined).
