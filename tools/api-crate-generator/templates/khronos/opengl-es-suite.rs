@@ -277,6 +277,30 @@ pub mod lies {
     pub struct GivesNoString;
     /// No buffer name made.
     pub struct MakesNoBuffers;
+    /// No vertex array deleted.
+    pub struct DeletesNoVertexArrays;
+    /// No program deleted.
+    pub struct DeletesNoPrograms;
+    /// No shader deleted.
+    pub struct DeletesNoShaders;
+    /// No buffer deleted.
+    pub struct DeletesNoBuffers;
+
+    impl super::Dropped for DeletesNoVertexArrays {
+        const METHOD: &'static str = "delete_vertex_arrays";
+    }
+
+    impl super::Dropped for DeletesNoPrograms {
+        const METHOD: &'static str = "delete_program";
+    }
+
+    impl super::Dropped for DeletesNoShaders {
+        const METHOD: &'static str = "delete_shader";
+    }
+
+    impl super::Dropped for DeletesNoBuffers {
+        const METHOD: &'static str = "delete_buffers";
+    }
 
     impl super::Dropped for ReadsNoPixels {
         const METHOD: &'static str = "read_pixels";
@@ -1052,6 +1076,17 @@ fn answered_unlike_named(calls: &[ExtensionCall], named: &dyn Fn(&[&str]) -> boo
     calls.iter().filter(|(_, extensions, answered)| *answered != named(extensions)).map(|(name, _, _)| *name).collect()
 }
 
+/// The extension commands of the interface, in its order: each method whose doc says it answers None where the context
+/// names none of its extensions, read from interface.rs's own text.
+pub fn extension_commands() -> Vec<&'static str> {
+    let lines: Vec<&'static str> = include_str!("../interface.rs").lines().collect();
+    lines
+        .windows(2)
+        .filter(|pair| pair[0].contains("; None where the context names none of "))
+        .filter_map(|pair| pair[1].trim_start().strip_prefix("fn ")?.split('(').next())
+        .collect()
+}
+
 /// Whether `refused` is a panic whose message names the command `command` (as `Debug` writes its name).
 fn panicked_naming(refused: std::thread::Result<()>, command: &str) -> bool {
     refused.err().and_then(|payload| payload.downcast_ref::<String>().cloned()).is_some_and(|message| message.contains(&format!("{command:?}")))
@@ -1416,6 +1451,20 @@ type Numbers<'a> = dyn Iterator<Item = u64> + 'a;
 /// The xorshift64 sequence (Marsaglia, "Xorshift RNGs", 2003: shifts 13, 7 and 17) from a state that is not zero.
 struct Xorshift64(u64);
 
+/// The xorshift64 sequence of `seed` made odd (the sequence of 0 is 0 for ever).
+fn sequence(seed: u64) -> Xorshift64 {
+    Xorshift64(seed | 1)
+}
+
+/// A seed's sequence starts from the seed made odd: 0 and 1 from the state 1, 2 and 3 from the state 3 (xorshift64's
+/// first outputs from those states, 1082269761 and 3246809283, worked by a separate script).
+#[cfg(test)]
+#[test]
+fn a_seed_is_made_odd() {
+    let first = |seed: u64| sequence(seed).next();
+    assert_eq!([first(0), first(1), first(2), first(3)], [Some(1_082_269_761), Some(1_082_269_761), Some(3_246_809_283), Some(3_246_809_283)]);
+}
+
 impl Iterator for Xorshift64 {
     type Item = u64;
 
@@ -1570,7 +1619,7 @@ fn egl_call<E: Egl>(egl: &E, handles: &mut Handles<E>, which: u64, numbers: &mut
 /// another library's, and destroyed ones). Nothing may end the process; returns the calls made, how many of them the
 /// implementation refused itself (OpenGL ES's, EGL's: the rest reached the library), and the calls of each method.
 pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, counts: &Counts<E, G>) -> Fuzzed {
-    let mut numbers = Xorshift64(seed | 1);
+    let mut numbers = sequence(seed);
     let made = reached::<E, G>(folder);
     let other = reached::<E, G>(folder);
     let live = made.gl.fence_sync(gl::SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -1615,7 +1664,7 @@ pub fn fuzz<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, seed: u64, calls: u64, c
         if fuzz_call(&made_egl, &mut handles, [&made_gl, &other_gl], &fences, &mut numbers) {
             gl_calls += 1;
         }
-        if handles.last_display.is_some() && handles.last_display == foreign && (counts.egl)(&made.egl) > before {
+        if refused_given(handles.last_display.as_ref(), foreign.as_ref(), before, (counts.egl)(&made.egl)) {
             foreign_refused += 1;
         }
     }
@@ -1641,6 +1690,12 @@ fn fuzz_call<E: Egl, G: OpenGlEs>(egl: &E, handles: &mut Handles<E>, contexts: [
     let Some(fence) = chosen(fences, numbers) else { return false };
     call_one(gl, &fence, usize::try_from(which - egl_count).expect("a method's place"), usize::try_from(next(numbers) >> 1).expect("a seed of usize"));
     true
+}
+
+/// Whether a call was given the display `foreign` (it was given `given`, none where it was given none) and was refused
+/// by the implementation itself (its count of refusals rose from `before` to `after`).
+fn refused_given<D: PartialEq>(given: Option<&D>, foreign: Option<&D>, before: u64, after: u64) -> bool {
+    given.is_some() && given == foreign && after > before
 }
 
 /// What `fuzz` did.
@@ -1715,8 +1770,8 @@ pub fn fuzz_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>, cou
         never_called(&fuzzed.egl_methods)
     );
     assert!(fuzzed.refused.iter().all(|&refused| refused > 0), "the implementation refused no OpenGL ES call on a context in seed {seed}: {:?}", fuzzed.refused);
-    assert!(fuzzed.egl_refused > 0, "the implementation refused no EGL call in seed {seed}");
     assert!(fuzzed.foreign_refused > 0, "the implementation refused no EGL call given another library's display in seed {seed}");
+    assert!(fuzzed.foreign_refused <= fuzzed.egl_refused, "refusals of calls given another library's display, past every EGL refusal, in seed {seed}");
 }
 
 /// How many methods were called at least once.
@@ -2590,6 +2645,22 @@ pub fn measure_from_the_environment<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) 
     }
 }
 
+/// A call is told refused given the foreign display only where it was given that display (not another, not none where
+/// there is none) and the count of refusals rose (by one; not where it stayed).
+#[cfg(test)]
+#[test]
+fn a_refusal_given_the_foreign_display_is_told() {
+    let (foreign, other) = (7_u32, 8_u32);
+    let told = [
+        refused_given(Some(&foreign), Some(&foreign), 1, 2),
+        refused_given(Some(&foreign), Some(&foreign), 2, 2),
+        refused_given(Some(&other), Some(&foreign), 1, 2),
+        refused_given::<u32>(None, None, 1, 2),
+        refused_given(Some(&foreign), Some(&foreign), 2, 1),
+    ];
+    assert_eq!(told, [true, false, false, false, false]);
+}
+
 /// The EGL versions the suite runs on are 1.4 and every later 1.x (1.5, 1.6, the largest minor version); 1.3, a 2.0, a
 /// 0.4 and a 0.x of the largest minor version are not.
 #[cfg(test)]
@@ -2672,6 +2743,27 @@ fn a_refusal_names_its_command() {
     assert!(!panicked_naming(panicked("commands: [clip_control_ext]"), "clip_control_ext"));
     assert!(!panicked_naming(Err(Box::new(7_u8)), "clip_control_ext"));
     assert!(!panicked_naming(Ok(()), "clip_control_ext"));
+}
+
+/// The interface's extension commands, read from its text: the twelve methods gated by an extension, by name.
+#[cfg(test)]
+#[test]
+fn the_extension_commands_are_the_interfaces() {
+    let expected = [
+        "blend_equation_separatei_oes",
+        "blend_func_separatei_oes",
+        "clip_control_ext",
+        "color_maski_oes",
+        "disablei_oes",
+        "enablei_oes",
+        "get_query_objectui64v_ext",
+        "get_queryiv_ext",
+        "polygon_mode_angle",
+        "polygon_offset_clamp_ext",
+        "provoking_vertex_angle",
+        "query_counter_ext",
+    ];
+    assert_eq!(extension_commands(), expected);
 }
 
 /// The hidden extensions' names, by any form `names` reads, become the name of no extension; other answers are kept.
@@ -2802,15 +2894,36 @@ macro_rules! tests {
         }
 
         /// Each extension command's own lie (it answers while its extensions are hidden) is refused, by a panic naming
-        /// that command.
+        /// that command: the commands refused are every extension command of the interface.
         #[test]
         fn extensions_answer_only_when_named_refuses_each_commands_lie() {
-            assert_eq!($crate::commands_not_refused::<$egl, $gl>($folder.as_deref()), Vec::<&str>::new());
+            assert_eq!($crate::commands_refused::<$egl, $gl>($folder.as_deref()), $crate::extension_commands());
         }
 
         #[test]
         fn fuzz_from_the_environment_refuses_a_lie_of_egl() {
             refused("fuzz_from_the_environment_refuses_a_lie_of_egl", || $crate::fuzz_from_the_environment::<$egl, $gl>($folder.as_deref(), &no_egl_counts()));
+        }
+
+        /// Each object of the query test's triangles left undeleted is told (the four lies of deletion).
+        #[test]
+        fn query_results_wait_refuses_a_vertex_array_left() {
+            refused("query_results_wait_refuses_a_vertex_array_left", || $crate::query_results_wait::<$egl, $crate::Dropping<$gl, $crate::lies::DeletesNoVertexArrays>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn query_results_wait_refuses_a_program_left() {
+            refused("query_results_wait_refuses_a_program_left", || $crate::query_results_wait::<$egl, $crate::Dropping<$gl, $crate::lies::DeletesNoPrograms>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn query_results_wait_refuses_a_shader_left() {
+            refused("query_results_wait_refuses_a_shader_left", || $crate::query_results_wait::<$egl, $crate::Dropping<$gl, $crate::lies::DeletesNoShaders>>($folder.as_deref()));
+        }
+
+        #[test]
+        fn query_results_wait_refuses_a_buffer_left() {
+            refused("query_results_wait_refuses_a_buffer_left", || $crate::query_results_wait::<$egl, $crate::Dropping<$gl, $crate::lies::DeletesNoBuffers>>($folder.as_deref()));
         }
 
         #[test]

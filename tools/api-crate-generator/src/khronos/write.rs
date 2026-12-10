@@ -1000,7 +1000,7 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
         );
         let _ = writeln!(
             runs,
-            "    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::{lie}>>(folder)));\n    if !panicked_naming(refused, \"{name}\") {{\n        left.push(\"{name}\");\n    }}"
+            "    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extensions_answer_only_when_named::<E, Dropping<G, command_lies::{lie}>>(folder)));\n    if panicked_naming(refused, \"{name}\") {{\n        refused_by_name.push(\"{name}\");\n    }}"
         );
         let call = suite_call(set, method).replace("let _ = gl.", "let answered = gl.").replace(");\n", ").is_some();\n");
         let call = call.trim_end().trim_start_matches(' ').to_string();
@@ -1029,7 +1029,7 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
     );
     let _ = writeln!(
         text,
-        "\n/// Each extension command's own lie: the command answers while the context names none of its extensions (they are\n/// hidden).\npub mod command_lies {{{lies}}}\n\n/// `extensions_answer_only_when_named` over each extension command's own lie (`command_lies`): the commands whose lie\n/// was not refused by a panic naming that command.\npub fn commands_not_refused<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) -> Vec<&'static str> {{\n    let mut left = Vec::new();\n{runs}    left\n}}"
+        "\n/// Each extension command's own lie: the command answers while the context names none of its extensions (they are\n/// hidden).\npub mod command_lies {{{lies}}}\n\n/// `extensions_answer_only_when_named` over each extension command's own lie (`command_lies`): the commands whose lie\n/// was refused by a panic naming that command.\npub fn commands_refused<E: Egl, G: OnEgl<E>>(folder: Option<&Path>) -> Vec<&'static str> {{\n    let mut refused_by_name = Vec::new();\n{runs}    refused_by_name\n}}"
     );
     let _ = writeln!(
         text,
