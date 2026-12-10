@@ -3941,3 +3941,63 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   edit), fixed in eb78001f2 and 872b33627; claims are from later commits only.
 - Open, in order: the 98 shader terms (most need DXBC or DXIL the corpus lacks, which Windows' fxc and dxc make);
   the host-bound list (ANGLE, Chrome, a host whose float blits lose bits, a second EGL library); x86.
+
+## The fifty-third run (2026-12-10): the 98 shader terms sorted by measurement, programs built on Linux
+
+- His main: 12a735520 at the start and before the last commit, already an ancestor of the branch; no owner
+  interface file differs from it (MEASURED). His volatile-bytes rule of 2026-12-06 was already followed (run 45);
+  each call site reads or writes exactly its view's length (READ): gpu interface.rs 283, 300, 411; webgpu
+  memory.rs 664 and 821 (callers 474, 731, 1040 stay inside the source's length), 2256 (clamped to
+  `dst.len() - at`); shader-converters linked implementation.rs 112 (a vector of the stated length); the
+  conformance suite's `Drifting` view panics on a read or write past its end.
+- Tools, on the rented ARM64 machine only, never a dependency: nixpkgs' dxc 1.10.2605.37 (LICENSE.TXT: LLVM
+  Release License, University of Illinois/NCSA, READ) builds every dxc line of tests/own/compile.cmd (150 of
+  150, MEASURED). vkd3d-compiler 2.1 (COPYING: LGPL 2.1 or later, READ; run as a tool) emits DXBC; nixpkgs' vkd3d
+  needs wine (i686 only), so it is built from the release tarball, whose headers are made already. It builds 87
+  of compile.cmd's 162 fxc lines; it lacks shader model 5.1 resource arrays, geometry instancing and some
+  methods (MEASURED). tests/linux holds HLSL written here (dxil.hlsl, dxbc.hlsl), their compiled programs and
+  compile.sh, which names each tool's version; expected outcomes come from Direct3D's rules, never from a
+  tool's reading of the bytes.
+- How the 98 were sorted (MEASURED): a probe at each term noted where any test's input gives the term another
+  value (33 of 98), and an outcome hash per conversion showed which plants change what a test converts (11 do,
+  in tests that state no outcome for it). Candidate programs from dxc and vkd3d, converted under a dozen keys,
+  showed which reach each of the rest.
+- Result at 979bbf309, each plant alone under the whole shaders suite (MEASURED, gi-r53g; ledger: evidence
+  r53/out/sterm-ledger.tsv): 50 CAUGHT, and the level-count term at c82247d72 (gi-r53h), so 51; 10 removed or
+  reshaped (dxil.rs's 64 KiB term, implied by `declared >= length`; the conversion's integer width, which
+  `widths` makes 32 bits; images' storage class and format terms, implied by SPIR-V's rule and by dxil-spirv's
+  formats, READ dxil_converter.cpp 1780-1830; two entry-point filters, dxil-spirv declaring one entry point, READ
+  spirv_module.cpp 420; four name lookups gathered into `named_function`, its plants CAUGHT; the 16-bit float
+  refusal kept, its new form's plant CAUGHT); 37 open: 36 survivors and the selected inputs' map, whose plant
+  survives because both inputs share one type.
+- Open, by class: needing an outcome assertion for an input that reaches them (images 193, 204, 222, 399, 1468;
+  tessellation 186, 191, 279; widths 239, 308, 358; offset 75; geometry 732; evaluate 176; hull 592); in code
+  (staged 272 and 423, constants 249, geometry 1555 and 1599 unless dxbc-spirv shows them unreachable); fxc only,
+  so on Windows (lower 679: a counter of an array of views, shader model 5.1; geometry 765 and 787: a layer or
+  primitive number written as `int`).
+- Found: the DXIL route reflects a clip distance a geometry program writes on its second stream (gs_two_streams:
+  [Position, Position, ClipDistance]); the DXBC route reflects none, as Direct3D draws stream 0 alone
+  (MEASURED). WebGL 2 does not build one texture expression sampled through two samplers (ps_pairs' verdict).
+- The check's non-blocking items: S09, `first_free_binding`'s `bound` is gone (folding from 0; seeding it with
+  1 changes nothing, every texture binding being 32 or past it, READ resource.rs). R10: the 2D array case is in
+  the compressed-texture test. R16: a one-byte read back of a buffer at an odd offset gives that byte. C02: the
+  lost-device query test now waits for the work and states the read back pending while GL says so. I02: host-bound
+  (implementation.rs 6146 returns first wherever float blits keep their bits, so `as_stored` with from == to is
+  reached only on a host whose blits lose them).
+- Unsafe lines, counted as the check counts (comments and string literals removed, `git archive` export of
+  crates/): identical at 9464ed04f and 979bbf309: gpu 19, nir 56, opengl 261, opengl-es 480, shader-converters 5,
+  shaders 71, test-window 12, volatile-bytes 9, whole tree 10096 (MEASURED). The old count (gpu 20,
+  shader-converters 6, test-window 14) took every file: chrome.mjs's `--enable-unsafe-swiftshader` and three
+  Cargo.toml comment lines.
+- Suites at f366f107a, fresh clone, ARM64 (MEASURED, gi-r53z): webgl 757 (499 library), GLES direct 18,
+  recording 763, lavapipe 474 with the known 3 failed and 4 ignored, shaders 191 and 5 ignored, converters 14;
+  clippy, clippy-shaders, both fmt checks and wasm32 exit 0; Cargo.lock e32580e63b04b66a before and after.
+- Plants of this run's own code, each alone (MEASURED): named_function's two (first named, none found), the
+  16-bit float refusal's new form, the storage format placeholder, the image variable arm, the cleared modes and
+  the 64 KiB rule (N01 to N06, N08) CAUGHT under the whole shaders suite at 979bbf309; N07 (the selected inputs'
+  map) SURVIVED, as above. Webgl's under the whole webgl suite at f366f107a (gi-r53z): the check's R10, R16 and
+  C02 CAUGHT; the first free binding folded from 1 SURVIVED (every texture binding is 32 or past it).
+- cargo-mutants 27.1.0 over the run's product diff at 979bbf309 (gi-r53m): shaders, whole suite, 40 mutants: 15
+  caught, 25 unviable, 0 missed; webgl's shader.rs, library tests, 6 mutants: 4 caught, 2 unviable, 0 missed.
+- Open, in order: the 37 shader terms above; the DXIL route's stream of a second stream's clip distance; the
+  host-bound list (ANGLE, Chrome, a host whose float blits lose bits, a second EGL library); x86.
