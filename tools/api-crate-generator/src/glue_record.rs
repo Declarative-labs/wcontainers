@@ -80,15 +80,15 @@ fn list_text(length: usize, mut each: impl FnMut() -> Option<String>) -> Option<
     items.map(|items| format!("[{}]", items.join(", ")))
 }
 
-/// The name of the source a recorder's method draws the salts of the caller's bytes it fills from (recorder.rs
-/// `known_fill`), apart from the source of its answer's values (src/glue_hostile.rs `KNOWN_SOURCE`).
+/// The source a recorder's method draws the salts of the caller's bytes it fills from (recorder.rs `known_fill`).
+///
+/// It is apart from the source of the method's answer (src/glue_hostile.rs `KNOWN_SOURCE`).
 const FILL_SOURCE: &str = "filled";
 
 /// Returns a recorder's answer to a getter of a bound object.
 ///
-/// `result` is the getter's result, `made` the call making the object (src/api.rs `Exception::BoundObject`). It answers
-/// the object the API value that binds it made when a test asked for one (`answer_bound`), else none (E_NOTIMPL). No
-/// answer of it is noted: it has no one text, so a held place of it fails generation (`HeldPlaces`).
+/// `result` is the getter's result, `made` the call making the object (src/api.rs `Exception::BoundObject`): the object
+/// when a test asked for one (`answer_bound`), else none. None of its answers is noted, so a held place fails generation.
 fn bound_object_answer(result: &str, made: String) -> String {
     if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made }
 }
@@ -113,8 +113,9 @@ const KNOWN_STEP: usize = 7;
 const KNOWN_MARK: &str = "@KNOWN@";
 /// Stands in the recorder's answer list for a known list of `LIST_LENGTH` elements, until the types are split.
 const KNOWN_LIST_MARK: &str = "@KNOWN LIST@";
-/// How many elements a list answers whose length neither the caller nor a test sets (the room C gave, or the count the
-/// trait drops as an array in's length, is the glue's to respect, not the recorder's).
+/// How many elements a list answers whose length neither the caller nor a test sets.
+///
+/// The room C gave, or the count the trait drops as an array in's length, is the glue's to respect, not the recorder's.
 const LIST_LENGTH: usize = 2;
 /// The path the hostile implementation counts an object at that is a list's element itself (its `ELEMENT`).
 const ELEMENT_PATH: &str = "element";
@@ -1067,13 +1068,13 @@ impl Writer<'_, '_> {
                     let value = self.element_value(element);
                     // A few elements: the room C gave (or asked how many of) is the glue's to respect, not the recorder's.
                     // A count the trait drops (it is an array in's length) is not the recorder's to read.
-                    let hostile = self.hostile.get();
-                    let fixed = !(*by_pointer && !hostile) && (*by_pointer || !matches!(glued.parts[*count].1, Part::Value { .. }));
-                    let number = if *by_pointer && !hostile {
+                    let set_by_test = *by_pointer && known;
+                    let fixed = !set_by_test && !matches!(glued.parts[*count].1, Part::Value { .. });
+                    let number = if set_by_test {
                         "answered_list_length()".to_string()
                     } else if fixed {
                         format!("{LIST_LENGTH}_u32")
-                    } else if hostile {
+                    } else if !known {
                         format!("{}.min(4)", glued.parts[*count].0)
                     } else {
                         glued.parts[*count].0.clone()
@@ -1084,10 +1085,10 @@ impl Writer<'_, '_> {
                         // Its values and its text are worked out once the types are split.
                         answers.push(KNOWN_LIST_MARK.to_string());
                     } else {
-                        // A length the caller or a test sets: known values, of no one text.
+                        // A length the caller or a test sets: known values of the method's salt, of no one text.
                         let ty = type_at(answers.len());
                         let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default().to_string();
-                        let made = self.known_value(&element, salt + KNOWN_STEP * (answers.len() + 1)).map(|value| format!("(0..{number}).map(|_| {value}).collect()"));
+                        let made = self.known_value(&element, salt).map(|value| format!("(0..{number}).map(|_| {value}).collect()"));
                         answers.push(made.unwrap_or_else(|| {
                             self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
                             "Default::default()".to_string()

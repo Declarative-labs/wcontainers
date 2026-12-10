@@ -423,8 +423,9 @@ pub fn not_first_known_values(lines: &[String]) -> (usize, Vec<String>) {
     (numbers, other)
 }
 
-/// The first value a new source of known values draws (recorder.rs `KnownValues`): a method's first known answer, and
-/// the salt of its first caller's bytes, which it draws from a source of its own.
+/// The first value a new source of known values draws (recorder.rs `KnownValues`).
+///
+/// It is a method's first known answer, and the salt of its first caller's bytes, drawn from a source of their own.
 const FIRST_KNOWN_VALUE: usize = 1;
 
 /// How many values a known byte of the recorder's is one of, from 1 (recorder.rs `known_byte`).
@@ -440,8 +441,8 @@ pub fn known_byte(salt: usize, at: usize) -> usize {
 }
 
 /// Of the lines `answers_of` notes, how many hold the caller's bytes a method wrote (`{place} wrote [..]`), and each whose
-/// bytes are not the recorder's known bytes of salt `FIRST_KNOWN_VALUE`: only a call's first caller's bytes are noted, and their
-/// salt is the first value of the method's source of salts (recorder.rs `known_fill`).
+/// bytes are not the recorder's known bytes of salt `FIRST_KNOWN_VALUE`: only a call's first caller's bytes are noted,
+/// and their salt is the first value of the method's source of salts (recorder.rs `known_fill`).
 pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
     let mut written = 0;
     let mut other = Vec::new();
