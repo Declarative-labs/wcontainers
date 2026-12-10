@@ -3830,3 +3830,68 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   sets, a flat value beside a linear one). Shared (4) and the r46 list (69 of 110 run, 6 CAUGHT) are open.
 - Suites at bd586530e, fresh clone, ARM64 (MEASURED): webgl 661, GLES direct 18, recording 747, lavapipe 469 with the
   known 3 failed and 4 ignored, shaders 163 and 5 ignored, converters 14; clippy, fmt and wasm32 exit 0.
+
+## The fifty-first run (2026-12-09): the programs after the back end's own draws, each held GL name, the plant lists run
+
+- His main is still 12a735520 (fetched at the start and the end, an ancestor of the tip); no owner interface file
+  differs from it.
+- The program record. The back end's own draws (copies, depth and stencil writes, read backs, the 24-bit equal pass,
+  the creation probes) all go through `own_draw`, which now keeps no program as in use after it (ef59dbbbb); the six
+  resets spread over the routes are gone. Every route that draws with a program of the back end's own has the test
+  the colour copy has, each stating the guest's drawn colour after it (shared suite, 3 by 3 texels):
+  - colour copy by draw: `a_copy_takes_none_of_the_state_of_the_draw_before`;
+  - depth written by draw (`own_depth_draw_into`): `a_draw_after_a_depth_write_takes_its_own_program`;
+  - stencil written by draw (`stencil_by_draw`): `a_draw_after_a_stencil_write_takes_its_own_program`;
+  - depth read back (`fetch`): `a_draw_after_a_depth_read_back_takes_its_own_program`;
+  - stencil read back (`stencil_bits`, then `fetch`): `a_draw_after_a_stencil_read_back_takes_its_own_program`;
+  - 24-bit depth read back (`fetch`, then the equal pass): `a_draw_after_a_24_bit_depth_read_back_takes_its_own_program`;
+  - the creation probes run before any guest draw; a stencil view's copy is filled inside a draw before that draw
+    puts its program in use.
+  Plants (whole webgl suite on Mesa): Q01, Q02, Q03 CAUGHT at 413b034d8; the three other resets (equal pass, stencil
+  bits, bias probe) SURVIVED as redundant and were removed with the move; R01 (`own_draw`'s reset removed) CAUGHT at
+  d46297969. R02 (the record set to 1) SURVIVED: equivalent, as ids start at 2.
+- The held-values check: each GL name it reads one of a pair from now has a test where that name alone is wrong:
+  guest-draw tests per face for the stencil read mask, reference, compare and each operation, per channel for the
+  blend equation, per factor, the offset factor and units, the near and far depth; and an answering context
+  (`calls::Recorded::answers`) for every name of a pair, the write masks included (the OpenGL ES trait has no
+  glStencilMaskSeparate; listed in NEEDED-FROM-API-CRATES.md). The check's Q12, Q13, Q14 and all 27 name plants
+  CAUGHT (33 run, 30 CAUGHT; the 3 survivors are the redundant resets above).
+- calls.rs: all 763 plants have a verdict: 445 CAUGHT in run 50, 319 run here, all CAUGHT (5 by a hang: a query id
+  changed, so the test waits for a result that never comes). The plant runner now writes a test's output to a file
+  capped at 2 GiB: one plant's test printed without end and grew the runner to 97 GB, which the kernel killed (the
+  cause of run 50's two dead runners, MEASURED in the kernel log).
+- Run 50's weak tests: the block comparison of multisampled copies compares bytes only, as every format taking
+  samples has blocks of one texel (`every_format_taking_samples_has_blocks_of_one_texel`); the (0, 1) case holds the
+  two words that sample alike at the origin and below, each way (CAUGHT); the second-unit level tests were never on
+  a second unit (MEASURED: units follow the GLSL names, and the depth texture's float copy was bound at 2^21, which
+  sorts first). A defect found there: the back end's copies of variables were bound at 2^20 and 2^21, where a
+  module's own binding would collide; they are now bound past every binding of the module, and a module bound at
+  the last number is refused (8ece9aa8b, `copies_are_bound_past_every_binding_of_the_module`). Both level terms
+  CAUGHT.
+- Shared: the 4 occlusion-counter terms CAUGHT on the recording suite, by a recorder test of depth copies across
+  sample counts and by the shared test's heights growing after widths (the reduced recorder now declares no 32-bit
+  float blending, so the copy kept for halves is made).
+- The r46 list, run whole (its 110 plants at 8ece9aa8b, the survivors again at a439150b2): 7 CAUGHT, 103 SURVIVED.
+  New tests from it: a draw made again sets nothing again; a second sampler's copy of a plain depth read names its
+  own texture. Reach of the 105 surviving sites (these and two webgl terms) in one unplanted webgl run (MEASURED,
+  markers): 15 reached by nothing on Mesa (stencil texturing, surfaces, a Stencil8 clear, a copy into 16-bit
+  floats, constant and zero operands of plain depth reads, the line offset), 89 reached, 1 not marked. Open.
+- The webgl terms of run 50: 7 more CAUGHT; host-bound: 2488 (GLES's gl_FragDepth ignores the depth range), 5125
+  (surfaces), 6158 (float blits that lose bits), platform 276 (a second EGL library); equivalent: state.rs 164 and
+  232 `.on` (INFERRED), shader.rs 1475 and 1491 term 1 (copies are bound past every binding, so a binding number
+  alone names one).
+- K108 is host-bound with H20, H21 and H28 (corrected above).
+- Shader terms (127 at 413b034d8): 23 CAUGHT, 99 SURVIVED, 5 did not build; every surviving site is reached by the
+  shaders suite (MEASURED, markers). Open.
+- cargo-mutants 27.1.0 over the run's diff: webgl's files 25 mutants, 20 caught, 3 unviable, 2 missed (the held
+  tests' value helpers, replaced by fixed values in da5a1e7b6); the suite's new test code under the recording suite
+  23 mutants, 8 caught, 15 missed: 10 empty a test (the test replaced by nothing, or its early return turned),
+  `N * N` equal to `N + N` at 2 (now 3 by 3), 2 of `|` to `^` of distinct flags (equivalent), and 2 the recorder
+  does not see (a usage flag, an aspect field).
+- Commit messages: cb2ed4556 (run 50) has 12 words and stays as it is (no force push); this run's 9f4e83656 has 12
+  words too, made before the count was checked; every later message was counted with `wc -w` first.
+- Suites at f8073d360, fresh clone, ARM64 (MEASURED, gi-r51fin2): webgl 701, GLES direct 18, recording 763, lavapipe
+  474 with the known 3 failed and 4 ignored, shaders 163 and 5 ignored, converters 14; clippy, fmt (0 diffs) and
+  wasm32 exit 0; Cargo.lock e32580e63b04b66a before and after.
+- Open, in order: the 89 reached r46 survivors; the 99 shader term survivors; the host-bound list (ANGLE, Chrome,
+  a host whose float blits lose bits, a second EGL library); x86.
