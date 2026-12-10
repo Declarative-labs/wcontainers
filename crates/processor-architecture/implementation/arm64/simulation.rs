@@ -97,7 +97,8 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         // or completed the instruction. A behavior of a chip without the instruction is the relation's step on a chip
         // that lacks its encoding; a load or store's, on one that decides its open cases with the behavior's choices; an
         // MRS's or MSR (register)'s, on one that decides the system registers with the behavior's choices; an MSR
-        // (immediate)'s, on one with the behavior's features; a behavior without an
+        // (immediate)'s, on one with the behavior's features; a structure load or store's, on one that decides its open
+        // cases with the behavior's choices; a behavior without an
         // instruction's optional encodings, on one that lacks those; every other behavior's, on one that lacks none and
         // decides no load or store and no system register.
         if let Ok(word) = fetched {
@@ -126,6 +127,27 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                             &ChipChoices {
                                 lacking: &[],
                                 decided: &[(record.fixed_bits, choices)],
+                                system: None,
+                            },
+                            instruction,
+                            processor,
+                            memory,
+                            word,
+                            mutation_hook,
+                        )
+                    })
+                }
+                // A structure load or store: on a chip that decides its open cases with the behavior's choices.
+                Self::Structure {
+                    instruction,
+                    choices,
+                } => {
+                    let instruction = instruction.instruction();
+                    instruction.to_record().is_some_and(|record| {
+                        apply_listed(
+                            &ChipChoices {
+                                lacking: &[],
+                                decided: &[(record.fixed_bits, choices.to_load_store_choices())],
                                 system: None,
                             },
                             instruction,
@@ -269,10 +291,9 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                     ),
                     None => unreachable!("an SVE access behavior is listed only for an SVE access"),
                 },
-                Self::Structure {
-                    instruction,
-                    choices,
-                } => instruction.simulate(choices, processor, memory, word, mutation_hook),
+                Self::Structure { .. } => unreachable!(
+                    "the step relation steps every structure load and store with the behavior's choices"
+                ),
                 Self::ElementAccess {
                     instruction,
                     choices,

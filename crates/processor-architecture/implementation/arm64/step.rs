@@ -73,6 +73,12 @@ use crate::simd::shift::simulate_stated_shift;
 #[cfg(verus_keep_ghost)]
 use crate::simd::vector_effect;
 use crate::simd::{VectorOperation, simulate_stated_vector};
+#[cfg(verus_keep_ghost)]
+use crate::structure::{
+    decoded_structure, lemma_decoded_structure_is_well_formed, structure_accessed,
+    structure_outcome,
+};
+use crate::structure::{simulate_structure, to_structure_operation};
 use crate::system_register::{
     SystemRegisterChoices, SystemWrite, to_process_state_write, to_system_register_read,
     to_system_register_write,
@@ -214,9 +220,9 @@ pub proof fn lemma_load_store_states_no_effect<L>(instruction: Instruction<Infal
 }
 
 /// A decided load or store's step changes memory only inside the bytes its access reaches in the model
-/// ([`load_store_accessed`] of its listed operands): its changes are none, or one value assignment from the access's
-/// location, of all its bytes where it completes; so after them every address keeps its permission, and every address
-/// outside those bytes holds what it held before, whatever its outcome.
+/// ([`load_store_step_accessed`]): its changes are none, or one value assignment from the access's location, of all its
+/// bytes where it completes; so after them every address keeps its permission, and every address outside those bytes
+/// holds what it held before, whatever its outcome.
 pub proof fn lemma_load_store_step_changes_only_accessed_bytes<L>(
     decided: Seq<(FixedBits, LoadStoreChoices)>,
     instruction: Instruction<Infallible>,
@@ -228,26 +234,37 @@ pub proof fn lemma_load_store_step_changes_only_accessed_bytes<L>(
     ensures
         ({
             let effect = load_store_effect(decided, instruction, before, memory, word);
-            match load_store_accessed(before, word, listed_operands(instruction), decoded_load_store(fixed_bits(instruction))->Some_0) {
+            match load_store_step_accessed(instruction, before, word) {
                 Some((location, total)) => is_one_access(effect.2, location, total, effect.0 is Ok),
                 None => effect.2.len() == 0,
             }
         }),
         apply_all(memory, load_store_effect(decided, instruction, before, memory, word).2)(address).1 == memory(address).1,
-        (match load_store_accessed(before, word, listed_operands(instruction), decoded_load_store(fixed_bits(instruction))->Some_0) {
+        (match load_store_step_accessed(instruction, before, word) {
             Some((location, total)) => !is_accessed_byte(location, total, address),
             None => true,
         }) ==> apply_all(memory, load_store_effect(decided, instruction, before, memory, word).2)(address) == memory(address),
 {
-    lemma_load_store_changes_only_accessed_bytes(
-        before,
-        memory,
-        word,
-        listed_operands(instruction),
-        decoded_load_store(fixed_bits(instruction))->Some_0,
-        decided_choices(decided, fixed_bits(instruction), 0)->Some_0,
-        address,
-    );
+    if is_structure(instruction) {
+        crate::structure::lemma_structure_changes_only_accessed_bytes(
+            before,
+            memory,
+            word,
+            decoded_structure(fixed_bits(instruction))->Some_0,
+            decided_choices(decided, fixed_bits(instruction), 0)->Some_0,
+            address,
+        );
+    } else {
+        lemma_load_store_changes_only_accessed_bytes(
+            before,
+            memory,
+            word,
+            listed_operands(instruction),
+            decoded_load_store(fixed_bits(instruction))->Some_0,
+            decided_choices(decided, fixed_bits(instruction), 0)->Some_0,
+            address,
+        );
+    }
 }
 
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
@@ -967,14 +984,21 @@ pub open spec fn decided_choices(decided: Seq<(FixedBits, LoadStoreChoices)>, fi
     }
 }
 
-/// Whether the instruction is a load or store whose open cases the chip decides with the choices of `decided`.
+/// Whether the instruction is a load or store, of registers or of structures, whose open cases the chip decides with the
+/// choices of `decided`.
 pub open spec fn is_decided_load_store(decided: Seq<(FixedBits, LoadStoreChoices)>, instruction: Instruction<Infallible>) -> bool {
-    &&& decoded_load_store(fixed_bits(instruction)) is Some
+    &&& (decoded_load_store(fixed_bits(instruction)) is Some || decoded_structure(fixed_bits(instruction)) is Some)
     &&& decided_choices(decided, fixed_bits(instruction), 0) is Some
 }
 
+/// Whether the instruction is a structure load or store ([`decoded_structure`]), no load or store of registers.
+pub open spec fn is_structure(instruction: Instruction<Infallible>) -> bool {
+    decoded_load_store(fixed_bits(instruction)) is None && decoded_structure(fixed_bits(instruction)) is Some
+}
+
 /// What the load or store does with the word from the processor and memory, with the chip's choices of `decided`: its
-/// outcome, the registers after it, and its changes to memory, as its Arm pseudocode gives them from its listed operands.
+/// outcome, the registers after it, and its changes to memory, as its Arm pseudocode gives them from its listed operands,
+/// or for a structure load or store from its word ([`structure_outcome`]).
 pub open spec fn load_store_effect<L>(
     decided: Seq<(FixedBits, LoadStoreChoices)>,
     instruction: Instruction<Infallible>,
@@ -985,14 +1009,36 @@ pub open spec fn load_store_effect<L>(
     recommends
         is_decided_load_store(decided, instruction),
 {
-    load_store_outcome(
-        before,
-        memory,
-        word,
-        listed_operands(instruction),
-        decoded_load_store(fixed_bits(instruction))->Some_0,
-        decided_choices(decided, fixed_bits(instruction), 0)->Some_0,
-    )
+    if is_structure(instruction) {
+        structure_outcome(
+            before,
+            memory,
+            word,
+            decoded_structure(fixed_bits(instruction))->Some_0,
+            decided_choices(decided, fixed_bits(instruction), 0)->Some_0,
+        )
+    } else {
+        load_store_outcome(
+            before,
+            memory,
+            word,
+            listed_operands(instruction),
+            decoded_load_store(fixed_bits(instruction))->Some_0,
+            decided_choices(decided, fixed_bits(instruction), 0)->Some_0,
+        )
+    }
+}
+
+/// Where the load or store's access goes in the model and how many bytes it moves ([`load_store_accessed`], or
+/// [`structure_accessed`] for a structure load or store); none where an operand is UNDEFINED.
+pub open spec fn load_store_step_accessed<L>(instruction: Instruction<Infallible>, before: Processor<L>, word: u32) -> Option<
+    (u64, nat),
+> {
+    if is_structure(instruction) {
+        Some(structure_accessed(before, word, decoded_structure(fixed_bits(instruction))->Some_0.form))
+    } else {
+        load_store_accessed(before, word, listed_operands(instruction), decoded_load_store(fixed_bits(instruction))->Some_0)
+    }
 }
 
 /// Whether the processor and memory go from `before` to `after` by the load or store's effect: the memory with its
@@ -1323,7 +1369,31 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
         },
     }
     let Some(operation) = to_load_store_operation(instruction) else {
-        return false;
+        let stepped = apply_structure(chip, instruction, encoding.fixed_bits, processor, memory, word, mutation_hook);
+        proof {
+            if stepped {
+                let changes = choose|changes: Seq<Assignment<PagePermission>>|
+                    #[trigger] receives(hook, *mutation_hook, changes) && is_loaded_or_stored(
+                        load_store_effect(chip.decided@, instruction, before, memory_of(memory@), word),
+                        before,
+                        memory_of(memory@),
+                        *processor,
+                        apply_all(memory_of(memory@), changes),
+                    );
+                assert(is_applied(
+                    chip.lacking@,
+                    chip.decided@,
+                    chip.system,
+                    instruction,
+                    before,
+                    memory_of(memory@),
+                    word,
+                    *processor,
+                    apply_all(memory_of(memory@), changes),
+                ));
+            }
+        }
+        return stepped;
     };
     let Some(choices) = to_decided_choices(chip.decided, encoding.fixed_bits) else {
         return false;
@@ -1333,6 +1403,61 @@ pub fn apply_listed<LevelSpecific, Architecture: ProcessorArchitecture<PagePermi
     }
     let ghost effect = load_store_effect(chip.decided@, instruction, before, memory_of(memory@), word);
     match simulate_load_store(processor, memory, word, encoding.operands, operation, choices, mutation_hook) {
+        Err(exception) => {
+            proof {
+                assert(processor.general_purpose_registers =~= before.general_purpose_registers);
+                assert(processor.vector_registers =~= before.vector_registers);
+            }
+            raise(processor, exception);
+        },
+        Ok(()) => complete(processor, None),
+    }
+    proof {
+        assert(receives(hook, *mutation_hook, effect.2));
+    }
+    true
+}
+
+/// The rest of [`apply_listed`] for an instruction no load or store of registers, nor of stated effect, nor lacked nor
+/// unallocated: a structure load or store the chip decides, its memory changes given to the hook; false, changing
+/// nothing, for any other.
+fn apply_structure<LevelSpecific, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
+    chip: &ChipChoices<'_>,
+    _instruction: Instruction<Infallible>,
+    fixed: FixedBits,
+    processor: &mut Processor<LevelSpecific>,
+    memory: &[MemoryDelta<'_, Architecture>],
+    word: u32,
+    mutation_hook: &mut impl MemorySink<Architecture>,
+) -> (stepped: bool)
+    requires
+        fixed == fixed_bits(_instruction),
+        decoded_load_store(fixed) is None,
+    ensures
+        stepped == is_decided_load_store(chip.decided@, _instruction),
+        stepped ==> exists|changes: Seq<Assignment<PagePermission>>|
+            #[trigger] receives(*old(mutation_hook), *final(mutation_hook), changes) && is_loaded_or_stored(
+                load_store_effect(chip.decided@, _instruction, *old(processor), memory_of(memory@), word),
+                *old(processor),
+                memory_of(memory@),
+                *final(processor),
+                apply_all(memory_of(memory@), changes),
+            ),
+        !stepped ==> *final(processor) == *old(processor) && *final(mutation_hook) == *old(mutation_hook),
+{
+    let Some(operation) = to_structure_operation(fixed) else {
+        return false;
+    };
+    let Some(choices) = to_decided_choices(chip.decided, fixed) else {
+        return false;
+    };
+    proof {
+        lemma_decoded_structure_is_well_formed(fixed);
+    }
+    let ghost before = *processor;
+    let ghost hook = *mutation_hook;
+    let ghost effect = load_store_effect(chip.decided@, _instruction, before, memory_of(memory@), word);
+    match simulate_structure(processor, memory, word, operation, choices, mutation_hook) {
         Err(exception) => {
             proof {
                 assert(processor.general_purpose_registers =~= before.general_purpose_registers);

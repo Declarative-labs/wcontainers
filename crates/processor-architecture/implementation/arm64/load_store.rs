@@ -2498,7 +2498,7 @@ proof fn lemma_transfer_one_access(
 
 /// No change, or one value assignment from the location of at most `total` bytes, keeps every permission, and every
 /// byte outside the `total` bytes from the location.
-proof fn lemma_changes_confined(
+pub(crate) proof fn lemma_changes_confined(
     memory: Memory<PagePermission>,
     changes: Seq<Assignment<PagePermission>>,
     location: u64,
@@ -2683,7 +2683,7 @@ fn constrain(addressed: &Addressed, operation: LoadStoreOperation, choices: Load
 }
 
 /// Appends the low `length` bytes of the value, the lowest first.
-fn push_little_endian(data: &mut Vec<u8>, value: u128, length: usize)
+pub(crate) fn push_little_endian(data: &mut Vec<u8>, value: u128, length: usize)
     requires
         length <= 16,
     ensures
@@ -2732,7 +2732,7 @@ fn push_big_endian(data: &mut Vec<u8>, value: u128, length: usize)
 }
 
 /// The value of `length` bytes of the data from `from`, the first the lowest.
-fn little_endian_value(data: &[u8], from: usize, length: usize) -> (value: u128)
+pub(crate) fn little_endian_value(data: &[u8], from: usize, length: usize) -> (value: u128)
     requires
         from + length <= data@.len(),
         length <= 16,
@@ -4459,7 +4459,7 @@ pub(crate) fn find_fault<Architecture: ProcessorArchitecture<PagePermission = Pa
 }
 
 /// The first fault lies `wrapping_sub(start)` bytes past the start, inside the access.
-proof fn lemma_first_fault_offset(memory: Memory<PagePermission>, start: u64, length: nat, access: AccessDirection)
+pub(crate) proof fn lemma_first_fault_offset(memory: Memory<PagePermission>, start: u64, length: nat, access: AccessDirection)
     ensures
         first_fault(memory, start, length, access) matches Some((address, _)) ==> address.wrapping_sub(start) < length
             && address == start.wrapping_add(address.wrapping_sub(start)),
