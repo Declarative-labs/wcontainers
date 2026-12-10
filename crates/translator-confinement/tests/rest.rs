@@ -446,7 +446,7 @@ fn byte_stand_in(
         ],
         after.to_vec(),
         exit_words(slot).to_vec(),
-        vec![0xd260_0000 | bb << 5 | c, 0x397f_fc1f | c << 5, 0],
+        vec![0xd260_0000 + (bb << 5) + c, 0x397f_fc1f + (c << 5), 0],
     ]
     .concat()
 }
@@ -468,7 +468,11 @@ fn wide_stand_in(
             back(al + 17),
         ]
     } else {
-        vec![0x3940_001f | c << 5, 0x3940_1c1f | c << 5, back(al + 16)]
+        vec![
+            0x3940_001f + (c << 5),
+            0x3940_1c1f + (c << 5),
+            back(al + 16),
+        ]
     };
     [
         before.to_vec(),

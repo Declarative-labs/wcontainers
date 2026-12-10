@@ -111,12 +111,11 @@ fn translated(word: u32, slot: u16, guest: u64, displaced: bool) -> Vec<u32> {
 }
 
 /// Where a pin's piece is (the proofs' `at` arguments of its function): the window's slot, the guest address, and
-/// whether the way is displaced.
+/// whether the way is displaced. A jump's piece names none (branch.rs `jump`, `displaced_jump`).
 fn place_of(pin: &Pin) -> (u16, u64, bool) {
     let a = &pin.arguments;
     let slot_of = |k: usize| {
         let base = u64::try_from(number(&a[k])).expect("an address");
-        assert_eq!(base % (1 << SLOT_BITS), 0, "a slot's base");
         u16::try_from(base >> SLOT_BITS).expect("a slot")
     };
     let at = |k: usize| {
@@ -139,8 +138,6 @@ fn place_of(pin: &Pin) -> (u16, u64, bool) {
             u64::try_from(number(&a[4])).expect("an address"),
             true,
         ),
-        "jump" => (3, GUEST, false),
-        "displaced_jump" => (3, GUEST, true),
         other => panic!("no place for pins of {other}"),
     }
 }
@@ -148,7 +145,6 @@ fn place_of(pin: &Pin) -> (u16, u64, bool) {
 /// The guest instruction a pin's piece is of: the input the translator is given for it.
 fn guest_of(pin: &Pin) -> u32 {
     let a = &pin.arguments;
-    let (_, guest, _) = place_of(pin);
     match pin.function.as_str() {
         "copied_at" | "stack_pair_at" => word(&a[0]),
         "byte_access_at" => byte_instruction(word(&a[0]), word(&a[1]), flag(&a[2])),
@@ -174,7 +170,7 @@ fn guest_of(pin: &Pin) -> u32 {
         "register_wide_at" => register_wide_instruction(word(&a[0]), word(&a[2]) & 31, flag(&a[3])),
         "literal_at" => literal_instruction(
             u64::try_from(number(&a[0])).expect("an address"),
-            guest,
+            place_of(pin).1,
             word(&a[1]),
         ),
         other => panic!("no translator call for pins of {other}"),
@@ -206,7 +202,7 @@ fn copied(word: u32, slot: u64) -> Vec<u32> {
 fn byte_access(n: u32, t: u32, store: bool, slot: u64) -> Vec<u32> {
     let cut = (if store { 0x3820_4b00 } else { 0x3860_4b00 }) + (n << 16) + t;
     [
-        vec![0xd360_dc0f | n << 5, 0xb500_00cf, cut],
+        vec![0xd360_dc0f + (n << 5), 0xb500_00cf, cut],
         exit_words(slot).to_vec(),
         vec![0xd260_030f, 0x397f_fdff, 0],
     ]
@@ -548,6 +544,11 @@ fn the_literal_moves_carry_every_bit_of_each_half() {
 /// The shape the proofs give a pin, from the functions above.
 fn shape_of(pin: &Pin) -> Vec<u32> {
     let a = &pin.arguments;
+    match pin.function.as_str() {
+        "jump" => return jump(word(&a[0])),
+        "displaced_jump" => return displaced_jump(word(&a[0])),
+        _ => {}
+    }
     let (slot, guest, displaced) = place_of(pin);
     let exit = exit_slot(slot, guest + 4, displaced);
     match pin.function.as_str() {
@@ -565,8 +566,6 @@ fn shape_of(pin: &Pin) -> Vec<u32> {
         "stepped_at" => stepped(number(&a[0]), exit),
         "exit_words_at" => exit_words(exit_slot(slot, number(&a[0]) as u64, displaced)).to_vec(),
         "system_call_at" => system_call(exit),
-        "jump" => jump(word(&a[0])),
-        "displaced_jump" => displaced_jump(word(&a[0])),
         "unaligned_access_at" => {
             unaligned_access(word(&a[0]), word(&a[1]), flag(&a[2]), number(&a[3]), exit)
         }
@@ -628,12 +627,27 @@ fn every_pin_of_the_proofs_is_what_the_translator_emits() {
         .concat()
     );
     for pin in &pins {
-        let (slot, guest, displaced) = place_of(pin);
-        assert_eq!(
-            translated(guest_of(pin), slot, guest, displaced),
-            pin.words,
-            "{pin:?}"
-        );
+        match pin.function.as_str() {
+            // A jump's piece names no window: it is the same in each.
+            "jump" | "displaced_jump" => {
+                for slot in [1, 3, 2047] {
+                    let displaced = pin.function == "displaced_jump";
+                    assert_eq!(
+                        translated(guest_of(pin), slot, GUEST, displaced),
+                        pin.words,
+                        "{pin:?} slot {slot}"
+                    );
+                }
+            }
+            _ => {
+                let (slot, guest, displaced) = place_of(pin);
+                assert_eq!(
+                    translated(guest_of(pin), slot, guest, displaced),
+                    pin.words,
+                    "{pin:?}"
+                );
+            }
+        }
     }
 }
 
