@@ -1,0 +1,23 @@
+[package]
+name = "wcontainers-channel-unbounded-list"
+description = "Bytes carried in order, each once, in a list that grows while memory lasts: one copy in, none out."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-channel = { path = "../.." }
+wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

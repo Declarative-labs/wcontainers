@@ -4404,6 +4404,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-channel-unbounded-list"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-channel",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-clock"
 version = "0.1.0"
 
