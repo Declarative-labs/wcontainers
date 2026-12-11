@@ -404,13 +404,13 @@ fn refuses_a_length_no_block_can_hold_and_takes_nothing() {
 
 /// The most cores the harness of every count asks memories for.
 ///
-/// The largest whose harness finishes in ten minutes on the rented machine: 24 took 233 seconds, 32 took 684 (measured).
-const CORES: u64 = 24;
+/// The largest whose harness finishes in ten minutes on the rented machine: 24 took 233 seconds, 32 took 591 (measured twice).
+const CORES: u64 = 32;
 
 // Each count of cores is known, so Kani follows each without a length it does not know (a count Kani does not know took 360 to
 // 710 seconds for at most 4 cores, measured).
 #[kani::proof]
-#[kani::unwind(26)]
+#[kani::unwind(34)]
 fn each_core_gets_a_memory_holding_no_block() {
     for cores in u64::MIN..=CORES {
         let memories = StaticCoreMemory::for_cores(cores);
