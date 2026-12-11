@@ -2020,13 +2020,6 @@ impl Shapes {
         self.known_in(ty, None, valid)
     }
 
-    /// Whether a value of `ty` is known (`known`'s, at any salt): a C union it holds counted as known.
-    ///
-    /// (A union whose layout is not known here has no known value at any salt: its answer fails generation later.)
-    pub(super) fn has_known(&self, ty: &str) -> bool {
-        !matches!(self.known_in(ty, None, false), Ok(None))
-    }
-
     /// `known`'s value, `salt` none where no C union may be met (an error naming the union met, where every other part
     /// is known).
     fn known_in(&self, ty: &str, salt: Option<usize>, valid: bool) -> Result<Option<String>, String> {
@@ -4066,20 +4059,6 @@ mod answer_text_tests {
             super::held_union_failure("a::structures::Bound", "a::structures::Either is a C union, whose known bytes are folded from a salt"),
             "HELD VALUE a::structures::Bound: a::structures::Either is a C union, whose known bytes are folded from a salt, and a structure of objects takes no salt"
         );
-    }
-
-    /// A value is known where `known` gives one at a salt: a union counts, a type of no shape or holding one does not.
-    #[test]
-    fn a_known_value_is_had_where_the_salted_one_is() {
-        let shapes = shapes();
-        for ty in ["a::structures::Desc", "a::structures::Either", "Vec<a::structures::Either>", "a::structures::UnionThenDesc", "u8", "Option<u32>"] {
-            assert!(shapes.has_known(ty), "{ty}");
-            assert!(shapes.known(ty, 1, false).is_some(), "{ty}");
-        }
-        for ty in ["a::structures::Unknown", "a::structures::UnionThenUnknown", "Vec<a::structures::Unknown>"] {
-            assert!(!shapes.has_known(ty), "{ty}");
-            assert_eq!(shapes.known(ty, 1, false), None, "{ty}");
-        }
     }
 
     #[test]
