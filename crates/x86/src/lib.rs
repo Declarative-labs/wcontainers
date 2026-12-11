@@ -58,6 +58,7 @@ pub mod offer;
 mod vex;
 #[cfg(feature = "translate")]
 mod wide;
+pub mod x86_64_features;
 
 pub use offer::{FULL_SPEED, Offer, Refused, V3};
 

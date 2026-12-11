@@ -487,28 +487,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-executor"
-version = "0.1.0"
-dependencies = [
- "wcontainers-abi",
-]
-
-[[package]]
 name = "wcontainers-guest-cpu"
 version = "0.1.0"
 dependencies = [
  "serde",
  "wasm-encoder",
  "zerocopy",
-]
-
-[[package]]
-name = "wcontainers-kernel"
-version = "0.1.0"
-dependencies = [
- "bitflags",
- "wcontainers-abi",
- "wcontainers-executor",
 ]
 
 [[package]]
@@ -529,12 +513,12 @@ name = "wcontainers-x86"
 version = "0.1.0"
 dependencies = [
  "astro-float-num",
+ "bitflags",
  "iced-x86",
  "rustc_apfloat",
  "wasm-encoder",
  "wcontainers-abi",
  "wcontainers-guest-cpu",
- "wcontainers-kernel",
  "zerocopy",
 ]
 
