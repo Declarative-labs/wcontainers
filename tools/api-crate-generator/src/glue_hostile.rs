@@ -1515,9 +1515,9 @@ impl Writer<'_, '_> {
         let k = &g.kinds[kind];
         let spec = g.apis[k.api];
         let mut out = Vec::new();
-        // Each base of the set once, in the order met.
+        // Each base once, in the order met (every base of a kind's newest version is of the set).
         let mut seen = BTreeSet::new();
-        let mut traits: Vec<crate::emit::Key> = k.newest.iter().flat_map(|newest| g.bases_of(newest)).filter(|base| g.interface_api.contains_key(base) && seen.insert(base.clone())).collect();
+        let mut traits: Vec<crate::emit::Key> = k.newest.iter().flat_map(|newest| g.bases_of(newest)).filter(|base| seen.insert(base.clone())).collect();
         let saved = self.current.replace(k.api);
         for interface_key in &traits {
             for slot in self.slots(interface_key).into_iter().filter(|slot| self.own_method(slot, interface_key)) {
