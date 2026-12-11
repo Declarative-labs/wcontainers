@@ -16,6 +16,15 @@ wcontainers-channel = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }
 
+[dev-dependencies]
+# The owner's chosen tool for searching the orders of two threads over the part the proof does not reach.
+loom = "0.7.3"
+# Only to compile the smallest caller that writes guest memory a logical core lends.
+wcontainers-logical-core = { path = "../../../logical-core" }
+wcontainers-memory = { path = "../../../memory" }
+wcontainers-memory-capability-table = { path = "../../../memory-capability-table" }
+wcontainers-memory-shard = { path = "../../../memory-shard" }
+
 [package.metadata.verus]
 verify = true
 
