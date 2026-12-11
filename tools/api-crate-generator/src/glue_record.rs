@@ -93,6 +93,13 @@ fn bound_object_answer(result: &str, made: String) -> String {
     if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made }
 }
 
+/// The generator's failure where an element of a recorder's known list at `place` holds a C union (`why`,
+/// src/glue_hostile.rs `Shapes::known_without_union`): its known bytes are folded from a salt, and a list's elements
+/// take none (each element is the same expression).
+fn known_element_failure(place: &str, why: &str) -> String {
+    format!("KNOWN LIST {place}: {why}, and a list's elements take no salt")
+}
+
 /// The crate alias of an API's recorder.
 pub(super) fn recorder_alias(folder: &str) -> String {
     format!("{}_recorder", folder.replace('-', "_"))
@@ -577,6 +584,8 @@ impl Writer<'_, '_> {
     /// answer through both glues with the recorder's own. Made of the recorder file's own source of known values and the
     /// interface crates' constants (src/glue_hostile.rs `Shapes`, `KNOWN_VALUES`), never of the glue's own decoders, so
     /// that the answer the glues are compared with shares no code with them.
+    ///
+    /// `salt` folds the known bytes of a C union it holds (`Shapes::known`).
     pub(super) fn known_value(&self, ty: &str, salt: usize) -> Option<String> {
         // A tuple's parts are asked one by one (`recorded_method`), each with a salt of its own.
         let ty = ty.trim();
@@ -584,6 +593,27 @@ impl Writer<'_, '_> {
             return Some(value);
         }
         self.made_value(ty)
+    }
+
+    /// Whether the recorder has a known answer of type `ty` (`known_value`'s, whatever the salt).
+    fn has_known_value(&self, ty: &str) -> bool {
+        self.shapes.borrow().has_known(ty) || self.made_value(ty).is_some()
+    }
+
+    /// Returns the recorder's known value of an element `element` of a list it answers at `place`: one expression every
+    /// element is, so it takes no salt. An element holding a C union (whose known bytes are folded from a salt) is the
+    /// generator's failure, `known_element_failure`.
+    fn known_element(&self, place: &str, element: &str) -> Option<String> {
+        let element = element.trim();
+        let known = self.shapes.borrow().known_without_union(element);
+        match known {
+            Ok(Some(value)) => Some(value),
+            Ok(None) => self.made_value(element),
+            Err(why) => {
+                self.failures.borrow_mut().push(known_element_failure(place, &why));
+                None
+            }
+        }
     }
 
     /// Returns the text an answer's line shows (`answer_summary`'s form) of `made_value`'s value of type `ty`.
@@ -616,7 +646,7 @@ impl Writer<'_, '_> {
     ///
     /// `drawn`: the values its source drew before it, moved past those it draws.
     fn known_text(&self, ty: &str, drawn: &mut usize) -> Option<String> {
-        if self.shapes.borrow().known(ty, 0, false).is_some() {
+        if self.shapes.borrow().has_known(ty) {
             return self.shapes.borrow().known_text(ty, drawn);
         }
         self.made_text(ty)
@@ -1085,10 +1115,10 @@ impl Writer<'_, '_> {
                         // Its values and its text are worked out once the types are split.
                         answers.push(KNOWN_LIST_MARK.to_string());
                     } else {
-                        // A length the caller or a test sets: known values of the method's salt, of no one text.
+                        // A length the caller or a test sets: known values, of no one text.
                         let ty = type_at(answers.len());
                         let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default().to_string();
-                        let made = self.known_value(&element, salt).map(|value| format!("(0..{number}).map(|_| {value}).collect()"));
+                        let made = self.known_element(place, &element).map(|value| format!("(0..{number}).map(|_| {value}).collect()"));
                         answers.push(made.unwrap_or_else(|| {
                             self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
                             "Default::default()".to_string()
@@ -1121,7 +1151,7 @@ impl Writer<'_, '_> {
                     answers.push(arms);
                     texts.push(None);
                 }
-                Part::StructOut { .. } if known && self.known_value(&type_at(answers.len()), salt).is_some() => {
+                Part::StructOut { .. } if known && self.has_known_value(&type_at(answers.len())) => {
                     // A structure out among the answers: a known one.
                     answers.push(KNOWN_MARK.to_string());
                     texts.push(None);
@@ -1177,7 +1207,7 @@ impl Writer<'_, '_> {
                 let made = if listed {
                     let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
                     texts[at] = list_text(LIST_LENGTH, || self.known_text(element, &mut drawn));
-                    self.known_value(element, part_salt).map(|value| format!("(0..{LIST_LENGTH}_u32).map(|_| {value}).collect()"))
+                    self.known_element(place, element).map(|value| format!("(0..{LIST_LENGTH}_u32).map(|_| {value}).collect()"))
                 } else {
                     texts[at] = self.known_text(&ty, &mut drawn);
                     self.known_value(&ty, part_salt)
@@ -1527,7 +1557,16 @@ fn with_recorder_imports(g: &crate::emit::Generator<'_>, text: &str) -> String {
 
 #[cfg(test)]
 mod answer_tests {
-    use super::{Answer, bound_object_answer, list_text, not_implemented_text, shown_answer};
+    use super::{Answer, bound_object_answer, known_element_failure, list_text, not_implemented_text, shown_answer};
+
+    /// A known list whose element holds a C union fails generation with a message naming its place and the union.
+    #[test]
+    fn a_list_of_an_element_holding_a_union_fails_generation_naming_its_place() {
+        assert_eq!(
+            known_element_failure("A::Get", "a::Either is a C union, whose known bytes are folded from a salt"),
+            "KNOWN LIST A::Get: a::Either is a C union, whose known bytes are folded from a salt, and a list's elements take no salt"
+        );
+    }
 
     #[test]
     fn a_method_of_no_result_is_logged_and_any_other_shows_its_text_or_none() {

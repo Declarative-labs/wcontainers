@@ -1995,56 +1995,89 @@ impl Shapes {
     /// union is all zero bytes (its members read the same bytes, so no other value is the same in every member). None
     /// for a type of no known value (an object, a structure generic over the API).
     pub(super) fn known(&self, ty: &str, salt: usize, valid: bool) -> Option<String> {
+        self.known_in(ty, Some(salt), valid).unwrap_or_default()
+    }
+
+    /// Returns `known`'s value of type `ty` where it holds no C union, which takes no salt (a recorder's answer: its
+    /// numbers are its source's draws).
+    ///
+    /// An error naming the union where `ty` holds one: its known bytes are folded from a salt this form has none of.
+    pub(super) fn known_without_union(&self, ty: &str) -> Result<Option<String>, String> {
+        self.known_in(ty, None, false)
+    }
+
+    /// Whether a value of `ty` is known (`known`'s, at any salt): a C union it holds counted as known.
+    ///
+    /// (A union whose layout is not known here has no known value at any salt: its answer fails generation later.)
+    pub(super) fn has_known(&self, ty: &str) -> bool {
+        !matches!(self.known_in(ty, None, false), Ok(None))
+    }
+
+    /// `known`'s value, `salt` none where no C union may be met (an error naming the union met, where every other part
+    /// is known).
+    fn known_in(&self, ty: &str, salt: Option<usize>, valid: bool) -> Result<Option<String>, String> {
         let ty = ty.trim();
         // Each number is the file's next known value (`KNOWN_VALUES`): the call's own source draws them in order.
         if KNOWN_INTEGERS.contains(&ty) {
-            return Some(format!("{KNOWN_SOURCE}.draw::<{ty}>()"));
+            return Ok(Some(format!("{KNOWN_SOURCE}.draw::<{ty}>()")));
         }
         if ["f32", "f64"].contains(&ty) {
-            return Some(format!("{KNOWN_SOURCE}.draw_half::<{ty}>()"));
+            return Ok(Some(format!("{KNOWN_SOURCE}.draw_half::<{ty}>()")));
         }
         if ty == "bool" {
-            return Some("true".to_string());
+            return Ok(Some("true".to_string()));
         }
         if ty.ends_with("CString") {
-            return Some(format!("std::ffi::CString::from(c{KNOWN_TEXT:?})"));
+            return Ok(Some(format!("std::ffi::CString::from(c{KNOWN_TEXT:?})")));
         }
         if let Some(element) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
-            return self.known(element, salt, valid).map(|value| format!("vec![{value}]"));
+            return Ok(self.known_in(element, salt, valid)?.map(|value| format!("vec![{value}]")));
         }
         if ty == "Option<std::ffi::CString>" {
-            return Some(format!("Some(std::ffi::CString::from(c{KNOWN_TEXT:?}))"));
+            return Ok(Some(format!("Some(std::ffi::CString::from(c{KNOWN_TEXT:?}))")));
         }
         if ty.starts_with("Option<") {
-            return Some("None".to_string());
+            return Ok(Some("None".to_string()));
         }
         if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
-            return self.known(element, salt, valid).map(|value| format!("core::array::from_fn(|_| {value})"));
+            return Ok(self.known_in(element, salt, valid)?.map(|value| format!("core::array::from_fn(|_| {value})")));
         }
         if let Some(choices) = self.values.get(ty) {
             if valid {
-                return Some(choices.iter().find(|(_, value)| *value != 0).or(choices.first()).map_or(format!("{ty}(0)"), |(name, _)| name.clone()));
+                return Ok(Some(choices.iter().find(|(_, value)| *value != 0).or(choices.first()).map_or(format!("{ty}(0)"), |(name, _)| name.clone())));
             }
-            return Some(format!("{ty}({KNOWN_SOURCE}.draw())"));
+            return Ok(Some(format!("{ty}({KNOWN_SOURCE}.draw())")));
         }
         if self.newtypes.contains(ty) {
             // A module handle names code the system would load: an argument passes none.
             if valid && ty.ends_with("::Hmodule") {
-                return Some(format!("{ty}(0)"));
+                return Ok(Some(format!("{ty}(0)")));
             }
-            return Some(format!("{ty}({KNOWN_SOURCE}.draw())"));
+            return Ok(Some(format!("{ty}({KNOWN_SOURCE}.draw())")));
         }
         // A structure generic over the API (it holds an object) by its bare path: each object none.
         let ty = match ty.split_once('<') {
             Some((bare, "'_, Self::Api>" | "'_, Self>" | "'a, A>")) => bare,
             _ => ty,
         };
-        let (fields, union) = self.structs.get(ty)?;
+        let Some((fields, union)) = self.structs.get(ty) else { return Ok(None) };
         if *union {
-            return self.union_known(ty, salt);
+            let Some(salt) = salt else { return Err(format!("{ty} is a C union, whose known bytes are folded from a salt")) };
+            return Ok(self.union_known(ty, salt));
         }
-        let parts: Option<Vec<String>> = fields.iter().enumerate().map(|(at, (name, field))| self.known(field, salt.saturating_add(KNOWN_STEP.saturating_mul(at + 1)), valid).map(|value| format!("{name}: {value}"))).collect();
-        parts.map(|parts| format!("{ty} {{ {} }}", parts.join(", ")))
+        let mut parts = Vec::new();
+        let mut union_met = None;
+        for (at, (name, field)) in fields.iter().enumerate() {
+            match self.known_in(field, salt.map(|salt| salt.saturating_add(KNOWN_STEP.saturating_mul(at + 1))), valid) {
+                Ok(Some(value)) => parts.push(format!("{name}: {value}")),
+                Ok(None) => return Ok(None),
+                Err(union) => union_met = union_met.or(Some(union)),
+            }
+        }
+        match union_met {
+            Some(union) => Err(union),
+            None => Ok(Some(format!("{ty} {{ {} }}", parts.join(", ")))),
+        }
     }
 
     /// A known value of the C union `ty` the same in every member: bytes of 1 to 126 (salted; no `f32` or `f64` of them
@@ -3956,6 +3989,8 @@ mod answer_text_tests {
         shapes.structs.insert("a::structures::Empty".to_string(), shape(&[], false));
         shapes.structs.insert("a::structures::Held".to_string(), shape(&[("object", "Option<<Self::Api as A>::Buffer>"), ("count", "u32")], false));
         shapes.structs.insert("a::structures::Either".to_string(), shape(&[("x", "u32"), ("y", "f32")], true));
+        shapes.structs.insert("a::structures::UnionThenUnknown".to_string(), shape(&[("either", "a::structures::Either"), ("other", "a::structures::Unknown")], false));
+        shapes.structs.insert("a::structures::UnionThenDesc".to_string(), shape(&[("either", "a::structures::Either"), ("desc", "a::structures::Desc")], false));
         shapes
     }
 
@@ -3984,6 +4019,40 @@ mod answer_text_tests {
         assert_eq!(drawn, 1);
         assert_eq!(shapes.known_text("a::structures::Either", &mut 0), None);
         assert_eq!(shapes.known_text("a::structures::Unknown", &mut 0), None);
+    }
+
+    /// A recorder's known value takes no salt: where no C union is held it is the source's draws and literals (the same as
+    /// `known`'s at any salt), and a union held anywhere (itself, a list's element, an array's) is an error naming it.
+    #[test]
+    fn a_known_value_without_a_salt_is_the_salted_one_or_names_the_union_held() {
+        let shapes = shapes();
+        let union = Err("a::structures::Either is a C union, whose known bytes are folded from a salt".to_string());
+        assert_eq!(shapes.known_without_union("a::structures::Either"), union);
+        assert_eq!(shapes.known_without_union("Vec<a::structures::Either>"), union);
+        assert_eq!(shapes.known_without_union("[a::structures::Either; 2]"), union);
+        let desc = "a::structures::Desc { width: drawn.draw::<u32>(), format: a::enumerations::Format(drawn.draw()), wide: true, \
+                    scale: drawn.draw_half::<f32>(), pair: core::array::from_fn(|_| drawn.draw::<u16>()), name: None, list: vec![drawn.draw::<u8>()] }";
+        assert_eq!(shapes.known_without_union("a::structures::Desc"), Ok(Some(desc.to_string())));
+        assert_eq!(shapes.known("a::structures::Desc", 1_000, false).as_deref(), Some(desc));
+        assert_eq!(shapes.known_without_union("u16"), Ok(Some("drawn.draw::<u16>()".to_string())));
+        assert_eq!(shapes.known_without_union("a::structures::Unknown"), Ok(None));
+        // A structure holding a union and a field of no known value has none, whatever the order of its fields.
+        assert_eq!(shapes.known_without_union("a::structures::UnionThenUnknown"), Ok(None));
+        assert_eq!(shapes.known_without_union("a::structures::UnionThenDesc"), union);
+    }
+
+    /// A value is known where `known` gives one at a salt: a union counts, a type of no shape or holding one does not.
+    #[test]
+    fn a_known_value_is_had_where_the_salted_one_is() {
+        let shapes = shapes();
+        for ty in ["a::structures::Desc", "a::structures::Either", "Vec<a::structures::Either>", "a::structures::UnionThenDesc", "u8", "Option<u32>"] {
+            assert!(shapes.has_known(ty), "{ty}");
+            assert!(shapes.known(ty, 1, false).is_some(), "{ty}");
+        }
+        for ty in ["a::structures::Unknown", "a::structures::UnionThenUnknown", "Vec<a::structures::Unknown>"] {
+            assert!(!shapes.has_known(ty), "{ty}");
+            assert_eq!(shapes.known(ty, 1, false), None, "{ty}");
+        }
     }
 
     #[test]
