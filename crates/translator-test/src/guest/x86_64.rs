@@ -142,13 +142,13 @@ impl GuestTest for X86_64 {
     /// every x86-64 CPU has with no bit.
     fn told() -> Vec<&'static str> {
         use iced_x86::CpuidFeature::{self, *};
-        use wcontainers_kernel::x86_64_features::{
-            Cpuid01Ecx, Cpuid07Ebx, Cpuid07Ecx, Cpuid07Edx, Cpuid80000001Ecx, Cpuid80000001Edx,
-        };
         use wcontainers_x86::claims::LAHF_SAHF_FAMILY;
         use wcontainers_x86::cpuid::{
             EBX, ECX, EDX, EXTENDED_FEATURES, EXTENDED_FEATURES_LEAF, FEATURES_LEAF, answer,
             extended, leaf1,
+        };
+        use wcontainers_x86::x86_64_features::{
+            Cpuid01Ecx, Cpuid07Ebx, Cpuid07Ecx, Cpuid07Edx, Cpuid80000001Ecx, Cpuid80000001Edx,
         };
         let offer = wcontainers_x86::Offer::default();
         let [leaf1, leaf7, extended_leaf] =
