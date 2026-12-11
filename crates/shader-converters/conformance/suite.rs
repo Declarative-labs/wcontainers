@@ -73,7 +73,7 @@ const NOT_A_SHADER: &[u8] = b"not a shader";
 /// The reason the converters refuse a container whose checksum does not match its bytes.
 const CHECKSUM_REFUSAL: &str = "the container's checksum does not match its bytes";
 
-/// The reason the views' reader refuses a container holding DXBC rather than DXIL.
+/// The reason the list readers refuse a container holding DXBC rather than DXIL.
 const NOT_DXIL_REFUSAL: &str = "not a DXIL container";
 
 /// The reason dxbc-spirv's container reader logs for bytes too short to hold a container's header.
@@ -306,12 +306,21 @@ pub fn refuses_what_is_no_shader<T: ShaderConverters>(subject: T) {
     }
 }
 
-/// Checks that the views are read from DXIL alone: a DXBC program is refused as no DXIL container.
-pub fn reads_views_from_dxil_alone<T: ShaderConverters>(subject: T) {
-    assert_eq!(
-        subject.call(Function::DxilViews, DXBC_IMAGES, NO_FLAGS),
-        Err(Failure::Refused(NOT_DXIL_REFUSAL.into()))
-    );
+/// Checks that every list is read from DXIL alone: each reader refuses a DXBC program as no DXIL
+/// container.
+pub fn reads_lists_from_dxil_alone<T: ShaderConverters>(subject: T) {
+    for function in [
+        Function::DxilConstantSizes,
+        Function::DxilComparedGatherChannels,
+        Function::DxilDeclaredRegisters,
+        Function::DxilViews,
+    ] {
+        assert_eq!(
+            subject.call(function, DXBC_IMAGES, NO_FLAGS),
+            Err(Failure::Refused(NOT_DXIL_REFUSAL.into())),
+            "{function:?}"
+        );
+    }
 }
 
 /// Checks that calls on two shaders, one after the other on one value, each give their own shader's
@@ -453,8 +462,8 @@ macro_rules! tests {
         }
 
         #[test]
-        fn reads_views_from_dxil_alone() {
-            $crate::reads_views_from_dxil_alone($value);
+        fn reads_lists_from_dxil_alone() {
+            $crate::reads_lists_from_dxil_alone($value);
         }
 
         #[test]

@@ -243,7 +243,6 @@ constexpr uint32_t UNBOUNDED = uint32_t(wcs::ViewRange::eUnbounded);
 // A module the resource list readers parsed, with the container it came from.
 struct Parsed {
   std::vector<uint8_t> container;
-  bool dxbc_binary = false;
   std::unique_ptr<dxil_spv::LLVMBCParser> bitcode;
 };
 // The modules parsed last on this thread, the latest first, one for each stage a graphics pipeline
@@ -258,45 +257,38 @@ std::vector<Parsed> remembered;
 thread_local std::vector<Parsed> remembered;
 #endif
 
-// The module of a container's `DXIL` chunk, or of its DXBC program where `dxbc` allows one; null with
-// the reason in `error` where there is none or it does not parse. Valid until the next call.
-dxil_spv::LLVMBCParser* parse(const uint8_t* data, size_t size, bool dxbc, char** error) {
+// The module of a container's `DXIL` chunk; null with the reason in `error` where there is none (a
+// DXBC program is refused: the readers' callers give DXIL alone) or it does not parse. Valid until
+// the next call.
+dxil_spv::LLVMBCParser* parse(const uint8_t* data, size_t size, char** error) {
   auto found = std::find_if(remembered.begin(), remembered.end(), [&](const Parsed& p) {
     return p.container.size() == size && std::memcmp(p.container.data(), data, size) == 0;
   });
-  if (found == remembered.end()) {
-    // dxil-spirv's and dxbc-spirv's reasons go into `error`, not to stderr.
-    std::string first;
-    LogScope scope(&first);
-    wcs::ErrorLog dxbc_log;
-    auto refused = [&](const char* reason) -> dxil_spv::LLVMBCParser* {
-      *error = wcs::copy(!first.empty() ? first : !dxbc_log.first.empty() ? dxbc_log.first : reason);
-      return nullptr;
-    };
-    dxil_spv::DXILContainerParser container;
-    if (!container.parse_container(data, size, false))
-      return refused("the DXIL did not parse");
-    Parsed parsed;
-    parsed.dxbc_binary = container.is_dxbc_binary();
-    if (parsed.dxbc_binary && !dxbc)
-      return refused("not a DXIL container");
-    parsed.bitcode = std::make_unique<dxil_spv::LLVMBCParser>();
-    if (!(parsed.dxbc_binary ? parsed.bitcode->parseDXBCBinary(data, size)
-                             : parsed.bitcode->parse(container.get_blob().data(), container.get_blob().size())))
-      return refused("the DXIL did not parse");
-    parsed.container.assign(data, data + size);
-    if (remembered.size() == REMEMBERED)
-      remembered.pop_back();
-    found = remembered.insert(remembered.begin(), std::move(parsed));
-  } else {
+  if (found != remembered.end()) {
     std::rotate(remembered.begin(), found, found + 1);
-    found = remembered.begin();
+    return remembered.front().bitcode.get();
   }
-  if (found->dxbc_binary && !dxbc) {
-    *error = wcs::copy("not a DXIL container");
+  // dxil-spirv's reasons go into `error`, not to stderr.
+  std::string first;
+  LogScope scope(&first);
+  auto refused = [&](const char* reason) -> dxil_spv::LLVMBCParser* {
+    *error = wcs::copy(first.empty() ? reason : first);
     return nullptr;
-  }
-  return found->bitcode.get();
+  };
+  dxil_spv::DXILContainerParser container;
+  if (!container.parse_container(data, size, false))
+    return refused("the DXIL did not parse");
+  if (container.is_dxbc_binary())
+    return refused("not a DXIL container");
+  Parsed parsed;
+  parsed.bitcode = std::make_unique<dxil_spv::LLVMBCParser>();
+  if (!parsed.bitcode->parse(container.get_blob().data(), container.get_blob().size()))
+    return refused("the DXIL did not parse");
+  parsed.container.assign(data, data + size);
+  if (remembered.size() == REMEMBERED)
+    remembered.pop_back();
+  remembered.insert(remembered.begin(), std::move(parsed));
+  return remembered.front().bitcode.get();
 }
 
 // The node of the module's resource list (`dx.resources`) holding its lists, or null where it has none.
@@ -308,7 +300,7 @@ const llvm::MDNode* resource_lists(dxil_spv::LLVMBCParser& bitcode) {
 // Calls `f(list, node)` for every resource node of the module's resource list.
 template <typename F>
 bool each_resource(const uint8_t* data, size_t size, char** error, F&& f) {
-  auto* bitcode = parse(data, size, true, error);
+  auto* bitcode = parse(data, size, error);
   if (!bitcode)
     return false;
   auto* lists = resource_lists(*bitcode);
@@ -352,7 +344,7 @@ constexpr unsigned GATHER_CHANNEL = 9;
 // The channel of every comparison gather (`TextureGatherCmp`) the module calls, UINT32_MAX for one not
 // given as a constant; dxil-spirv's SPIR-V compares the first channel whatever the call names.
 int compared_gather_channels(const uint8_t* data, size_t size, uint32_t** out, size_t* out_words, char** error) {
-  auto* bitcode = parse(data, size, true, error);
+  auto* bitcode = parse(data, size, error);
   if (!bitcode)
     return 1;
   std::vector<uint32_t> channels;
@@ -434,7 +426,7 @@ int views(const uint8_t* data, size_t size, uint32_t** out, size_t* out_words, c
       return 1;
     }
   }
-  auto* bitcode = parse(data, size, false, error);
+  auto* bitcode = parse(data, size, error);
   if (!bitcode)
     return 1;
   auto* lists = resource_lists(*bitcode);
@@ -525,10 +517,6 @@ WCS_EXPORT(wcs_dxil_to_spirv) int wcs_dxil_to_spirv(const uint8_t* data, size_t 
   int status = wcs::contained("dxil-spirv", &error, [&] {
     return convert(data, size, samples, &out, &out_words, &table, &table_words, &error);
   });
-  if (status != 0 && out) {
-    std::free(out);
-    out = nullptr;
-  }
   wcs::fill(slots, out, out_words, table, table_words, error);
   return status;
 }
