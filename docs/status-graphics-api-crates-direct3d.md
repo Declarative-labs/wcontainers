@@ -22,8 +22,9 @@ Branch `graphics-api-crates-direct3d-layout`; his main 12a735520 is inside it. E
   (no salt; a union held is an error naming it). A recorder's list, a suite's structure of objects, a value a line of
   src/api.rs completes, an array, a list's element and a field beside a GPU address take no salt, and a union in any of
   them fails generation with a stated message (`KNOWN LIST`, `HELD VALUE`, `SUITE ARGUMENT`), each tested. K1 and K2
-  can no longer be written: the calls have no salt argument. The guard that was always true (a known structure out)
-  and the separate "is it known" walker went; an answer's text now follows its own known value.
+  can no longer be written: the calls have no salt argument. The guard that was always true (a known structure out),
+  the separate "is it known" walker and the made fallback of a known answer or list (taken by no answer) went: a known
+  answer of no known value fails generation.
 - The generator's printed reports (Direct3D set, Khronos) are compared with kept copies
   (tools/api-crate-generator/tests/report-*.txt) by the written-tree tests: a change of any count or line is seen.
 - The argument plants: every argument of every call (function, method, the format family of macros) in the whole
