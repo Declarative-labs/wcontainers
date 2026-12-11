@@ -1380,12 +1380,28 @@ fn conversions_to_and_from_fixed_point_by_an_immediate_are_the_hosts() {
     // The host's lane of `bits` bits for the instruction and the fraction bits.
     let host = |instruction: Instruction<Infallible>, bits: u32, lane: u64, fraction: u32| -> u64 {
         let scale = 2f64.powi(fraction as i32);
-        let to = matches!(instruction, I::FcvtzsVectorImmediateImmediate | I::FcvtzsScalarImmediate | I::FcvtzuVectorImmediateImmediate | I::FcvtzuScalarImmediate);
-        let unsigned = matches!(instruction, I::FcvtzuVectorImmediateImmediate | I::FcvtzuScalarImmediate | I::UcvtfVectorImmediateImmediate | I::UcvtfScalarImmediate);
+        let to = matches!(
+            instruction,
+            I::FcvtzsVectorImmediateImmediate
+                | I::FcvtzsScalarImmediate
+                | I::FcvtzuVectorImmediateImmediate
+                | I::FcvtzuScalarImmediate
+        );
+        let unsigned = matches!(
+            instruction,
+            I::FcvtzuVectorImmediateImmediate
+                | I::FcvtzuScalarImmediate
+                | I::UcvtfVectorImmediateImmediate
+                | I::UcvtfScalarImmediate
+        );
         match (bits, to, unsigned) {
-            (32, true, false) => u64::from((f64::from(f32::from_bits(lane as u32)) * scale) as i32 as u32),
+            (32, true, false) => {
+                u64::from((f64::from(f32::from_bits(lane as u32)) * scale) as i32 as u32)
+            }
             (32, true, true) => u64::from((f64::from(f32::from_bits(lane as u32)) * scale) as u32),
-            (32, false, false) => u64::from(((f64::from(lane as u32 as i32) / scale) as f32).to_bits()),
+            (32, false, false) => {
+                u64::from(((f64::from(lane as u32 as i32) / scale) as f32).to_bits())
+            }
             (32, false, true) => u64::from(((f64::from(lane as u32) / scale) as f32).to_bits()),
             (_, true, false) => (f64::from_bits(lane) * scale) as i64 as u64,
             (_, true, true) => (f64::from_bits(lane) * scale) as u64,
@@ -1411,7 +1427,13 @@ fn conversions_to_and_from_fixed_point_by_an_immediate_are_the_hosts() {
         (I::ScvtfScalarImmediate, true),
         (I::UcvtfScalarImmediate, true),
     ] {
-        let to = matches!(instruction, I::FcvtzsVectorImmediateImmediate | I::FcvtzsScalarImmediate | I::FcvtzuVectorImmediateImmediate | I::FcvtzuScalarImmediate);
+        let to = matches!(
+            instruction,
+            I::FcvtzsVectorImmediateImmediate
+                | I::FcvtzsScalarImmediate
+                | I::FcvtzuVectorImmediateImmediate
+                | I::FcvtzuScalarImmediate
+        );
         for (bits, q) in [(32u32, 1u32), (32, 0), (64, 1)] {
             for fraction in [1, bits / 2, bits] {
                 let count = if scalar { 1 } else { (64 << q) / bits as usize };
@@ -1429,7 +1451,8 @@ fn conversions_to_and_from_fixed_point_by_an_immediate_are_the_hosts() {
                             (random & 0x800F_FFFF_FFFF_FFFF) | (exponent << 52)
                         }
                     });
-                    let expected: [u64; 4] = core::array::from_fn(|lane| host(instruction, bits, lanes[lane], fraction));
+                    let expected: [u64; 4] =
+                        core::array::from_fn(|lane| host(instruction, bits, lanes[lane], fraction));
                     let (outcome, after) = stepped(
                         instruction,
                         word(instruction, q, 2 * bits - fraction),
@@ -1453,8 +1476,16 @@ fn conversions_to_and_from_fixed_point_by_an_immediate_are_the_hosts() {
             }
             let at = word(instruction, q, immediate);
             let (outcome, after) = stepped(instruction, at, &[(N, 0x3F80_0000)], 0);
-            assert_eq!(outcome, Some(Err(Exception::UndefinedInstruction)), "{instruction:?} {at:#x}");
-            assert_eq!(after, start(&[(N, 0x3F80_0000)], 0), "{instruction:?} {at:#x}");
+            assert_eq!(
+                outcome,
+                Some(Err(Exception::UndefinedInstruction)),
+                "{instruction:?} {at:#x}"
+            );
+            assert_eq!(
+                after,
+                start(&[(N, 0x3F80_0000)], 0),
+                "{instruction:?} {at:#x}"
+            );
             checked += 1;
         }
     }
@@ -1464,9 +1495,17 @@ fn conversions_to_and_from_fixed_point_by_an_immediate_are_the_hosts() {
         (I::FcvtzsScalarImmediate, 2, 0xBE00, 0xFFFA),
         (I::ScvtfScalarImmediate, 1, 3, 0x3E00),
     ] {
-        let (outcome, after) = stepped(instruction, word(instruction, 1, 32 - fraction), &[(N, lane)], 0);
+        let (outcome, after) = stepped(
+            instruction,
+            word(instruction, 1, 32 - fraction),
+            &[(N, lane)],
+            0,
+        );
         assert_eq!(outcome, Some(Ok(None)), "{instruction:?}");
-        assert_eq!(after.vector_registers[D as usize], expected, "{instruction:?} {lane:#x}");
+        assert_eq!(
+            after.vector_registers[D as usize], expected,
+            "{instruction:?} {lane:#x}"
+        );
         checked += 1;
     }
     // 8 instructions with 3 shapes (scalars repeat one), 3 fraction counts and 40 vectors; 12 UNDEFINED words (two of
