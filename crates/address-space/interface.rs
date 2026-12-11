@@ -59,10 +59,14 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
         PlacedMemoryShards<Memory::View>,
     >;
 
-    /// The memory shards that have been dereferenced but have not been deallocated yet, each with the address it started at.
-    spec fn dropped_memory_shards(&self) -> vstd::multiset::Multiset<
-        (u64, MemoryShard<Memory::View>),
+    /// The memory shards that have been dereferenced but have not been deallocated yet, each under what identifies it.
+    spec fn dropped_memory_shards(&self) -> Map<
+        DroppedMemoryShardIdentifier,
+        MemoryShard<Memory::View>,
     >;
+
+    /// The drop epoch that a memory shard dropped by the next change is kept under.
+    spec fn next_drop_epoch(&self) -> u64;
 
     proof fn lemma_ensures_on_change(&self, after: &Self)
         requires
@@ -75,12 +79,18 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                 after.state(),
                 after.presumed_translation_lookaside_buffers(),
             ),
-            after.dropped_memory_shards() == self.dropped_memory_shards().add(
-                vstd::multiset::Multiset::from_set(
-                    self.state().kv_pairs().filter(
-                        |placed: (u64, MemoryShard<Memory::View>)|
-                            !after.state().contains_key(placed.0),
+            after.dropped_memory_shards() == self.dropped_memory_shards().union_prefer_right(
+                Map::new(
+                    self.state().dom().filter(
+                        |address: u64| !after.state().contains_key(address),
+                    ).map(
+                        |address: u64|
+                            DroppedMemoryShardIdentifier {
+                                address,
+                                drop_epoch: self.next_drop_epoch(),
+                            },
                     ),
+                    |dropped: DroppedMemoryShardIdentifier| self.state().index(dropped.address),
                 ),
             ),
     ;
@@ -94,8 +104,9 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                 CoreIndex,
                 PlacedMemoryShards<Memory::View>,
             >::empty(),
-            self.dropped_memory_shards() == vstd::multiset::Multiset::<
-                (u64, MemoryShard<Memory::View>),
+            self.dropped_memory_shards() == Map::<
+                DroppedMemoryShardIdentifier,
+                MemoryShard<Memory::View>,
             >::empty(),
     ;
 
@@ -153,6 +164,9 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                 ),
             forall|other: &Self| #[trigger]
                 self.duplicate_from_requirements(other) == (other.machine() == self.machine()),
+            forall|dropped: DroppedMemoryShardIdentifier| #[trigger]
+                self.dropped_memory_shards().contains_key(dropped) ==> dropped.drop_epoch
+                    != self.next_drop_epoch(),
     ;
 
     /// A capability that places an address space in a task's memory capabilities describes only itself.
@@ -259,7 +273,14 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
             }),
     ;
 
-    fn take_dropped_memory_shard(&mut self) -> (taken: Option<(u64, MemoryShard<Memory::View>)>)
+    /// Reads the drop epoch that a memory shard dropped by the next change is kept under.
+    fn read_next_drop_epoch(&self) -> (drop_epoch: u64)
+        ensures
+            drop_epoch == self.next_drop_epoch(),
+    ;
+
+    fn take_dropped_memory_shard(&mut self, identifier: DroppedMemoryShardIdentifier) -> (taken:
+        Option<MemoryShard<Memory::View>>)
         requires
             rows_hold_no_dropped_address(
                 old(self).presumed_translation_lookaside_buffers(),
@@ -273,13 +294,13 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
             ).presumed_translation_lookaside_buffers(),
             match taken {
                 Some(dropped) => {
-                    &&& old(self).dropped_memory_shards().contains(dropped)
+                    &&& old(self).dropped_memory_shards().index(identifier) == dropped
                     &&& final(self).dropped_memory_shards() == old(
                         self,
-                    ).dropped_memory_shards().remove(dropped)
+                    ).dropped_memory_shards().remove(identifier)
                 },
                 None => {
-                    &&& old(self).dropped_memory_shards().len() == 0
+                    &&& !old(self).dropped_memory_shards().contains_key(identifier)
                     &&& final(self).dropped_memory_shards() == old(self).dropped_memory_shards()
                 },
             },
@@ -303,6 +324,13 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
 
 /// Which logical core; an exec call names it by the same number as a `u64`.
 pub type CoreIndex = nat;
+
+/// An identifier to represent a memory shard being dropped at a point in time.
+#[derive(Clone, Copy)]
+pub struct DroppedMemoryShardIdentifier {
+    pub address: u64,
+    pub drop_epoch: u64,
+}
 
 /// Memory shards, each with the address it starts at.
 pub type PlacedMemoryShards<MemoryView> = Set<(u64, MemoryShard<MemoryView>)>;
@@ -351,19 +379,19 @@ pub open spec fn keeps_presumed_translation_lookaside_buffers<MemoryView: Volati
 /// Whether no row holds an address of a dropped memory shard.
 pub open spec fn rows_hold_no_dropped_address<MemoryView: VolatileBytes>(
     rows: Map<CoreIndex, PlacedMemoryShards<MemoryView>>,
-    dropped: vstd::multiset::Multiset<(u64, MemoryShard<MemoryView>)>,
+    dropped: Map<DroppedMemoryShardIdentifier, MemoryShard<MemoryView>>,
 ) -> bool {
     forall|
         core: CoreIndex,
         held: (u64, MemoryShard<MemoryView>),
-        gone: (u64, MemoryShard<MemoryView>),
+        gone: DroppedMemoryShardIdentifier,
         address: u64,
     |
-        #![trigger rows[core].contains(held), dropped.contains(gone), contains_address(held.0, held.1, address)]
-        rows.contains_key(core) && rows[core].contains(held) && dropped.contains(gone)
+        #![trigger rows[core].contains(held), dropped.contains_key(gone), contains_address(held.0, held.1, address)]
+        rows.contains_key(core) && rows[core].contains(held) && dropped.contains_key(gone)
             && contains_address(held.0, held.1, address) ==> !contains_address(
-            gone.0,
-            gone.1,
+            gone.address,
+            dropped.index(gone),
             address,
         )
 }
@@ -435,8 +463,8 @@ pub open spec fn placement_failure_is_applicable<MemoryView: VolatileBytes>(
 }
 
 /// The share of the allocation that the memory shards have together.
-pub open spec fn memory_shards_allocation_share<MemoryView: VolatileBytes>(
-    shards: vstd::multiset::Multiset<(u64, MemoryShard<MemoryView>)>,
+pub open spec fn memory_shards_allocation_share<Key, MemoryView: VolatileBytes>(
+    shards: vstd::multiset::Multiset<(Key, MemoryShard<MemoryView>)>,
     allocation: wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier,
 ) -> real
     decreases shards.len(),

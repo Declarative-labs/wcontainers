@@ -27,12 +27,11 @@ pub trait GuestExecutor<
         Interrupter::InterruptFlag,
     > where Self: 'execution, Interrupter: 'execution;
 
-    fn prepare_execution<'execution>(
-        &'execution mut self,
-        processor_state: Self::ProcessorState,
-    ) -> (prepared: (Self::Execution<'execution>, Interrupter))
+    fn prepare_execution<'execution>(&'execution mut self) -> (prepared: (
+        Self::Execution<'execution>,
+        Interrupter,
+    ))
         ensures
-            prepared.0.processor_state() == processor_state,
             prepared.1.is_paired_with(prepared.0.interrupt_flag()),
             prepared.1.may_request_interrupt(),
     ;
@@ -46,11 +45,9 @@ pub trait Execution<
     Memory: wcontainers_memory::Memory,
     Flag: InterruptFlag,
 >: Sized {
-    spec fn processor_state(self) -> ProcessorState;
-
     spec fn interrupt_flag(self) -> Flag;
 
-    /// Runs guest instructions through the task's memory capabilities until one stops, and returns why with the processor state.
+    /// Runs guest instructions on the processor state through the task's memory capabilities until one stops, and returns why.
     fn run<
         MemoryCapabilities: MemoryCapabilityTable<Memory>,
         Core: wcontainers_logical_core::LogicalCore<Memory, MemoryCapabilities>,
@@ -60,10 +57,8 @@ pub trait Execution<
         // we have to pass memory in as a parameter since the executed instructions might touch memory directly (as opposed to through a syscall),
         // so the values need to be immediately available.
         memory_capabilities: &MemoryCapabilities,
-    ) -> (stopped: Result<
-        (Stop<ProcessorException, Flag::InterruptReceipt>, ProcessorState),
-        Error,
-    >)
+        processor_state: &mut ProcessorState,
+    ) -> (stopped: Result<Stop<ProcessorException, Flag::InterruptReceipt>, Error>)
         requires
             old(core).memory_capabilities() == *memory_capabilities,
             wcontainers_logical_core::has_joined_every_address_space(
@@ -80,7 +75,7 @@ pub trait Execution<
                 final(core).translation_lookaside_buffer(),
                 *memory_capabilities,
             ),
-            stopped matches Ok((Stop::Interrupt(interrupt_receipt), _))
+            stopped matches Ok(Stop::Interrupt(interrupt_receipt))
                 ==> self.interrupt_flag().was_interrupted(interrupt_receipt),
     ;
 }

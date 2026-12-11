@@ -14,11 +14,15 @@ pub trait Machine<MemoryCapabilities: MemoryCapabilityTable<Self::Memory>>: Mach
 
     type Processor: Processor<Self::Memory, MemoryCapabilities>;
 
+    /// The processor of this machine.
+    spec fn processor(&self) -> Self::Processor;
+
     /// Consumes the machine instance to return all of its parts as individually owned instances.
     fn into_parts(self) -> (parts: (Self::Memory, Self::Processor))
         ensures
             parts.0.machine() == self.machine(),
             parts.1.machine() == self.machine(),
+            parts.1 == self.processor(),
     ;
 }
 
