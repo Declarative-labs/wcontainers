@@ -595,25 +595,19 @@ impl Writer<'_, '_> {
         self.made_value(ty)
     }
 
-    /// Whether the recorder has a known answer of type `ty` (`known_value`'s, whatever the salt).
-    fn has_known_value(&self, ty: &str) -> bool {
-        self.shapes.borrow().has_known(ty) || self.made_value(ty).is_some()
+    /// Returns the recorder's known list of `number` elements of type `element`: one expression every element is, so it
+    /// takes no salt. None where the element has no known value; an error naming the C union an element holds (whose
+    /// known bytes are folded from a salt), which the caller fails generation with (`fail_known_list`).
+    fn known_list(&self, element: &str, number: &str) -> Result<Option<String>, String> {
+        let element = element.trim();
+        let known = self.shapes.borrow().known_without_union(element)?;
+        Ok(known.or_else(|| self.made_value(element)).map(|value| format!("(0..{number}).map(|_| {value}).collect()")))
     }
 
-    /// Returns the recorder's known value of an element `element` of a list it answers at `place`: one expression every
-    /// element is, so it takes no salt. An element holding a C union (whose known bytes are folded from a salt) is the
-    /// generator's failure, `known_element_failure`.
-    fn known_element(&self, place: &str, element: &str) -> Option<String> {
-        let element = element.trim();
-        let known = self.shapes.borrow().known_without_union(element);
-        match known {
-            Ok(Some(value)) => Some(value),
-            Ok(None) => self.made_value(element),
-            Err(why) => {
-                self.failures.borrow_mut().push(known_element_failure(place, &why));
-                None
-            }
-        }
+    /// Fails generation where a known list at `place` holds a C union (`why`): `known_element_failure`'s message.
+    fn fail_known_list(&self, place: &str, why: &str) -> Option<String> {
+        self.failures.borrow_mut().push(known_element_failure(place, why));
+        None
     }
 
     /// Returns the text an answer's line shows (`answer_summary`'s form) of `made_value`'s value of type `ty`.
@@ -1118,7 +1112,7 @@ impl Writer<'_, '_> {
                         // A length the caller or a test sets: known values, of no one text.
                         let ty = type_at(answers.len());
                         let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default().to_string();
-                        let made = self.known_element(place, &element).map(|value| format!("(0..{number}).map(|_| {value}).collect()"));
+                        let made = self.known_list(&element, &number).unwrap_or_else(|why| self.fail_known_list(place, &why));
                         answers.push(made.unwrap_or_else(|| {
                             self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
                             "Default::default()".to_string()
@@ -1151,8 +1145,8 @@ impl Writer<'_, '_> {
                     answers.push(arms);
                     texts.push(None);
                 }
-                Part::StructOut { .. } if known && self.has_known_value(&type_at(answers.len())) => {
-                    // A structure out among the answers: a known one.
+                Part::StructOut { .. } if known => {
+                    // A structure out among the answers: a known one (none known fails generation, as any known answer).
                     answers.push(KNOWN_MARK.to_string());
                     texts.push(None);
                     let _ = name;
@@ -1160,10 +1154,10 @@ impl Writer<'_, '_> {
                 // (A result the recorder can make is never one whose fallback is an error or none: those are answered
                 // the same by the next arm.)
                 Part::StructOut { .. } if self.made_value(result).is_some() => {
-                    // A structure the recorder can make: known bytes decoded (the hostile implementation: zero bytes), or its
-                    // default.
-                    let value = if known { self.known_value(result, salt) } else { self.made_value(result) }.unwrap_or_default();
-                    let shown = if known { self.known_text(result, &mut 0) } else { self.made_text(result) };
+                    // A structure the hostile implementation makes (the recorder's is known, above): zero bytes decoded, or
+                    // its default.
+                    let value = self.made_value(result).unwrap_or_default();
+                    let shown = self.made_text(result);
                     self.note_answer(place, Answer::of(result, shown));
                     let _ = writeln!(text, "        {value}\n    }}");
                     let _ = name;
@@ -1207,7 +1201,7 @@ impl Writer<'_, '_> {
                 let made = if listed {
                     let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
                     texts[at] = list_text(LIST_LENGTH, || self.known_text(element, &mut drawn));
-                    self.known_element(place, element).map(|value| format!("(0..{LIST_LENGTH}_u32).map(|_| {value}).collect()"))
+                    self.known_list(element, &format!("{LIST_LENGTH}_u32")).unwrap_or_else(|why| self.fail_known_list(place, &why))
                 } else {
                     texts[at] = self.known_text(&ty, &mut drawn);
                     self.known_value(&ty, part_salt)
