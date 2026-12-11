@@ -165,7 +165,7 @@ pub trait TaskRunner<
             call_ensures(Core::kind, (&self.logical_core(),), kind),
     ;
 
-    /// Runs the task on the logical core until it stops or fails, and on a stop saves the processor state in the task and returns why.
+    /// Runs the task on the logical core from the processor state saved in it until it stops or fails, and returns why.
     fn run<
         ProcessorState,
         ProcessorException,
@@ -185,49 +185,29 @@ pub trait TaskRunner<
     >)
         requires
             old(self).last_stop_is_accounted_for(),
-            forall|core: &mut Core|
-                #![trigger call_requires(Run::run::<MemoryCapabilities, Core>, (execution, core, &old(task).memory_capabilities))]
-                *core == old(self).logical_core() ==> call_requires(
+            old(task).saved_processor_state is Some,
+            forall|core: &mut Core, processor_state: &mut ProcessorState|
+                #![trigger call_requires(Run::run::<MemoryCapabilities, Core>, (execution, core, &old(task).memory_capabilities, processor_state))]
+                *core == old(self).logical_core() && Some(*processor_state) == old(
+                    task,
+                ).saved_processor_state ==> call_requires(
                     Run::run::<MemoryCapabilities, Core>,
-                    (execution, core, &old(task).memory_capabilities),
+                    (execution, core, &old(task).memory_capabilities, processor_state),
                 ),
         ensures
             final(task).memory_capabilities == old(task).memory_capabilities,
-            exists|
-                core: &mut Core,
-                stopped: Result<
-                    (
-                        wcontainers_guest_executor::Stop<
-                            ProcessorException,
-                            Flag::InterruptReceipt,
-                        >,
-                        ProcessorState,
-                    ),
-                    RunError,
-                >,
-            |
-                #![trigger call_ensures(Run::run::<MemoryCapabilities, Core>, (execution, core, &old(task).memory_capabilities), stopped)]
+            exists|core: &mut Core, processor_state: &mut ProcessorState|
+                #![trigger call_ensures(Run::run::<MemoryCapabilities, Core>, (execution, core, &old(task).memory_capabilities, processor_state), ran)]
                 {
                     &&& *core == old(self).logical_core()
                     &&& *final(core) == final(self).logical_core()
+                    &&& Some(*processor_state) == old(task).saved_processor_state
+                    &&& Some(*final(processor_state)) == final(task).saved_processor_state
                     &&& call_ensures(
                         Run::run::<MemoryCapabilities, Core>,
-                        (execution, core, &old(task).memory_capabilities),
-                        stopped,
+                        (execution, core, &old(task).memory_capabilities, processor_state),
+                        ran,
                     )
-                    &&& match stopped {
-                        Ok((stop, processor_state)) => {
-                            &&& ran == Ok::<_, RunError>(stop)
-                            &&& final(task).saved_processor_state == Some(processor_state)
-                        },
-                        Err(error) => ran == Err::<
-                            wcontainers_guest_executor::Stop<
-                                ProcessorException,
-                                Flag::InterruptReceipt,
-                            >,
-                            _,
-                        >(error),
-                    }
                 },
     ;
 
