@@ -4183,3 +4183,77 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - cargo-mutants 27.1.0 over the run's whole diff 84c1d3f2c..8df764b4b at that tip (MEASURED): shaders, whole
   suite, 3 mutants, 1 caught, 2 unviable; WebGPU, its library tests on nixpkgs' lavapipe, 20 mutants, 18
   caught, 2 unviable; 0 missed.
+
+## The fifty-seventh run (2026-12-11): his main merged, the check's four conditions, a downlevel device, the mutation bar on whole files
+
+- His main: 2bff7de4c, merged at 22b5656f0 (kernel-core, address-space, logical-core, processor, machine, memory,
+  guest-executor interfaces; Cargo.lock 3 lines); fetched again before the last commit, unchanged. Every one of
+  the 40 `crates/*/interface.rs` on his main is identical at the tip (MEASURED). The old kernel, runtime, system
+  and executor folders are still on it. No volatile-bytes call changed; the call sites are as run 55 lists them
+  (the linked converters' read is now at implementation.rs:115).
+- The check's G01, X02, X08 and Y01 (conditions that decided nothing on any committed program) are gone, not
+  tested around. A distance's variable is now the drawn stream's (0) where stream 0's output signature names it
+  and of no stream (`NO_STREAM`) otherwise: only "stream 0 or not" is read for a distance, so which other stream
+  held it, the fallback for a distance named by no element (X02) and the filter's breadth (X08) were choices
+  nothing could tell apart. The rule takes no side (G01): an input distance's stream is read by nothing, its
+  reflected stream being its input signature element's. The layer, viewport and primitive number of the drawn
+  stream are found by one `drawn` lookup, so there is no first-or-last choice left (Y01). Plants (MEASURED, at
+  the tip): 11 of 12 CAUGHT; S5 (`NO_STREAM` 4 made 1) survives as the only thing it could be: a constant read
+  only as "not 0".
+- A downlevel device (the last run's READ-only note). wgpu's OpenGL adapter never claims WebGPU's format
+  support, so llvmpipe through Mesa's EGL is a downlevel device here (wgpu's `gles` feature is now on for this
+  crate's tests only; Cargo.lock unchanged). Built and measured, it showed three faults, each fixed in general
+  form: the back end took the adapter's format flags only with adapter format features, while wgpu also takes
+  them on any device lacking WebGPU's format support (wgpu-core 30.0.2, `describe_format_features`); the
+  depth probe drew into `r32float`, which a downlevel device may not draw into (it now loads the depth's bits
+  into `r32uint`, which every device draws into, and reads the same bytes); a converted format was served even
+  where its held format cannot be drawn into, although every copy of one is a draw. Formats with an sRGB twin
+  are left out of the test where the adapter lacks view formats (llvmpipe's does): their textures carry the twin
+  as a view format, which the interface promises, so the back end does not serve such a device.
+  `a_downlevel_device_takes_every_use_its_formats_are_answered_with`: 278 textures of every use and sample
+  count answered, and blending draws into 6 formats, all taken. `a_device_with_the_adapters_format_features_
+  takes_its_sample_counts`: on lavapipe 63 formats' counts are the adapter's, not WebGPU's. Plants W1 to W7: 5 of
+  5 CAUGHT.
+- Shader converters, whole crate. Rust: the linked and contained implementations' unreached "no reason" branch,
+  the WASI arms the C library never calls (environment and argument reads with empty sizes, exit, other
+  descriptors) and the standard-error-only guard (the converters write nowhere else) are removed. The shared
+  suite now states exact lists (registers with ranges and unbounded ranges, samplers, constant sizes, both DXBC
+  shader models' dynamically indexed buffers, every view word of buffers and 1D, 2D and multisampled array
+  textures), exact refusals, a failed assertion's text, two shaders on one value, and views refused from DXBC.
+  The contained implementation's own tests state the memory bound (sticky past it), a shader past it, a failed
+  assertion ending the run with what it wrote, and the pool: instances go back when a thread's last value is
+  dropped, and a conversion waiting on a full pool starts once one goes back.
+- Found: dxil-spirv's list readers given a DXBC program fail dxbc-spirv's one-logger assertion (`!s_logger`,
+  util_log.cpp:12; MEASURED). No caller gives them DXBC (READ: crates/shaders/src/dxil.rs). Making every list
+  reader refuse DXBC is a change to cpp/, which waits on a rebuild of converters.wasm (wasi-sdk 25 is not on
+  the rented machine).
+- The scratch cargo-mutants runner of this run's first job shared arm-run's `CARGO_TARGET_DIR` between
+  concurrent mutants, so one mutant's test binary could be another's (MEASURED: a contained `call` made to return
+  nothing passed). Each copy now builds in its own target folder; every count below is from that form. Run 56's
+  runner set the folder the same way (INFERRED: its counts may hold such mix-ups).
+- Suites at 047b85438, fresh clone, ARM64, --no-fail-fast (MEASURED): webgl 761 (503 library), GLES direct 18,
+  recording 764, lavapipe 478 with the known 3 failed and 4 ignored, shaders 216 and 5 ignored, converters 25;
+  the format tests on nixpkgs' and the pinned lavapipe 10 each; clippy, clippy-shaders, both fmt checks, the
+  converters' fmt and clippy, and wasm32 exit 0; Cargo.lock ccd1d9cdb5db3eb5 before and after (his main's merge
+  changed it from run 56's). compile.sh could not run (the pinned dxc was gone from the machine's store); the
+  committed programs of tests/linux are unchanged.
+- Plants at 047b85438, each alone (MEASURED): the distance and drawn built-in rules 11 of 12 (S5 above); the
+  downlevel rules 5 of 5; the linked converters' C++ (cpp/, one plant per slot of `fill`, per option and argument,
+  per guard and branch) 146 plants, 108 CAUGHT, 38 survive: 14 options of dxbc-spirv and dxil-spirv that choose
+  an IR form or a bound Direct3D leaves undefined (X12, X13, X15, X18 to X25, L24); 7 log and copy details
+  (H08 to H10, H15, L01, L02, X26) that no committed failure tells apart; 5 cases of the remembered modules (L49,
+  L52 to L54) that change speed alone; 11 guards of malformed metadata or of what dxc never writes (L31, L36 to
+  L39, L63, L65, L67, L80, L83, L84, L86, L92) and a cube-array edge (L74) and a register of a shader model 5.1
+  range whose id is not its first register (X07), which need hand-made containers or fxc. Each needs a test or
+  its removal from cpp/; removal waits on a rebuild of converters.wasm.
+- cargo-mutants 27.1.0 at 047b85438 (MEASURED): shaders, over the run's diff, 27 mutants, 13 caught, 14
+  unviable; WebGPU library tests over the run's diff 12, 9 caught, 3 unviable, and probe.rs whole 18, 16 caught,
+  2 unviable; shader converters whole: the conformance suite 29 (18 caught, 1 unviable, 10 that empty a test
+  function, which no test can catch), linked 8 (6 caught, 2 unviable), contained 64 (50 caught, 6 that hang, 5
+  unviable, 3 missed: `KEPT_RESIDENT` 4 MiB made 0, which changes speed alone; the pool wait's condition
+  inverted, which spins instead of sleeping; the allocator's guard made `&&`, whose case ends by the memory
+  bound either way). WebGL whole files at 22b5656f0 (no other WebGL file changed since): capture.rs 41 (39
+  caught, 2 hang), convert.rs 55 (53 caught, 2 unviable); caps.rs 41 (27 caught, 2 unviable, 12 missed: its
+  three limit mutants are caught at 047b85438 by `the_limits_are_the_contexts_less_what_the_back_end_keeps`, the
+  9 others make `|` of distinct flags `^`, the same value). Not reached in this run: WebGL's other 11 files
+  (2,970 mutants; one mutant costs about 18 processor-minutes), WebGPU's other files, the shaders crate's readers.
