@@ -43,6 +43,8 @@ libtest-mimic = "0.8.1"
 pollster = "1.0.1"
 # The fronts' scissor cutting (tests/fitted.rs).
 wcontainers-shaders = { path = "../../../shaders" }
+# wgpu's OpenGL adapter, a downlevel one, for the format tests (unit_tests/format_caps.rs).
+wgpu = { version = "30.0.2", default-features = false, features = ["gles"] }
 
 # The suite's window, and reading what it shows: on macOS made on the main thread (tests/present.rs).
 [target.'cfg(target_os = "macos")'.dev-dependencies]

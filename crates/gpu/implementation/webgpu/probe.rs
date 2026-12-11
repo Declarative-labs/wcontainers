@@ -1,5 +1,6 @@
 //! How `depth24plus` is stored (plan section 4.11): a triangle at depth 0.1 drawn with a constant
-//! bias of one unit into a 1 by 1 target, its depth loaded into an `r32float` target and read back.
+//! bias of one unit into a 1 by 1 target, its depth's bits loaded into an `r32uint` target (which
+//! every device draws into; a downlevel one may not draw into `r32float`) and read back.
 //! One 24-bit step above 0.1 is 24-bit unorm storage (`DEPTH24_UNORM`); one float bit above (2^-27)
 //! is float storage.
 
@@ -14,7 +15,7 @@ const PROBE_DEPTH: f32 = 0.1;
 /// own rounding.
 const STEP_TOLERANCE: f64 = 1.001;
 
-/// The triangle at `PROBE_DEPTH`, and the depth loaded as the one channel of an `r32float` target.
+/// The triangle at `PROBE_DEPTH`, and the depth's bits loaded as the one channel of an `r32uint` target.
 /// Both targets are 1 by 1, so the load names their only texel.
 fn probe_wgsl() -> String {
     format!(
@@ -24,8 +25,8 @@ fn probe_wgsl() -> String {
     return vec4f(p * 2.0 - 1.0, {PROBE_DEPTH:?}, 1.0);
 }}
 @group(0) @binding(0) var depth: texture_2d<f32>;
-@fragment fn load() -> @location(0) f32 {{
-    return textureLoad(depth, vec2i(), 0).x;
+@fragment fn load() -> @location(0) u32 {{
+    return bitcast<u32>(textureLoad(depth, vec2i(), 0).x);
 }}
 "
     )
@@ -93,7 +94,7 @@ pub(crate) fn run(device: &wgpu::Device, queue: &wgpu::Queue) -> Depth24 {
         wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING),
     );
     let color = texture(
-        wgpu::TextureFormat::R32Float,
+        wgpu::TextureFormat::R32Uint,
         wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::COPY_SRC),
     );
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -156,7 +157,7 @@ pub(crate) fn run(device: &wgpu::Device, queue: &wgpu::Queue) -> Depth24 {
             module: &module,
             entry_point: None,
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::TextureFormat::R32Float.into())],
+            targets: &[Some(wgpu::TextureFormat::R32Uint.into())],
         }),
         multiview_mask: None,
         cache: None,

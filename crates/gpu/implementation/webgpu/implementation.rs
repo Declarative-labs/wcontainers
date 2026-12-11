@@ -1187,7 +1187,15 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
     }
     // Proven against Direct3D's picture natively by tests/raster.rs and in Chrome by web/check.
     features.insert(Features::FRACTIONAL_VIEWPORT);
-    let adapter_specific = f.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    // wgpu checks a texture's uses by the adapter's own format flags where the device has the
+    // adapter's format features or the adapter lacks WebGPU's format support (a downlevel one, as
+    // every OpenGL one is), and by WebGPU's table for the device's features otherwise
+    // (wgpu-core 30.0.2, `Device::describe_format_features`).
+    let adapter_specific = f.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+        || !adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::WEBGPU_TEXTURE_FORMAT_SUPPORT);
     let mut formats = FormatCaps {
         uses: [FormatUse::empty(); FORMAT_COUNT],
         samples: [0; FORMAT_COUNT],
@@ -1259,6 +1267,14 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         // Converted formats (`FormatConverted`): some are drawn into with only their own channels
         // written, the rest only sampled (packed.rs).
         if converted.is_some() {
+            // Copies between a buffer and a converted format are draws into the held format (and
+            // samples of it, which every format drawn into allows), so a format whose held format
+            // the device cannot draw into is not served at all.
+            if !u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT) {
+                *allowed = wgpu::TextureUsages::empty();
+                formats.uses[i] = FormatUse::empty();
+                continue;
+            }
             let drawn = packed::drawn(format).is_some();
             let mut kept = FormatUse::SAMPLE
                 .union(FormatUse::FILTER)

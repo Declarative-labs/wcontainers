@@ -514,18 +514,29 @@ fn the_blending_table_is_webgpus_blendable_column() {
 /// one of them blendable in WebGPU's column with the device's features.
 #[test]
 fn every_format_answered_blendable_takes_a_blending_draw() {
+    let mut b = pollster::block_on(draw::device(backends()))
+        .expect("a GPU adapter")
+        .0;
+    let drawn = blend_into_every_format_answered_blendable(&mut b, |_| true);
+    assert!(drawn.contains(&Format::Rgba8Unorm), "{drawn:?}");
+}
+
+/// Draws a blending triangle into a cleared target of each format `b` answers blendable that
+/// `taken` takes, the device still sound after each draw; every one of them blendable in WebGPU's
+/// column with the device's features. Returns the formats drawn into.
+fn blend_into_every_format_answered_blendable(
+    b: &mut WebGpu,
+    taken: impl Fn(Format) -> bool,
+) -> Vec<Format> {
     use wcontainers_gpu::{
         draw::{ColorAttachment, DrawCall, DrawRange, LoadOp, PassDesc, StoreOp},
         error::DeviceStatus,
         resource::TextureUsage,
         state::{BlendComponent, BlendFactor, BlendOp, Topology},
     };
-    let mut b = pollster::block_on(draw::device(backends()))
-        .expect("a GPU adapter")
-        .0;
     let features = b.device.features();
     let program = draw::program(
-        &mut b,
+        b,
         "
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
@@ -549,7 +560,7 @@ fn every_format_answered_blendable_takes_a_blending_draw() {
     let mut drawn = Vec::new();
     for i in 0..wcontainers_gpu::format::FORMAT_COUNT {
         let format = crate::format_at(i);
-        if !b.caps().formats.uses[i].contains(FormatUse::BLEND) {
+        if !b.caps().formats.uses[i].contains(FormatUse::BLEND) || !taken(format) {
             continue;
         }
         // A converted format is held, drawn and blended as its held format.
@@ -558,7 +569,7 @@ fn every_format_answered_blendable_takes_a_blending_draw() {
             webgpu_blendable(held, features),
             "{format:?} held as {held:?}"
         );
-        let (_target, view) = draw::texture_2d(&mut b, format, 4, 4, TextureUsage::RENDER).unwrap();
+        let (_target, view) = draw::texture_2d(b, format, 4, 4, TextureUsage::RENDER).unwrap();
         let mut pass = PassDesc {
             colors: Default::default(),
             depth: None,
@@ -603,5 +614,102 @@ fn every_format_answered_blendable_takes_a_blending_draw() {
         drawn.push(format);
     }
     eprintln!("blending draws into {} formats: {drawn:?}", drawn.len());
-    assert!(drawn.contains(&Format::Rgba8Unorm), "{drawn:?}");
+    drawn
+}
+
+/// A downlevel device takes every use its formats are answered with.
+///
+/// wgpu's OpenGL adapter never claims WebGPU's format support (wgpu-hal 30.0.2, gles adapter: no
+/// `WEBGPU_TEXTURE_FORMAT_SUPPORT`), so on its device, made without the adapter's own format
+/// features, wgpu checks every texture's uses and every blend by the adapter's flags
+/// (wgpu-core 30.0.2, `Device::describe_format_features`). Each format answered blendable takes a
+/// blending draw, and a texture of each use and sample count answered is made, wgpu refusing none.
+///
+/// Formats with an sRGB twin are left out where the adapter lacks view formats, as llvmpipe's does:
+/// the back end makes their textures with the twin as a view format (the interface allows a view as
+/// the twin always), which wgpu refuses on such a device, so the back end does not serve one.
+#[test]
+fn a_downlevel_device_takes_every_use_its_formats_are_answered_with() {
+    use wcontainers_gpu::resource::{TextureDesc, TextureDimension, TextureUsage as T};
+    let instance = draw::instance(wgpu::Backends::GL);
+    let Ok(adapter) =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+    else {
+        // The build machines' runs give it Mesa's EGL (llvmpipe); a host with no OpenGL has none.
+        eprintln!("no OpenGL adapter here: the downlevel case is not run");
+        return;
+    };
+    eprintln!("adapter: {:?}", adapter.get_info());
+    assert!(
+        !adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::WEBGPU_TEXTURE_FORMAT_SUPPORT)
+    );
+    let mut desc = WebGpu::device_descriptor(&adapter);
+    desc.required_features
+        .remove(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    let (device, queue) = pollster::block_on(adapter.request_device(&desc)).unwrap();
+    let mut b = WebGpu::new(&adapter, device, queue);
+    let view_formats = adapter
+        .get_downlevel_capabilities()
+        .flags
+        .contains(wgpu::DownlevelFlags::VIEW_FORMATS);
+    let taken = |format: Format| {
+        view_formats
+            || crate::convert::texture_format(format)
+                .and_then(crate::convert::srgb_twin)
+                .is_none()
+    };
+    let uses = [
+        (FormatUse::SAMPLE, T::SAMPLE),
+        (FormatUse::RENDER, T::RENDER),
+        (FormatUse::DEPTH_STENCIL, T::RENDER),
+        (FormatUse::STORAGE_READ, T::STORAGE),
+        (FormatUse::STORAGE_WRITE, T::STORAGE),
+        (FormatUse::COPY_OUT, T::COPY_SRC),
+    ];
+    let mut made = 0;
+    for i in 0..wcontainers_gpu::format::FORMAT_COUNT {
+        let format = crate::format_at(i);
+        if !taken(format) {
+            continue;
+        }
+        let answered = b.caps().formats.uses[i];
+        let counts = b.caps().formats.samples[i];
+        for (format_use, usage) in uses {
+            if !answered.contains(format_use) {
+                continue;
+            }
+            let multisampled =
+                format_use == FormatUse::RENDER || format_use == FormatUse::DEPTH_STENCIL;
+            for samples in [1u32, 2, 4, 8, 16] {
+                if samples > 1 && !(multisampled && u32::from(counts) & samples != 0) {
+                    continue;
+                }
+                let t = b.create_texture(&TextureDesc {
+                    dimension: TextureDimension::D2,
+                    format,
+                    width: 4,
+                    height: 4,
+                    depth_or_layers: 1,
+                    mip_levels: 1,
+                    samples,
+                    usage,
+                    cube: false,
+                    reinterpret: false,
+                });
+                assert!(t.is_ok(), "{format:?} {usage:?} x{samples}: {:?}", t.err());
+                assert_eq!(
+                    b.status(),
+                    wcontainers_gpu::error::DeviceStatus::Ok,
+                    "{format:?} {usage:?} x{samples}"
+                );
+                made += 1;
+            }
+        }
+    }
+    eprintln!("textures made: {made}");
+    let drawn = blend_into_every_format_answered_blendable(&mut b, taken);
+    assert!(drawn.contains(&Format::R8Unorm), "{drawn:?}");
 }
