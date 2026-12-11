@@ -420,3 +420,188 @@ fn textures_are_made_with_the_usages_their_uses_need() {
     assert!(differ.is_empty(), "{differ:#?}");
     assert_eq!(b.status(), wcontainers_gpu::error::DeviceStatus::Ok);
 }
+
+/// WebGPU's blendable column for `raw` on a device with `features`, written out from the
+/// specification's "Plain color formats" table (section 26.1.1, the editor's draft and the
+/// recommendation agreeing): ten formats always, the 32-bit floats with float32-blendable,
+/// `rg11b10ufloat` with rg11b10ufloat-renderable, the 8-bit signed and 16-bit normalised formats
+/// with texture-formats-tier1 (natively 16-bit-norm with the adapter's own format features). No
+/// packed, depth or compressed format has the column.
+fn webgpu_blendable(raw: wgpu::TextureFormat, features: wgpu::Features) -> bool {
+    use wgpu::TextureFormat as T;
+    let always = [
+        T::R8Unorm,
+        T::Rg8Unorm,
+        T::Rgba8Unorm,
+        T::Rgba8UnormSrgb,
+        T::Bgra8Unorm,
+        T::Bgra8UnormSrgb,
+        T::R16Float,
+        T::Rg16Float,
+        T::Rgba16Float,
+        T::Rgb10a2Unorm,
+    ];
+    let float32 = [T::R32Float, T::Rg32Float, T::Rgba32Float];
+    let tier1 = [
+        T::R8Snorm,
+        T::Rg8Snorm,
+        T::Rgba8Snorm,
+        T::R16Unorm,
+        T::R16Snorm,
+        T::Rg16Unorm,
+        T::Rg16Snorm,
+        T::Rgba16Unorm,
+        T::Rgba16Snorm,
+    ];
+    let has = |f: wgpu::Features| features.contains(f);
+    always.contains(&raw)
+        || (float32.contains(&raw) && has(wgpu::Features::FLOAT32_BLENDABLE))
+        || (raw == T::Rg11b10Ufloat && has(wgpu::Features::RG11B10UFLOAT_RENDERABLE))
+        || (tier1.contains(&raw)
+            && has(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+            && has(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES))
+}
+
+/// Every wgpu format the back end holds a format of ours in, with the depth and stencil ones.
+fn held_formats() -> Vec<wgpu::TextureFormat> {
+    let mut raws: Vec<wgpu::TextureFormat> = (0..wcontainers_gpu::format::FORMAT_COUNT)
+        .filter_map(|i| crate::convert::texture_format(crate::format_at(i)))
+        .collect();
+    raws.sort_by_key(|r| format!("{r:?}"));
+    raws.dedup();
+    raws
+}
+
+/// The back end's blending table is WebGPU's blendable column for every format it holds, under
+/// each feature the column names alone, none of them, and all of them.
+#[test]
+fn the_blending_table_is_webgpus_blendable_column() {
+    use wgpu::Features as F;
+    let tier1 = F::TEXTURE_FORMAT_16BIT_NORM.union(F::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    let sets = [
+        F::empty(),
+        F::FLOAT32_BLENDABLE,
+        F::RG11B10UFLOAT_RENDERABLE,
+        F::TEXTURE_FORMAT_16BIT_NORM,
+        F::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES,
+        tier1,
+        F::FLOAT32_BLENDABLE | F::RG11B10UFLOAT_RENDERABLE | tier1,
+    ];
+    let raws = held_formats();
+    // Every format of the column is among those held.
+    let blendable_somewhere = raws
+        .iter()
+        .filter(|&&r| webgpu_blendable(r, sets[6]))
+        .count();
+    assert_eq!(blendable_somewhere, 10 + 3 + 1 + 9);
+    let mut differ = Vec::new();
+    for features in sets {
+        for &raw in &raws {
+            let (got, stated) = (
+                crate::table_blendable(raw, features),
+                webgpu_blendable(raw, features),
+            );
+            if got != stated {
+                differ.push(format!("{raw:?} with {features:?}: {got}, stated {stated}"));
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
+}
+
+/// Every format the device answers blendable takes a blending draw, and wgpu refuses none: a
+/// triangle added onto a cleared target of each, the device still sound after each draw; every
+/// one of them blendable in WebGPU's column with the device's features.
+#[test]
+fn every_format_answered_blendable_takes_a_blending_draw() {
+    use wcontainers_gpu::{
+        draw::{ColorAttachment, DrawCall, DrawRange, LoadOp, PassDesc, StoreOp},
+        error::DeviceStatus,
+        resource::TextureUsage,
+        state::{BlendComponent, BlendFactor, BlendOp, Topology},
+    };
+    let mut b = pollster::block_on(draw::device(backends()))
+        .expect("a GPU adapter")
+        .0;
+    let features = b.device.features();
+    let program = draw::program(
+        &mut b,
+        "
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn ps() -> @location(0) vec4f { return vec4f(0.25, 0.5, 0.75, 1.0); }
+",
+    )
+    .unwrap();
+    let mut desc = draw::opaque();
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    desc.targets[0].blend = Some((add, add));
+    let blend = b.create_blend(&desc).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    let mut drawn = Vec::new();
+    for i in 0..wcontainers_gpu::format::FORMAT_COUNT {
+        let format = crate::format_at(i);
+        if !b.caps().formats.uses[i].contains(FormatUse::BLEND) {
+            continue;
+        }
+        // A converted format is held, drawn and blended as its held format.
+        let held = crate::convert::texture_format(format).unwrap();
+        assert!(
+            webgpu_blendable(held, features),
+            "{format:?} held as {held:?}"
+        );
+        let (_target, view) = draw::texture_2d(&mut b, format, 4, 4, TextureUsage::RENDER).unwrap();
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &view,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear([0; 4]),
+            store: StoreOp::Store,
+        });
+        b.begin_pass(&pass);
+        b.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &layout,
+            bindings: [None; 4],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &[],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 3,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+        b.end_pass();
+        let fence = b.submit();
+        b.wait_fence(&fence);
+        assert_eq!(b.status(), DeviceStatus::Ok, "{format:?}");
+        drawn.push(format);
+    }
+    eprintln!("blending draws into {} formats: {drawn:?}", drawn.len());
+    assert!(drawn.contains(&Format::Rgba8Unorm), "{drawn:?}");
+}

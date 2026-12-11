@@ -1009,6 +1009,44 @@ fn raw_views(
     Some((whole, read))
 }
 
+/// Whether WebGPU's format table (section 26.1.1, "Plain color formats", its blendable column)
+/// lets `raw` blend on a device with `features`. Ten formats always; the three 32-bit floats with
+/// float32-blendable; `rg11b10ufloat` with rg11b10ufloat-renderable; the 8-bit signed and the
+/// 16-bit normalised formats with texture-formats-tier1, which wgpu names no feature for, so its
+/// stand-in natively is the pair of features that makes those formats here (16-bit-norm and the
+/// adapter's own format features); no other format, packed, depth or compressed, ever.
+fn table_blendable(raw: wgpu::TextureFormat, features: wgpu::Features) -> bool {
+    use wgpu::TextureFormat as T;
+    let tier1 = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+        .union(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    match raw {
+        T::R8Unorm
+        | T::Rg8Unorm
+        | T::Rgba8Unorm
+        | T::Rgba8UnormSrgb
+        | T::Bgra8Unorm
+        | T::Bgra8UnormSrgb
+        | T::R16Float
+        | T::Rg16Float
+        | T::Rgba16Float
+        | T::Rgb10a2Unorm => true,
+        T::R32Float | T::Rg32Float | T::Rgba32Float => {
+            features.contains(wgpu::Features::FLOAT32_BLENDABLE)
+        }
+        T::Rg11b10Ufloat => features.contains(wgpu::Features::RG11B10UFLOAT_RENDERABLE),
+        T::R8Snorm
+        | T::Rg8Snorm
+        | T::Rgba8Snorm
+        | T::R16Unorm
+        | T::R16Snorm
+        | T::Rg16Unorm
+        | T::Rg16Snorm
+        | T::Rgba16Unorm
+        | T::Rgba16Snorm => features.contains(tier1),
+        _ => false,
+    }
+}
+
 /// What a format of ours, held as `raw`, is declared to take from the texture usages `u` and the
 /// format feature flags `flags` the device gives it, and whether its resolves are made by a draw.
 fn format_uses(
@@ -1180,13 +1218,22 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         let mut u = (ff.allowed_usages.difference(copies))
             .union(guaranteed.allowed_usages.intersection(copies));
         let mut flags = ff.flags;
-        // Filtering and blending follow the device's features, as wgpu validates them, whatever
-        // the adapter's flags say: 32-bit floats filter only with float32-filterable and blend
-        // only with float32-blendable. wgpu's table for the device's features states both.
-        let by_features = wgpu::TextureFormatFeatureFlags::FILTERABLE
-            .union(wgpu::TextureFormatFeatureFlags::BLENDABLE);
-        flags.remove(by_features);
-        flags.insert(guaranteed.flags.intersection(by_features));
+        // Filtering follows the device's features, as wgpu validates it, whatever the adapter's
+        // flags say: 32-bit floats filter only with float32-filterable. wgpu's table for the
+        // device's features states it.
+        let filterable = wgpu::TextureFormatFeatureFlags::FILTERABLE;
+        flags.remove(filterable);
+        flags.insert(guaranteed.flags.intersection(filterable));
+        // A format blends where WebGPU's table says it may with the device's features and the
+        // flags wgpu validates a pipeline's blend by (`ff`: the adapter's where the device has
+        // its format features) say so too.
+        flags.set(
+            wgpu::TextureFormatFeatureFlags::BLENDABLE,
+            table_blendable(raw, f)
+                && ff
+                    .flags
+                    .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE),
+        );
         // `bgra8unorm` is stored into only on a device with its feature, which gives programs
         // storage writes without a format, whatever the adapter's own flags say.
         if raw == wgpu::TextureFormat::Bgra8Unorm && !f.contains(wgpu::Features::BGRA8UNORM_STORAGE)
