@@ -412,18 +412,15 @@ impl GeometryPass<'_> {
     /// The layer and viewport outputs' variables, if declared: each vertex record then ends with a
     /// slot holding them (`stage::SELECTION_SLOT`).
     fn selection(&self) -> Result<Option<[Option<Handle<naga::GlobalVariable>>; 2]>> {
-        let mut found = [None, None];
-        for io in self.built_ins(Side::Output) {
-            if io.stream != 0 {
-                continue;
-            }
-            match io.builtin {
-                Some(builtin::LAYER_INDEX) => found[0] = Some(io.var),
-                Some(builtin::VIEWPORT_INDEX) => found[1] = Some(io.var),
-                _ => {}
-            }
-        }
+        let found = [builtin::LAYER_INDEX, builtin::VIEWPORT_INDEX].map(|b| self.drawn(b));
         Ok((found != [None, None]).then_some(found))
+    }
+
+    /// The drawn stream's (stream 0's) output variable of `which` built-in, if declared.
+    fn drawn(&self, which: u64) -> Option<Handle<naga::GlobalVariable>> {
+        self.built_ins(Side::Output)
+            .find(|io| io.stream == 0 && io.builtin == Some(which))
+            .map(|io| io.var)
     }
 
     /// The clip (`builtin::CLIP_DISTANCE`) or cull (`builtin::CULL_DISTANCE`) distance outputs'
@@ -490,9 +487,7 @@ impl GeometryPass<'_> {
     /// The primitive number output's variable, if declared: each vertex record then holds it in the
     /// first word of a slot after the clip distances'.
     fn numbered(&self) -> Option<Handle<naga::GlobalVariable>> {
-        self.built_ins(Side::Output)
-            .find(|io| io.stream == 0 && io.builtin == Some(builtin::PRIMITIVE_ID))
-            .map(|io| io.var)
+        self.drawn(builtin::PRIMITIVE_ID)
     }
 
     /// The slots after the output locations: the layer and viewport slot, then the clip distances',

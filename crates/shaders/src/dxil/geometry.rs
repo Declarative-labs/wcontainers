@@ -22,6 +22,8 @@ use wcontainers_gpu::{reflect::StageExtras, reflect::StageValue, reflect::Varian
 const VALUE_NAME: &str = "gs_value";
 /// `OpEmitStreamVertex`'s and `OpEndStreamPrimitive`'s stream.
 const STREAM_OPERAND: usize = 0;
+/// The stream of a distance no stream 0 element holds: a number past every stream's.
+const NO_STREAM: u32 = stage::STREAMS as u32;
 
 /// Why a DXIL geometry shader is malformed.
 const STREAM_NOT_CONSTANT: &str = "a geometry stream that is no constant";
@@ -249,19 +251,21 @@ pub(crate) fn finish(
             module.global_variables[var].ty,
             crate::refusal::GEOMETRY_INPUT_SHAPE,
         )?;
-        // A distance's variable, of no stream, is the first stream's whose output signature holds
-        // that distance (in one register or several): the drawn stream's (stream 0's) where it has
-        // one, since only the drawn stream's distances are recorded and reflected. An input's
-        // stream is read by nothing (every input is the one input primitive's), so an input
-        // distance takes the same rule. Any other value is its own stream's.
+        // A distance's variable, of no stream, is the drawn stream's (stream 0's) where stream 0's
+        // output signature holds that distance, and no stream's otherwise: only the drawn stream's
+        // distances are recorded and reflected, so which other stream holds it decides nothing.
+        // The rule takes no side: an input distance's stream is read by nothing (the lowering
+        // reads an input's distances by their builtin alone, and its reflected stream is its input
+        // signature element's). Any other value is its own stream's.
         let stream = match builtin.and_then(distance_system) {
-            Some(name) => signatures[1]
-                .iter()
-                .filter(|e| e.system == name)
-                .map(|e| e.stream)
-                .min()
-                .unwrap_or(v.stream),
-            None => v.stream,
+            Some(name)
+                if !signatures[1]
+                    .iter()
+                    .any(|e| e.stream == 0 && e.system == name) =>
+            {
+                NO_STREAM
+            }
+            _ => v.stream,
         };
         values.push(GeometryValue {
             var,
