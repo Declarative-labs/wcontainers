@@ -600,7 +600,7 @@ impl Writer<'_, '_> {
     /// known bytes are folded from a salt), which the caller fails generation with (`fail_known_list`).
     fn known_list(&self, element: &str, number: &str) -> Result<Option<String>, String> {
         let element = element.trim();
-        let known = self.shapes.borrow().known_without_union(element)?;
+        let known = self.shapes.borrow().known_without_union(element, false)?;
         Ok(known.or_else(|| self.made_value(element)).map(|value| format!("(0..{number}).map(|_| {value}).collect()")))
     }
 

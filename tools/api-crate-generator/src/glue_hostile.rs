@@ -1213,7 +1213,7 @@ impl Writer<'_, '_> {
             if let Some(value) = codecs.shapes.known(element, salt, true).filter(|value| value != "None") {
                 return Some(format!("&[{value}]"));
             }
-            return Some(self.held_value(element, salt, scope, codecs).map_or("&[]".to_string(), |value| format!("&[{value}]")));
+            return Some(self.held_value(element, scope, codecs).map_or("&[]".to_string(), |value| format!("&[{value}]")));
         }
         if t == "&str" {
             return Some("\"known\"".to_string());
@@ -1269,23 +1269,31 @@ impl Writer<'_, '_> {
     /// A known value of the structure or selected-union enum `ty` that holds objects (src/api.rs `Selected`), made of the
     /// objects the suite holds: each object field the held object of its kind (none where the suite holds none), each
     /// enum its first variant, every other field a known value; none for any other type.
-    fn held_value(&self, ty: &str, salt: usize, scope: &[usize], codecs: &Codecs) -> Option<String> {
+    ///
+    /// It takes no salt: a field holding a C union (whose known bytes are folded from a salt) fails generation
+    /// (`held_union_failure`).
+    fn held_value(&self, ty: &str, scope: &[usize], codecs: &Codecs) -> Option<String> {
         let ty = ty.trim();
         let path = ty.split_once('<').map_or(ty, |(path, _)| path).trim();
         if let Some(variants) = codecs.shapes.variants_of(ty) {
             let (variant, member) = variants.first()?;
-            return Some(format!("{path}::{variant}({})", self.held_value(member, salt, scope, codecs)?));
+            return Some(format!("{path}::{variant}({})", self.held_value(member, scope, codecs)?));
         }
         let fields = codecs.shapes.fields_of(ty)?;
         let mut parts = Vec::new();
-        for (at, (field, field_type)) in fields.iter().enumerate() {
-            let field_salt = salt.saturating_add(KNOWN_STEP.saturating_mul(at + 1));
+        for (field, field_type) in &fields {
             let value = if let Some(kind) = self.field_kind(field_type, scope) {
                 self.object_of(kind)
             } else if codecs.shapes.variants_of(field_type).is_some() {
-                self.held_value(field_type, field_salt, scope, codecs)?
+                self.held_value(field_type, scope, codecs)?
             } else {
-                codecs.shapes.known(field_type, field_salt, true)?
+                match codecs.shapes.known_without_union(field_type, true) {
+                    Ok(known) => known?,
+                    Err(why) => {
+                        self.failures.borrow_mut().push(held_union_failure(ty, &why));
+                        return None;
+                    }
+                }
             };
             parts.push(format!("{field}: {value}"));
         }
@@ -1884,6 +1892,12 @@ pub(super) struct Shapes {
     enums: BTreeMap<String, Vec<(String, String)>>,
 }
 
+/// The generator's failure where a suite's structure of objects `ty` holds a C union (`why`,
+/// `Shapes::known_without_union`): its known bytes are folded from a salt, and such a structure's fields take none.
+fn held_union_failure(ty: &str, why: &str) -> String {
+    format!("HELD VALUE {ty}: {why}, and a structure of objects takes no salt")
+}
+
 /// The variable a call's (or a recorded method's) source of known values is bound to (`KNOWN_VALUES`, `with_known`).
 pub(super) const KNOWN_SOURCE: &str = "drawn";
 
@@ -1998,12 +2012,12 @@ impl Shapes {
         self.known_in(ty, Some(salt), valid).unwrap_or_default()
     }
 
-    /// Returns `known`'s value of type `ty` where it holds no C union, which takes no salt (a recorder's answer: its
-    /// numbers are its source's draws).
+    /// Returns `known`'s value of type `ty` where it holds no C union, which takes no salt (a recorder's list: each element
+    /// the same expression; a suite's structure of objects: its numbers the source's draws). `valid` as `known`'s.
     ///
     /// An error naming the union where `ty` holds one: its known bytes are folded from a salt this form has none of.
-    pub(super) fn known_without_union(&self, ty: &str) -> Result<Option<String>, String> {
-        self.known_in(ty, None, false)
+    pub(super) fn known_without_union(&self, ty: &str, valid: bool) -> Result<Option<String>, String> {
+        self.known_in(ty, None, valid)
     }
 
     /// Whether a value of `ty` is known (`known`'s, at any salt): a C union it holds counted as known.
@@ -3984,6 +3998,7 @@ mod answer_text_tests {
     fn shapes() -> Shapes {
         let mut shapes = Shapes::default();
         shapes.newtypes.insert("a::enumerations::Format".to_string());
+        shapes.values.insert("a::enumerations::Mode".to_string(), vec![("a::enumerations::MODE_NONE".to_string(), 0), ("a::enumerations::MODE_ONE".to_string(), 1)]);
         let desc = [("width", "u32"), ("format", "a::enumerations::Format"), ("wide", "bool"), ("scale", "f32"), ("pair", "[u16; 2]"), ("name", "Option<u32>"), ("list", "Vec<u8>")];
         shapes.structs.insert("a::structures::Desc".to_string(), shape(&desc, false));
         shapes.structs.insert("a::structures::Empty".to_string(), shape(&[], false));
@@ -4027,18 +4042,30 @@ mod answer_text_tests {
     fn a_known_value_without_a_salt_is_the_salted_one_or_names_the_union_held() {
         let shapes = shapes();
         let union = Err("a::structures::Either is a C union, whose known bytes are folded from a salt".to_string());
-        assert_eq!(shapes.known_without_union("a::structures::Either"), union);
-        assert_eq!(shapes.known_without_union("Vec<a::structures::Either>"), union);
-        assert_eq!(shapes.known_without_union("[a::structures::Either; 2]"), union);
+        assert_eq!(shapes.known_without_union("a::structures::Either", false), union);
+        assert_eq!(shapes.known_without_union("Vec<a::structures::Either>", false), union);
+        assert_eq!(shapes.known_without_union("[a::structures::Either; 2]", false), union);
         let desc = "a::structures::Desc { width: drawn.draw::<u32>(), format: a::enumerations::Format(drawn.draw()), wide: true, \
                     scale: drawn.draw_half::<f32>(), pair: core::array::from_fn(|_| drawn.draw::<u16>()), name: None, list: vec![drawn.draw::<u8>()] }";
-        assert_eq!(shapes.known_without_union("a::structures::Desc"), Ok(Some(desc.to_string())));
+        assert_eq!(shapes.known_without_union("a::structures::Desc", false), Ok(Some(desc.to_string())));
         assert_eq!(shapes.known("a::structures::Desc", 1_000, false).as_deref(), Some(desc));
-        assert_eq!(shapes.known_without_union("u16"), Ok(Some("drawn.draw::<u16>()".to_string())));
-        assert_eq!(shapes.known_without_union("a::structures::Unknown"), Ok(None));
+        assert_eq!(shapes.known_without_union("u16", false), Ok(Some("drawn.draw::<u16>()".to_string())));
+        assert_eq!(shapes.known_without_union("a::structures::Unknown", false), Ok(None));
         // A structure holding a union and a field of no known value has none, whatever the order of its fields.
-        assert_eq!(shapes.known_without_union("a::structures::UnionThenUnknown"), Ok(None));
-        assert_eq!(shapes.known_without_union("a::structures::UnionThenDesc"), union);
+        assert_eq!(shapes.known_without_union("a::structures::UnionThenUnknown", false), Ok(None));
+        assert_eq!(shapes.known_without_union("a::structures::UnionThenDesc", false), union);
+        // `valid`: an enumeration's first declared nonzero value by its constant, else a draw.
+        assert_eq!(shapes.known_without_union("a::enumerations::Mode", true), Ok(Some("a::enumerations::MODE_ONE".to_string())));
+        assert_eq!(shapes.known_without_union("a::enumerations::Mode", false), Ok(Some("a::enumerations::Mode(drawn.draw())".to_string())));
+    }
+
+    /// A suite's structure of objects whose field holds a C union fails generation with a message naming both.
+    #[test]
+    fn a_structure_of_objects_holding_a_union_fails_generation_naming_it() {
+        assert_eq!(
+            super::held_union_failure("a::structures::Bound", "a::structures::Either is a C union, whose known bytes are folded from a salt"),
+            "HELD VALUE a::structures::Bound: a::structures::Either is a C union, whose known bytes are folded from a salt, and a structure of objects takes no salt"
+        );
     }
 
     /// A value is known where `known` gives one at a salt: a union counts, a type of no shape or holding one does not.
