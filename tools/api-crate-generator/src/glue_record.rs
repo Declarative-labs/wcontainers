@@ -578,16 +578,14 @@ impl Writer<'_, '_> {
         Some("Default::default()".to_string())
     }
 
-    /// Returns the recorder's known list of `number` elements of type `element`, and whether its element is the shapes'
-    /// known value (`answer_text`), not the made one: one expression every element is, so it takes no salt.
+    /// Returns the recorder's known list of `number` elements of type `element`: one expression every element is, so it
+    /// takes no salt.
     ///
-    /// The value is none where the element has neither; an error names the C union an element holds (whose known bytes
-    /// are folded from a salt), which the caller fails generation with (`fail_known_list`).
-    fn known_list(&self, element: &str, number: &str) -> Result<(Option<String>, bool), String> {
-        let element = element.trim();
-        let known = self.shapes.borrow().known_answer_without_union(element)?;
-        let drawn = known.is_some();
-        Ok((known.or_else(|| self.made_value(element)).map(|value| format!("(0..{number}).map(|_| {value}).collect()")), drawn))
+    /// None where the element has no known value (the caller fails generation); an error names the C union an element
+    /// holds (whose known bytes are folded from a salt), which the caller fails generation with (`fail_known_list`).
+    fn known_list(&self, element: &str, number: &str) -> Result<Option<String>, String> {
+        let known = self.shapes.borrow().known_answer_without_union(element.trim())?;
+        Ok(known.map(|value| format!("(0..{number}).map(|_| {value}).collect()")))
     }
 
     /// Fails generation where a known list at `place` holds a C union (`why`): `known_element_failure`'s message.
@@ -620,17 +618,6 @@ impl Writer<'_, '_> {
         }
         // (A type `made_value` makes none of is never answered: its body is the generator's failure.)
         shapes.zero_text(ty)
-    }
-
-    /// Returns the text an answer's line shows of a recorder's answer of type `ty`: of the shapes' known value where
-    /// `known` (its values drawn from the source in order), else of the made one.
-    ///
-    /// `drawn`: the values its source drew before it, moved past those it draws.
-    fn answer_text(&self, ty: &str, known: bool, drawn: &mut usize) -> Option<String> {
-        if known {
-            return self.shapes.borrow().known_text(ty, drawn);
-        }
-        self.made_text(ty)
     }
 
     /// A value of an array's element the recorder answers with: zero bytes decoded, or zero.
@@ -1099,7 +1086,7 @@ impl Writer<'_, '_> {
                         // A length the caller or a test sets: known values, of no one text.
                         let ty = type_at(answers.len());
                         let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default().to_string();
-                        let made = self.known_list(&element, &number).map_or_else(|why| self.fail_known_list(place, &why), |(list, _)| list);
+                        let made = self.known_list(&element, &number).unwrap_or_else(|why| self.fail_known_list(place, &why));
                         answers.push(made.unwrap_or_else(|| {
                             self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
                             "Default::default()".to_string()
@@ -1187,22 +1174,17 @@ impl Writer<'_, '_> {
                 // Drawn in order, as the answer's parts are: a list's elements each.
                 let made = if listed {
                     let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
-                    match self.known_list(element, &format!("{LIST_LENGTH}_u32")) {
-                        Ok((list, known)) => {
-                            texts[at] = list_text(LIST_LENGTH, || self.answer_text(element, known, &mut drawn));
-                            list
-                        }
-                        Err(why) => self.fail_known_list(place, &why),
-                    }
+                    texts[at] = list_text(LIST_LENGTH, || self.shapes.borrow().known_text(element, &mut drawn));
+                    self.known_list(element, &format!("{LIST_LENGTH}_u32")).unwrap_or_else(|why| self.fail_known_list(place, &why))
                 } else {
                     // A known answer, never the type's default where the type has another value, so that a glue dropping,
                     // zeroing or mixing up what the implementation gave is seen: the suite compares every answer through both
                     // glues with the recorder's own. Made of the recorder file's own source of known values and the interface
                     // crates' constants (src/glue_hostile.rs `Shapes`, `KNOWN_VALUES`), never of the glue's own decoders, so
                     // that it shares no code with them; the salt folds the known bytes of a C union it holds.
-                    let known = self.shapes.borrow().known_answer(&ty, part_salt);
-                    texts[at] = self.answer_text(&ty, known.is_some(), &mut drawn);
-                    known.or_else(|| self.made_value(&ty))
+                    // (None known fails generation, below.)
+                    texts[at] = self.shapes.borrow().known_text(&ty, &mut drawn);
+                    self.shapes.borrow().known_answer(&ty, part_salt)
                 };
                 *answer = made.unwrap_or_else(|| {
                     self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
