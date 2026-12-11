@@ -10,7 +10,6 @@ use crate::lower::geometry::{
     CUT, EMIT, Geometry, GeometryPass, GeometryValue, STREAM_PAST_DIRECT3D, Side,
 };
 use crate::{ConvertError, stage};
-use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -250,35 +249,28 @@ pub(crate) fn finish(
             module.global_variables[var].ty,
             crate::refusal::GEOMETRY_INPUT_SHAPE,
         )?;
-        // A distance's variable is each stream's whose signature on its side holds that distance
-        // (in one register or several), a value of its own per stream; any other value is its own
-        // stream's.
-        let side = match v.side {
-            Side::Input => signatures[0],
-            Side::Output => signatures[1],
+        // A distance's variable, of no stream, is the first stream's whose output signature holds
+        // that distance (in one register or several): the drawn stream's (stream 0's) where it has
+        // one, since only the drawn stream's distances are recorded and reflected. An input's
+        // stream is read by nothing (every input is the one input primitive's), so an input
+        // distance takes the same rule. Any other value is its own stream's.
+        let stream = match builtin.and_then(distance_system) {
+            Some(name) => signatures[1]
+                .iter()
+                .filter(|e| e.system == name)
+                .map(|e| e.stream)
+                .min()
+                .unwrap_or(v.stream),
+            None => v.stream,
         };
-        let mut streams: BTreeSet<u32> = builtin
-            .and_then(distance_system)
-            .map(|name| {
-                side.iter()
-                    .filter(|e| e.system == name)
-                    .map(|e| e.stream)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if streams.is_empty() {
-            streams.insert(v.stream);
-        }
-        for stream in streams {
-            values.push(GeometryValue {
-                var,
-                side: v.side,
-                location,
-                builtin,
-                stream,
-                ty: ty.clone(),
-            });
-        }
+        values.push(GeometryValue {
+            var,
+            side: v.side,
+            location,
+            builtin,
+            stream,
+            ty,
+        });
     }
     let mut geometry = Geometry::declared(
         declared.input,
