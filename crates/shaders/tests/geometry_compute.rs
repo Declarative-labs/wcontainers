@@ -441,6 +441,37 @@ fn each_stream_records_its_own_built_ins() {
     assert_eq!(reflected, stated, "{gs}");
 }
 
+/// `gs_viewport_only` after `vs_clip_two`, three points: the program writes the vertex's position
+/// (v, 0, 0, 1) and viewport 5 but no layer, so each vertex record of the final draw holds the
+/// position, then the layer and viewport slot: Direct3D 11's layer 0 where none is written, and
+/// viewport 5. The position streams out.
+#[test]
+fn a_viewport_written_without_a_layer_reaches_the_draw() {
+    let gs = "gs_viewport_only";
+    let so = StreamOutput {
+        entries: vec![entry(0, "SV_Position", 4, 0)],
+        strides: [16, 0, 0, 0],
+    };
+    let s = streamed(
+        ("linux", "vs_clip_two"),
+        ("linux", gs),
+        &[],
+        (InputTopology::PointList, 3),
+        &so,
+        3,
+    );
+    assert_eq!(s.record_words, 2 * 4, "{gs}");
+    for p in 0..3usize {
+        let own: Vec<u32> = [floats([p as f32, 0.0, 0.0, 1.0]), [0, 5, 0, 0]].concat();
+        assert_eq!(record(&s, 0, p, (3, 1)), own, "{gs}: point {p}");
+    }
+    let positions: Vec<u32> = (0..3u32)
+        .flat_map(|v| floats([v as f32, 0.0, 0.0, 1.0]))
+        .collect();
+    assert_eq!(s.buffers[0], written(&positions), "{gs}");
+    assert_eq!(counts(&s.words, 0), [3, 3], "{gs}");
+}
+
 /// `gs_clip_cull_apart` after `vs_clip_two`, three points: stream 0 writes its position and a clip
 /// distance of 1, stream 1 twice the position, a cull distance of 2 and the primitive's number plus
 /// 10. Stream 0's records hold its position and its clip distance's slot alone (the cull distance

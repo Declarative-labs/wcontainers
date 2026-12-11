@@ -115,6 +115,13 @@ void gs_both_streams(point Drawn p[1], uint id : SV_PrimitiveID, inout PointStre
     b.uv = float4(21, 22, 23, 24); s1.Append(b);
 }
 
+// A geometry program writing the viewport and no layer: the vertex's position and viewport 5.
+struct ViewportOnly { float4 pos : SV_Position; uint viewport : SV_ViewportArrayIndex; };
+[maxvertexcount(1)]
+void gs_viewport_only(point Drawn p[1], inout PointStream<ViewportOnly> s) {
+    ViewportOnly o; o.pos = p[0].pos; o.viewport = 5; s.Append(o);
+}
+
 // A geometry program writing a clip distance on its first stream, and a cull distance and the
 // primitive's number on its second.
 struct Clipped { float4 pos : SV_Position; float clip : SV_ClipDistance0; };

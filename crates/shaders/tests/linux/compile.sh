@@ -15,7 +15,8 @@ done
 for e in vs_clip_two vs_cull_two vs_clip_one vs_cull_one vs_viewport; do
   "$DXC" -T vs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
-for e in gs_clip_two gs_cull_two gs_two_streams gs_streams_apart gs_both_streams gs_clip_cull_apart; do
+for e in gs_clip_two gs_cull_two gs_two_streams gs_streams_apart gs_both_streams gs_clip_cull_apart \
+    gs_viewport_only; do
   "$DXC" -T gs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_images cs_texture_atomics \
