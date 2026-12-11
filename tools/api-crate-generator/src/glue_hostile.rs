@@ -1200,7 +1200,8 @@ impl Writer<'_, '_> {
         if (t.starts_with("&[") || t.starts_with('[')) && t.contains(';') {
             let reference = if t.starts_with('&') { "&" } else { "" };
             let known = codecs.shapes.known_argument_without_union(bare_type).unwrap_or_else(|why| self.fail_argument(place, name, &why));
-            return Some(known.map_or(format!("{reference}Default::default()"), |value| format!("{reference}{value}")));
+            // (Every fixed array the suite passes has a known value: none is the driver's not making it.)
+            return known.map(|value| format!("{reference}{value}"));
         }
         if let Some(element) = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
             // One element, as every array the suite passes (arrays of one count must have one length): an object the
@@ -1221,7 +1222,8 @@ impl Writer<'_, '_> {
             if let Some(value) = codecs.shapes.known_argument_without_union(element).unwrap_or_else(|why| self.fail_argument(place, name, &why)).filter(|value| value != "None") {
                 return Some(format!("&[{value}]"));
             }
-            return Some(self.held_value(element, scope, codecs).map_or("&[]".to_string(), |value| format!("&[{value}]")));
+            // (Every other list the suite passes is of structures of objects: none made is the driver's not making it.)
+            return self.held_value(element, scope, codecs).map(|value| format!("&[{value}]"));
         }
         if t == "&str" {
             return Some("\"known\"".to_string());
@@ -4078,6 +4080,8 @@ mod answer_text_tests {
         assert_eq!(shapes.known_answer_without_union("a::structures::Either"), union);
         assert_eq!(shapes.known_answer_without_union("Vec<a::structures::Either>"), union);
         assert_eq!(shapes.known_answer_without_union("[a::structures::Either; 2]"), union);
+        assert_eq!(shapes.known_argument_without_union("a::structures::Either"), union);
+        assert_eq!(shapes.known_argument_without_union("Vec<a::structures::UnionThenDesc>"), union);
         let desc = "a::structures::Desc { width: drawn.draw::<u32>(), format: a::enumerations::Format(drawn.draw()), wide: true, \
                     scale: drawn.draw_half::<f32>(), pair: core::array::from_fn(|_| drawn.draw::<u16>()), name: None, list: vec![drawn.draw::<u8>()] }";
         assert_eq!(shapes.known_answer_without_union("a::structures::Desc"), Ok(Some(desc.to_string())));

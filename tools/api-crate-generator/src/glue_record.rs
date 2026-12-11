@@ -1129,10 +1129,8 @@ impl Writer<'_, '_> {
                 // the same by the next arm.)
                 Part::StructOut { .. } if self.made_value(result).is_some() => {
                     // A structure the hostile implementation makes (the recorder's is known, above): zero bytes decoded, or
-                    // its default.
+                    // its default. (The hostile implementation's answers are not held: none is noted.)
                     let value = self.made_value(result).unwrap_or_default();
-                    let shown = self.made_text(result);
-                    self.note_answer(place, Answer::of(result, shown));
                     let _ = writeln!(text, "        {value}\n    }}");
                     let _ = name;
                     return text;
