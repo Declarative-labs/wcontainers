@@ -5,9 +5,8 @@
 use core::ffi::{c_int, c_void};
 
 use wcontainers_shader_converters::{
-    BUFFER_SLOTS, Buffers, CONVERTER_NAMES, ELEMENT_SIZES, Failure, Function, NO_BUFFER,
-    SLOT_COUNT, SLOT_REASON, SLOT_REASON_LENGTH, SUCCEEDED, ShaderConverters,
-    StandaloneShaderConverters,
+    BUFFER_SLOTS, Buffers, ELEMENT_SIZES, Failure, Function, NO_BUFFER, SLOT_COUNT, SLOT_REASON,
+    SLOT_REASON_LENGTH, SUCCEEDED, ShaderConverters, StandaloneShaderConverters,
 };
 use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
@@ -72,9 +71,10 @@ impl ShaderConverters for LinkedShaderConverters {
                 given(slots[buffer], slots[count] * size)
             }
         });
+        // Every failure of the boundary gives its reason (`cpp/`); only a reason it could not
+        // allocate would be missing, and is then empty.
         match status {
             SUCCEEDED => Ok(outputs),
-            _ if slots[SLOT_REASON] == 0 => Err(Failure::Refused(no_reason(function))),
             _ => Err(Failure::Refused(
                 String::from_utf8_lossy(&reason).into_owned(),
             )),
@@ -119,9 +119,4 @@ fn given(at: usize, length: usize) -> Vec<u8> {
         wcs_free(at.cast());
     }
     copied
-}
-
-/// Returns the reason given when the converter set none.
-fn no_reason(function: Function) -> String {
-    format!("{} gave no reason", CONVERTER_NAMES[function as usize])
 }

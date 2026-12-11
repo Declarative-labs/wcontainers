@@ -20,6 +20,9 @@ use wcontainers_shader_converters::{
     SUCCEEDED, ShaderConverters, StandaloneShaderConverters,
 };
 
+#[cfg(test)]
+mod unit_tests;
+
 /// The module, built by the linked implementation's `build.rs` from the converters' sources.
 const MODULE: &[u8] = include_bytes!("converters.wasm");
 
@@ -50,14 +53,9 @@ const STANDARD_ERROR: i32 = 2;
 
 /// WASI's errno values the host gives
 /// ([`errno`](https://github.com/WebAssembly/WASI/blob/main/legacy/preview1/docs.md#-errno-variant)):
-/// success, `badf` for every descriptor but standard error (the module has no files), and `nosys`
-/// for any other call.
+/// success, and `nosys` for any call it does not answer.
 const SUCCESS: i32 = 0;
-const BAD_DESCRIPTOR: i32 = 8;
 const NO_SYSTEM_CALL: i32 = 52;
-
-/// The prefix of WASI's calls on a file descriptor.
-const DESCRIPTOR_CALL: &str = "fd_";
 
 /// The engine and the module, compiled once.
 struct Loaded {
@@ -140,9 +138,9 @@ fn loaded() -> &'static Loaded {
     })
 }
 
-/// The C library's calls into WASI: what it writes to standard error is kept, no other descriptor
-/// exists, the environment and arguments are empty, exit ends the run, and anything else is refused
-/// as `nosys`.
+/// The C library's calls into WASI: what it writes to standard error is kept, the environment and
+/// arguments are empty (so the C library asks for neither), and anything else is refused as
+/// `nosys`.
 fn system_call(
     mut caller: Caller<'_, State>,
     name: &str,
@@ -180,9 +178,6 @@ fn system_call(
             }
             SUCCESS
         }
-        wasi::ENVIRONMENT | wasi::ARGUMENTS => SUCCESS,
-        wasi::EXIT => return Err(wasmtime::Error::msg(format!("exit {}", arg(0)))),
-        name if name.starts_with(DESCRIPTOR_CALL) => BAD_DESCRIPTOR,
         _ => NO_SYSTEM_CALL,
     };
     if let Some(result) = results.first_mut() {
@@ -198,9 +193,6 @@ mod wasi {
     pub(crate) const WRITE: &str = "fd_write";
     pub(crate) const ENVIRONMENT_SIZES: &str = "environ_sizes_get";
     pub(crate) const ARGUMENT_SIZES: &str = "args_sizes_get";
-    pub(crate) const ENVIRONMENT: &str = "environ_get";
-    pub(crate) const ARGUMENTS: &str = "args_get";
-    pub(crate) const EXIT: &str = "proc_exit";
     /// The two counts' addresses a size call writes.
     pub(crate) const SIZES: [usize; 2] = [0, 1];
 
@@ -464,15 +456,12 @@ fn run(session: &mut Session, entry: Function, samples: u32) -> Result<Buffers, 
     let given = [SLOT_FIRST, SLOT_SECOND, SLOT_REASON].map(&at);
     let result = if status != SUCCEEDED {
         let (reason, length) = (address(at(SLOT_REASON)? as i32), at(SLOT_REASON_LENGTH)?);
-        Err(Run::Refused(match reason {
-            0 => no_reason(entry),
-            _ => {
-                let bytes = data
-                    .get(reason..reason.saturating_add(length as usize))
-                    .ok_or_else(|| wasmtime::Error::msg("a reason outside the module's memory"))?;
-                String::from_utf8_lossy(bytes).into_owned()
-            }
-        }))
+        // Every failure of the boundary gives its reason (`cpp/`); only a reason it could not
+        // allocate would be missing, at address 0 with no length, and is then empty.
+        let bytes = data
+            .get(reason..reason.saturating_add(length as usize))
+            .ok_or_else(|| wasmtime::Error::msg("a reason outside the module's memory"))?;
+        Err(Run::Refused(String::from_utf8_lossy(bytes).into_owned()))
     } else {
         let mut outputs = core::array::from_fn(|_| Vec::new());
         let sizes = ELEMENT_SIZES[entry as usize]
@@ -495,9 +484,4 @@ fn run(session: &mut Session, entry: Function, samples: u32) -> Result<Buffers, 
         }
     }
     result
-}
-
-/// Returns the reason given when the converter set none.
-fn no_reason(function: Function) -> String {
-    format!("{} gave no reason", CONVERTER_NAMES[function as usize])
 }

@@ -1,0 +1,159 @@
+//! The contained converters' own tests of what the shared suite cannot reach: the memory bound, and the
+//! pool of instances that conversions on many threads share.
+
+use super::*;
+use std::sync::mpsc;
+use std::sync::{Arc, Barrier};
+use std::time::Duration;
+use wcontainers_shader_converters::NO_FLAGS;
+
+/// Held by each test that takes instances of the pool, so that one test's count of them is not
+/// another's.
+static POOL: Mutex<()> = Mutex::new(());
+
+/// A shader every conversion here reads: `texels.hlsl`'s `cs_texels`, as the shared suite has it.
+const TEXELS: &[u8] = include_bytes!("../../conformance/shaders/cs_texels.dxil");
+
+/// Far longer than a conversion of `TEXELS` takes while an instance is free.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// The instances the pool holds, as `loaded` makes it.
+fn pool_instances() -> usize {
+    std::thread::available_parallelism().map_or(1, usize::from)
+}
+
+/// Converts `TEXELS` on a thread of its own and says whether it finished within `PATIENCE`, with
+/// what it gave.
+fn converted_in_time() -> Option<Result<Buffers, Failure>> {
+    let (sent, received) = mpsc::channel();
+    std::thread::spawn(move || {
+        let converters = ContainedShaderConverters::new(());
+        let _ = sent.send(converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS));
+    });
+    received.recv_timeout(PATIENCE).ok()
+}
+
+/// Growth up to the bound is allowed; growth past it is refused, and from then on every growth of the
+/// same run is refused.
+#[test]
+fn the_memory_bound_refuses_growth_past_it_for_the_rest_of_the_run() {
+    let mut state = State::default();
+    assert!(state.memory_growing(0, MEMORY_BOUND, None).unwrap());
+    assert!(!state.past_memory_bound);
+    assert!(!state.memory_growing(0, MEMORY_BOUND + 1, None).unwrap());
+    assert!(state.past_memory_bound);
+    assert!(!state.memory_growing(0, 1, None).unwrap());
+}
+
+/// A shader larger than the memory bound ends its conversion by that bound.
+#[test]
+fn a_shader_past_the_memory_bound_ends_by_it() {
+    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let large = vec![0u8; MEMORY_BOUND + 1];
+    let ended = ContainedShaderConverters::new(()).call(Function::DxilViews, &large, NO_FLAGS);
+    assert_eq!(
+        ended,
+        Err(Failure::Ended(format!(
+            "dxil-spirv ran past its memory bound of {MEMORY_BOUND} bytes"
+        )))
+    );
+}
+
+/// The pool's instances go back when a thread's last value is dropped, while the thread lives on; and
+/// a conversion that finds every instance taken waits, then starts once one goes back.
+#[test]
+fn instances_go_back_to_the_pool_and_waiting_conversions_start() {
+    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let n = pool_instances();
+    // Every instance taken and given back by threads that then stay alive: a further conversion
+    // finds them all free.
+    let alive = Arc::new(Barrier::new(n + 1));
+    let done = Arc::new(Barrier::new(n + 1));
+    let threads: Vec<_> = (0..n)
+        .map(|_| {
+            let (alive, done) = (alive.clone(), done.clone());
+            std::thread::spawn(move || {
+                let converters = ContainedShaderConverters::new(());
+                let held = converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS);
+                drop(converters);
+                alive.wait();
+                done.wait();
+                held
+            })
+        })
+        .collect();
+    alive.wait();
+    let after = converted_in_time().expect("a conversion while every thread lives on");
+    done.wait();
+    let first = threads
+        .into_iter()
+        .map(|t| t.join().unwrap())
+        .collect::<Vec<_>>();
+    assert!(first.iter().all(|f| f == &after), "{first:?} {after:?}");
+    assert!(after.is_ok(), "{after:?}");
+    // Every instance held by a live value: a further conversion waits until one goes back.
+    let holding = Arc::new(Barrier::new(n + 1));
+    let (release, released) = mpsc::channel::<()>();
+    let released = Arc::new(std::sync::Mutex::new(released));
+    let holders: Vec<_> = (0..n)
+        .map(|_| {
+            let (holding, released) = (holding.clone(), released.clone());
+            std::thread::spawn(move || {
+                let converters = ContainedShaderConverters::new(());
+                let held = converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS);
+                holding.wait();
+                let _ = released.lock().unwrap().recv();
+                drop(converters);
+                held
+            })
+        })
+        .collect();
+    holding.wait();
+    let (sent, waited) = mpsc::channel();
+    std::thread::spawn(move || {
+        let converters = ContainedShaderConverters::new(());
+        let _ = sent.send(converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS));
+    });
+    assert!(
+        waited.recv_timeout(Duration::from_secs(2)).is_err(),
+        "a conversion started with every instance held"
+    );
+    release.send(()).unwrap();
+    let late = waited
+        .recv_timeout(PATIENCE)
+        .expect("a start once an instance went back");
+    assert_eq!(late, after);
+    for _ in 1..n {
+        release.send(()).unwrap();
+    }
+    for h in holders {
+        assert_eq!(h.join().unwrap(), after);
+    }
+}
+
+/// A failed assertion ends the conversion with what the converter wrote to standard error after the
+/// trap it ends by, and the next call on the same value starts a fresh instance.
+#[test]
+fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
+    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let changed = wcontainers_shader_converters_conformance::texels_without_bitcode_magic();
+    let converters = ContainedShaderConverters::new(());
+    let stated = Err(Failure::Ended(format!(
+        "dxil-spirv stopped: wasm trap: wasm `unreachable` instruction executed: {} failed at \
+         dxil-spirv/third_party/bc-decoder/llvm_decoder.cpp:90",
+        wcontainers_shader_converters_conformance::MAGIC_ASSERTION
+    )));
+    assert_eq!(
+        converters.call(Function::DxilToSpirv, &changed, NO_FLAGS),
+        stated
+    );
+    assert_eq!(
+        converters.call(Function::DxilToSpirv, &changed, NO_FLAGS),
+        stated
+    );
+    let [registers, none] = converters
+        .call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS)
+        .unwrap();
+    // Seven resources, three words each.
+    assert_eq!((registers.len(), none.len()), (7 * 3 * 4, 0));
+}

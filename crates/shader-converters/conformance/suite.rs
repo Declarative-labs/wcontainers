@@ -4,31 +4,63 @@
 
 use wcontainers_shader_converters::{BYTE, Failure, Function, NO_FLAGS, ShaderConverters, WORD};
 
-/// The DXBC fxc makes of `compute.hlsl`'s `cs_images`.
+/// The DXBC fxc makes of `compute.hlsl`'s `cs_images`, which declares no constant buffer.
 const DXBC_IMAGES: &[u8] = include_bytes!("shaders/cs_images.dxbc");
+
+/// The DXBC fxc makes of `arrays.hlsl`'s `cs_buffer_array` (shader model 5.1): it indexes its
+/// constant buffer range `picks[2]` (from b0 in space 0, one vector each) at run time.
+const DXBC_BUFFER_ARRAY: &[u8] = include_bytes!("shaders/cs_buffer_array.dxbc");
+
+/// The DXBC fxc makes of `precision.hlsl`'s `cs_min16` (shader model 5.0): it indexes its constant
+/// buffer `Rows` (b1, nine vectors: `fa[4]`, `ia[4]` and `pick`) at run time, `Packed` (b0) only by
+/// constants.
+const DXBC_MIN16: &[u8] = include_bytes!("shaders/cs_min16.dxbc");
 
 /// The DXIL dxc makes of `texels.hlsl`'s `cs_texels`.
 ///
-/// It declares `Buffer<float4>` t0 to t3, `RWBuffer<float4>` u0, `RWBuffer<uint>` u1 and a structured buffer at u2.
+/// It declares `Buffer<float4>` t0, `Buffer<uint4>` t1, `Buffer<int4>` t2, `Buffer<float2>` t3,
+/// `RWBuffer<float4>` u0, `RWBuffer<uint>` u1 and `RWStructuredBuffer<uint4>` u2, all in space 0.
 const DXIL_TEXELS: &[u8] = include_bytes!("shaders/cs_texels.dxil");
 
-/// The resources `DXIL_TEXELS` declares.
-const TEXELS_RESOURCES: usize = 7;
+/// The DXIL dxc makes of `arrays.hlsl`'s `cs_buffer_array`: `ConstantBuffer<Pick> picks[2]` at b0
+/// (16 bytes each), `Buffer<uint> sources[3]` at t0, `Buffer<uint> rest[]` from t3,
+/// `RWBuffer<uint> targets[2]` at u0 and `RWBuffer<uint> more[]` from u2, all in space 0.
+const DXIL_BUFFER_ARRAY: &[u8] = include_bytes!("shaders/cs_buffer_array.dxil");
 
-/// The DXIL dxc makes of `shadow.hlsl`'s `ps_shadow_compared_green`, which gathers the green channel compared.
+/// The DXIL dxc makes of `shadow.hlsl`'s `ps_shadow_compared_green`, which gathers the green channel
+/// compared and declares no constant buffer.
 const DXIL_COMPARED_GREEN: &[u8] = include_bytes!("shaders/ps_shadow_compared_green.dxil");
 
 /// The channel `DXIL_COMPARED_GREEN` gathers: green, the second.
 const GREEN: u32 = 1;
 
-/// The words of one resource the converters list: its class, space and register.
-const RESOURCE_WORDS: usize = 3;
+/// A resource's class in the converters' lists (`ResourceClass` in `cpp/boundary.h`).
+const CONSTANTS: u32 = 0;
+const VIEW: u32 = 1;
+const STORAGE: u32 = 2;
+
+/// A view's shape and the kind of value it holds (`ViewShape` and `ViewValue` in `cpp/boundary.h`).
+const TYPED_BUFFER: u32 = 2;
+const OTHER: u32 = 3;
+const NO_VALUE: u32 = 0;
+const FLOAT: u32 = 1;
+const SINT: u32 = 2;
+const UINT: u32 = 3;
+
+/// The range size of a view of no bound (`ViewRange::eUnbounded`).
+const UNBOUNDED: u32 = u32::MAX;
 
 /// SPIR-V's magic number, its first word (https://registry.khronos.org/SPIR-V/specs/unified1/SPIRV.html#Magic).
 const SPIRV_MAGIC: u32 = 0x0723_0203;
 
 /// Bytes that are no shader.
 const NOT_A_SHADER: &[u8] = b"not a shader";
+
+/// The reason the converters refuse a container whose checksum does not match its bytes.
+const CHECKSUM_REFUSAL: &str = "the container's checksum does not match its bytes";
+
+/// The reason dxbc-spirv's container reader logs for bytes too short to hold a container's header.
+const NO_HEADER_REFUSAL: &str = "Failed to read DXBC header.";
 
 /// Returns the little-endian words of `bytes`.
 fn words(bytes: &[u8]) -> Vec<u32> {
@@ -40,31 +72,74 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// Checks that DXBC becomes IR, with one declared size a word.
+/// Returns the words of `bytes` as sorted triples.
+fn triples(bytes: &[u8]) -> Vec<[u32; 3]> {
+    let words = words(bytes);
+    let (triples, rest) = words.as_chunks::<3>();
+    assert!(rest.is_empty(), "{words:?}");
+    let mut triples = triples.to_vec();
+    triples.sort_unstable();
+    triples
+}
+
+/// The (class, space, register) of every resource `DXIL_TEXELS` declares, sorted.
+fn texels_resources() -> Vec<[u32; 3]> {
+    let mut stated = vec![
+        [VIEW, 0, 0],
+        [VIEW, 0, 1],
+        [VIEW, 0, 2],
+        [VIEW, 0, 3],
+        [STORAGE, 0, 0],
+        [STORAGE, 0, 1],
+        [STORAGE, 0, 2],
+    ];
+    stated.sort_unstable();
+    stated
+}
+
+/// Checks that DXBC becomes IR, with the space, first register and size in vectors of each constant
+/// buffer it indexes at run time: none for `cs_images`, `picks` for `cs_buffer_array` (shader model
+/// 5.1) and `Rows` for `cs_min16` (shader model 5.0, whose buffers are all in space 0).
 pub fn converts_dxbc_to_ir<T: ShaderConverters>(subject: T) {
     let [ir, declared] = subject
         .call(Function::DxbcToIr, DXBC_IMAGES, NO_FLAGS)
         .unwrap();
     assert!(ir.len() > BYTE);
-    assert_eq!(declared.len() % WORD, 0);
+    assert!(declared.is_empty());
+    let [ir, declared] = subject
+        .call(Function::DxbcToIr, DXBC_BUFFER_ARRAY, NO_FLAGS)
+        .unwrap();
+    assert!(ir.len() > BYTE);
+    assert_eq!(words(&declared), [0, 0, 1]);
+    let [ir, declared] = subject
+        .call(Function::DxbcToIr, DXBC_MIN16, NO_FLAGS)
+        .unwrap();
+    assert!(ir.len() > BYTE);
+    assert_eq!(words(&declared), [0, 1, 9]);
 }
 
-/// Checks that DXIL becomes SPIR-V, with one class, space and register for each resource its bindings index.
+/// Checks that DXIL becomes SPIR-V, with the class, space and register of each resource its
+/// bindings index.
 pub fn converts_dxil_to_spirv<T: ShaderConverters>(subject: T) {
     let [spirv, resources] = subject
         .call(Function::DxilToSpirv, DXIL_TEXELS, NO_FLAGS)
         .unwrap();
     assert_eq!(words(&spirv).first(), Some(&SPIRV_MAGIC));
-    assert!(!resources.is_empty());
-    assert_eq!(resources.len() % (RESOURCE_WORDS * WORD), 0);
+    assert_eq!(triples(&resources), texels_resources());
 }
 
-/// Checks that the constant sizes of DXIL come as a list of words, a space, register and size each.
+/// Checks that the space, register and size in bytes of each constant buffer DXIL declares are
+/// listed: none for `ps_shadow_compared_green`, `picks` for `cs_buffer_array`.
 pub fn lists_dxil_constant_sizes<T: ShaderConverters>(subject: T) {
     let [sizes, none] = subject
         .call(Function::DxilConstantSizes, DXIL_COMPARED_GREEN, NO_FLAGS)
         .unwrap();
-    assert_eq!(sizes.len() % (RESOURCE_WORDS * WORD), 0);
+    assert!(sizes.is_empty());
+    assert!(none.is_empty());
+    let [sizes, none] = subject
+        .call(Function::DxilConstantSizes, DXIL_BUFFER_ARRAY, NO_FLAGS)
+        .unwrap();
+    assert_eq!(words(&sizes), [0, 0, 16]);
     assert!(none.is_empty());
 }
 
@@ -81,29 +156,158 @@ pub fn lists_dxil_compared_gather_channels<T: ShaderConverters>(subject: T) {
     assert!(none.is_empty());
 }
 
-/// Checks that every register the DXIL declares is listed.
+/// Checks that every register a range of the DXIL's resource list covers is listed with its class,
+/// an unbounded range by its first register.
 pub fn lists_dxil_declared_registers<T: ShaderConverters>(subject: T) {
     let [registers, none] = subject
         .call(Function::DxilDeclaredRegisters, DXIL_TEXELS, NO_FLAGS)
         .unwrap();
-    assert_eq!(registers.len(), TEXELS_RESOURCES * RESOURCE_WORDS * WORD);
+    assert_eq!(triples(&registers), texels_resources());
+    assert!(none.is_empty());
+    let [registers, none] = subject
+        .call(Function::DxilDeclaredRegisters, DXIL_BUFFER_ARRAY, NO_FLAGS)
+        .unwrap();
+    let mut stated = vec![
+        [CONSTANTS, 0, 0],
+        [CONSTANTS, 0, 1],
+        [VIEW, 0, 0],
+        [VIEW, 0, 1],
+        [VIEW, 0, 2],
+        [VIEW, 0, 3],
+        [STORAGE, 0, 0],
+        [STORAGE, 0, 1],
+        [STORAGE, 0, 2],
+    ];
+    stated.sort_unstable();
+    assert_eq!(triples(&registers), stated);
     assert!(none.is_empty());
 }
 
-/// Checks that the views of the DXIL's resource list come as words.
+/// Checks that the views of the DXIL's resource list are listed: the number of view lists, then for
+/// each view its list, whether it was read, its shape, space, first register, range size and the
+/// kind of value its elements hold.
 pub fn lists_dxil_views<T: ShaderConverters>(subject: T) {
     let [views, none] = subject
         .call(Function::DxilViews, DXIL_TEXELS, NO_FLAGS)
         .unwrap();
-    assert!(!views.is_empty());
-    assert_eq!(views.len() % WORD, 0);
+    let stated: Vec<u32> = [
+        vec![2],
+        vec![0, 1, TYPED_BUFFER, 0, 0, 1, FLOAT],
+        vec![0, 1, TYPED_BUFFER, 0, 1, 1, UINT],
+        vec![0, 1, TYPED_BUFFER, 0, 2, 1, SINT],
+        vec![0, 1, TYPED_BUFFER, 0, 3, 1, FLOAT],
+        vec![1, 1, TYPED_BUFFER, 0, 0, 1, FLOAT],
+        vec![1, 1, TYPED_BUFFER, 0, 1, 1, UINT],
+        vec![1, 1, OTHER, 0, 2, 1, NO_VALUE],
+    ]
+    .concat();
+    assert_eq!(words(&views), stated);
+    assert!(none.is_empty());
+    let [views, none] = subject
+        .call(Function::DxilViews, DXIL_BUFFER_ARRAY, NO_FLAGS)
+        .unwrap();
+    let stated: Vec<u32> = [
+        vec![2],
+        vec![0, 1, TYPED_BUFFER, 0, 0, 3, UINT],
+        vec![0, 1, TYPED_BUFFER, 0, 3, UNBOUNDED, UINT],
+        vec![1, 1, TYPED_BUFFER, 0, 0, 2, UINT],
+        vec![1, 1, TYPED_BUFFER, 0, 2, UNBOUNDED, UINT],
+    ]
+    .concat();
+    assert_eq!(words(&views), stated);
     assert!(none.is_empty());
 }
 
-/// Checks that bytes that are no shader are refused with a reason.
+/// Checks that bytes that are no shader are refused: by dxbc-spirv as a container whose checksum
+/// does not match, by dxil-spirv with the reason dxbc-spirv's container reader logs; and that a
+/// DXIL container whose bytes changed after it was signed is refused as one whose checksum does
+/// not match.
 pub fn refuses_what_is_no_shader<T: ShaderConverters>(subject: T) {
-    let refusal = subject.call(Function::DxbcToIr, NOT_A_SHADER, NO_FLAGS);
-    assert!(matches!(refusal, Err(Failure::Refused(reason)) if !reason.is_empty()));
+    let refused = |function, bytes| subject.call(function, bytes, NO_FLAGS);
+    assert_eq!(
+        refused(Function::DxbcToIr, NOT_A_SHADER),
+        Err(Failure::Refused(CHECKSUM_REFUSAL.into()))
+    );
+    for function in [Function::DxilToSpirv, Function::DxilViews] {
+        assert_eq!(
+            refused(function, NOT_A_SHADER),
+            Err(Failure::Refused(NO_HEADER_REFUSAL.into())),
+            "{function:?}"
+        );
+    }
+    let mut changed = DXIL_TEXELS.to_vec();
+    let last = changed.len() - 1;
+    changed[last] ^= 1;
+    for function in [Function::DxilToSpirv, Function::DxilViews] {
+        assert_eq!(
+            refused(function, &changed),
+            Err(Failure::Refused(CHECKSUM_REFUSAL.into())),
+            "{function:?}"
+        );
+    }
+}
+
+/// Checks that calls on two shaders, one after the other on one value, each give their own shader's
+/// lists.
+pub fn calls_on_two_shaders_each_read_their_own<T: ShaderConverters>(subject: T) {
+    let [texels, _] = subject
+        .call(Function::DxilDeclaredRegisters, DXIL_TEXELS, NO_FLAGS)
+        .unwrap();
+    let [array, _] = subject
+        .call(Function::DxilDeclaredRegisters, DXIL_BUFFER_ARRAY, NO_FLAGS)
+        .unwrap();
+    let [again, _] = subject
+        .call(Function::DxilDeclaredRegisters, DXIL_TEXELS, NO_FLAGS)
+        .unwrap();
+    assert_eq!(triples(&texels), texels_resources());
+    assert_eq!(triples(&array).len(), 9);
+    assert_eq!(again, texels);
+}
+
+/// LLVM's bitcode magic, `BC` 0xC0DE, which every DXIL module starts with.
+const BITCODE_MAGIC: &[u8] = b"BC\xc0\xde";
+
+/// Where a container's header holds its checksum, and its length.
+const CHECKSUM_AT: usize = 4;
+const CHECKSUM_BYTES: usize = 16;
+
+/// The checksum byte of a container dxc did not sign, which Direct3D 12 takes in place of a checksum.
+const UNSIGNED: u8 = 1;
+
+/// The assertion of dxil-spirv's bitcode reader that a module starts with LLVM's magic.
+pub const MAGIC_ASSERTION: &str =
+    "assertion `magic == uint32_t(MAKE_FOURCC('B', 'C', 0xC0, 0xDE))`";
+
+/// `DXIL_TEXELS` with each of its modules' bitcode magic changed, and marked unsigned so that the
+/// converters read it.
+pub fn texels_without_bitcode_magic() -> Vec<u8> {
+    let mut changed = DXIL_TEXELS.to_vec();
+    let at: Vec<usize> = changed
+        .windows(BITCODE_MAGIC.len())
+        .enumerate()
+        .filter(|(_, w)| *w == BITCODE_MAGIC)
+        .map(|(i, _)| i)
+        .collect();
+    assert!(!at.is_empty());
+    for i in at {
+        changed[i] ^= 1;
+    }
+    changed[CHECKSUM_AT..CHECKSUM_AT + CHECKSUM_BYTES].fill(UNSIGNED);
+    changed
+}
+
+/// Checks that a module whose bitcode lacks its magic fails the converter's assertion, which gives
+/// the failure's reason, and gives nothing.
+pub fn a_failed_assertion_gives_its_reason<T: ShaderConverters>(subject: T) {
+    let failed = subject.call(
+        Function::DxilToSpirv,
+        &texels_without_bitcode_magic(),
+        NO_FLAGS,
+    );
+    let (Err(Failure::Refused(reason)) | Err(Failure::Ended(reason))) = failed else {
+        panic!("{failed:?}");
+    };
+    assert!(reason.contains(MAGIC_ASSERTION), "{reason}");
 }
 
 /// Runs each suite function above as its own test on a value made anew for every test, and each group's where the value
@@ -174,6 +378,16 @@ macro_rules! tests {
         #[test]
         fn refuses_what_is_no_shader() {
             $crate::refuses_what_is_no_shader($value);
+        }
+
+        #[test]
+        fn a_failed_assertion_gives_its_reason() {
+            $crate::a_failed_assertion_gives_its_reason($value);
+        }
+
+        #[test]
+        fn calls_on_two_shaders_each_read_their_own() {
+            $crate::calls_on_two_shaders_each_read_their_own($value);
         }
         $crate::tests!(@StandaloneShaderConverters $standalone_shader_converters ($value) $(($standalone_shader_converters_value))?);
     };
