@@ -3774,6 +3774,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-kernel-core-vec"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-guest-executor",
+ "wcontainers-interrupter",
+ "wcontainers-kernel-core",
+ "wcontainers-logical-core",
+ "wcontainers-machine",
+ "wcontainers-machine-owned",
+ "wcontainers-memory",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-processor",
+ "wcontainers-standard-library-assumptions",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-logical-core"
 version = "0.1.0"
 dependencies = [
