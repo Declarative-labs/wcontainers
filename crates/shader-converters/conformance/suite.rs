@@ -38,6 +38,7 @@ const GREEN: u32 = 1;
 const CONSTANTS: u32 = 0;
 const VIEW: u32 = 1;
 const STORAGE: u32 = 2;
+const SAMPLER: u32 = 3;
 
 /// A view's shape and the kind of value it holds (`ViewShape` and `ViewValue` in `cpp/boundary.h`).
 const TYPED_BUFFER: u32 = 2;
@@ -58,6 +59,9 @@ const NOT_A_SHADER: &[u8] = b"not a shader";
 
 /// The reason the converters refuse a container whose checksum does not match its bytes.
 const CHECKSUM_REFUSAL: &str = "the container's checksum does not match its bytes";
+
+/// The reason the views' reader refuses a container holding DXBC rather than DXIL.
+const NOT_DXIL_REFUSAL: &str = "not a DXIL container";
 
 /// The reason dxbc-spirv's container reader logs for bytes too short to hold a container's header.
 const NO_HEADER_REFUSAL: &str = "Failed to read DXBC header.";
@@ -181,6 +185,16 @@ pub fn lists_dxil_declared_registers<T: ShaderConverters>(subject: T) {
     stated.sort_unstable();
     assert_eq!(triples(&registers), stated);
     assert!(none.is_empty());
+    // The compared gather reads `shadow` (t0) with the comparison sampler `less` (s1).
+    let [registers, none] = subject
+        .call(
+            Function::DxilDeclaredRegisters,
+            DXIL_COMPARED_GREEN,
+            NO_FLAGS,
+        )
+        .unwrap();
+    assert_eq!(triples(&registers), [[VIEW, 0, 0], [SAMPLER, 0, 1]]);
+    assert!(none.is_empty());
 }
 
 /// Checks that the views of the DXIL's resource list are listed: the number of view lists, then for
@@ -245,6 +259,14 @@ pub fn refuses_what_is_no_shader<T: ShaderConverters>(subject: T) {
             "{function:?}"
         );
     }
+}
+
+/// Checks that the views are read from DXIL alone: a DXBC program is refused as no DXIL container.
+pub fn reads_views_from_dxil_alone<T: ShaderConverters>(subject: T) {
+    assert_eq!(
+        subject.call(Function::DxilViews, DXBC_IMAGES, NO_FLAGS),
+        Err(Failure::Refused(NOT_DXIL_REFUSAL.into()))
+    );
 }
 
 /// Checks that calls on two shaders, one after the other on one value, each give their own shader's
@@ -383,6 +405,11 @@ macro_rules! tests {
         #[test]
         fn a_failed_assertion_gives_its_reason() {
             $crate::a_failed_assertion_gives_its_reason($value);
+        }
+
+        #[test]
+        fn reads_views_from_dxil_alone() {
+            $crate::reads_views_from_dxil_alone($value);
         }
 
         #[test]
