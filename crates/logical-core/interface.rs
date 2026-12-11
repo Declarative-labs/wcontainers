@@ -1,8 +1,5 @@
 #![no_std]
 
-extern crate alloc;
-
-use alloc::vec::Vec;
 use thiserror::Error;
 use vstd::prelude::*;
 #[allow(
@@ -125,6 +122,13 @@ pub trait LogicalCore<
                 &&& target.ownership.frac() == 1real
                 &&& target.ownership@.machine == old(self).machine()
                 &&& target.ownership@.length == length
+                &&& forall|offset: u64, byte: u8|
+                    offset < length && Memory::allocated_byte_expectation() == Some(byte)
+                        ==> #[trigger] wcontainers_volatile_bytes::ever_holds(
+                        target,
+                        offset,
+                        Seq::empty().push(byte),
+                    )
                 &&& final(self).allocation_log_sequence() == old(
                     self,
                 ).allocation_log_sequence().push(
@@ -158,11 +162,11 @@ pub trait LogicalCore<
     ;
 
     /// Sets the task's memory capabilities this core reads through, as a context switch does, joining and leaving among the address spaces it is handed.
-    fn set_memory_capabilities(
+    fn set_memory_capabilities<'capabilities>(
         &mut self,
-        memory_capabilities: &MemoryCapabilities,
+        memory_capabilities: &'capabilities MemoryCapabilities,
         address_spaces: &mut [&mut MemoryCapabilities::AddressSpace],
-    ) -> (missing: Vec<u64>)
+    ) -> (missing: Option<&'capabilities AddressSpaceCapability<Memory, MemoryCapabilities>>)
         requires
             memory_capabilities.machine() == old(self).machine(),
             belong_to_machine(old(address_spaces)@, old(self).machine()),
@@ -182,6 +186,7 @@ pub trait LogicalCore<
             asks(missing, final(self).translation_lookaside_buffer(), *memory_capabilities),
     ;
 
+    // TODO: Verus cannot yet verify an implementation of a trait with a generic associated type, so no logical core is proven. Before a release, either check Verus supports it and write the proof (check on https://github.com/verus-lang/verus/pull/3623) or refactor to fit the current verus limitations and make a properly proved implementation.
     type ReadOnlyBytes<'memory>: VolatileBytes where Self: 'memory;
 
     type WritableBytes<'memory>: VolatileBytesMut where Self: 'memory;
@@ -389,20 +394,20 @@ pub open spec fn reconciles<
         ) ==> copies_after.index(capability).subset_of(copies_before.index(capability))
 }
 
-/// Whether `missing` is exactly the starts of the task's address spaces that the core lacks.
+/// Whether `missing` is the capability of one of the task's address spaces that the core lacks, or none when the core lacks none.
 pub open spec fn asks<
     Memory: wcontainers_memory::Memory,
     MemoryCapabilities: MemoryCapabilityTable<Memory>,
 >(
-    missing: Vec<u64>,
+    missing: Option<&AddressSpaceCapability<Memory, MemoryCapabilities>>,
     copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
     memory_capabilities: MemoryCapabilities,
 ) -> bool {
-    forall|start: u64|
-        #![trigger missing@.contains(start)]
-        #![trigger memory_capabilities.state().contains_key(start)]
-        missing@.contains(start) <==> memory_capabilities.state().contains_key(start)
-            && !copies.contains_key(memory_capabilities.state().index(start))
+    match missing {
+        Some(capability) => memory_capabilities.state().values().contains(*capability)
+            && !copies.contains_key(*capability),
+        None => has_joined_every_address_space(copies, memory_capabilities),
+    }
 }
 
 pub open spec fn belong_to_machine<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>>(
