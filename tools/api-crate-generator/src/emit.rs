@@ -456,9 +456,9 @@ impl<'a> Generator<'a> {
             roots.entry(root).or_default().push(interface_key.clone());
         }
         for (root, members) in roots {
-            let newest = newest_of(&root, &members, |member| {
-                members.iter().any(|other| self.read.interfaces.get(other).is_some_and(|o| o.base.as_ref() == Some(member) && self.is_version(o)))
-            })?;
+            // A member another member names as its base has a newer version: every member's base in the chain is one it
+            // is a version of (`root_of` follows only versions).
+            let newest = newest_of(&root, &members, |member| members.iter().any(|other| self.read.interfaces[other].base.as_ref() == Some(member)))?;
             let ancestors: BTreeSet<Key> = self.bases_of(&newest).into_iter().collect();
             let index = self.kinds.len();
             for member in &members {
@@ -1376,9 +1376,8 @@ impl<'a> Generator<'a> {
             {
                 for face in spec.faces_of(&kind.root.1).iter() {
                     if let Some(face_key) = self.interface_api.keys().find(|k| k.1 == *face) {
-                        let face_kind = self.kind_of.get(face_key).map(|&k| &self.kinds[k]);
-                        let face_newest = face_kind.map_or(face_key, |k| &k.newest);
-                        bounds.push(format!("{}{}", self.trait_path(face_newest, api).trim_start_matches("crate::"), self.api_binding(face_newest)));
+                        // The face itself: the object answers it, not necessarily any newer version of it.
+                        bounds.push(format!("{}{}", self.trait_path(face_key, api).trim_start_matches("crate::"), self.api_binding(face_key)));
                     }
                 }
             }
@@ -2184,7 +2183,6 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
         }
         let mut glued = writer.glued.borrow().clone();
         glued.sort();
-        glued.dedup();
         let _ = writeln!(report, "GLUED {} (the serving glue's entry or export calls the implementation): {}", glued.len(), glued.join(", "));
         // Every method the serving glue does not carry, with what each glue wrote for it, from the record kept as their
         // text was written (src/glue.rs `Outcome`): the report and the glue cannot disagree.
