@@ -78,3 +78,13 @@ void gs_layer_first(point Drawn p[1], inout PointStream<LayerFirst> s) {
     LayerFirst o; o.layer = 2; o.pos = p[0].pos * 2; s.Append(o);
 }
 
+// Unsigned division and remainder by a divisor the buffer gives: Direct3D gives 0xffffffff for both
+// by zero.
+RWStructuredBuffer<uint> divided : register(u1);
+[numthreads(1, 1, 1)]
+void cs_udiv(uint3 id : SV_DispatchThreadID) {
+    uint n = divided[0];
+    uint d = divided[1];
+    divided[2] = n / d;
+    divided[3] = n % d;
+}

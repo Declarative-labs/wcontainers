@@ -33,4 +33,6 @@ done
 for e in gs_two_streams gs_layer_first; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p gs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
-"$VKD3D" -x hlsl -b dxbc-tpf -p cs_5_0 -e cs_flow -o cs_flow.dxbc dxbc.hlsl
+for e in cs_flow cs_udiv; do
+  "$VKD3D" -x hlsl -b dxbc-tpf -p cs_5_0 -e $e -o $e.dxbc dxbc.hlsl
+done
