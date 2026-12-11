@@ -5626,8 +5626,15 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 slot.get_or_init(|| Rc::new(c)).clone()
             }
         };
+        // GL runs the capture program, or for a layout whose attributes GL ES cannot read as stored
+        // its variant, which the draw below takes too: a program changed while transform feedback
+        // runs is refused.
+        let running = match drawn.vertex_layout.0.1.converted {
+            0 => capture.clone(),
+            key => variant(self, &capture, key).ok_or(GpuError::DeviceLost)?,
+        };
         let capture = Handle(capture);
-        if linked(self, &capture).is_none() {
+        if linked(self, &running).is_none() {
             return Err(GpuError::DeviceLost);
         }
         for t in targets {
@@ -5659,9 +5666,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 t.size as i64,
             );
         }
-        if self.applied.program != capture.id {
-            gl.use_program(capture.raw);
-            self.applied.program = capture.id;
+        if self.applied.program != running.id {
+            gl.use_program(running.raw);
+            self.applied.program = running.id;
         }
         gl.begin_transform_feedback(native.map_or(gles::POINTS, |(mode, _)| mode));
         // The capture program in the draw's place, with no index buffer.

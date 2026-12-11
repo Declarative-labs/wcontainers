@@ -290,6 +290,19 @@ fn a_capture_without_rasterising_draws_nothing_into_the_last_target() {
     assert_eq!(c.b.status(), DeviceStatus::Ok);
 }
 
+/// A capture that does not draw links the empty fragment shader in place of the program's own
+/// (`shader::relink`): it compiles the vertex shader alone; one that draws compiles both.
+#[test]
+fn a_capture_compiles_the_fragment_shader_only_where_it_draws() {
+    let mut c = Capture::new(&COVERING);
+    let calls = c.capture(Topology::TriangleList, 3, 48, false);
+    assert_eq!(count(&calls, "compile_shader("), 1, "{calls:?}");
+    c.b.begin_pass(&colour_pass(&c.tv, None));
+    let calls = c.capture(Topology::TriangleList, 3, 48, true);
+    c.b.end_pass();
+    assert_eq!(count(&calls, "compile_shader("), 2, "{calls:?}");
+}
+
 /// A triangle list captured while drawing is drawn once, in the capture's own run of the vertex
 /// work (`capture_vertices`' documentation): one draw call, and the target red.
 #[test]

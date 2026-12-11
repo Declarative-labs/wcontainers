@@ -4932,6 +4932,97 @@ pub fn captures_write_location_outputs_packed_in_draw_order<B: Gpu>(mut b: B) {
     }
 }
 
+/// Where the back end captures (`TRANSFORM_FEEDBACK`), a capture reads each vertex attribute as its
+/// format says, one whose format the back end's API lacks too (`VertexFormatConverted`): two points
+/// whose `bgra8unorm` attribute (bytes 10, 20, 30, 255 and 40, 50, 60, 0) the program writes out
+/// whole capture it as (r, g, b, a), each within 2^-20.
+pub fn a_capture_reads_each_attribute_as_its_format_says<B: Gpu>(mut b: B) {
+    if !b.caps().features.contains(Features::TRANSFORM_FEEDBACK) {
+        return;
+    }
+    const COLOURS: &str = "
+    struct V { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }
+    @vertex fn vs(@location(0) c: vec4<f32>) -> V { return V(vec4<f32>(0.0, 0.0, 0.5, 1.0), c); }
+    ";
+    let vb = buffer(&mut b, 8, BufferUsage::VERTEX | BufferUsage::COPY_DST);
+    b.write_buffer(
+        &vb,
+        0,
+        &[10, 20, 30, 255, 40, 50, 60, 0],
+        WriteMode::Discard,
+    );
+    let v = shader(&mut b, COLOURS, "vs", ShaderStage::Vertex);
+    let p = b
+        .create_program(&Program::Render {
+            vertex: &v,
+            fragment: None,
+        })
+        .expect("create_program");
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    desc.streams[0] = Some(VertexStream {
+        stride: 4,
+        step: StepMode::Vertex,
+    });
+    desc.attributes[0] = Some(VertexAttribute {
+        location: 0,
+        stream: 0,
+        offset: 0,
+        format: VertexFormat::Bgra8Unorm,
+    });
+    let vl = b.create_vertex_layout(&desc).expect("create_vertex_layout");
+    let rs = raster(&mut b, CullMode::None);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let vp = viewport(1, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let call = DrawCall {
+        program: &p,
+        blend: &bl,
+        depth_stencil: &ds,
+        raster: &rs,
+        vertex_layout: &vl,
+        bindings: [None; MAX_BINDING_SETS],
+        vertex_buffers: &streams,
+        index: None,
+        topology: Topology::PointList,
+        restart: false,
+        viewports: &vp,
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: once(2),
+    };
+    let target = buffer(&mut b, 32, BufferUsage::CAPTURE | BufferUsage::COPY_SRC);
+    let range = BufferRange {
+        buffer: &target,
+        offset: 0,
+        size: 32,
+    };
+    b.capture_vertices(&call, &[range], false)
+        .expect("capture_vertices");
+    let got: Vec<f32> = read_buffer(&mut b, &target, 0, 32)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
+        .collect();
+    let want = [30.0, 20.0, 10.0, 255.0, 60.0, 50.0, 40.0, 0.0].map(|v: f32| v / 255.0);
+    assert!(
+        got.iter()
+            .zip(&want)
+            .all(|(g, w)| (g - w).abs() <= 1.0 / 1_048_576.0),
+        "{got:?} {want:?}"
+    );
+    ok(&mut b);
+}
+
 /// Where the back end captures, a capture that breaks one of its rules is refused as invalid
 /// ([`GpuError::Invalid`]), each rule alone on a device of its own: no targets; more targets than
 /// `capture_buffers` (a program with one more location output than that, one target each); more
@@ -13016,6 +13107,102 @@ pub fn copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A draw reads the size of a 3D texture of one texel, the first size it reads: (1, 1, 1).
+pub fn a_draw_reads_the_size_of_a_one_texel_texture<B: Gpu>(mut b: B) {
+    const SIZE: &str = "
+@group(0) @binding(0) var t: texture_3d<f32>;
+struct Out { @builtin(position) pos: vec4<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>, @location(1) v: f32) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0));
+}
+@fragment fn fs() -> @location(0) vec4<u32> {
+    return vec4<u32>(textureDimensions(t, 0), 7u);
+}
+";
+    needs(
+        &b,
+        Format::Rgba8Uint,
+        FormatUse::RENDER | FormatUse::COPY_OUT,
+    );
+    let target = texture(
+        &mut b,
+        Format::Rgba8Uint,
+        (1, 1),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Uint);
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D3,
+            format: Format::Rgba8Unorm,
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let v = b
+        .create_view(
+            &t,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D3,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&v),
+        }])
+        .expect("create_binding_set");
+    let p = program(&mut b, SIZE, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(1, 1);
+    let vb = vertex_buffer(&mut b, &column_quads(1, &[(0, 1, 0.0, false)]));
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let draw = DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        )
+    };
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&tv, LoadOp::Clear([0; 4])),
+        &[draw],
+    );
+    let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(1, 1, 1), 4);
+    assert_eq!(got, [1, 1, 1, 7]);
+    ok(&mut b);
+}
+
 /// Draws reading the sizes of texture arrays that each differ from the one before in one dimension.
 pub fn each_draw_reads_each_dimension_of_its_own_texture<B: Gpu>(mut b: B) {
     // Four `rgba8unorm` 2D arrays of (width, height, layers) (3, 2, 2), (4, 2, 2), (4, 3, 2) and (4, 3, 3), each
@@ -17528,6 +17715,16 @@ macro_rules! tests {
         #[test]
         fn captures_write_location_outputs_packed_in_draw_order() {
             $crate::captures_write_location_outputs_packed_in_draw_order($value);
+        }
+
+        #[test]
+        fn a_draw_reads_the_size_of_a_one_texel_texture() {
+            $crate::a_draw_reads_the_size_of_a_one_texel_texture($value);
+        }
+
+        #[test]
+        fn a_capture_reads_each_attribute_as_its_format_says() {
+            $crate::a_capture_reads_each_attribute_as_its_format_says($value);
         }
 
         #[test]

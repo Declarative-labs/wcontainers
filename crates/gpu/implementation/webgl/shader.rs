@@ -1944,23 +1944,20 @@ pub(crate) fn relink(
 ) -> Result<ProgramObj, GpuError> {
     let capture = capture.or(program.capture);
     let (vertex, fragment) = &program.stages;
+    // The text stays the shader's own: a program made here is never made again from (a capture's
+    // variant is made from the capture program, whose source is the shader's).
     let fresh = |s: &ShaderObj, source: String| -> Result<Rc<ShaderObj>, GpuError> {
         Ok(Rc::new(ShaderObj {
             id: s.id,
             raw: start_compile(gl, s.stage, &source)?,
             handles: std::cell::Cell::new(1),
-            text: Rc::new(ShaderText {
-                source,
-                ..(*s.text).clone()
-            }),
+            text: s.text.clone(),
         }))
     };
-    let source = match convert {
-        0 => vertex.source.clone(),
-        _ => convert_inputs(&vertex.source, convert).ok_or(GpuError::Invalid(
-            "webgl: a converted vertex attribute the program does not read as naga writes it",
-        ))?,
-    };
+    // With no attribute to convert the source is kept as it is.
+    let source = convert_inputs(&vertex.source, convert).ok_or(GpuError::Invalid(
+        "webgl: a converted vertex attribute the program does not read as naga writes it",
+    ))?;
     let v = fresh(vertex, source)?;
     let f = match fragment {
         Some(f) if capture.is_none_or(|c| c.rasterize) => Some(fresh(f, f.source.clone())?),
@@ -2052,12 +2049,11 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
     };
     let raw = program.raw;
     if !platform::linked(gl, raw) {
+        // GL's logs of the program and of each shader, with each shader's source.
         let mut log = platform::program_log(gl, raw);
         for s in core::iter::once(&vertex).chain(&fragment) {
-            if !platform::compiled(gl, s.raw) {
-                log.push_str(&platform::shader_log(gl, s.raw));
-                log.push_str(&s.source);
-            }
+            log.push_str(&platform::shader_log(gl, s.raw));
+            log.push_str(&s.source);
         }
         return Err(log);
     }
