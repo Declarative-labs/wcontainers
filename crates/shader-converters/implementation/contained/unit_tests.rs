@@ -138,7 +138,8 @@ fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
     let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
     let changed = wcontainers_shader_converters_conformance::texels_without_bitcode_magic();
     // The calls run on a thread of their own, each awaited for `PATIENCE`: a write the host counted
-    // short would keep the module writing, and the run would end only by its fuel.
+    // short would keep the module writing, and the run would end only by its fuel. Such a run keeps
+    // its instance, which every later test of the pool waits for, so the binary ends there, failed.
     let (sent, received) = mpsc::channel();
     std::thread::spawn(move || {
         let converters = ContainedShaderConverters::new(());
@@ -154,17 +155,16 @@ fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
             wcontainers_shader_converters_conformance::MAGIC_ASSERTION
         )))
     };
+    let next = |what: &str| {
+        received.recv_timeout(PATIENCE).unwrap_or_else(|_| {
+            eprintln!("{what} did not end within {PATIENCE:?}");
+            std::process::exit(1)
+        })
+    };
     for run in 0..2 {
-        assert_eq!(
-            received.recv_timeout(PATIENCE).ok(),
-            Some(stated()),
-            "run {run}"
-        );
+        assert_eq!(next("a conversion of the changed shader"), stated(), "run {run}");
     }
-    let [registers, none] = received
-        .recv_timeout(PATIENCE)
-        .expect("the registers within PATIENCE")
-        .unwrap();
+    let [registers, none] = next("the registers' read").unwrap();
     // Seven resources, three words each.
     assert_eq!((registers.len(), none.len()), (7 * 3 * 4, 0));
 }
