@@ -1079,6 +1079,13 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// Fails generation where a suite argument `name` of `place` holds a C union no salt reaches (`why`):
+    /// `argument_union_failure`'s message.
+    fn fail_argument(&self, place: &str, name: &str, why: &str) -> Option<String> {
+        self.failures.borrow_mut().push(argument_union_failure(place, name, why));
+        None
+    }
+
     /// The expression of one argument, with the lines that bind what it needs (each of which leaves the call with
     /// `skip` when an object is missing); none when the driver cannot make it.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
@@ -1119,7 +1126,8 @@ impl Writer<'_, '_> {
             // `@KNOWN@` stands for the type's known value (a structure whose other fields the value sets).
             if value.contains("@KNOWN@") {
                 let bare = ty.trim().trim_start_matches('&').trim();
-                return Some(value.replace("@KNOWN@", &codecs.shapes.known(bare, super::record::salt_of(name), true)?));
+                let known = codecs.shapes.known_argument_without_union(bare).unwrap_or_else(|why| self.fail_argument(place, name, &why))?;
+                return Some(value.replace("@KNOWN@", &known));
             }
             return Some((*value).to_string());
         }
@@ -1133,7 +1141,7 @@ impl Writer<'_, '_> {
         if self.g.address_api().is_some_and(|api| t.contains(&format!("{}::GpuAddress<", alias(self.g.apis[api])))) {
             *counter += 1;
             let var = format!("v{counter}");
-            let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| codecs.shapes.known(&ty, super::record::salt_of(field), true));
+            let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| codecs.shapes.known_argument_without_union(&ty).unwrap_or_else(|why| self.fail_argument(place, name, &why)));
             let value = self.address_value(t, &var, &mut |at| format!("{}_u64", 16 + 64 * at), &mut || "32".to_string(), &mut other)?;
             if skip == "None" {
                 let _ = writeln!(prelude, "        let {var} = o.b0.as_ref()?;");
@@ -1174,7 +1182,7 @@ impl Writer<'_, '_> {
                 _ => {}
             }
             if let Some(data) = inner.strip_prefix('&')
-                && let Some(value) = codecs.shapes.known(data, super::record::salt_of(name), true).filter(|value| value != "None")
+                && let Some(value) = codecs.shapes.known_argument(data, super::record::salt_of(name)).filter(|value| value != "None")
             {
                 return Some(format!("Some(&{value})"));
             }
@@ -1188,11 +1196,11 @@ impl Writer<'_, '_> {
         }
         // Plain data is a known value (src/glue_hostile.rs `Shapes`): never its type's default where it has another, and
         // of an enumeration a value the glue passes, so that a glue dropping or mixing up an argument is seen.
-        let salt = super::record::salt_of(name);
         let bare_type = t.trim_start_matches('&').trim_start_matches("'_ ").trim();
         if (t.starts_with("&[") || t.starts_with('[')) && t.contains(';') {
             let reference = if t.starts_with('&') { "&" } else { "" };
-            return Some(codecs.shapes.known(bare_type, salt, true).map_or(format!("{reference}Default::default()"), |value| format!("{reference}{value}")));
+            let known = codecs.shapes.known_argument_without_union(bare_type).unwrap_or_else(|why| self.fail_argument(place, name, &why));
+            return Some(known.map_or(format!("{reference}Default::default()"), |value| format!("{reference}{value}")));
         }
         if let Some(element) = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
             // One element, as every array the suite passes (arrays of one count must have one length): an object the
@@ -1210,7 +1218,7 @@ impl Writer<'_, '_> {
                     _ => return Some("&[None]".to_string()),
                 }
             }
-            if let Some(value) = codecs.shapes.known(element, salt, true).filter(|value| value != "None") {
+            if let Some(value) = codecs.shapes.known_argument_without_union(element).unwrap_or_else(|why| self.fail_argument(place, name, &why)).filter(|value| value != "None") {
                 return Some(format!("&[{value}]"));
             }
             return Some(self.held_value(element, scope, codecs).map_or("&[]".to_string(), |value| format!("&[{value}]")));
@@ -1249,7 +1257,7 @@ impl Writer<'_, '_> {
         }
         let bare = t.trim_start_matches('&').trim();
         let reference = if t.starts_with('&') { "&" } else { "" };
-        if let Some(value) = codecs.shapes.known(bare, salt, true).filter(|_| !bare.contains("Foreign")) {
+        if let Some(value) = codecs.shapes.known_argument(bare, super::record::salt_of(name)).filter(|_| !bare.contains("Foreign")) {
             return Some(format!("{reference}{value}"));
         }
         if bare.contains("::structures::") {
@@ -1287,7 +1295,7 @@ impl Writer<'_, '_> {
             } else if codecs.shapes.variants_of(field_type).is_some() {
                 self.held_value(field_type, scope, codecs)?
             } else {
-                match codecs.shapes.known_without_union(field_type, true) {
+                match codecs.shapes.known_argument_without_union(field_type) {
                     Ok(known) => known?,
                     Err(why) => {
                         self.failures.borrow_mut().push(held_union_failure(ty, &why));
@@ -1892,6 +1900,13 @@ pub(super) struct Shapes {
     enums: BTreeMap<String, Vec<(String, String)>>,
 }
 
+/// The generator's failure where a suite's argument `name` of `place` holds a C union in a form that takes no salt (`why`,
+/// `Shapes::known_argument_without_union`: an element of a list or array, a value a line of src/api.rs completes, a field
+/// beside a GPU address).
+fn argument_union_failure(place: &str, name: &str, why: &str) -> String {
+    format!("SUITE ARGUMENT {place}({name}): {why}, and this form of argument takes no salt")
+}
+
 /// The generator's failure where a suite's structure of objects `ty` holds a C union (`why`,
 /// `Shapes::known_without_union`): its known bytes are folded from a salt, and such a structure's fields take none.
 fn held_union_failure(ty: &str, why: &str) -> String {
@@ -2008,16 +2023,30 @@ impl Shapes {
     /// (its first declared nonzero value no special line refuses), as the suite's arguments must; otherwise any. A C
     /// union is all zero bytes (its members read the same bytes, so no other value is the same in every member). None
     /// for a type of no known value (an object, a structure generic over the API).
-    pub(super) fn known(&self, ty: &str, salt: usize, valid: bool) -> Option<String> {
+    fn known(&self, ty: &str, salt: usize, valid: bool) -> Option<String> {
         self.known_in(ty, Some(salt), valid).unwrap_or_default()
     }
 
-    /// Returns `known`'s value of type `ty` where it holds no C union, which takes no salt (a recorder's list: each element
-    /// the same expression; a suite's structure of objects: its numbers the source's draws). `valid` as `known`'s.
-    ///
-    /// An error naming the union where `ty` holds one: its known bytes are folded from a salt this form has none of.
-    pub(super) fn known_without_union(&self, ty: &str, valid: bool) -> Result<Option<String>, String> {
-        self.known_in(ty, None, valid)
+    /// `known`'s value of an argument the suite passes (`valid`), a C union it holds folded from `salt`.
+    pub(super) fn known_argument(&self, ty: &str, salt: usize) -> Option<String> {
+        self.known(ty, salt, true)
+    }
+
+    /// `known`'s value of a recorder's answer (any value), a C union it holds folded from `salt`.
+    pub(super) fn known_answer(&self, ty: &str, salt: usize) -> Option<String> {
+        self.known(ty, salt, false)
+    }
+
+    /// `known_argument`'s value where `ty` holds no C union, which takes no salt; an error naming the union where it holds
+    /// one (its known bytes are folded from a salt this form has none of).
+    pub(super) fn known_argument_without_union(&self, ty: &str) -> Result<Option<String>, String> {
+        self.known_in(ty, None, true)
+    }
+
+    /// `known_answer`'s value where `ty` holds no C union, which takes no salt (a recorder's list: each element the same
+    /// expression); an error naming the union where it holds one.
+    pub(super) fn known_answer_without_union(&self, ty: &str) -> Result<Option<String>, String> {
+        self.known_in(ty, None, false)
     }
 
     /// `known`'s value, `salt` none where no C union may be met (an error naming the union met, where every other part
@@ -3960,6 +3989,17 @@ mod limit_drive_tests {
 }
 
 #[cfg(test)]
+mod split_tests {
+    /// A list splits at its top-level commas only: none inside parentheses, angle brackets or square brackets.
+    #[test]
+    fn a_list_splits_at_its_top_level_commas_only() {
+        assert_eq!(super::split_top("A<B, C>, (D, E), [F; 2], G"), ["A<B, C>", "(D, E)", "[F; 2]", "G"]);
+        assert_eq!(super::split_top("u32"), ["u32"]);
+        assert_eq!(super::split_top(" "), Vec::<String>::new());
+    }
+}
+
+#[cfg(test)]
 mod answer_text_tests {
     use super::Shapes;
 
@@ -4035,21 +4075,48 @@ mod answer_text_tests {
     fn a_known_value_without_a_salt_is_the_salted_one_or_names_the_union_held() {
         let shapes = shapes();
         let union = Err("a::structures::Either is a C union, whose known bytes are folded from a salt".to_string());
-        assert_eq!(shapes.known_without_union("a::structures::Either", false), union);
-        assert_eq!(shapes.known_without_union("Vec<a::structures::Either>", false), union);
-        assert_eq!(shapes.known_without_union("[a::structures::Either; 2]", false), union);
+        assert_eq!(shapes.known_answer_without_union("a::structures::Either"), union);
+        assert_eq!(shapes.known_answer_without_union("Vec<a::structures::Either>"), union);
+        assert_eq!(shapes.known_answer_without_union("[a::structures::Either; 2]"), union);
         let desc = "a::structures::Desc { width: drawn.draw::<u32>(), format: a::enumerations::Format(drawn.draw()), wide: true, \
                     scale: drawn.draw_half::<f32>(), pair: core::array::from_fn(|_| drawn.draw::<u16>()), name: None, list: vec![drawn.draw::<u8>()] }";
-        assert_eq!(shapes.known_without_union("a::structures::Desc", false), Ok(Some(desc.to_string())));
+        assert_eq!(shapes.known_answer_without_union("a::structures::Desc"), Ok(Some(desc.to_string())));
         assert_eq!(shapes.known("a::structures::Desc", 1_000, false).as_deref(), Some(desc));
-        assert_eq!(shapes.known_without_union("u16", false), Ok(Some("drawn.draw::<u16>()".to_string())));
-        assert_eq!(shapes.known_without_union("a::structures::Unknown", false), Ok(None));
+        assert_eq!(shapes.known_answer_without_union("u16"), Ok(Some("drawn.draw::<u16>()".to_string())));
+        assert_eq!(shapes.known_answer_without_union("a::structures::Unknown"), Ok(None));
         // A structure holding a union and a field of no known value has none, whatever the order of its fields.
-        assert_eq!(shapes.known_without_union("a::structures::UnionThenUnknown", false), Ok(None));
-        assert_eq!(shapes.known_without_union("a::structures::UnionThenDesc", false), union);
+        assert_eq!(shapes.known_answer_without_union("a::structures::UnionThenUnknown"), Ok(None));
+        assert_eq!(shapes.known_answer_without_union("a::structures::UnionThenDesc"), union);
         // `valid`: an enumeration's first declared nonzero value by its constant, else a draw.
-        assert_eq!(shapes.known_without_union("a::enumerations::Mode", true), Ok(Some("a::enumerations::MODE_ONE".to_string())));
-        assert_eq!(shapes.known_without_union("a::enumerations::Mode", false), Ok(Some("a::enumerations::Mode(drawn.draw())".to_string())));
+        assert_eq!(shapes.known_argument_without_union("a::enumerations::Mode"), Ok(Some("a::enumerations::MODE_ONE".to_string())));
+        assert_eq!(shapes.known_answer_without_union("a::enumerations::Mode"), Ok(Some("a::enumerations::Mode(drawn.draw())".to_string())));
+    }
+
+    /// A suite's argument holding a C union in a form that takes no salt fails generation naming the argument and the union.
+    #[test]
+    fn an_argument_holding_a_union_unsalted_fails_generation_naming_it() {
+        assert_eq!(
+            super::argument_union_failure("A::Set", "desc", "a::structures::Either is a C union, whose known bytes are folded from a salt"),
+            "SUITE ARGUMENT A::Set(desc): a::structures::Either is a C union, whose known bytes are folded from a salt, and this form of argument takes no salt"
+        );
+    }
+
+    /// A salted known value folds a union's bytes from the salt: 1 to 126 from salt + offset, read little-endian by each
+    /// member; a list's or an array's element takes the list's salt, a structure's field the salt 7 further per field.
+    #[test]
+    fn a_salted_union_is_its_salts_bytes_read_by_each_member() {
+        let shapes = shapes();
+        // Salt 3: bytes 4, 5, 6, 7.
+        let either = "a::structures::Either { x: 0x7060504_u32, y: f32::from_bits(0x7060504) }";
+        assert_eq!(shapes.known_answer("a::structures::Either", 3).as_deref(), Some(either));
+        assert_eq!(shapes.known_answer("Vec<a::structures::Either>", 3), Some(format!("vec![{either}]")));
+        assert_eq!(shapes.known_argument("[a::structures::Either; 2]", 3), Some(format!("core::array::from_fn(|_| {either})")));
+        // The first field: salt 3 + 7 = 10, bytes 11 to 14.
+        let field = "a::structures::Either { x: 0xe0d0c0b_u32, y: f32::from_bits(0xe0d0c0b) }";
+        assert_eq!(shapes.known_answer("a::structures::UnionThenUnknown", 3), None);
+        assert!(shapes.known_answer("a::structures::UnionThenDesc", 3).is_some_and(|value| value.starts_with(&format!("a::structures::UnionThenDesc {{ either: {field}, desc: "))));
+        // A salt past 126 folds back: salt 126 is bytes 1 to 4.
+        assert_eq!(shapes.known_argument("a::structures::Either", 126).as_deref(), Some("a::structures::Either { x: 0x4030201_u32, y: f32::from_bits(0x4030201) }"));
     }
 
     /// A suite's structure of objects whose field holds a C union fails generation with a message naming both.

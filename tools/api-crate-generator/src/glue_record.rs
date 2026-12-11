@@ -585,7 +585,7 @@ impl Writer<'_, '_> {
     /// are folded from a salt), which the caller fails generation with (`fail_known_list`).
     fn known_list(&self, element: &str, number: &str) -> Result<(Option<String>, bool), String> {
         let element = element.trim();
-        let known = self.shapes.borrow().known_without_union(element, false)?;
+        let known = self.shapes.borrow().known_answer_without_union(element)?;
         let drawn = known.is_some();
         Ok((known.or_else(|| self.made_value(element)).map(|value| format!("(0..{number}).map(|_| {value}).collect()")), drawn))
     }
@@ -1200,7 +1200,7 @@ impl Writer<'_, '_> {
                     // glues with the recorder's own. Made of the recorder file's own source of known values and the interface
                     // crates' constants (src/glue_hostile.rs `Shapes`, `KNOWN_VALUES`), never of the glue's own decoders, so
                     // that it shares no code with them; the salt folds the known bytes of a C union it holds.
-                    let known = self.shapes.borrow().known(&ty, part_salt, false);
+                    let known = self.shapes.borrow().known_answer(&ty, part_salt);
                     texts[at] = self.answer_text(&ty, known.is_some(), &mut drawn);
                     known.or_else(|| self.made_value(&ty))
                 };
