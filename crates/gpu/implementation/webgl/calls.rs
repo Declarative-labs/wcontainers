@@ -5773,3 +5773,7 @@ mod each_call {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "calls_tests.rs"]
+mod tests;
