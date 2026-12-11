@@ -153,6 +153,18 @@ pub trait TaskRunner<
             *core == self.logical_core(),
     ;
 
+    /// Reads the logical core's number, as the logical core's own `core_index` does.
+    fn core_index(&self) -> (core_index: u64)
+        ensures
+            core_index as wcontainers_address_space::CoreIndex == self.logical_core().index(),
+    ;
+
+    /// Reads the logical core's kind, as the logical core's own `kind` does.
+    fn kind(&self) -> (kind: Core::Kind)
+        ensures
+            call_ensures(Core::kind, (&self.logical_core(),), kind),
+    ;
+
     /// Runs the task on the logical core until it stops or fails, and on a stop saves the processor state in the task and returns why.
     fn run<
         ProcessorState,
@@ -272,6 +284,26 @@ pub trait TaskRunner<
                     (core, address, length, access),
                     borrowed,
                 ),
+    ;
+
+    /// Lends bytes from an address for writing as the logical core's own `borrow_for_write` does.
+    fn borrow_for_write(&mut self, address: u64, length: u64) -> (borrowed: Result<
+        Core::WritableBytes<'_>,
+        wcontainers_logical_core::BorrowForWriteError,
+    >)
+        requires
+            forall|core: &mut Core|
+                #![trigger call_requires(Core::borrow_for_write, (core, address, length))]
+                *core == old(self).logical_core() ==> call_requires(
+                    Core::borrow_for_write,
+                    (core, address, length),
+                ),
+        ensures
+            final(self).last_stop_is_accounted_for() == old(self).last_stop_is_accounted_for(),
+            exists|core: &mut Core|
+                #![trigger call_ensures(Core::borrow_for_write, (core, address, length), borrowed)]
+                *core == old(self).logical_core() && *final(core) == final(self).logical_core()
+                    && call_ensures(Core::borrow_for_write, (core, address, length), borrowed),
     ;
 
     /// Takes the memory shards over each address space's ranges out of the logical core's row of it, dropping its old copies of them.
