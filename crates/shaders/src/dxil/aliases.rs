@@ -97,6 +97,153 @@ mod tests {
             .collect()
     }
 
+    /// Whether a function of `spirv` names `v`.
+    fn used(spirv: &dr::Module, v: u32) -> bool {
+        spirv.functions.iter().any(|f| {
+            f.blocks
+                .iter()
+                .flat_map(|b| &b.instructions)
+                .any(|i| i.operands.contains(&Operand::IdRef(v)))
+        })
+    }
+
+    /// Whether `spirv` still declares variable `v`.
+    fn declared(spirv: &dr::Module, v: u32) -> bool {
+        spirv
+            .types_global_values
+            .iter()
+            .any(|i| i.class.opcode == Op::Variable && i.result_id == Some(v))
+    }
+
+    /// `cs_vector_views`' two buffers, each its views in declaration order: (words, vectors).
+    fn views(spirv: &dr::Module) -> [(u32, u32); 2] {
+        let mut bound: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
+        for i in &spirv.types_global_values {
+            if let (Op::Variable, Some(v)) = (i.class.opcode, i.result_id)
+                && let (Some(set), Some(binding)) = (
+                    decorated(spirv, v, Decoration::DescriptorSet),
+                    decorated(spirv, v, Decoration::Binding),
+                )
+            {
+                bound.entry((set, binding)).or_default().push(v);
+            }
+        }
+        let pairs: Vec<(u32, u32)> = bound.into_values().map(|v| (v[0], v[1])).collect();
+        assert_eq!(pairs.len(), 2, "{pairs:?}");
+        for &(words, vectors) in &pairs {
+            assert!(used(spirv, words) && !used(spirv, vectors));
+        }
+        [pairs[0], pairs[1]]
+    }
+
+    /// Sets the literal of decoration `d` on `target`, or with `None` removes that decoration.
+    fn redecorate(spirv: &mut dr::Module, target: u32, d: Decoration, value: Option<u32>) {
+        let on = |i: &dr::Instruction| {
+            staged::decorates(i, d) && id(i, staged::DECORATION_TARGET) == Some(target)
+        };
+        match value {
+            Some(value) => {
+                for i in spirv.annotations.iter_mut().filter(|i| on(i)) {
+                    i.operands[staged::DECORATION_LITERAL] = Operand::LiteralBit32(value);
+                }
+            }
+            None => spirv.annotations.retain(|i| !on(i)),
+        }
+    }
+
+    /// A storage buffer is one descriptor set and binding together: `cs_vector_views` with its
+    /// second buffer's views moved to the first one's binding in the next set keeps each buffer's
+    /// words, both used, and drops both vector views.
+    #[test]
+    fn views_are_grouped_by_set_and_binding_together() {
+        let mut spirv = spirv_of("cs_vector_views");
+        let [(w1, v1), (w2, v2)] = views(&spirv);
+        let set = decorated(&spirv, w1, Decoration::DescriptorSet).unwrap();
+        let binding = decorated(&spirv, w1, Decoration::Binding).unwrap();
+        for v in [w2, v2] {
+            redecorate(&mut spirv, v, Decoration::DescriptorSet, Some(set + 1));
+            redecorate(&mut spirv, v, Decoration::Binding, Some(binding));
+        }
+        merge(&mut spirv).unwrap();
+        let kept = [w1, v1, w2, v2].map(|v| declared(&spirv, v));
+        assert_eq!(kept, [true, false, true, false]);
+        let mut after = bound(&spirv);
+        after.sort_unstable();
+        assert_eq!(after, [(set, binding), (set + 1, binding)]);
+    }
+
+    /// A binding is refused when any view after its first is used, not only when all are: a third
+    /// view of `cs_vector_views`' first buffer (a copy of its vector view) unused beside the vector
+    /// view used for a length.
+    #[test]
+    fn one_used_view_of_two_dropped_is_refused() {
+        let mut spirv = spirv_of("cs_vector_views");
+        let [(_, vectors), _] = views(&spirv);
+        let mut ids = staged::Ids::of(&spirv);
+        let (third, length) = (ids.next(), ids.next());
+        ids.store(&mut spirv);
+        let at = spirv
+            .types_global_values
+            .iter()
+            .position(|i| i.result_id == Some(vectors))
+            .unwrap();
+        let mut copy = spirv.types_global_values[at].clone();
+        copy.result_id = Some(third);
+        spirv.types_global_values.insert(at + 1, copy);
+        let decorations: Vec<dr::Instruction> = spirv
+            .annotations
+            .iter()
+            .filter(|i| id(i, staged::DECORATION_TARGET) == Some(vectors))
+            .cloned()
+            .map(|mut i| {
+                i.operands[staged::DECORATION_TARGET] = Operand::IdRef(third);
+                i
+            })
+            .collect();
+        spirv.annotations.extend(decorations);
+        let uint = spirv
+            .types_global_values
+            .iter()
+            .find(|i| {
+                i.class.opcode == Op::TypeInt
+                    && i.operands == [Operand::LiteralBit32(u32::BITS), Operand::LiteralBit32(0)]
+            })
+            .and_then(|i| i.result_id)
+            .unwrap();
+        let block = &mut spirv.functions[0].blocks[0].instructions;
+        let before_end = block.len() - 1;
+        block.insert(
+            before_end,
+            dr::Instruction::new(
+                Op::ArrayLength,
+                Some(uint),
+                Some(length),
+                alloc::vec![Operand::IdRef(vectors), Operand::LiteralBit32(0)],
+            ),
+        );
+        assert!(used(&spirv, vectors) && !used(&spirv, third));
+        assert_eq!(
+            merge(&mut spirv),
+            Err(ConvertError::Unsupported(crate::refusal::ALIASED_VIEW))
+        );
+    }
+
+    /// Only a variable with both a descriptor set and a binding is one view of a buffer: the
+    /// vector view of `cs_vector_views`' first buffer (moved to set 0) with no set is kept, the
+    /// other buffer's vector view dropped.
+    #[test]
+    fn a_view_with_no_set_is_no_buffers_view() {
+        let mut spirv = spirv_of("cs_vector_views");
+        let [(w1, v1), (w2, v2)] = views(&spirv);
+        for v in [w1, v1] {
+            redecorate(&mut spirv, v, Decoration::DescriptorSet, Some(0));
+        }
+        redecorate(&mut spirv, v1, Decoration::DescriptorSet, None);
+        merge(&mut spirv).unwrap();
+        let kept = [w1, v1, w2, v2].map(|v| declared(&spirv, v));
+        assert_eq!(kept, [true, true, true, false]);
+    }
+
     /// `cs_vector_views` reads and writes two structured buffers of float4, each of which
     /// dxil-spirv declares twice (words and vectors) at one binding and uses through its words: the
     /// merged module declares each binding once, and names no dropped view anywhere. The same
