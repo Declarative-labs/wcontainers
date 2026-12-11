@@ -148,19 +148,11 @@ fn system_call(
     let status = match name {
         wasi::WRITE => {
             let memory = memory_of(&caller)?;
-            let mut written = 0u32;
-            let data = memory.data(&caller);
-            let mut kept = Vec::new();
-            for vector in 0..arg(wasi::write::VECTOR_COUNT) {
-                let at = address(arg(wasi::write::VECTORS))
-                    + address(vector) * wasi::write::VECTOR_BYTES;
-                let (base, len) = (word(data, at)?, word(data, at + size_of::<u32>())?);
-                let bytes = data
-                    .get(address(base as i32)..address(base as i32) + len as usize)
-                    .ok_or_else(|| wasmtime::Error::msg("a write outside the module's memory"))?;
-                kept.extend_from_slice(bytes);
-                written = written.wrapping_add(len);
-            }
+            let (kept, written) = gathered(
+                memory.data(&caller),
+                address(arg(wasi::write::VECTORS)),
+                arg(wasi::write::VECTOR_COUNT),
+            )?;
             let state = caller.data_mut();
             let room = KEPT_ERROR_BYTES.saturating_sub(state.error.len());
             state.error.extend(kept.into_iter().take(room));
@@ -181,6 +173,23 @@ fn system_call(
         *result = Val::I32(status);
     }
     Ok(())
+}
+
+/// The bytes the `count` vectors (`iovec`s) at `vectors` of `data` hold, in order, and how many they
+/// are: what `fd_write` writes and answers it wrote.
+fn gathered(data: &[u8], vectors: usize, count: i32) -> wasmtime::Result<(Vec<u8>, u32)> {
+    let mut written = 0u32;
+    let mut kept = Vec::new();
+    for vector in 0..count {
+        let at = vectors + address(vector) * wasi::write::VECTOR_BYTES;
+        let (base, len) = (word(data, at)?, word(data, at + size_of::<u32>())?);
+        let bytes = data
+            .get(address(base as i32)..address(base as i32) + len as usize)
+            .ok_or_else(|| wasmtime::Error::msg("a write outside the module's memory"))?;
+        kept.extend_from_slice(bytes);
+        written = written.wrapping_add(len);
+    }
+    Ok((kept, written))
 }
 
 /// The calls of WASI's

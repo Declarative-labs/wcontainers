@@ -33,6 +33,22 @@ fn converted_in_time() -> Option<Result<Buffers, Failure>> {
     received.recv_timeout(PATIENCE).ok()
 }
 
+/// A write's vectors are taken whole and in order, and the count it answers is all their bytes: two
+/// vectors of three and four bytes at addresses 32 and 40 of memory whose vector table is at 16.
+#[test]
+fn a_write_takes_every_byte_of_every_vector() {
+    let mut data = vec![0u8; 64];
+    for (i, (base, len)) in [(32u32, 3u32), (40, 4)].into_iter().enumerate() {
+        let at = 16 + i * 8;
+        data[at..at + 4].copy_from_slice(&base.to_le_bytes());
+        data[at + 4..at + 8].copy_from_slice(&len.to_le_bytes());
+    }
+    data[32..35].copy_from_slice(b"abc");
+    data[40..44].copy_from_slice(b"defg");
+    let (kept, written) = gathered(&data, 16, 2).unwrap();
+    assert_eq!((kept, written), (b"abcdefg".to_vec(), 7));
+}
+
 /// Growth up to the bound is allowed; growth past it is refused, and from then on every growth of the
 /// same run is refused.
 #[test]
