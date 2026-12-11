@@ -131,15 +131,25 @@ constexpr unsigned PATCH_LOCATION_OFFSET = 0;
 
 int convert(const uint8_t* data, size_t size, uint32_t samples, uint32_t** out, size_t* out_words,
             uint32_t** table, size_t* table_words, char** error) {
-  // dxbc-spirv's container reader reports into this, not to stderr.
-  wcs::ErrorLog container;
-  if (!signed_or_bypassed(data, size)) {
-    *error = wcs::copy(container.first.empty() ? "the container's checksum does not match its bytes"
-                                               : container.first);
-    return 1;
+  {
+    // dxbc-spirv's container reader reports into this, not to stderr. It lives only for the check:
+    // dxbc-spirv takes one logger a thread.
+    wcs::ErrorLog container;
+    if (!signed_or_bypassed(data, size)) {
+      *error = wcs::copy(container.first.empty() ? "the container's checksum does not match its bytes"
+                                                 : container.first);
+      return 1;
+    }
   }
   std::string first;
   LogScope scope(&first);
+  // dxil-spirv would read a DXBC program through dxbc-spirv; this boundary takes DXIL alone, as the
+  // list readers do.
+  dxil_spv::DXILContainerParser held;
+  if (held.parse_container(data, size, false) && held.is_dxbc_binary()) {
+    *error = wcs::copy("not a DXIL container");
+    return 1;
+  }
   Blob b;
   if (dxil_spv_parse_dxil_blob(data, size, &b.blob) != DXIL_SPV_SUCCESS) {
     *error = wcs::copy(first.empty() ? "not a DXIL container" : first);

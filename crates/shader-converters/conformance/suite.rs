@@ -38,6 +38,14 @@ const DXIL_MULTISAMPLED_ARRAY: &[u8] = include_bytes!("shaders/ps_msarray.dxil")
 /// t1, `RWTexture1D<float>` u0 and `RWTexture1DArray<uint>` u1.
 const DXIL_ONE_D: &[u8] = include_bytes!("shaders/cs_one_d.dxil");
 
+/// The DXIL dxc makes of `kinds.hlsl`'s `cs_texture_kinds` (crates/shaders/tests/linux):
+/// `TextureCube<float4>` t0, `TextureCubeArray<float4>` t1, `Texture3D<float4>` t2,
+/// `Texture2DArray<float4>` t3, a sampler at s0 and `RWTexture2D<float4>` u0.
+const DXIL_TEXTURE_KINDS: &[u8] = include_bytes!("shaders/cs_texture_kinds.dxil");
+
+/// The DXIL dxc makes of `kinds.hlsl`'s `ps_no_resources`, which declares no resource.
+const DXIL_NO_RESOURCES: &[u8] = include_bytes!("shaders/ps_no_resources.dxil");
+
 /// The DXIL dxc makes of `shadow.hlsl`'s `ps_shadow_compared_green`, which gathers the green channel
 /// compared and declares no constant buffer.
 const DXIL_COMPARED_GREEN: &[u8] = include_bytes!("shaders/ps_shadow_compared_green.dxil");
@@ -73,7 +81,7 @@ const NOT_A_SHADER: &[u8] = b"not a shader";
 /// The reason the converters refuse a container whose checksum does not match its bytes.
 const CHECKSUM_REFUSAL: &str = "the container's checksum does not match its bytes";
 
-/// The reason the list readers refuse a container holding DXBC rather than DXIL.
+/// The reason DXIL's functions refuse a container holding DXBC rather than DXIL.
 const NOT_DXIL_REFUSAL: &str = "not a DXIL container";
 
 /// The reason dxbc-spirv's container reader logs for bytes too short to hold a container's header.
@@ -243,8 +251,22 @@ pub fn lists_dxil_views<T: ShaderConverters>(subject: T) {
     .concat();
     assert_eq!(words(&views), stated);
     assert!(none.is_empty());
-    // Textures: 2D of each kind of value, a multisampled array, and 1D.
+    // Textures: 2D of each kind of value, a multisampled array, 1D, the cube, cube array, 3D and
+    // 2D array kinds; and a program of no resource list, which holds both lists, empty.
     for (dxil, stated) in [
+        (
+            DXIL_TEXTURE_KINDS,
+            [
+                vec![2],
+                vec![0, 1, TEXTURE, 0, 0, 1, FLOAT],
+                vec![0, 1, TEXTURE, 0, 1, 1, FLOAT],
+                vec![0, 1, TEXTURE, 0, 2, 1, FLOAT],
+                vec![0, 1, TEXTURE, 0, 3, 1, FLOAT],
+                vec![1, 1, TEXTURE, 0, 0, 1, FLOAT],
+            ]
+            .concat(),
+        ),
+        (DXIL_NO_RESOURCES, vec![2]),
         (
             DXIL_VIEW_KINDS,
             [
@@ -306,10 +328,10 @@ pub fn refuses_what_is_no_shader<T: ShaderConverters>(subject: T) {
     }
 }
 
-/// Checks that every list is read from DXIL alone: each reader refuses a DXBC program as no DXIL
-/// container.
-pub fn reads_lists_from_dxil_alone<T: ShaderConverters>(subject: T) {
+/// Checks that DXIL's functions take DXIL alone: each refuses a DXBC program as no DXIL container.
+pub fn takes_dxil_alone<T: ShaderConverters>(subject: T) {
     for function in [
+        Function::DxilToSpirv,
         Function::DxilConstantSizes,
         Function::DxilComparedGatherChannels,
         Function::DxilDeclaredRegisters,
@@ -462,8 +484,8 @@ macro_rules! tests {
         }
 
         #[test]
-        fn reads_lists_from_dxil_alone() {
-            $crate::reads_lists_from_dxil_alone($value);
+        fn takes_dxil_alone() {
+            $crate::takes_dxil_alone($value);
         }
 
         #[test]

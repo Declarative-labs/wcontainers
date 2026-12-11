@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compiles the entry points of dxil.hlsl to DXIL beside this file, with dxc 1.10.2605.37 as nixpkgs
+# Compiles the entry points of dxil.hlsl and kinds.hlsl to DXIL beside this file, with dxc 1.10.2605.37 as nixpkgs
 # builds it (`nix build nixpkgs#directx-shader-compiler`, which made the committed files on Linux ARM64),
 # and those of dxbc.hlsl to DXBC with vkd3d-compiler 2.1 (nixpkgs' vkd3d built from its release
 # tarball, which made the committed files on Linux ARM64; run as a tool, never linked).
@@ -24,6 +24,8 @@ for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_im
   "$DXC" -T cs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 "$DXC" -T ds_6_0 -E ds_factors_none -Gis -Fo ds_factors_none.dxil dxil.hlsl
+"$DXC" -T cs_6_0 -E cs_texture_kinds -Gis -Fo cs_texture_kinds.dxil kinds.hlsl
+"$DXC" -T ps_6_0 -E ps_no_resources -Gis -Fo ps_no_resources.dxil kinds.hlsl
 "$VKD3D" -x hlsl -b dxbc-tpf -p ps_4_1 -e ps_lone_texture -o ps_lone_texture.dxbc dxbc.hlsl
 for e in ps_position_and_clip ps_front_then_centroid; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p ps_5_0 -e $e -o $e.dxbc dxbc.hlsl
