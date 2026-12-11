@@ -53,8 +53,8 @@ struct ByteList {
 }
 
 /// A channel of bytes from one writer to one reader, held in a list that grows while memory lasts.
-// VERUS: no description of `core::task::Waker` in vstd, so the two places that keep a waiting task are of a type
-// parameter that only the unverified implementation of `Channel` names.
+// VERUS: no description of `core::cell::Cell` or `core::task::Waker` in vstd, so the two places that keep a waiting
+// task are of a type parameter, and the one unchecked item is the implementation of `WaitingTask` that wakes.
 pub struct UnboundedListChannel<Buffer: VolatileBytes, WakerSlot> {
     list: ByteList,
     waiting_reader: WakerSlot,
@@ -804,11 +804,45 @@ impl<Buffer: VolatileBytes, WakerSlot> UnboundedListChannel<Buffer, WakerSlot> {
     }
 }
 
-// VERUS: no implementation of a trait with a generic associated type is checked yet
-// (https://github.com/verus-lang/verus/pull/3623), so each method is one call of the proven inherent function of the
-// same name and clauses, and only the waking of a waiting task is unchecked here.
+/// A place that keeps the task waiting on one side of a channel.
+pub trait WaitingTask {
+    /// Wakes the kept task, if there is one, and keeps none.
+    fn wake(&self);
+
+    /// Keeps the task of the context, unless the kept one would wake the same task.
+    fn keep(&self, context: &mut Context<'_>);
+}
+
+// VERUS: no description of `core::cell::Cell` or `core::task::Waker` in vstd, so this is unchecked.
 #[verifier::external]
-impl<Buffer: VolatileBytes> Channel<u8> for UnboundedListChannel<Buffer, Cell<Option<Waker>>> {
+impl WaitingTask for Cell<Option<Waker>> {
+    fn wake(&self) {
+        if let Some(waker) = self.take() {
+            waker.wake();
+        }
+    }
+
+    fn keep(&self, context: &mut Context<'_>) {
+        let kept = self.take();
+        let same = kept.as_ref().is_some_and(|kept| kept.will_wake(context.waker()));
+        self.set(
+            if same {
+                kept
+            } else {
+                Some(context.waker().clone())
+            },
+        );
+    }
+}
+
+// VERUS: no `where` clause on a generic associated type of a trait implementation, which Rust requires here because
+// `Buffer` and `WakerSlot` need not be `'static`, so the block is unchecked; made `'static` with no `where`, it is
+// checked as it stands.
+#[verifier::external]
+impl<Buffer: VolatileBytes, WakerSlot: WaitingTask> Channel<u8> for UnboundedListChannel<
+    Buffer,
+    WakerSlot,
+> {
     type WriteError = OutOfMemoryError;
 
     type ReadError = EmptyError;
@@ -826,30 +860,30 @@ impl<Buffer: VolatileBytes> Channel<u8> for UnboundedListChannel<Buffer, Cell<Op
     }
 
     open spec fn written(&self) -> Seq<u8> {
-        self.list.written()
+        UnboundedListChannel::written(self)
     }
 
     open spec fn written_from(&self) -> Seq<wcontainers_volatile_bytes::MemoryViewTarget> {
-        self.list.written_from()
+        UnboundedListChannel::written_from(self)
     }
 
     open spec fn deliveries(&self) -> Seq<nat> {
-        self.list.deliveries()
+        UnboundedListChannel::deliveries(self)
     }
 
-    open spec fn readable(&self, limit: NonZeroU64) -> Seq<nat> {
+    closed spec fn readable(&self, limit: NonZeroU64) -> Seq<nat> {
         self.list.readable(limit)
     }
 
-    open spec fn write_error_is_applicable(&self, error: OutOfMemoryError) -> bool {
+    closed spec fn write_error_is_applicable(&self, error: OutOfMemoryError) -> bool {
         self.list.write_error_is_applicable(error)
     }
 
-    open spec fn read_error_is_applicable(&self, error: EmptyError) -> bool {
+    closed spec fn read_error_is_applicable(&self, error: EmptyError) -> bool {
         self.list.read_error_is_applicable(error)
     }
 
-    open spec fn peek_error_is_applicable(&self, error: EmptyError) -> bool {
+    closed spec fn peek_error_is_applicable(&self, error: EmptyError) -> bool {
         self.list.peek_error_is_applicable(error)
     }
 
@@ -859,18 +893,16 @@ impl<Buffer: VolatileBytes> Channel<u8> for UnboundedListChannel<Buffer, Cell<Op
 
     fn write(&mut self, buffers: &[Buffer]) -> (wrote: Result<usize, OutOfMemoryError>) {
         let wrote = self.list.write(buffers);
-        if let Ok(count) = wrote && count > usize::MIN && let Some(waker) =
-            self.waiting_reader.take() {
-            waker.wake();
+        if matches!(wrote, Ok(count) if count > usize::MIN) {
+            self.waiting_reader.wake();
         }
         wrote
     }
 
     fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<ListBytes<'_>, EmptyError>) {
         let undelivered = self.list.undelivered() as u64;
-        if undelivered > u64::MIN && undelivered <= limit.get() && let Some(waker) =
-            self.waiting_writer.take() {
-            waker.wake();
+        if undelivered > u64::MIN && undelivered <= limit.get() {
+            self.waiting_writer.wake();
         }
         self.list.read(limit)
     }
@@ -881,9 +913,8 @@ impl<Buffer: VolatileBytes> Channel<u8> for UnboundedListChannel<Buffer, Cell<Op
         limit: NonZeroU64,
     ) -> (read: Result<usize, EmptyError>) {
         let undelivered = self.list.undelivered() as u64;
-        if undelivered > u64::MIN && undelivered <= limit.get() && let Some(waker) =
-            self.waiting_writer.take() {
-            waker.wake();
+        if undelivered > u64::MIN && undelivered <= limit.get() {
+            self.waiting_writer.wake();
         }
         self.list.read_into(buffer, limit)
     }
@@ -894,17 +925,14 @@ impl<Buffer: VolatileBytes> Channel<u8> for UnboundedListChannel<Buffer, Cell<Op
 
     fn poll_readable(&self, context: &mut Context<'_>) -> (polled: Poll<()>) {
         if self.list.is_readable() {
+            proof {
+                let limit = choose|limit: NonZeroU64|
+                    (#[trigger] self.list.readable(limit)).len() > 0;
+                assert(Channel::<u8>::readable(self, limit).len() > 0);
+            }
             return Poll::Ready(());
         }
-        let kept = self.waiting_reader.take();
-        let same = kept.as_ref().is_some_and(|kept| kept.will_wake(context.waker()));
-        self.waiting_reader.set(
-            if same {
-                kept
-            } else {
-                Some(context.waker().clone())
-            },
-        );
+        self.waiting_reader.keep(context);
         Poll::Pending
     }
 
@@ -912,15 +940,12 @@ impl<Buffer: VolatileBytes> Channel<u8> for UnboundedListChannel<Buffer, Cell<Op
         if self.list.is_delivered() {
             return Poll::Ready(());
         }
-        let kept = self.waiting_writer.take();
-        let same = kept.as_ref().is_some_and(|kept| kept.will_wake(context.waker()));
-        self.waiting_writer.set(
-            if same {
-                kept
-            } else {
-                Some(context.waker().clone())
-            },
-        );
+        proof {
+            let position = choose|position: nat|
+                position < self.list.written().len() && !self.list.deliveries().contains(position);
+            assert(!Channel::<u8>::deliveries(self).contains(position));
+        }
+        self.waiting_writer.keep(context);
         Poll::Pending
     }
 }
