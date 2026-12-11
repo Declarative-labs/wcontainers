@@ -4268,6 +4268,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-channel-ring-buffer"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-channel",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-clock"
 version = "0.1.0"
 
