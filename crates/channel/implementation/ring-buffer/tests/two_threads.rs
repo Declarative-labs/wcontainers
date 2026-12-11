@@ -1,5 +1,4 @@
-//! A writer thread and a reader thread share the channel through the standard library's mutex, each waiting by a poll
-//! step.
+//! A writer thread and a reader thread share the channel through the standard library's mutex, each waiting by a poll step.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

@@ -117,6 +117,31 @@ fn read_into_copies_the_next_bytes() {
     assert_eq!(into, [1, 2]);
 }
 
+#[test]
+fn read_into_copies_both_ranges_across_the_end_of_the_storage() {
+    let (mut first, mut second, mut into) = ([1, 2, 3], [4, 5, 6], [u8::MIN; 5]);
+    let mut storage = [u8::MIN; 4];
+    let mut channel = new_channel(&mut storage);
+    assert_eq!(channel.write(&[RefCell::new(&mut first)]).ok(), Some(3));
+    assert_eq!(read(&mut channel, 2), Some(vec![1, 2]));
+    assert_eq!(channel.write(&[RefCell::new(&mut second)]).ok(), Some(3));
+    let mut buffer: Buffer<'_> = RefCell::new(&mut into);
+    assert_eq!(channel.read_into(&mut buffer, limit(5)).ok(), Some(4));
+    assert!(channel.read_into(&mut buffer, limit(5)).is_err());
+    drop(channel);
+    assert_eq!(into, [3, 4, 5, 6, u8::MIN]);
+}
+
+#[test]
+fn a_write_stops_at_a_full_ring_and_leaves_the_later_buffers() {
+    let (mut first, mut second, mut third) = ([1, 2, 3], [4, 5], [6]);
+    let mut storage = [u8::MIN; 4];
+    let mut channel = new_channel(&mut storage);
+    let buffers = [RefCell::new(&mut first[..]), RefCell::new(&mut second[..]), RefCell::new(&mut third[..])];
+    assert_eq!(channel.write(&buffers).ok(), Some(4));
+    assert_eq!(read(&mut channel, 9), Some(vec![1, 2, 3, 4]));
+}
+
 /// Counts the times it is woken.
 struct CountingWaker(AtomicUsize);
 
@@ -148,4 +173,18 @@ fn a_write_wakes_the_waiting_reader_and_a_read_of_the_rest_wakes_the_writer() {
     assert_eq!(read(&mut channel, 1), Some(vec![2]));
     assert_eq!(writer.0.load(Ordering::SeqCst), 1);
     assert_eq!(channel.poll_delivered(&mut Context::from_waker(&writer_waker)), Poll::Ready(()));
+}
+
+#[test]
+fn read_into_of_the_rest_wakes_the_writer() {
+    let (mut first, mut into) = ([1, 2], [u8::MIN; 2]);
+    let mut storage = [u8::MIN; 4];
+    let mut channel = new_channel(&mut storage);
+    let writer = Arc::new(CountingWaker(AtomicUsize::new(0)));
+    let writer_waker = Waker::from(Arc::clone(&writer));
+    assert_eq!(channel.write(&[RefCell::new(&mut first)]).ok(), Some(2));
+    assert!(channel.poll_delivered(&mut Context::from_waker(&writer_waker)).is_pending());
+    let mut buffer: Buffer<'_> = RefCell::new(&mut into);
+    assert_eq!(channel.read_into(&mut buffer, limit(2)).ok(), Some(2));
+    assert_eq!(writer.0.load(Ordering::SeqCst), 1);
 }

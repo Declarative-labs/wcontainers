@@ -8,7 +8,7 @@ use core::task::{Context, Poll, Waker};
 
 use vstd::prelude::*;
 use wcontainers_channel::{Channel, LentBytes};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 verus! {
 
@@ -79,14 +79,19 @@ pub struct RingBufferChannel<'storage, Buffer: VolatileBytes, WakerSlot> {
     buffer: PhantomData<Buffer>,
 }
 
-/// Bytes of the ring lent to a reader: `count` slots from `start`, wrapping at the end of the storage.
+/// Bytes of the ring lent to a reader.
 pub struct RingBytes<'channel> {
+    window: RingWindow<'channel>,
+}
+
+/// `count` slots of the storage from `start`, wrapping at its end.
+struct RingWindow<'channel> {
     storage: &'channel [u8],
     start: usize,
     count: usize,
 }
 
-impl<'channel> RingBytes<'channel> {
+impl<'channel> RingWindow<'channel> {
     #[verifier::type_invariant]
     spec fn lies_inside(self) -> bool {
         &&& self.count <= self.storage@.len()
@@ -94,25 +99,21 @@ impl<'channel> RingBytes<'channel> {
     }
 
     /// The byte at the index.
-    pub closed spec fn byte(&self, index: int) -> u8 {
+    closed spec fn byte(&self, index: int) -> u8 {
         self.storage@[ring_slot(self.start as int, index, self.storage@.len() as int)]
     }
-}
 
-impl<'channel> LentBytes for RingBytes<'channel> {
-    closed spec fn length(&self) -> u64 {
-        self.count as u64
-    }
-
-    closed spec fn ever_held(&self, index: int, value: u8) -> bool {
-        0 <= index < self.count && self.byte(index) == value
-    }
-
-    fn len(&self) -> (length: u64) {
-        self.count as u64
-    }
-
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    /// Copies the bytes from the offset into the whole buffer.
+    fn read_at(&self, offset: u64, into: &mut [u8])
+        requires
+            offset + old(into)@.len() <= self.count,
+        ensures
+            final(into)@.len() == old(into)@.len(),
+            forall|index: int|
+                0 <= index < final(into)@.len() ==> #[trigger] final(into)@[index] == self.byte(
+                    offset + index,
+                ),
+    {
         proof {
             use_type_invariant(self);
         }
@@ -133,8 +134,26 @@ impl<'channel> LentBytes for RingBytes<'channel> {
         } else {
             let (front, back) = into.split_at_mut(to_end);
             front.copy_from_slice(&self.storage[first..capacity]);
-            back.copy_from_slice(&self.storage[0..length - to_end]);
+            back.copy_from_slice(&self.storage[usize::MIN..length - to_end]);
         }
+    }
+}
+
+impl<'channel> LentBytes for RingBytes<'channel> {
+    closed spec fn length(&self) -> u64 {
+        self.window.count as u64
+    }
+
+    closed spec fn ever_held(&self, index: int, value: u8) -> bool {
+        0 <= index < self.window.count && self.window.byte(index) == value
+    }
+
+    fn len(&self) -> (length: u64) {
+        self.window.count as u64
+    }
+
+    fn read_at(&self, offset: u64, into: &mut [u8]) {
+        self.window.read_at(offset, into)
     }
 }
 
@@ -162,6 +181,36 @@ proof fn lemma_ring_slots(head: int, queued: int, count: int, capacity: int)
         forall|index: int|
             0 <= index < capacity ==> 0 <= #[trigger] ring_slot(head, index, capacity) < capacity,
 {
+}
+
+/// Shows that buffers a write never reached add no byte and no message to the ones it took.
+proof fn lemma_untaken_buffers_hold_nothing(taken: Seq<Seq<u8>>, untaken: nat)
+    requires
+        wcontainers_channel::deserialize_each::<u8>(taken) == Some(taken.flatten()),
+    ensures
+        ({
+            let held = taken + Seq::new(untaken, |later: int| Seq::<u8>::empty());
+            &&& held.flatten() == taken.flatten()
+            &&& wcontainers_channel::deserialize_each::<u8>(held) == Some(taken.flatten())
+            &&& forall|index: int|
+                0 <= index < taken.len() ==> #[trigger] held[index] == taken[index]
+            &&& forall|index: int|
+                taken.len() <= index < held.len() ==> #[trigger] held[index] == Seq::<u8>::empty()
+        }),
+    decreases untaken,
+{
+    let held = taken + Seq::new(untaken, |later: int| Seq::<u8>::empty());
+    if untaken == 0 {
+        assert(held =~= taken);
+    } else {
+        lemma_untaken_buffers_hold_nothing(taken, (untaken - 1) as nat);
+        let shorter = taken + Seq::new((untaken - 1) as nat, |later: int| Seq::<u8>::empty());
+        assert(held =~= shorter.push(Seq::<u8>::empty()));
+        shorter.lemma_flatten_push(Seq::<u8>::empty());
+        assert(held.drop_last() =~= shorter);
+        assert(shorter.flatten() + Seq::<u8>::empty() =~= shorter.flatten());
+        assert(taken.flatten() + Seq::<u8>::empty() =~= taken.flatten());
+    }
 }
 
 /// Copies `count` bytes from the start of the buffer into the slots from `tail`, and returns them.
@@ -196,13 +245,13 @@ fn copy_into_ring<Buffer: VolatileBytes>(
     let capacity = storage.len();
     let to_end = capacity - tail;
     if count <= to_end {
-        buffer.read_at(0, &mut storage[tail..tail + count]);
+        buffer.read_at(u64::MIN, &mut storage[tail..tail + count]);
         let ghost copied = storage@.subrange(tail as int, tail + count);
         assert(forall|index: int|
             0 <= index < count ==> #[trigger] copied[index] == storage@[tail + index]);
         Ghost(copied)
     } else {
-        buffer.read_at(0, &mut storage[tail..capacity]);
+        buffer.read_at(u64::MIN, &mut storage[tail..capacity]);
         let ghost front = storage@.subrange(tail as int, capacity as int);
         buffer.read_at(to_end as u64, &mut storage[0..count - to_end]);
         let ghost back = storage@.subrange(0, count - to_end);
@@ -293,7 +342,7 @@ impl<'storage> RingBuffer<'storage> {
     {
     }
 
-    /// An empty ring over the storage.
+    /// Returns an empty ring over the storage.
     fn new(storage: &'storage mut [u8]) -> (ring: Self)
         ensures
             ring.written() == Seq::<u8>::empty(),
@@ -303,8 +352,8 @@ impl<'storage> RingBuffer<'storage> {
         let ring = RingBuffer {
             storage,
             state: RingState {
-                head: 0,
-                queued: 0,
+                head: usize::MIN,
+                queued: usize::MIN,
                 history: Ghost(Seq::empty()),
                 history_from: Ghost(Seq::empty()),
                 delivered: Ghost(0),
@@ -363,11 +412,11 @@ impl<'storage> RingBuffer<'storage> {
             history_from: before.history_from,
             delivered: before.delivered,
         };
-        let mut accepted: usize = 0;
+        let mut accepted = usize::MIN;
         let mut any_bytes = false;
         let ghost mut held = Seq::<Seq<u8>>::empty();
-        let mut index: usize = 0;
-        while index < buffers.len()
+        let mut index = usize::MIN;
+        while index < buffers.len() && !(any_bytes && state.queued == capacity)
             invariant
                 index <= buffers@.len(),
                 targets == wcontainers_channel::view_targets(buffers@),
@@ -400,6 +449,7 @@ impl<'storage> RingBuffer<'storage> {
                 !any_bytes ==> forall|earlier: int|
                     0 <= earlier < index ==> #[trigger] targets[earlier].length == 0,
                 any_bytes && accepted == 0 ==> before.queued == capacity,
+                accepted > 0 ==> any_bytes,
             decreases buffers.len() - index,
         {
             let buffer = &buffers[index];
@@ -551,6 +601,24 @@ impl<'storage> RingBuffer<'storage> {
             index += 1;
         }
         proof {
+            let taken = held;
+            lemma_untaken_buffers_hold_nothing(taken, (targets.len() - index) as nat);
+            held =
+            taken + Seq::new((targets.len() - index) as nat, |later: int| Seq::<u8>::empty());
+            assert forall|earlier: int|
+                0 <= earlier
+                    < targets.len() implies #[trigger] wcontainers_channel::is_held_in_order(
+                targets,
+                held,
+                earlier,
+            ) by {
+                if earlier < index {
+                    assert(wcontainers_channel::is_held_in_order(targets, taken, earlier));
+                    assert forall|before_earlier: int|
+                        0 <= before_earlier < earlier implies #[trigger] held[before_earlier]
+                        == taken[before_earlier] by {}
+                }
+            }
             assert(held.len() == targets.len());
             assert(state.history@.skip(before.history@.len() as int) =~= held.flatten());
             if accepted == 0 {
@@ -566,8 +634,8 @@ impl<'storage> RingBuffer<'storage> {
         }
     }
 
-    /// The number of messages written and not yet delivered.
-    pub fn undelivered(&self) -> (count: usize)
+    /// Counts the messages written and not yet delivered.
+    fn undelivered(&self) -> (count: usize)
         ensures
             count == self.written().len() - self.deliveries().len(),
     {
@@ -578,7 +646,7 @@ impl<'storage> RingBuffer<'storage> {
     }
 
     /// Lends the next messages, at most `limit` of them, which are counted as delivered when the borrowed bytes are dropped.
-    pub fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<RingBytes<'_>, EmptyError>)
+    fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<RingBytes<'_>, EmptyError>)
         ensures
             final(self).written() == old(self).written(),
             final(self).written_from() == old(self).written_from(),
@@ -652,12 +720,118 @@ impl<'storage> RingBuffer<'storage> {
         proof {
             assert(self.deliveries() =~= old(self).deliveries() + old(self).readable(limit));
         }
-        let lent = RingBytes { storage: &*self.storage, start: head, count };
+        let lent = RingBytes { window: RingWindow { storage: &*self.storage, start: head, count } };
         Ok(lent)
     }
 
+    /// Copies the next messages, at most `limit` of them, into the buffer, and returns the number of bytes placed.
+    fn read_into<Bytes: VolatileBytesMut>(
+        &mut self,
+        buffer: &mut Bytes,
+        limit: NonZeroU64,
+    ) -> (read: Result<usize, EmptyError>)
+        requires
+            old(buffer).spec_view_target().length == <u8 as wcontainers_channel::Message>::length()
+                * limit.get(),
+        ensures
+            final(self).written() == old(self).written(),
+            final(self).written_from() == old(self).written_from(),
+            final(self).deliveries() == old(self).deliveries() + old(self).readable(limit),
+            wcontainers_channel::delivers(
+                Self::delivery_guarantee(),
+                old(self).written().len(),
+                old(self).deliveries() + old(self).readable(limit),
+            ),
+            final(buffer).spec_view_target() == old(buffer).spec_view_target(),
+            match read {
+                Ok(count) => {
+                    &&& 0 < old(self).readable(limit).len() <= limit.get()
+                    &&& count == vstd::math::min(
+                        (<u8 as wcontainers_channel::Message>::length() * old(self).readable(
+                            limit,
+                        ).len()) as int,
+                        usize::MAX as int,
+                    )
+                    &&& wcontainers_channel::wrote_written_bytes::<u8>(
+                        old(buffer).write_log_sequence(),
+                        final(buffer).write_log_sequence(),
+                        old(buffer).spec_view_target(),
+                        count,
+                        old(self).written_from(),
+                        old(self).readable(limit),
+                    )
+                },
+                Err(error) => old(self).readable(limit).len() == 0 && old(
+                    self,
+                ).read_error_is_applicable(error) && *final(buffer) == *old(buffer),
+            },
+    {
+        let ghost positions = old(self).readable(limit);
+        let ghost written_from = old(self).written_from();
+        let ghost target = buffer.spec_view_target();
+        let ghost log = buffer.write_log_sequence();
+        let bytes = match self.read(limit) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return Err(error);
+            },
+        };
+        let window = &bytes.window;
+        proof {
+            use_type_invariant(window);
+        }
+        let (storage, start, count) = (window.storage, window.start, window.count);
+        let capacity = storage.len();
+        let to_end = capacity - start;
+        let ghost values: Seq<u8>;
+        if count <= to_end {
+            let front = &storage[start..start + count];
+            buffer.write_at(u64::MIN, front);
+            proof {
+                values = front@;
+                assert forall|index: int| 0 <= index < values.len() implies #[trigger] values[index]
+                    == window.byte(index) by {}
+            }
+        } else {
+            let front = &storage[start..capacity];
+            let back = &storage[usize::MIN..count - to_end];
+            buffer.write_at(u64::MIN, front);
+            buffer.write_at(to_end as u64, back);
+            proof {
+                values = front@ + back@;
+                assert(wcontainers_volatile_bytes::writes_to(target, 0, front@)
+                    + wcontainers_volatile_bytes::writes_to(target, to_end as u64, back@)
+                    =~= wcontainers_volatile_bytes::writes_to(target, 0, values));
+                assert forall|index: int| 0 <= index < values.len() implies #[trigger] values[index]
+                    == window.byte(index) by {
+                    if index >= to_end {
+                        assert(values[index] == back@[index - to_end]);
+                    }
+                }
+            }
+        }
+        proof {
+            assert(values.len() == count);
+            assert(wcontainers_volatile_bytes::ever_holds(target, 0, values));
+            assert(buffer.write_log_sequence() == log + wcontainers_volatile_bytes::writes_to(
+                target,
+                0,
+                values,
+            ));
+            assert forall|index: int|
+                0 <= index < count implies wcontainers_volatile_bytes::ever_holds(
+                written_from[positions[index / 1int] as int],
+                (index % 1int) as u64,
+                seq![#[trigger] values[index]],
+            ) by {
+                assert(bytes.ever_held(index, values[index]));
+            }
+        }
+        Ok(count)
+    }
+
     /// Lends the next messages, at most `limit` of them, which stay undelivered.
-    pub fn peek(&self, limit: NonZeroU64) -> (peeked: Result<RingBytes<'_>, EmptyError>)
+    fn peek(&self, limit: NonZeroU64) -> (peeked: Result<RingBytes<'_>, EmptyError>)
         ensures
             wcontainers_channel::delivers(
                 Self::delivery_guarantee(),
@@ -693,7 +867,8 @@ impl<'storage> RingBuffer<'storage> {
         } else {
             queued
         };
-        Ok(RingBytes { storage: &*self.storage, start: self.state.head, count })
+        let window = RingWindow { storage: &*self.storage, start: self.state.head, count };
+        Ok(RingBytes { window })
     }
 
     /// Shows that the next readable messages are delivered in order, each once, and lie in the ring from the head.
@@ -707,8 +882,9 @@ impl<'storage> RingBuffer<'storage> {
                 self.deliveries() + self.readable(limit),
             ),
             forall|bytes: RingBytes|
-                bytes.storage@ == self.contents() && bytes.start == self.state.head && bytes.count
-                    == self.readable(limit).len() ==> #[trigger] wcontainers_channel::lends(
+                bytes.window.storage@ == self.contents() && bytes.window.start == self.state.head
+                    && bytes.window.count == self.readable(limit).len()
+                    ==> #[trigger] wcontainers_channel::lends(
                     bytes,
                     self.written(),
                     self.written_from(),
@@ -721,7 +897,8 @@ impl<'storage> RingBuffer<'storage> {
         assert(forall|index: int|
             0 <= index < positions.len() ==> #[trigger] positions[index] == index);
         assert forall|bytes: RingBytes|
-            bytes.storage@ == self.contents() && bytes.start == self.state.head && bytes.count
+            bytes.window.storage@ == self.contents() && bytes.window.start == self.state.head
+                && bytes.window.count
                 == readable.len() implies #[trigger] wcontainers_channel::lends(
             bytes,
             self.written(),
@@ -751,8 +928,8 @@ impl<'storage> RingBuffer<'storage> {
         }
     }
 
-    /// Whether a `read` would lend messages.
-    pub fn is_readable(&self) -> (readable: bool)
+    /// Tells whether a `read` would lend messages.
+    fn is_readable(&self) -> (readable: bool)
         ensures
             readable <==> exists|limit: NonZeroU64| (#[trigger] self.readable(limit)).len() > 0,
     {
@@ -767,8 +944,8 @@ impl<'storage> RingBuffer<'storage> {
         self.state.queued > 0
     }
 
-    /// Whether every message in `written()` has been delivered.
-    pub fn is_delivered(&self) -> (delivered: bool)
+    /// Tells whether every message in `written()` has been delivered.
+    fn is_delivered(&self) -> (delivered: bool)
         ensures
             delivered <==> forall|position: nat|
                 position < self.written().len() ==> #[trigger] self.deliveries().contains(position),
@@ -805,7 +982,7 @@ impl<'storage, Buffer: VolatileBytes, WakerSlot> RingBufferChannel<'storage, Buf
         self.ring.deliveries()
     }
 
-    /// An empty channel over the storage, which holds at most as many undelivered bytes as the storage has.
+    /// Returns an empty channel over the storage, which holds at most as many undelivered bytes as the storage has.
     pub fn new(
         storage: &'storage mut [u8],
         waiting_reader: WakerSlot,
@@ -891,11 +1068,25 @@ impl<'storage, Buffer: VolatileBytes> Channel<u8> for RingBufferChannel<
     }
 
     fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<RingBytes<'_>, EmptyError>) {
-        if self.ring.undelivered() as u64 <= limit.get() && let Some(waker) =
+        let undelivered = self.ring.undelivered() as u64;
+        if undelivered > u64::MIN && undelivered <= limit.get() && let Some(waker) =
             self.waiting_writer.take() {
             waker.wake();
         }
         self.ring.read(limit)
+    }
+
+    fn read_into<Bytes: VolatileBytesMut>(
+        &mut self,
+        buffer: &mut Bytes,
+        limit: NonZeroU64,
+    ) -> (read: Result<usize, EmptyError>) {
+        let undelivered = self.ring.undelivered() as u64;
+        if undelivered > u64::MIN && undelivered <= limit.get() && let Some(waker) =
+            self.waiting_writer.take() {
+            waker.wake();
+        }
+        self.ring.read_into(buffer, limit)
     }
 
     fn peek(&self, limit: NonZeroU64) -> (peeked: Result<RingBytes<'_>, EmptyError>) {

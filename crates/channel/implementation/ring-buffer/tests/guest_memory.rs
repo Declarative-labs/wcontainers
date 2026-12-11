@@ -1,5 +1,4 @@
-//! The smallest caller that writes guest memory a logical core lends into the channel: the ring copies the bytes once,
-//! straight from the lent view into its storage, with no buffer between.
+//! Writes guest memory that a logical core lends into the channel, which copies it once into the ring with no buffer between.
 
 use std::cell::Cell;
 use std::task::Waker;
