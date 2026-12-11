@@ -103,7 +103,9 @@ fn start() -> Thread {
                     .expect("wcontainers: the WebGPU device");
             crate::cache::open();
             let mut state = State {
-                front: Device::new(WebGpu::new(&adapter, device, queue)),
+                front: Device::new(
+                    WebGpu::new(&adapter, device, queue).expect("wcontainers: the WebGPU back end"),
+                ),
                 instance,
                 windows: 0,
             };

@@ -49,7 +49,7 @@ fn webgpu(reference: Reference) -> WebGpu {
     }
     let (device, queue) =
         pollster::block_on(adapter.request_device(&device_desc)).expect("a device");
-    WebGpu::new(&adapter, device, queue)
+    WebGpu::new(&adapter, device, queue).expect("the WebGPU back end")
 }
 
 /// Runs the comparison `name` on every route; fails naming each route that differs.

@@ -217,7 +217,7 @@ mod gpu {
         let (device, queue) =
             block_on(adapter.request_device(&WebGpu::device_descriptor(&adapter)))
                 .map_err(|e| JsError::new(&format!("no WebGPU device: {e}")))?;
-        let mut b = WebGpu::new(&adapter, device, queue);
+        let mut b = WebGpu::new(&adapter, device, queue).map_err(|e| JsError::new(&e))?;
         let s = Scene::new(&mut b);
         Ok(GpuCost(
             b,

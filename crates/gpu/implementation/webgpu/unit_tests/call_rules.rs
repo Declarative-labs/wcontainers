@@ -122,7 +122,7 @@ fn buffers_are_made_up_to_the_largest_size() {
     let mut desc = WebGpu::device_descriptor(&adapter);
     desc.required_limits.max_buffer_size = 1 << 20;
     let (device, queue) = pollster::block_on(adapter.request_device(&desc)).expect("a device");
-    let mut b = WebGpu::new(&adapter, device, queue);
+    let mut b = WebGpu::new(&adapter, device, queue).expect("the back end");
     assert_eq!(b.caps().limits.max_buffer_size, 1 << 20);
     let made = |b: &mut B, size| {
         b.create_buffer(&BufferDesc {

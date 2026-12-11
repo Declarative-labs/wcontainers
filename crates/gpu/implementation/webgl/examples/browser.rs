@@ -523,7 +523,7 @@ mod comparisons {
         }
         let (device, queue) = block_on(adapter.request_device(&device_desc))
             .map_err(|e| JsError::new(&format!("no WebGPU device: {e}")))?;
-        let mut gpu = WebGpu::new(&adapter, device, queue);
+        let mut gpu = WebGpu::new(&adapter, device, queue).map_err(|e| JsError::new(&e))?;
         let verdicts = against::compare(c, &mut gpu, |off| on_canvas(make_context(), off));
         let mut lines = vec![format!(
             "webgpu adapter: {} ({:?}, {:?})",

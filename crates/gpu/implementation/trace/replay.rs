@@ -81,7 +81,7 @@ mod jspi {
         let (device, queue) =
             block_on(adapter.request_device(&WebGpu::device_descriptor(&adapter)))
                 .map_err(|e| JsError::new(&format!("no WebGPU device: {e}")))?;
-        let b = WebGpu::new(&adapter, device, queue);
+        let b = WebGpu::new(&adapter, device, queue).map_err(|e| JsError::new(&e))?;
         let name = format!("{} ({:?})", info.name, info.device_type);
         DEVICE.set(Some(Device::Gpu(
             Box::new(b),

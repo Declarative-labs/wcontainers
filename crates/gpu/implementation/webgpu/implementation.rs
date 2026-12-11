@@ -755,7 +755,7 @@ impl StandaloneGpu for WebGpu {
         desc.required_features.insert(config.required);
         desc.required_features.remove(config.without);
         let (device, queue) = ready(adapter.request_device(&desc))?.map_err(|e| e.to_string())?;
-        Ok(WebGpu::new(&adapter, device, queue))
+        WebGpu::new(&adapter, device, queue)
     }
 }
 
@@ -808,8 +808,30 @@ impl WebGpu {
         }
     }
 
-    /// Makes the back end on a device made from `adapter`, declaring what that device can do.
-    pub fn new(adapter: &wgpu::Adapter, device: wgpu::Device, queue: wgpu::Queue) -> Self {
+    /// Makes the back end on a device made from `adapter`, declaring what that device can do;
+    /// refused where the adapter makes no texture that views may take in another format.
+    ///
+    /// A view as a format's sRGB twin is always allowed ([`TextureDesc::reinterpret`]), and
+    /// `Rgba8Unorm`, which every back end serves, has one: such a texture is made with its twin as
+    /// a view format, which wgpu takes only with `VIEW_FORMATS` (wgpu-core 30.0.2,
+    /// `Device::create_texture`), a flag no OpenGL adapter has (wgpu-hal 30.0.2).
+    ///
+    /// [`TextureDesc::reinterpret`]: wcontainers_gpu::resource::TextureDesc::reinterpret
+    pub fn new(
+        adapter: &wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Result<Self, String> {
+        if !adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::VIEW_FORMATS)
+        {
+            return Err(format!(
+                "{} makes no texture with view formats, which a view as a format's sRGB twin needs",
+                adapter.get_info().name
+            ));
+        }
         let lost = Arc::new(Mutex::new(None));
         let on_error = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
@@ -848,7 +870,7 @@ impl WebGpu {
         // wgpu's Direct3D 12 clears colour targets through 32-bit floats.
         let float_clears = adapter.get_info().backend == wgpu::Backend::Dx12;
         let padded_reads = adapter.get_info().backend == wgpu::Backend::Dx12;
-        WebGpu {
+        Ok(WebGpu {
             adapter: adapter.clone(),
             device,
             queue,
@@ -888,7 +910,7 @@ impl WebGpu {
             depth24,
             depth24_by_product: depth24.sampled_by_product(),
             depth24_colliding: fill::colliding(depth24.sampled_by_product()),
-        }
+        })
     }
 
     /// What the probe of how `depth24plus` is stored found.
@@ -1271,8 +1293,6 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
             // samples of it, which every format drawn into allows), so a format whose held format
             // the device cannot draw into is not served at all.
             if !u.contains(wgpu::TextureUsages::RENDER_ATTACHMENT) {
-                *allowed = wgpu::TextureUsages::empty();
-                formats.uses[i] = FormatUse::empty();
                 continue;
             }
             let drawn = packed::drawn(format).is_some();
@@ -1569,73 +1589,17 @@ impl Gpu for WebGpu {
             .device
             .features()
             .contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
-        let held = blocks::decoded(desc.format)
-            .filter(|_| decode)
-            .or(packed::held(desc.format))
-            .unwrap_or(desc.format);
-        let format = convert::texture_format(held)
-            .filter(|_| !self.caps.formats.uses[desc.format as usize].is_empty())
-            .ok_or(GpuError::Invalid(
-                "texture format this back end does not hold",
-            ))?;
-        let mut usage = wgpu::TextureUsages::empty();
-        for (ours, theirs) in [
-            (TextureUsage::SAMPLE, wgpu::TextureUsages::TEXTURE_BINDING),
-            (TextureUsage::RENDER, wgpu::TextureUsages::RENDER_ATTACHMENT),
-            (
-                TextureUsage::PRESENT,
-                wgpu::TextureUsages::RENDER_ATTACHMENT,
-            ),
-            (TextureUsage::STORAGE, wgpu::TextureUsages::STORAGE_BINDING),
-            (TextureUsage::COPY_SRC, wgpu::TextureUsages::COPY_SRC),
-            (TextureUsage::COPY_DST, wgpu::TextureUsages::COPY_DST),
-        ] {
-            if desc.usage.contains(ours) {
-                usage.insert(theirs);
-            }
-        }
-        // Read backs and the staging route of ordered writes copy in and out of every texture whose
-        // format allows it.
-        let copies = wgpu::TextureUsages::COPY_SRC.union(wgpu::TextureUsages::COPY_DST);
-        let allowed = self.usages[desc.format as usize];
+        let (held, format, usage) = made_as(
+            &self.caps.formats,
+            &self.usages,
+            &self.resolved_by_draw,
+            decode,
+            desc,
+        )?;
         if packed::held(desc.format).is_some() {
-            if !allowed.contains(usage) {
-                return Err(GpuError::Invalid(
-                    "a use of a converted format this back end does not declare",
-                ));
-            }
             self.record_slow_path(wcontainers_gpu::slow::SlowPath::FormatConverted);
         }
-        usage.insert(copies & allowed);
-        // Copies between a buffer and a converted format are draws, into the texture or from it.
-        if packed::held(desc.format).is_some() && desc.samples == 1 {
-            usage.insert(
-                wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING),
-            );
-        }
-        // Depth and stencil copies and read backs WebGPU has no copy for are draws: from a bound
-        // source into an attachment.
-        if desc.usage.contains(TextureUsage::COPY_SRC)
-            && (fill::DepthSource::readable(desc.format)
-                || FORMAT_FACTS[desc.format as usize].depth_stencil)
-        {
-            usage.insert(allowed & wgpu::TextureUsages::TEXTURE_BINDING);
-        }
-        if desc.usage.contains(TextureUsage::COPY_DST)
-            && FORMAT_FACTS[desc.format as usize].depth_stencil
-        {
-            usage.insert(allowed & wgpu::TextureUsages::RENDER_ATTACHMENT);
-        }
         let srgb_twin = convert::srgb_twin(format);
-        if desc.samples > 1
-            && resolve_draws_from_samples(
-                cfg!(target_arch = "wasm32"),
-                srgb_twin.is_some(),
-                self.resolved_by_draw[desc.format as usize],
-            )
-        {
-            usage.insert(allowed & wgpu::TextureUsages::TEXTURE_BINDING);
-        }
         let raw = self.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
@@ -2644,6 +2608,84 @@ fn block_until(gpu: &mut WebGpu, done: impl Fn() -> bool, index: Option<wgpu::Su
 /// anywhere a format WebGPU does not resolve (`unresolved`, `ResolveByDraw`).
 fn resolve_draws_from_samples(browser: bool, twin: bool, unresolved: bool) -> bool {
     browser && twin || unresolved
+}
+
+/// How a texture of `desc` is made on a device whose formats `formats`, `usages` and
+/// `resolved_by_draw` describe, BC held decoded where `decode`: the format it is held in, the
+/// format wgpu makes it in, and its usages (those `desc` asks for and those the back end's own
+/// copies and draws of it take). Refused for a format the back end does not hold, or a use of a
+/// converted format it does not declare.
+fn made_as(
+    formats: &FormatCaps,
+    usages: &[wgpu::TextureUsages; FORMAT_COUNT],
+    resolved_by_draw: &[bool; FORMAT_COUNT],
+    decode: bool,
+    desc: &TextureDesc,
+) -> Result<(Format, wgpu::TextureFormat, wgpu::TextureUsages), GpuError> {
+    let held = blocks::decoded(desc.format)
+        .filter(|_| decode)
+        .or(packed::held(desc.format))
+        .unwrap_or(desc.format);
+    let format = convert::texture_format(held)
+        .filter(|_| !formats.uses[desc.format as usize].is_empty())
+        .ok_or(GpuError::Invalid(
+            "texture format this back end does not hold",
+        ))?;
+    let mut usage = wgpu::TextureUsages::empty();
+    for (ours, theirs) in [
+        (TextureUsage::SAMPLE, wgpu::TextureUsages::TEXTURE_BINDING),
+        (TextureUsage::RENDER, wgpu::TextureUsages::RENDER_ATTACHMENT),
+        (
+            TextureUsage::PRESENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        ),
+        (TextureUsage::STORAGE, wgpu::TextureUsages::STORAGE_BINDING),
+        (TextureUsage::COPY_SRC, wgpu::TextureUsages::COPY_SRC),
+        (TextureUsage::COPY_DST, wgpu::TextureUsages::COPY_DST),
+    ] {
+        if desc.usage.contains(ours) {
+            usage.insert(theirs);
+        }
+    }
+    // Read backs and the staging route of ordered writes copy in and out of every texture whose
+    // format allows it.
+    let copies = wgpu::TextureUsages::COPY_SRC.union(wgpu::TextureUsages::COPY_DST);
+    let allowed = usages[desc.format as usize];
+    if packed::held(desc.format).is_some() && !allowed.contains(usage) {
+        return Err(GpuError::Invalid(
+            "a use of a converted format this back end does not declare",
+        ));
+    }
+    usage.insert(copies & allowed);
+    // Copies between a buffer and a converted format are draws, into the texture or from it.
+    if packed::held(desc.format).is_some() && desc.samples == 1 {
+        usage.insert(
+            wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING),
+        );
+    }
+    // Depth and stencil copies and read backs WebGPU has no copy for are draws: from a bound
+    // source into an attachment.
+    if desc.usage.contains(TextureUsage::COPY_SRC)
+        && (fill::DepthSource::readable(desc.format)
+            || FORMAT_FACTS[desc.format as usize].depth_stencil)
+    {
+        usage.insert(allowed & wgpu::TextureUsages::TEXTURE_BINDING);
+    }
+    if desc.usage.contains(TextureUsage::COPY_DST)
+        && FORMAT_FACTS[desc.format as usize].depth_stencil
+    {
+        usage.insert(allowed & wgpu::TextureUsages::RENDER_ATTACHMENT);
+    }
+    if desc.samples > 1
+        && resolve_draws_from_samples(
+            cfg!(target_arch = "wasm32"),
+            convert::srgb_twin(format).is_some(),
+            resolved_by_draw[desc.format as usize],
+        )
+    {
+        usage.insert(allowed & wgpu::TextureUsages::TEXTURE_BINDING);
+    }
+    Ok((held, format, usage))
 }
 
 /// Whether a format has stencil (true) or is a depth format.
