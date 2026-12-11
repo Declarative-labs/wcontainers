@@ -1102,13 +1102,14 @@ impl Writer<'_, '_> {
             if self.suite_none.get() {
                 return Some(Some("&[None]".to_string()));
             }
-            match self.shape(object.trim(), scope) {
-                Shape::Object { kind, by_ref: true } => return Some(Some(format!("&[{}]", self.object_of(kind)))),
+            // An element of any other shape is not made: nor is the call.
+            return Some(match self.shape(object.trim(), scope) {
+                Shape::Object { kind, by_ref: true } => Some(format!("&[{}]", self.object_of(kind))),
                 // A reference of several kinds: the first object held of any of them, or none (an expression, so that the
                 // limit drive makes each element anew).
-                Shape::Ref { path, kinds } => return Some(Some(format!("&[{}]", first_held(&self.ref_arms(&path, &kinds)).unwrap_or_else(|| "None".to_string())))),
-                _ => return Some(Some("&[None]".to_string())),
-            }
+                Shape::Ref { path, kinds } => Some(format!("&[{}]", first_held(&self.ref_arms(&path, &kinds)).unwrap_or_else(|| "None".to_string()))),
+                _ => None,
+            });
         }
         if let Some(value) = codecs.shapes.known_argument_without_union(element).unwrap_or_else(|why| self.fail_argument(place, name, &why)).filter(|value| value != "None") {
             return Some(Some(format!("&[{value}]")));
