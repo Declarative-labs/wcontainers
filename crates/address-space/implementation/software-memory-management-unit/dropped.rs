@@ -1,9 +1,6 @@
-//! The memory shards an address space dropped and keeps until they are taken, each under its address and the drop epoch of the
-//! change that dropped it, and the drop epoch the next change gives.
+//! The memory shards an address space dropped, each under its address and drop epoch, and the epoch the next drop gives.
 //!
-//! The list rises in drop epoch, so the next drop epoch is one past the newest one held, in one step, until the epochs pass the
-//! largest `u64`; after that it is the first epoch no shard holds, found by walking the list from the newest shard, or from the
-//! oldest after a wrap.
+//! The list rises in drop epoch, so the next one is one past the newest held; past `u64::MAX`, the first none holds.
 use crate::entries::*;
 use alloc::vec::Vec;
 use vstd::prelude::*;
@@ -30,8 +27,7 @@ pub open spec fn epoch_is_free<X>(
         0 <= index < entries.len() ==> #[trigger] entries[index].0.drop_epoch != epoch
 }
 
-/// The memory shards a change dropped, each under its address and the change's drop epoch: those of the old state whose address
-/// the new one holds nothing at.
+/// The shards a change dropped, under their address and its drop epoch: the old state's at addresses the new one lacks.
 pub open spec fn dropped_by<V>(
     before: Map<u64, MemoryShard<V>>,
     after: Map<u64, MemoryShard<V>>,
@@ -159,8 +155,7 @@ fn first_not_below<X>(entries: &[(DroppedMemoryShardIdentifier, X)], epoch: u64)
     low
 }
 
-/// Finds a drop epoch no entry holds: one past the entry at `position` when the entries after it do not hold it, walking past
-/// those that do; and when that walk passes the largest `u64`, the first epoch from zero that no entry holds.
+/// Finds an epoch no entry holds: the first free one after the entry at `position`, else the first from zero.
 fn free_epoch_from<X>(entries: &[(DroppedMemoryShardIdentifier, X)], position: usize) -> (epoch:
     u64)
     requires

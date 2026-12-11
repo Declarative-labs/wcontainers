@@ -1,5 +1,4 @@
-//! Dropped memory shards are kept under their address and the drop epoch of the change that dropped them, taken back only under
-//! both, and a new allocation reads zero in every byte.
+//! Shards dropped under an address and a drop epoch come back only under both, and new allocations read zero.
 use wcontainers_address_space::*;
 use wcontainers_memory_shard::{DataPermission, MemoryPermissions, MemoryShard};
 mod support;
