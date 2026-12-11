@@ -1,14 +1,14 @@
 //! `cpuid`'s designed answers (plan 5.10), read back through raw-cpuid, a parser that knows nothing of ours.
 
 use raw_cpuid::{CacheType, CpuId, CpuIdResult, TopologyType};
-use wcontainers_kernel::x86_64_features::{
-    Cpuid01Ecx, Cpuid07Ebx, Cpuid07Edx, Cpuid80000001Ecx, ProcessorSignature, X86_64Features,
-};
 use wcontainers_x86::cpuid::{
     BRAND, EDX, EXTENDED, EXTENDED_FEATURES_LEAF, L1_KIB, L2_KIB, L3_KIB, LINE_BYTES, MAX_BASIC,
     MAX_EXTENDED, TIME_STAMP_HZ, VENDOR, answer,
 };
 use wcontainers_x86::offer::{REFERENCE_FAMILY, REFERENCE_MODEL, REFERENCE_STEPPING};
+use wcontainers_x86::x86_64_features::{
+    Cpuid01Ecx, Cpuid07Ebx, Cpuid07Edx, Cpuid80000001Ecx, ProcessorSignature, X86_64Features,
+};
 use wcontainers_x86::{FULL_SPEED, Offer, Refused, V3};
 
 fn cpu(features: X86_64Features) -> CpuId<impl raw_cpuid::CpuIdReader> {

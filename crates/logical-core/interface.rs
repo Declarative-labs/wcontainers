@@ -186,7 +186,6 @@ pub trait LogicalCore<
             asks(missing, final(self).translation_lookaside_buffer(), *memory_capabilities),
     ;
 
-    // TODO: Verus cannot yet verify an implementation of a trait with a generic associated type, so no logical core is proven. Before a release, either check Verus supports it and write the proof (check on https://github.com/verus-lang/verus/pull/3623) or refactor to fit the current verus limitations and make a properly proved implementation.
     type ReadOnlyBytes<'memory>: VolatileBytes where Self: 'memory;
 
     type WritableBytes<'memory>: VolatileBytesMut where Self: 'memory;
