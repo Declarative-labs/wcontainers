@@ -21,7 +21,7 @@ wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 wcontainers-machine = { path = "../../../machine" }
 wcontainers-memory = { path = "../../../memory" }
 wcontainers-volatile-bytes-counted = { path = "../../../volatile-bytes/implementation/counted" }
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["std"] }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
 [package.metadata.verus]
 verify = true

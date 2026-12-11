@@ -6,9 +6,9 @@
 #![allow(non_shorthand_field_patterns)]
 
 extern crate alloc;
-extern crate std;
 
 pub mod counted;
+pub mod dropped;
 pub mod entries;
 pub mod machine;
 pub mod memory;

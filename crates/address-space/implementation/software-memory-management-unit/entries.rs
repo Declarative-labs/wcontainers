@@ -3,13 +3,13 @@ use vstd::prelude::*;
 
 verus! {
 
-pub open spec fn keys_unique<X>(entries: Seq<(u64, X)>) -> bool {
+pub open spec fn keys_unique<K, X>(entries: Seq<(K, X)>) -> bool {
     forall|first: int, second: int|
         0 <= first < entries.len() && 0 <= second < entries.len() && first != second
             ==> #[trigger] entries[first].0 != #[trigger] entries[second].0
 }
 
-pub open spec fn view_of<X>(entries: Seq<(u64, X)>) -> Map<u64, X>
+pub open spec fn view_of<K, X>(entries: Seq<(K, X)>) -> Map<K, X>
     decreases entries.len(),
 {
     if entries.len() == 0 {
@@ -19,7 +19,7 @@ pub open spec fn view_of<X>(entries: Seq<(u64, X)>) -> Map<u64, X>
     }
 }
 
-pub proof fn lemma_view_contains<X>(entries: Seq<(u64, X)>, key: u64)
+pub proof fn lemma_view_contains<K, X>(entries: Seq<(K, X)>, key: K)
     ensures
         view_of(entries).contains_key(key) <==> exists|index: int|
             0 <= index < entries.len() && #[trigger] entries[index].0 == key,
@@ -47,7 +47,7 @@ pub proof fn lemma_view_contains<X>(entries: Seq<(u64, X)>, key: u64)
     }
 }
 
-pub proof fn lemma_view_index<X>(entries: Seq<(u64, X)>, index: int)
+pub proof fn lemma_view_index<K, X>(entries: Seq<(K, X)>, index: int)
     requires
         keys_unique(entries),
         0 <= index < entries.len(),
@@ -72,14 +72,14 @@ pub proof fn lemma_view_index<X>(entries: Seq<(u64, X)>, index: int)
     }
 }
 
-pub proof fn lemma_view_push<X>(entries: Seq<(u64, X)>, entry: (u64, X))
+pub proof fn lemma_view_push<K, X>(entries: Seq<(K, X)>, entry: (K, X))
     ensures
         view_of(entries.push(entry)) == view_of(entries).insert(entry.0, entry.1),
 {
     assert(entries.push(entry).drop_last() =~= entries);
 }
 
-pub proof fn lemma_push_keeps_unique<X>(entries: Seq<(u64, X)>, entry: (u64, X))
+pub proof fn lemma_push_keeps_unique<K, X>(entries: Seq<(K, X)>, entry: (K, X))
     requires
         keys_unique(entries),
         !view_of(entries).contains_key(entry.0),
@@ -109,7 +109,7 @@ pub proof fn lemma_push_keeps_unique<X>(entries: Seq<(u64, X)>, entry: (u64, X))
     }
 }
 
-pub proof fn lemma_view_remove<X>(entries: Seq<(u64, X)>, index: int)
+pub proof fn lemma_view_remove<K, X>(entries: Seq<(K, X)>, index: int)
     requires
         keys_unique(entries),
         0 <= index < entries.len(),
@@ -164,6 +164,85 @@ pub proof fn lemma_view_remove<X>(entries: Seq<(u64, X)>, index: int)
     }
 }
 
+/// Inserting an entry under a new key anywhere in the list adds it to the map and keeps keys unique.
+pub proof fn lemma_view_insert<K, X>(entries: Seq<(K, X)>, position: int, entry: (K, X))
+    requires
+        keys_unique(entries),
+        0 <= position <= entries.len(),
+        !view_of(entries).contains_key(entry.0),
+    ensures
+        keys_unique(entries.insert(position, entry)),
+        view_of(entries.insert(position, entry)) == view_of(entries).insert(entry.0, entry.1),
+{
+    let inserted = entries.insert(position, entry);
+    lemma_view_contains(entries, entry.0);
+    assert(keys_unique(inserted)) by {
+        assert forall|first: int, second: int|
+            0 <= first < inserted.len() && 0 <= second < inserted.len() && first
+                != second implies #[trigger] inserted[first].0 != #[trigger] inserted[second].0 by {
+            let a = if first < position {
+                first
+            } else {
+                first - 1
+            };
+            let b = if second < position {
+                second
+            } else {
+                second - 1
+            };
+            if first != position {
+                assert(inserted[first] == entries[a]);
+            }
+            if second != position {
+                assert(inserted[second] == entries[b]);
+            }
+        }
+    }
+    let target = view_of(entries).insert(entry.0, entry.1);
+    assert forall|key: K| view_of(inserted).contains_key(key) <==> target.contains_key(key) by {
+        lemma_view_contains(inserted, key);
+        lemma_view_contains(entries, key);
+        if exists|index: int| 0 <= index < entries.len() && #[trigger] entries[index].0 == key {
+            let index = choose|index: int|
+                0 <= index < entries.len() && #[trigger] entries[index].0 == key;
+            let moved = if index < position {
+                index
+            } else {
+                index + 1
+            };
+            assert(inserted[moved] == entries[index]);
+        }
+        if key == entry.0 {
+            assert(inserted[position] == entry);
+        }
+        if exists|index: int| 0 <= index < inserted.len() && #[trigger] inserted[index].0 == key {
+            let index = choose|index: int|
+                0 <= index < inserted.len() && #[trigger] inserted[index].0 == key;
+            if index < position {
+                assert(inserted[index] == entries[index]);
+            } else if index > position {
+                assert(inserted[index] == entries[index - 1]);
+            }
+        }
+    }
+    assert forall|key: K| #[trigger] view_of(inserted).contains_key(key) implies view_of(
+        inserted,
+    )[key] == target[key] by {
+        lemma_view_contains(inserted, key);
+        let index = choose|index: int|
+            0 <= index < inserted.len() && #[trigger] inserted[index].0 == key;
+        lemma_view_index(inserted, index);
+        if index < position {
+            assert(inserted[index] == entries[index]);
+            lemma_view_index(entries, index);
+        } else if index > position {
+            assert(inserted[index] == entries[index - 1]);
+            lemma_view_index(entries, index - 1);
+        }
+    }
+    assert(view_of(inserted) =~= target);
+}
+
 } // verus!
 verus! {
 
@@ -191,7 +270,7 @@ pub fn find_key<X>(entries: &[(u64, X)], key: u64) -> (found: Option<usize>)
     None
 }
 
-pub proof fn lemma_view_update<X>(entries: Seq<(u64, X)>, index: int, value: X)
+pub proof fn lemma_view_update<K, X>(entries: Seq<(K, X)>, index: int, value: X)
     requires
         keys_unique(entries),
         0 <= index < entries.len(),

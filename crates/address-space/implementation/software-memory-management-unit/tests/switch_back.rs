@@ -70,34 +70,19 @@ fn task(memory: &StaticMemoryOfMachine, spaces: &[Space], indexes: &[usize]) -> 
     Task { table, places }
 }
 
-/// The kernel's switch: one load with nothing handed; only if the core asks, the asked address spaces.
+/// The kernel's switch: one load with nothing handed; while the core asks for an address space, a load that hands it.
 fn switch(core: &mut Core, task: &Task, spaces: &mut [Space]) {
     let mut nothing: [&mut Space; 0] = [];
-    let missing = core.set_memory_capabilities(&task.table, &mut nothing);
-    if missing.is_empty() {
-        return;
+    let mut missing = core.set_memory_capabilities(&task.table, &mut nothing);
+    while let Some(capability) = missing {
+        let wanted = task
+            .places
+            .iter()
+            .map(|(_, index)| *index)
+            .find(|index| spaces[*index].as_capability() == capability)
+            .expect("the asked address space is the task's");
+        missing = core.set_memory_capabilities(&task.table, &mut [&mut spaces[wanted]]);
     }
-    let wanted: Vec<usize> = missing
-        .iter()
-        .map(|start| {
-            task.places
-                .iter()
-                .find(|(place, _)| place == start)
-                .expect("asked start is the task's")
-                .1
-        })
-        .collect();
-    let mut handed: Vec<&mut Space> = spaces
-        .iter_mut()
-        .enumerate()
-        .filter(|(index, _)| wanted.contains(index))
-        .map(|(_, space)| space)
-        .collect();
-    assert!(
-        core.set_memory_capabilities(&task.table, &mut handed)
-            .is_empty(),
-        "joined every address space asked for"
-    );
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,7 +135,7 @@ fn switch_back_counts_and_times() {
         let before = counts(&core);
         assert!(
             core.set_memory_capabilities(&task_a.table, &mut nothing)
-                .is_empty(),
+                .is_none(),
             "switch back to A asks for nothing"
         );
         let back_to_a = since(before, counts(&core));
@@ -173,7 +158,7 @@ fn switch_back_counts_and_times() {
                 &task_a.table
             };
             let missing = core.set_memory_capabilities(table, &mut nothing);
-            assert!(missing.is_empty());
+            assert!(missing.is_none());
         }
         let elapsed = started.elapsed();
         println!(
@@ -193,7 +178,7 @@ fn load_with_nothing(core: &mut Core, task: &Task) -> Counts {
     let before = counts(core);
     assert!(
         core.set_memory_capabilities(&task.table, &mut nothing)
-            .is_empty(),
+            .is_none(),
         "a core that joined every address space of the task asks for nothing"
     );
     since(before, counts(core))
@@ -265,7 +250,7 @@ fn a_change_a_first_load_and_the_marks_kept() {
         let missing = core.set_memory_capabilities(&task_a.table, &mut nothing);
         let after_change = since(before, counts(&core));
         assert!(
-            missing.is_empty(),
+            missing.is_none(),
             "the core joined the gained address space with the other task"
         );
         assert_eq!(
@@ -296,7 +281,7 @@ fn a_slow_load_counts_each_entry_and_each_comparison() {
     let before = counts(&core);
     assert!(
         core.set_memory_capabilities(&table, &mut [&mut joined])
-            .is_empty(),
+            .is_none(),
         "the core joined the one address space of the table"
     );
     let first = since(before, counts(&core));
@@ -314,9 +299,8 @@ fn a_slow_load_counts_each_entry_and_each_comparison() {
     let before = counts(&core);
     let missing = core.set_memory_capabilities(&table, &mut nothing);
     let load = since(before, counts(&core));
-    assert_eq!(
-        missing,
-        vec![starts[2]],
+    assert!(
+        missing.is_some_and(|missing| missing == other.as_capability()),
         "the core asks for the one it has not joined"
     );
     // The core knows one capability: the two starts of the joined one are found in one comparison each and the other one is not
@@ -396,7 +380,7 @@ fn a_leave_forgets_every_mark() {
     let mut handed = [&mut rest[0]];
     assert!(
         core.set_memory_capabilities(&task_b.table, &mut handed)
-            .is_empty()
+            .is_none()
     );
     let after_leave = core.marks();
     let mut nothing: [&mut Space; 0] = [];
@@ -404,7 +388,8 @@ fn a_leave_forgets_every_mark() {
     let missing = core.set_memory_capabilities(&task_a.table, &mut nothing);
     let back = since(before, counts(&core));
     println!(
-        "marks before the leave {held}, after {after_leave}; switch back to A after the leave asks for {missing:?} with {back:?}"
+        "marks before the leave {held}, after {after_leave}; switch back to A after the leave asks for the address space numbered {:?} with {back:?}",
+        missing.map(|capability| capability.number)
     );
     // Before the leave the core read through B's table and kept A's mark; the load that left forgets every mark, then marks the
     // table it found fully joined (task B), so that one alone is held.
@@ -414,9 +399,8 @@ fn a_leave_forgets_every_mark() {
         back.looked_at, 2,
         "the switch back to A after the leave takes the slow path"
     );
-    assert_eq!(
-        missing,
-        vec![VIEW_SIZE as u64],
+    assert!(
+        missing.is_some_and(|missing| missing == spaces[1].as_capability()),
         "A's address space at its second start was left"
     );
 }

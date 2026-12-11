@@ -91,7 +91,7 @@ pub trait HostCoreMemory<B: VolatileBytesMut> {
                 == self.allocation_log_sequence(),
     ;
 
-    /// Makes bytes of the allocation the token names, from its start, and logs that allocation.
+    /// Makes bytes of the allocation the token names, from its start, every byte zero, and logs that allocation.
     fn make(
         &mut self,
         length: u64,
@@ -102,6 +102,12 @@ pub trait HostCoreMemory<B: VolatileBytesMut> {
                 &&& bytes.spec_view_target().ownership == allocation@
                 &&& bytes.spec_view_target().start == 0
                 &&& bytes.spec_view_target().length == length
+                &&& forall|offset: u64|
+                    offset < length ==> #[trigger] ever_holds(
+                        bytes.spec_view_target(),
+                        offset,
+                        Seq::empty().push(0u8),
+                    )
                 &&& final(self).allocation_log_sequence() == old(
                     self,
                 ).allocation_log_sequence().push(MemoryAllocationChange::Allocated(allocation@@))

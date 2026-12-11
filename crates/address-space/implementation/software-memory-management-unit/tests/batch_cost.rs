@@ -49,7 +49,7 @@ fn setup() -> (SoftwareLogicalCore<View>, Vec<SoftwareAddressSpace<View>>) {
     let mut core = cores.into_iter().next().expect("core 0");
     let mut handed: Vec<&mut SoftwareAddressSpace<View>> = spaces.iter_mut().collect();
     let missing = core.set_memory_capabilities(&table, &mut handed);
-    assert!(missing.is_empty(), "joined every address space in one load");
+    assert!(missing.is_none(), "joined every address space in one load");
     for start_in_task in STARTS {
         assert!(core.borrow_for_write(start_in_task + 8, 1).is_ok(), "fill");
     }

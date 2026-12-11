@@ -73,8 +73,9 @@ fn run_core(
     let number = core.core_index();
     let missing = core.set_memory_capabilities(&table, &mut [&mut *space.lock().unwrap()]);
     assert!(
-        missing.is_empty(),
-        "core {number} lacks {missing:?} it was handed"
+        missing.is_none(),
+        "core {number} lacks the address space numbered {:?} it was handed",
+        missing.map(|capability| capability.number)
     );
     for shard in [NARROWED, KEPT] {
         let address = start_in_task + shard + number;

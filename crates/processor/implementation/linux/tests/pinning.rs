@@ -174,16 +174,17 @@ fn a_core_keeps_what_its_work_joined() {
     let joined = core.run(&mut space, |core, space| {
         core.set_memory_capabilities(&table, &mut [space])
     });
-    assert!(joined.is_ok_and(|missing| missing.is_empty()));
+    assert!(joined.is_ok_and(|missing| missing.is_none()));
     let later = core.run((), |core, ()| core.set_memory_capabilities(&table, &mut []));
     assert!(
-        later.is_ok_and(|missing| missing.is_empty()),
+        later.is_ok_and(|missing| missing.is_none()),
         "core {last} forgot what it joined"
     );
-    assert_eq!(
-        cores[u64::MIN as usize].set_memory_capabilities(&table, &mut []),
-        vec![SPACE_LENGTH],
-        "core 0 has the address space core {last} joined"
+    assert!(
+        cores[u64::MIN as usize]
+            .set_memory_capabilities(&table, &mut [])
+            .is_some_and(|missing| missing == space.as_capability()),
+        "core 0 lacks the address space core {last} joined"
     );
 }
 

@@ -25,6 +25,7 @@ use wcontainers_volatile_bytes_counted::{BareBytes, HostCoreMemory};
 #[cfg(verus_keep_ghost)]
 use wcontainers_volatile_bytes_counted::fresh_token;
 
+use crate::dropped::*;
 use crate::entries::*;
 use crate::memory::{AllocateError, SoftwareMemory};
 use crate::numbers::*;
@@ -148,8 +149,8 @@ pub open spec fn state_of<V: VolatileBytes>(space_ghost: SpaceGhost<V>, covers: 
 #[verifier::reject_recursive_types(V)]
 pub struct SpaceParts<V> {
     pub shards: Vec<(u64, MemoryShard<V>)>,
-    // The memory shards dropped and not yet taken back, with the addresses they started at.
-    pub dropped: Vec<(u64, MemoryShard<V>)>,
+    // The memory shards dropped and not yet taken back, each under its address and drop epoch, and the next drop epoch.
+    pub dropped: DroppedMemoryShards<V>,
     pub members: Vec<bool>,
     pub rows: Ghost<Seq<Set<(u64, MemoryShard<V>)>>>,
     pub changes: u64,
@@ -1164,8 +1165,8 @@ pub open spec fn edit_range<V: VolatileBytes>(
 pub open spec fn edit_result<V: VolatileBytes>(
     before: Seq<(u64, MemoryShard<V>)>,
     after: Seq<(u64, MemoryShard<V>)>,
-    dropped_before: Seq<(u64, MemoryShard<V>)>,
-    dropped_after: Seq<(u64, MemoryShard<V>)>,
+    dropped_before: DroppedMemoryShards<V>,
+    dropped_after: DroppedMemoryShards<V>,
     edit: Edit<V>,
     given: Option<MemoryShard<V>>,
 ) -> bool {
@@ -1174,8 +1175,14 @@ pub open spec fn edit_result<V: VolatileBytes>(
     match edit {
         Edit::Place(start, shard) => changed == view.insert(start, shard) && dropped_after
             == dropped_before && given is None,
-        Edit::Drop(index) => changed == view.remove(before[index as int].0) && dropped_after
-            == dropped_before.push(before[index as int]) && given is None,
+        Edit::Drop(index) => changed == view.remove(before[index as int].0) && dropped_after.view()
+            == dropped_before.view().insert(
+            DroppedMemoryShardIdentifier {
+                address: before[index as int].0,
+                drop_epoch: dropped_before.next(),
+            },
+            before[index as int].1,
+        ) && given is None,
         Edit::Permit(index, permissions) => changed == view.insert(
             before[index as int].0,
             MemoryShard { backing: before[index as int].1.backing, permissions },
@@ -1216,82 +1223,10 @@ pub open spec fn taken_by<V>(
     before.kv_pairs().difference(after.kv_pairs())
 }
 
-/// The shards a change dropped: those of the old state whose address the new one holds nothing at.
-pub open spec fn dropped_by<V>(
-    before: Map<u64, MemoryShard<V>>,
-    after: Map<u64, MemoryShard<V>>,
-) -> vstd::multiset::Multiset<(u64, MemoryShard<V>)> {
-    vstd::multiset::Multiset::from_set(
-        before.kv_pairs().filter(|placed: (u64, MemoryShard<V>)| !after.contains_key(placed.0)),
-    )
-}
-
-/// An empty list holds no dropped memory shard.
-proof fn lemma_empty_list_drops_nothing<V>(dropped: Seq<(u64, MemoryShard<V>)>)
-    requires
-        dropped.len() == 0,
-    ensures
-        dropped.to_multiset() == vstd::multiset::Multiset::<(u64, MemoryShard<V>)>::empty(),
-{
-    broadcast use vstd::seq_lib::group_to_multiset_ensures, vstd::multiset::group_multiset_axioms;
-
-    assert(dropped =~= Seq::<(u64, MemoryShard<V>)>::empty());
-    assert(dropped.to_multiset() =~= vstd::multiset::Multiset::<(u64, MemoryShard<V>)>::empty());
-}
-
-/// A change that keeps every address drops nothing.
-proof fn lemma_keeping_every_address_drops_nothing<V>(
-    before: Map<u64, MemoryShard<V>>,
-    after: Map<u64, MemoryShard<V>>,
-)
-    requires
-        before.dom().subset_of(after.dom()),
-    ensures
-        dropped_by(before, after) == vstd::multiset::Multiset::<(u64, MemoryShard<V>)>::empty(),
-{
-    broadcast use vstd::multiset::group_multiset_axioms;
-
-    let kept = before.kv_pairs().filter(
-        |placed: (u64, MemoryShard<V>)| !after.contains_key(placed.0),
-    );
-    assert forall|placed: (u64, MemoryShard<V>)| !kept.contains(placed) by {
-        lemma_kv_pairs(before, placed.0, placed.1);
-    }
-    assert(kept =~= Set::<(u64, MemoryShard<V>)>::empty());
-    assert(dropped_by(before, after) =~= vstd::multiset::Multiset::<
-        (u64, MemoryShard<V>),
-    >::empty());
-}
-
-/// Removing one address drops exactly the shard there.
-proof fn lemma_removing_drops_it<V>(before: Map<u64, MemoryShard<V>>, start: u64)
-    requires
-        before.contains_key(start),
-    ensures
-        dropped_by(before, before.remove(start)) == vstd::multiset::Multiset::singleton(
-            (start, before[start]),
-        ),
-{
-    broadcast use vstd::multiset::group_multiset_axioms;
-
-    let after = before.remove(start);
-    let kept = before.kv_pairs().filter(
-        |placed: (u64, MemoryShard<V>)| !after.contains_key(placed.0),
-    );
-    assert forall|placed: (u64, MemoryShard<V>)|
-        kept.contains(placed) <==> placed == (start, before[start]) by {
-        lemma_kv_pairs(before, placed.0, placed.1);
-    }
-    assert(kept =~= set![(start, before[start])]);
-    assert(dropped_by(before, after) =~= vstd::multiset::Multiset::singleton(
-        (start, before[start]),
-    ));
-}
-
 /// Makes the edit in place: moves views, never copies one, and keeps a dropped shard among the dropped ones.
 fn edit_shards<V: CachedView>(
     shards: &mut Vec<(u64, MemoryShard<V>)>,
-    dropped: &mut Vec<(u64, MemoryShard<V>)>,
+    dropped: &mut DroppedMemoryShards<V>,
     edit: Edit<V>,
     Ghost(covers): Ghost<u64>,
 ) -> (given: Option<MemoryShard<V>>)
@@ -1304,19 +1239,19 @@ fn edit_shards<V: CachedView>(
         keys_unique(final(shards)@),
         shards_are_disjoint(view_of(final(shards)@)),
         memory_shards_lie_within(view_of(final(shards)@), covers),
-        edit_result(old(shards)@, final(shards)@, old(dropped)@, final(dropped)@, edit, given),
+        edit_result(old(shards)@, final(shards)@, *old(dropped), *final(dropped), edit, given),
         forall|held: (u64, MemoryShard<V>)| #[trigger]
             taken_by(view_of(old(shards)@), view_of(final(shards)@)).contains(held) ==> lies_in(
                 held,
                 edit_range(old(shards)@, edit, covers),
             ),
-        final(dropped)@.to_multiset() == old(dropped)@.to_multiset().add(
-            dropped_by(view_of(old(shards)@), view_of(final(shards)@)),
+        final(dropped).view() == old(dropped).view().union_prefer_right(
+            dropped_by(view_of(old(shards)@), view_of(final(shards)@), old(dropped).next()),
         ),
 {
-    broadcast use vstd::seq_lib::group_to_multiset_ensures, vstd::multiset::group_multiset_axioms;
-
     let ghost before = shards@;
+    let ghost epoch = dropped.next();
+    let ghost dropped_before = dropped.view();
     let ghost view = view_of(before);
     match edit {
         Edit::Place(start, shard) => {
@@ -1326,13 +1261,11 @@ fn edit_shards<V: CachedView>(
                 lemma_view_push(before, (start, shard));
                 lemma_fits_beside(view, start, shard, covers);
                 lemma_insert_takes_nothing(view, start, shard);
-                lemma_keeping_every_address_drops_nothing(view, view.insert(start, shard));
+                lemma_keeping_every_address_drops_nothing(view, view.insert(start, shard), epoch);
             }
             shards.push((start, shard));
             proof {
-                assert(old(dropped)@.to_multiset().add(vstd::multiset::Multiset::empty()) =~= old(
-                    dropped,
-                )@.to_multiset());
+                assert(dropped_before.union_prefer_right(Map::empty()) =~= dropped_before);
             }
             None
         },
@@ -1342,17 +1275,18 @@ fn edit_shards<V: CachedView>(
                 lemma_view_index(before, index as int);
                 lemma_remove_keeps_placed(view, before[index as int].0, covers);
                 lemma_remove_takes_it(view, before[index as int].0);
-                lemma_removing_drops_it(view, before[index as int].0);
+                lemma_removing_drops_it(view, before[index as int].0, epoch);
             }
-            let placed = shards.remove(index);
-            dropped.push(placed);
+            let (start, shard) = shards.remove(index);
+            dropped.keep(start, shard);
             proof {
-                assert(old(dropped)@.push(placed).to_multiset() == old(
-                    dropped,
-                )@.to_multiset().insert(placed));
-                assert(old(dropped)@.to_multiset().insert(placed) =~= old(
-                    dropped,
-                )@.to_multiset().add(vstd::multiset::Multiset::singleton(placed)));
+                let named = DroppedMemoryShardIdentifier { address: start, drop_epoch: epoch };
+                assert(dropped_before.union_prefer_right(
+                    Map::<DroppedMemoryShardIdentifier, MemoryShard<V>>::empty().insert(
+                        named,
+                        shard,
+                    ),
+                ) =~= dropped_before.insert(named, shard));
             }
             None
         },
@@ -1366,10 +1300,8 @@ fn edit_shards<V: CachedView>(
                 lemma_view_update(before, index as int, changed);
                 lemma_same_backing_keeps_placed(view, start, changed, covers);
                 lemma_replace_takes_old(view, start, changed);
-                lemma_keeping_every_address_drops_nothing(view, view.insert(start, changed));
-                assert(old(dropped)@.to_multiset().add(vstd::multiset::Multiset::empty()) =~= old(
-                    dropped,
-                )@.to_multiset());
+                lemma_keeping_every_address_drops_nothing(view, view.insert(start, changed), epoch);
+                assert(dropped_before.union_prefer_right(Map::empty()) =~= dropped_before);
             }
             None
         },
@@ -1424,10 +1356,8 @@ fn edit_shards<V: CachedView>(
                     lemma_kv_pairs(view, held.0, held.1);
                     lemma_kv_pairs(after, held.0, held.1);
                 }
-                lemma_keeping_every_address_drops_nothing(view, after);
-                assert(old(dropped)@.to_multiset().add(vstd::multiset::Multiset::empty()) =~= old(
-                    dropped,
-                )@.to_multiset());
+                lemma_keeping_every_address_drops_nothing(view, after, epoch);
+                assert(dropped_before.union_prefer_right(Map::empty()) =~= dropped_before);
                 assert(after[start] == first);
                 assert(after[second_start] == second);
             }
@@ -1476,10 +1406,8 @@ fn edit_shards<V: CachedView>(
                     lemma_kv_pairs(view, held.0, held.1);
                     lemma_kv_pairs(after, held.0, held.1);
                 }
-                lemma_keeping_every_address_drops_nothing(view, after);
-                assert(old(dropped)@.to_multiset().add(vstd::multiset::Multiset::empty()) =~= old(
-                    dropped,
-                )@.to_multiset());
+                lemma_keeping_every_address_drops_nothing(view, after, epoch);
+                assert(dropped_before.union_prefer_right(Map::empty()) =~= dropped_before);
                 assert(after[start] == kept);
                 assert(after[new_start] == copy);
             }
@@ -1505,10 +1433,8 @@ fn edit_shards<V: CachedView>(
                     lemma_kv_pairs(view, held.0, held.1);
                     lemma_kv_pairs(after, held.0, held.1);
                 }
-                lemma_keeping_every_address_drops_nothing(view, after);
-                assert(old(dropped)@.to_multiset().add(vstd::multiset::Multiset::empty()) =~= old(
-                    dropped,
-                )@.to_multiset());
+                lemma_keeping_every_address_drops_nothing(view, after, epoch);
+                assert(dropped_before.union_prefer_right(Map::empty()) =~= dropped_before);
             }
             Some(copy)
         },
@@ -1605,13 +1531,17 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
             edit_result(
                 old(parts).shards@,
                 final(parts).shards@,
-                old(parts).dropped@,
-                final(parts).dropped@,
+                old(parts).dropped,
+                final(parts).dropped,
                 edit,
                 given,
             ),
-            final(parts).dropped@.to_multiset() == old(parts).dropped@.to_multiset().add(
-                dropped_by(view_of(old(parts).shards@), view_of(final(parts).shards@)),
+            final(parts).dropped.view() == old(parts).dropped.view().union_prefer_right(
+                dropped_by(
+                    view_of(old(parts).shards@),
+                    view_of(final(parts).shards@),
+                    old(parts).dropped.next(),
+                ),
             ),
             forall|core: nat| #[trigger]
                 final(parts).ghost_parts@.members@.contains_key(core) ==> row_of(
@@ -1774,8 +1704,8 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
             edit_result(
                 old(self).parts.shards@,
                 final(self).parts.shards@,
-                old(self).parts.dropped@,
-                final(self).parts.dropped@,
+                old(self).parts.dropped,
+                final(self).parts.dropped,
                 edit,
                 given,
             ),
@@ -1834,14 +1764,13 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
         ensures
             space.ensures_on_change(&space),
     {
-        broadcast use vstd::multiset::group_multiset_axioms;
-
         lemma_keeping_every_address_drops_nothing(
             state_of(space.parts.ghost_parts@, space.capability.length),
             state_of(space.parts.ghost_parts@, space.capability.length),
+            space.parts.dropped.next(),
         );
-        assert(space.parts.dropped@.to_multiset().add(vstd::multiset::Multiset::empty())
-            =~= space.parts.dropped@.to_multiset());
+        assert(space.parts.dropped.view().union_prefer_right(Map::empty())
+            =~= space.parts.dropped.view());
         let state = space.state();
         let buffer = space.presumed_translation_lookaside_buffers();
         assert forall|core: CoreIndex| #[trigger] buffer.contains_key(core) implies buffer[core]
@@ -2386,8 +2315,9 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
                     CoreIndex,
                     Set<(u64, MemoryShard<V>)>,
                 >::empty()
-                &&& made.dropped_memory_shards() == vstd::multiset::Multiset::<
-                    (u64, MemoryShard<V>),
+                &&& made.dropped_memory_shards() == Map::<
+                    DroppedMemoryShardIdentifier,
+                    MemoryShard<V>,
                 >::empty()
                 &&& made.capability().length == length_covered
                 &&& made.machine() == MachineIdentifier(old(numbers).machine())
@@ -2410,8 +2340,9 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
                     CoreIndex,
                     Set<(u64, MemoryShard<V>)>,
                 >::empty()
-                &&& made.dropped_memory_shards() == vstd::multiset::Multiset::<
-                    (u64, MemoryShard<V>),
+                &&& made.dropped_memory_shards() == Map::<
+                    DroppedMemoryShardIdentifier,
+                    MemoryShard<V>,
                 >::empty()
                 &&& made.capability().length == length_covered
                 &&& made.machine() == memory.machine()
@@ -2453,8 +2384,9 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
                 CoreIndex,
                 Set<(u64, MemoryShard<V>)>,
             >::empty(),
-            made.dropped_memory_shards() == vstd::multiset::Multiset::<
-                (u64, MemoryShard<V>),
+            made.dropped_memory_shards() == Map::<
+                DroppedMemoryShardIdentifier,
+                MemoryShard<V>,
             >::empty(),
             made.capability().length == length_covered,
             made.machine() == MachineIdentifier(old(numbers).machine()),
@@ -2514,7 +2446,7 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
         };
         let parts = SpaceParts {
             shards: Vec::new(),
-            dropped: Vec::new(),
+            dropped: DroppedMemoryShards::empty(),
             members: per_core(cores, false),
             rows: Ghost(Seq::new(cores as nat, |core: int| Set::<(u64, MemoryShard<V>)>::empty())),
             changes: 0,
@@ -2560,7 +2492,6 @@ impl<V: CachedView> SoftwareAddressSpace<V> {
         };
         proof {
             assert(made.state() =~= Map::<u64, MemoryShard<V>>::empty());
-            lemma_empty_list_drops_nothing(made.parts.dropped@);
         }
         proof {
             assert(made.presumed_translation_lookaside_buffers() =~= Map::<
@@ -2623,10 +2554,11 @@ impl<V: CachedView> CapabilityTable<
             state_of(after.parts.ghost_parts@, after.capability.length),
             buffer_of(after.parts),
         )
-        &&& after.parts.dropped@.to_multiset() == self.parts.dropped@.to_multiset().add(
+        &&& after.parts.dropped.view() == self.parts.dropped.view().union_prefer_right(
             dropped_by(
                 state_of(self.parts.ghost_parts@, self.capability.length),
                 state_of(after.parts.ghost_parts@, after.capability.length),
+                self.parts.dropped.next(),
             ),
         )
     }
@@ -2694,8 +2626,9 @@ impl<V: CachedView> CapabilityTable<
     closed spec fn ensures_on_new(&self, config: &SoftwareMemory<V>) -> bool {
         &&& self.machine() == config.machine()
         &&& buffer_of(self.parts) == Map::<CoreIndex, Set<(u64, MemoryShard<V>)>>::empty()
-        &&& self.parts.dropped@.to_multiset() == vstd::multiset::Multiset::<
-            (u64, MemoryShard<V>),
+        &&& self.parts.dropped.view() == Map::<
+            DroppedMemoryShardIdentifier,
+            MemoryShard<V>,
         >::empty()
     }
 
@@ -2883,11 +2816,25 @@ impl<V: CachedView> AddressSpace<SoftwareMemory<V>> for SoftwareAddressSpace<V> 
         buffer_of(self.parts)
     }
 
-    closed spec fn dropped_memory_shards(&self) -> vstd::multiset::Multiset<(u64, MemoryShard<V>)> {
-        self.parts.dropped@.to_multiset()
+    closed spec fn dropped_memory_shards(&self) -> Map<
+        DroppedMemoryShardIdentifier,
+        MemoryShard<V>,
+    > {
+        self.parts.dropped.view()
+    }
+
+    closed spec fn next_drop_epoch(&self) -> u64 {
+        self.parts.dropped.next()
     }
 
     proof fn lemma_ensures_on_change(&self, after: &Self) {
+        let epoch = self.next_drop_epoch();
+        assert(dropped_by(self.state(), after.state(), epoch) =~= Map::new(
+            self.state().dom().filter(|address: u64| !after.state().contains_key(address)).map(
+                |address: u64| DroppedMemoryShardIdentifier { address, drop_epoch: epoch },
+            ),
+            |dropped: DroppedMemoryShardIdentifier| self.state().index(dropped.address),
+        ));
     }
 
     proof fn lemma_ensures_on_duplicate(
@@ -2898,6 +2845,7 @@ impl<V: CachedView> AddressSpace<SoftwareMemory<V>> for SoftwareAddressSpace<V> 
     }
 
     proof fn lemma_always_true(&self) {
+        self.parts.dropped.lemma_next_is_free();
     }
 
     proof fn lemma_capability_describes_itself(
@@ -3027,29 +2975,23 @@ impl<V: CachedView> AddressSpace<SoftwareMemory<V>> for SoftwareAddressSpace<V> 
         Ok(())
     }
 
-    fn take_dropped_memory_shard(&mut self) -> (taken: Option<(u64, MemoryShard<V>)>) {
+    fn read_next_drop_epoch(&self) -> (drop_epoch: u64) {
+        self.parts.dropped.next_drop_epoch()
+    }
+
+    fn take_dropped_memory_shard(&mut self, identifier: DroppedMemoryShardIdentifier) -> (taken:
+        Option<MemoryShard<V>>) {
         proof {
             use_type_invariant(&*self);
         }
         let ghost before = *self;
-        // VERUS: no call that may unwind may hold a mutable borrow of a field under a type invariant, and a pop does, so the
-        // list is swapped out, popped and swapped back; the type invariant says nothing of it.
-        let mut dropped = Vec::new();
+        // VERUS: no call that may unwind may hold a mutable borrow of a field under a type invariant, and a take does, so the
+        // list is swapped out, taken from and swapped back; the type invariant says nothing of it.
+        let mut dropped = DroppedMemoryShards::empty();
         core::mem::swap(&mut self.parts.dropped, &mut dropped);
-        let taken = dropped.pop();
+        let taken = dropped.take(identifier);
         core::mem::swap(&mut self.parts.dropped, &mut dropped);
         proof {
-            broadcast use vstd::seq_lib::group_to_multiset_ensures;
-
-            let list = before.parts.dropped@;
-            if taken is Some {
-                let placed = taken->Some_0;
-                vstd::seq_lib::to_multiset_remove(list, list.len() - 1);
-                assert(list.remove(list.len() - 1) =~= list.drop_last());
-                assert(list.contains(placed)) by {
-                    assert(list[list.len() - 1] == placed);
-                }
-            }
             assert(self.presumed_translation_lookaside_buffers()
                 =~= before.presumed_translation_lookaside_buffers());
         }
@@ -5967,7 +5909,28 @@ impl<V: CachedView + 'static> LogicalCore<
         }
         let tracked token = fresh_token(self.machine(), length);
         match self.host.make(length, Ghost(token)) {
-            Some(bytes) => Ok(V::from_bare(bytes, Tracked(token), BareBytesKey::new())),
+            Some(bytes) => {
+                let view = V::from_bare(bytes, Tracked(token), BareBytesKey::new());
+                proof {
+                    assert forall|offset: u64, byte: u8|
+                        offset < length && <SoftwareMemory<
+                            V,
+                        > as wcontainers_memory::Memory>::allocated_byte_expectation() == Some(
+                            byte,
+                        ) implies #[trigger] wcontainers_volatile_bytes::ever_holds(
+                        view.spec_view_target(),
+                        offset,
+                        Seq::empty().push(byte),
+                    ) by {
+                        assert(wcontainers_volatile_bytes::ever_holds(
+                            bytes.spec_view_target(),
+                            offset,
+                            Seq::empty().push(0u8),
+                        ));
+                    }
+                }
+                Ok(view)
+            },
             None => Err(AllocateError::OutOfMemory),
         }
     }
@@ -5980,11 +5943,11 @@ impl<V: CachedView + 'static> LogicalCore<
         self.host.end(bytes, share);
     }
 
-    fn set_memory_capabilities(
+    fn set_memory_capabilities<'capabilities>(
         &mut self,
-        memory: &SoftwareMemoryCapabilityTable<V>,
+        memory: &'capabilities SoftwareMemoryCapabilityTable<V>,
         address_spaces: &mut [&mut SoftwareAddressSpace<V>],
-    ) -> (missing: Vec<u64>) {
+    ) -> (missing: Option<&'capabilities SoftwareAddressSpaceCapability>) {
         proof {
             use_type_invariant(&*self);
         }
@@ -5996,7 +5959,7 @@ impl<V: CachedView + 'static> LogicalCore<
                     proof {
                         assert(self.translation_lookaside_buffer() == copies_before);
                     }
-                    return Vec::new();
+                    return None;
                 }
             }
         }
@@ -6238,7 +6201,7 @@ impl<V: CachedView + 'static> LogicalCore<
             use_type_invariant(&*self);
             self.lemma_known_of_machine();
         }
-        let (missing, compared) = memory.starts_not_in_counted(&self.parts.known);
+        let (missing, compared) = memory.capability_not_in_counted(&self.parts.known);
         let entries = memory.entry_count() as u64;
         proof {
             use_type_invariant(&*self);
@@ -6246,7 +6209,7 @@ impl<V: CachedView + 'static> LogicalCore<
         self.compared = add_saturating(self.compared, compared);
         self.looked_at = add_saturating(self.looked_at, add_saturating(entries, count as u64));
         self.copied = add_saturating(self.copied, entries);
-        let ghost complete = missing@.len() == 0;
+        let ghost complete = missing is None;
         proof {
             use_type_invariant(&*self);
             assert(copies_of(self.parts.joined@).dom() =~= self.parts.joined@.dom());
@@ -6257,12 +6220,15 @@ impl<V: CachedView + 'static> LogicalCore<
                     ) implies self.translation_lookaside_buffer().contains_key(
                     memory.state().index(start),
                 ) by {
-                    assert(!missing@.contains(start));
                     assert(self.parts.known@.contains(memory.state().index(start)));
                 }
+            } else {
+                let capability = *missing->Some_0;
+                assert(!self.parts.known@.contains(capability));
+                assert(!self.translation_lookaside_buffer().contains_key(capability));
             }
         }
-        let is_complete = missing.is_empty();
+        let is_complete = missing.is_none();
         let table = memory.copy();
         let previous = self.current.take();
         {

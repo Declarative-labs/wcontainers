@@ -78,7 +78,7 @@ fn joined(
     );
     assert!(
         core.set_memory_capabilities(&table, &mut [&mut space])
-            .is_empty()
+            .is_none()
     );
     for start in [FIRST, SECOND] {
         assert!(core.borrow_for_write(SPACE_LENGTH + start, 1).is_ok());
@@ -330,9 +330,9 @@ fn an_address_space_made_by_new_covers_every_address() {
 fn keeps_what_it_joined_across_task_switches() {
     let (mut core, mut space, table, memory) = joined(MANY_CORES);
     let empty = new_table(&memory);
-    assert!(core.set_memory_capabilities(&empty, &mut []).is_empty());
+    assert!(core.set_memory_capabilities(&empty, &mut []).is_none());
     assert!(
-        core.set_memory_capabilities(&table, &mut []).is_empty(),
+        core.set_memory_capabilities(&table, &mut []).is_none(),
         "the core kept its row while no task held the space"
     );
     assert!(
@@ -341,11 +341,11 @@ fn keeps_what_it_joined_across_task_switches() {
     );
     assert!(
         core.set_memory_capabilities(&empty, &mut [&mut space])
-            .is_empty()
+            .is_none()
     );
-    assert_eq!(
-        core.set_memory_capabilities(&table, &mut []),
-        vec![SPACE_LENGTH],
+    assert!(
+        core.set_memory_capabilities(&table, &mut [])
+            .is_some_and(|missing| missing == space.as_capability()),
         "the core left the space it was handed"
     );
 }
@@ -509,7 +509,7 @@ fn counts_each_address_space_it_joins_and_each_it_leaves() {
             } else {
                 core.set_memory_capabilities(memory, &mut [&mut first])
             };
-            assert!(missing.is_empty());
+            assert!(missing.is_none());
             assert_eq!(
                 counts(&core),
                 expected,

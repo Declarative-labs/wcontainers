@@ -135,7 +135,7 @@ fn load(
         .collect();
     let missing = core.set_memory_capabilities(&table, &mut handing);
     rule.load(held, handed);
-    assert!(missing.is_empty() || held.iter().any(|made| !handed.contains(made)));
+    assert!(missing.is_none() || held.iter().any(|made| !handed.contains(made)));
     let entries_after = rule.known.len() as u64;
     assert_eq!(core.moved_in_place(), rule.moved, "moves");
     assert_eq!(core.places_made(), rule.made, "vectors made again");

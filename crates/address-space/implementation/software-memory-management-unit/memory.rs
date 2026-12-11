@@ -70,6 +70,11 @@ impl<V: CachedView> wcontainers_memory::Memory for SoftwareMemory<V> {
     type View = V;
 
     type AllocateError = AllocateError;
+
+    // Every host core memory a core allocates from hands out zeroed bytes.
+    open spec fn allocated_byte_expectation() -> Option<u8> {
+        Some(0u8)
+    }
 }
 
 } // verus!

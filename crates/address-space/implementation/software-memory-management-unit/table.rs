@@ -662,55 +662,34 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
         false
     }
 
-    /// Lists the starts whose capabilities are not among the known ones.
     /// How many capabilities the table holds; for host tests that count the cost of a load.
     pub fn entry_count(&self) -> usize {
         self.capabilities.len()
     }
 
-    /// Lists the starts whose capabilities are not among the sorted known ones.
-    pub fn starts_not_in(&self, known: &Slots<SoftwareAddressSpaceCapability>) -> (missing: Vec<
-        u64,
-    >)
+    /// Finds a capability of the table that is not among the sorted known ones, with how many capability comparisons that took.
+    pub fn capability_not_in_counted<'table>(
+        &'table self,
+        known: &Slots<SoftwareAddressSpaceCapability>,
+    ) -> (made: (Option<&'table SoftwareAddressSpaceCapability>, u64))
         requires
             known.is_well_formed(),
             capabilities_are_sorted(known@),
             forall|at: int|
                 0 <= at < known@.len() ==> (#[trigger] known@[at]).machine() == self.machine(),
         ensures
-            forall|start: u64|
-                #![trigger missing@.contains(start)]
-                #![trigger self.state().contains_key(start)]
-                missing@.contains(start) <==> self.state().contains_key(start) && !known@.contains(
-                    self.state()[start],
+            match made.0 {
+                Some(capability) => self.state().values().contains(*capability) && !known@.contains(
+                    *capability,
                 ),
-    {
-        self.starts_not_in_counted(known).0
-    }
-
-    /// Lists the starts whose capabilities are not among the sorted known ones, with how many capability comparisons that took.
-    pub fn starts_not_in_counted(&self, known: &Slots<SoftwareAddressSpaceCapability>) -> (made: (
-        Vec<u64>,
-        u64,
-    ))
-        requires
-            known.is_well_formed(),
-            capabilities_are_sorted(known@),
-            forall|at: int|
-                0 <= at < known@.len() ==> (#[trigger] known@[at]).machine() == self.machine(),
-        ensures
-            forall|start: u64|
-                #![trigger made.0@.contains(start)]
-                #![trigger self.state().contains_key(start)]
-                made.0@.contains(start) <==> self.state().contains_key(start) && !known@.contains(
-                    self.state()[start],
-                ),
+                None => forall|start: u64| #[trigger]
+                    self.state().contains_key(start) ==> known@.contains(self.state()[start]),
+            },
     {
         proof {
             use_type_invariant(self);
             lemma_eq_is_same();
         }
-        let mut missing: Vec<u64> = Vec::new();
         let mut compared: u64 = 0;
         let mut index = 0;
         while index < self.capabilities.len()
@@ -722,10 +701,10 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
                 capabilities_are_sorted(known@),
                 forall|at: int|
                     0 <= at < known@.len() ==> (#[trigger] known@[at]).machine() == self.machine(),
-                forall|start: u64| #[trigger]
-                    missing@.contains(start) <==> exists|earlier: int|
-                        0 <= earlier < index && #[trigger] self.capabilities@[earlier].0 == start
-                            && !known@.contains(self.capabilities@[earlier].1),
+                forall|earlier: int|
+                    0 <= earlier < index ==> known@.contains(
+                        #[trigger] self.capabilities@[earlier].1,
+                    ),
             decreases self.capabilities@.len() - index,
         {
             let (_, found, probes) = find_sorted(known, &self.capabilities[index].1);
@@ -735,10 +714,6 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
             } else {
                 u64::MAX
             };
-            let ghost before = missing@;
-            if !found {
-                missing.push(self.capabilities[index].0);
-            }
             proof {
                 if known@.contains(self.capabilities@[index as int].1) {
                     let at = choose|at: int|
@@ -753,65 +728,29 @@ impl<V: CachedView> SoftwareMemoryCapabilityTable<V> {
                     assert(known@[at] == self.capabilities@[index as int].1);
                     assert(known@.contains(self.capabilities@[index as int].1));
                 }
-                assert(found <==> known@.contains(self.capabilities@[index as int].1));
-                assert forall|start: u64| #[trigger]
-                    missing@.contains(start) <==> exists|earlier: int|
-                        0 <= earlier < index + 1 && #[trigger] self.capabilities@[earlier].0
-                            == start && !known@.contains(self.capabilities@[earlier].1) by {
-                    if !found {
-                        assert(missing@ == before.push(self.capabilities@[index as int].0));
-                    } else {
-                        assert(missing@ == before);
-                    }
-                    if missing@.contains(start) && !before.contains(start) {
-                        let at = choose|at: int| 0 <= at < missing@.len() && missing@[at] == start;
-                        if at < before.len() {
-                            assert(before[at] == start);
-                        }
-                        assert(!found && at == before.len());
-                        assert(self.capabilities@[index as int].0 == start);
-                    }
-                    if exists|earlier: int|
-                        0 <= earlier < index + 1 && #[trigger] self.capabilities@[earlier].0
-                            == start && !known@.contains(self.capabilities@[earlier].1) {
-                        let earlier = choose|earlier: int|
-                            0 <= earlier < index + 1 && #[trigger] self.capabilities@[earlier].0
-                                == start && !known@.contains(self.capabilities@[earlier].1);
-                        if earlier < index {
-                            assert(before.contains(start));
-                            let at = choose|at: int| 0 <= at < before.len() && before[at] == start;
-                            assert(missing@[at] == start);
-                        } else {
-                            assert(!found);
-                            assert(missing@[missing@.len() - 1] == start);
-                        }
-                    }
+            }
+            if !found {
+                proof {
+                    lemma_view_index(self.capabilities@, index as int);
+                    let start = self.capabilities@[index as int].0;
+                    assert(self.state().contains_key(start) && self.state()[start]
+                        == self.capabilities@[index as int].1);
                 }
+                return (Some(&self.capabilities[index].1), compared);
             }
             index += 1;
         }
         proof {
             assert forall|start: u64| #[trigger]
-                missing@.contains(start) <==> self.state().contains_key(start) && !known@.contains(
-                    self.state()[start],
-                ) by {
+                self.state().contains_key(start) implies known@.contains(self.state()[start]) by {
                 lemma_view_contains(self.capabilities@, start);
-                if self.state().contains_key(start) {
-                    let position = choose|position: int|
-                        0 <= position < self.capabilities@.len()
-                            && #[trigger] self.capabilities@[position].0 == start;
-                    lemma_view_index(self.capabilities@, position);
-                    if missing@.contains(start) {
-                        let earlier = choose|earlier: int|
-                            0 <= earlier < self.capabilities@.len()
-                                && #[trigger] self.capabilities@[earlier].0 == start
-                                && !known@.contains(self.capabilities@[earlier].1);
-                        lemma_view_index(self.capabilities@, earlier);
-                    }
-                }
+                let position = choose|position: int|
+                    0 <= position < self.capabilities@.len()
+                        && #[trigger] self.capabilities@[position].0 == start;
+                lemma_view_index(self.capabilities@, position);
             }
         }
-        (missing, compared)
+        (None, compared)
     }
 }
 

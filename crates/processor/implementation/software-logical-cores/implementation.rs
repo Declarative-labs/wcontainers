@@ -1,8 +1,13 @@
 //! A processor that keeps the machine's software logical cores, numbered once each, until it hands every one of them out once.
+#![no_std]
 // VERUS: plain builds erase the code only proofs read, so imports and arguments used by proofs alone are allowed to look unused.
 #![allow(unused_imports, unused_variables)]
 // VERUS: in plain builds verus! writes some shorthand field patterns out in full, so plain builds allow the long form.
 #![allow(non_shorthand_field_patterns)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
 use vstd::prelude::*;
 // VERUS: these names are used only by spec code, which plain builds leave out, so their import is left out of plain builds.
 #[cfg(verus_keep_ghost)]
@@ -40,6 +45,32 @@ pub open spec fn cores_are_numbered_in_order<V: CachedView + 'static>(
             &&& cores[position].index() == position as nat
             &&& cores[position].allocation_log_sequence().len() == 0
         }
+}
+
+/// Cores numbered in order have exactly the indices below their count.
+pub proof fn lemma_numbered_cores_have_indices_below_count<V: CachedView + 'static>(
+    cores: Seq<SoftwareLogicalCore<V>>,
+    machine: MachineIdentifier,
+)
+    requires
+        cores_are_numbered_in_order(cores, machine),
+    ensures
+        cores.map_values(|core: SoftwareLogicalCore<V>| core.index()).to_set() == Set::<nat>::range(
+            0,
+            cores.len(),
+        ),
+{
+    broadcast use {vstd::set_lib::range_set_properties, Seq::to_set_ensures};
+
+    let indices = cores.map_values(|core: SoftwareLogicalCore<V>| core.index());
+    assert forall|index: nat| index < cores.len() implies indices.to_set().contains(index) by {
+        assert(indices[index as int] == index);
+    }
+    assert forall|index: nat| indices.to_set().contains(index) implies index < cores.len() by {
+        let at = choose|at: int| 0 <= at < indices.len() && indices[at] == index;
+        assert(cores[at].index() == at as nat);
+    }
+    assert(indices.to_set() =~= Set::<nat>::range(0, cores.len()));
 }
 
 impl<V: CachedView + 'static> SoftwareProcessor<V> {
@@ -108,9 +139,15 @@ impl<V: CachedView + Send + Sync + 'static> Processor<
 
     type IntoCoresError = IntoCoresError;
 
+    // The cores are numbered from zero in the order they are kept.
+    open spec fn core_indices(&self) -> Set<nat> {
+        Set::<nat>::range(0, self.core_count())
+    }
+
     fn into_cores(self) -> (cores: Result<Vec<SoftwareLogicalCore<V>>, IntoCoresError>) {
         proof {
             use_type_invariant(&self);
+            lemma_numbered_cores_have_indices_below_count(self.cores@, self.machine@);
         }
         Ok(self.cores)
     }
@@ -186,6 +223,10 @@ impl<V: CachedView + Send + Sync + 'static> Machine<
     type Memory = SoftwareMemory<V>;
 
     type Processor = SoftwareProcessor<V>;
+
+    closed spec fn processor(&self) -> SoftwareProcessor<V> {
+        self.processor
+    }
 
     fn into_parts(self) -> (parts: (SoftwareMemory<V>, SoftwareProcessor<V>)) {
         proof {

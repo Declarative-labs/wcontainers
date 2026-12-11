@@ -14,7 +14,9 @@ use wcontainers_address_space_software_memory_management_unit::memory::{
     AllocateError, SoftwareMemory,
 };
 use wcontainers_address_space_software_memory_management_unit::numbers::*;
-use wcontainers_address_space_software_memory_management_unit::table::SoftwareMemoryCapabilityTable;
+use wcontainers_address_space_software_memory_management_unit::table::{
+    SoftwareAddressSpaceCapability, SoftwareMemoryCapabilityTable,
+};
 use wcontainers_address_space_software_memory_management_unit::view::CachedView;
 use wcontainers_address_space_software_memory_management_unit::window::{ReadWindow, Window};
 use wcontainers_linux_cpu_affinity::LinuxCpuAffinity;
@@ -140,13 +142,22 @@ impl<V: CachedView + Send + Sync + 'static, Affinity: LinuxCpuAffinity + Send + 
 
     type IntoCoresError = IntoCoresError;
 
+    closed spec fn core_indices(&self) -> Set<nat> {
+        self.cores.core_indices()
+    }
+
     fn into_cores(self) -> (handed: Result<Vec<LinuxLogicalCore<V, Affinity>>, IntoCoresError>) {
         proof {
             use_type_invariant(&self);
         }
         let LinuxProcessor { cores, cpus, affinity } = self;
         let ghost machine = cores.machine();
+        let ghost indices = cores.core_indices();
         let numbered = cores.into_numbered_cores();
+        proof {
+            broadcast use vstd::set_lib::range_set_properties;
+
+        }
         let mut handed: Vec<LinuxLogicalCore<V, Affinity>> = Vec::new();
         let mut position = usize::MIN;
         let mut rest = numbered;
@@ -156,12 +167,17 @@ impl<V: CachedView + Send + Sync + 'static, Affinity: LinuxCpuAffinity + Send + 
             assert forall|at: int| 0 <= at < rest@.len() implies {
                 &&& (#[trigger] rest@[at]).machine() == machine
                 &&& rest@[at].allocation_log_sequence().len() == 0
+                &&& rest@[at].index() == (cpus@.len() - 1 - at) as nat
             } by {
                 assert(rest@[at] == numbered@[numbered@.len() - 1 - at]);
             }
         }
+        proof {
+            assert(indices =~= Set::<nat>::range(0, cpus@.len() as nat));
+        }
         while position < cpus.len()
             invariant
+                indices == Set::<nat>::range(0, cpus@.len() as nat),
                 cpus@.len() == numbered@.len(),
                 position <= cpus@.len(),
                 position + rest@.len() == cpus@.len(),
@@ -170,17 +186,36 @@ impl<V: CachedView + Send + Sync + 'static, Affinity: LinuxCpuAffinity + Send + 
                     0 <= at < rest@.len() ==> {
                         &&& (#[trigger] rest@[at]).machine() == machine
                         &&& rest@[at].allocation_log_sequence().len() == 0
+                        &&& rest@[at].index() == (cpus@.len() - 1 - at) as nat
                     },
                 forall|earlier: int|
                     0 <= earlier < position ==> {
                         &&& (#[trigger] handed@[earlier]).machine() == machine
                         &&& handed@[earlier].allocation_log_sequence().len() == 0
+                        &&& handed@[earlier].index() == earlier as nat
                     },
             decreases cpus@.len() - position,
         {
             let core = rest.pop().unwrap();
             handed.push(LinuxLogicalCore { core, cpu: cpus[position], affinity: affinity.clone() });
             position += 1;
+        }
+        proof {
+            broadcast use {vstd::set_lib::range_set_properties, Seq::to_set_ensures};
+
+            let mapped = handed@.map_values(|core: LinuxLogicalCore<V, Affinity>| core.index());
+            assert forall|index: nat| indices.contains(index) implies mapped.to_set().contains(
+                index,
+            ) by {
+                assert(mapped[index as int] == index);
+            }
+            assert forall|index: nat| mapped.to_set().contains(index) implies indices.contains(
+                index,
+            ) by {
+                let at = choose|at: int| 0 <= at < mapped.len() && mapped[at] == index;
+                assert(handed@[at].index() == at as nat);
+            }
+            assert(mapped.to_set() =~= indices);
         }
         Ok(handed)
     }
@@ -296,11 +331,11 @@ impl<V: CachedView + 'static, Affinity: LinuxCpuAffinity + 'static> LogicalCore<
         self.core.deallocate(view)
     }
 
-    fn set_memory_capabilities(
+    fn set_memory_capabilities<'capabilities>(
         &mut self,
-        memory_capabilities: &SoftwareMemoryCapabilityTable<V>,
+        memory_capabilities: &'capabilities SoftwareMemoryCapabilityTable<V>,
         address_spaces: &mut [&mut SoftwareAddressSpace<V>],
-    ) -> (missing: Vec<u64>) {
+    ) -> (missing: Option<&'capabilities SoftwareAddressSpaceCapability>) {
         self.core.set_memory_capabilities(memory_capabilities, address_spaces)
     }
 
