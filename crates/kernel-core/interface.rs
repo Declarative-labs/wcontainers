@@ -1,5 +1,8 @@
 #![no_std]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
 use thiserror::Error;
 use vstd::prelude::*;
 #[allow(
@@ -12,8 +15,23 @@ use wcontainers_address_space::AddressSpace as _;
     reason = "only specifications use them, which a build without Verus drops"
 )]
 use wcontainers_capability_table::CapabilityTable as _;
+#[allow(
+    unused_imports,
+    reason = "only specifications use them, which a build without Verus drops"
+)]
+use wcontainers_logical_core::LogicalCore as _;
+#[allow(
+    unused_imports,
+    reason = "only specifications use them, which a build without Verus drops"
+)]
+use wcontainers_processor::Processor as _;
 use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
+#[allow(
+    unused_imports,
+    reason = "only specifications use them, which a build without Verus drops"
+)]
+use wcontainers_volatile_bytes::VolatileBytes as _;
 #[allow(
     unused_imports,
     reason = "only specifications use them, which a build without Verus drops"
@@ -25,21 +43,53 @@ verus! {
 /// All of a kernel except its userspace ABI.
 pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilities>>: KernelMemory<
     Machine,
-> + TaskLifecycle<Machine> {
+> {
     type CreateTaskError;
 
-    fn new(machine: Machine) -> (made: Self) where Self: Sized
+    type TaskRunner: TaskRunner<
+        Machine::Memory,
+        Self::MemoryCapabilities,
+        <Machine::Processor as wcontainers_processor::Processor<
+            Machine::Memory,
+            Self::MemoryCapabilities,
+        >>::Core,
+        Machine,
+        Self,
+    > + Send;
+
+    /// Makes a kernel core from the machine and a task runner for each logical core of its processor, or gives the processor's error.
+    fn new(machine: Machine) -> (made: Result<
+        (Self, Vec<Self::TaskRunner>),
+        <Machine::Processor as wcontainers_processor::Processor<
+            Machine::Memory,
+            Self::MemoryCapabilities,
+        >>::IntoCoresError,
+    >) where Self: Sized
+        requires
+            <Self::MemoryCapabilities>::type_requirements(),
+            <<Self::MemoryCapabilities as MemoryCapabilityTable<
+                Machine::Memory,
+            >>::AddressSpace>::type_requirements(),
         ensures
-            made.machine() == machine.machine(),
-            made.address_spaces().is_empty(),
-            forall|core_index: wcontainers_address_space::CoreIndex| #[trigger]
-                made.allocation_log_at_last_stop(core_index).len() == 0,
-            forall|allocation: MemoryAllocationIdentifier| #[trigger]
-                made.allocation_share_at_last_stop(allocation) == address_spaces_allocation_share::<
-                    Machine::Memory,
-                    _,
-                    _,
-                >(made.address_spaces(), allocation),
+            made matches Ok((made, runners)) ==> {
+                &&& made.machine() == machine.machine()
+                &&& made.address_spaces().is_empty()
+                &&& forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                    made.allocation_share_at_last_stop(allocation)
+                        == address_spaces_allocation_share::<Machine::Memory, _, _>(
+                        made.address_spaces(),
+                        allocation,
+                    )
+                &&& runners@.map_values(
+                    |runner: Self::TaskRunner| runner.logical_core().index(),
+                ).to_set() == machine.processor().core_indices()
+                &&& forall|position: int|
+                    0 <= position < runners@.len() ==> {
+                        &&& (#[trigger] runners@[position]).logical_core().machine()
+                            == machine.machine()
+                        &&& runners@[position].logical_core().allocation_log_sequence().len() == 0
+                    }
+            },
     ;
 
     fn create_task<ProcessorState>(&mut self) -> (created: Result<
@@ -50,10 +100,6 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
             final(self).machine() == old(self).machine(),
             final(self).address_spaces() == old(self).address_spaces(),
             final(self).destroyed_capabilities() == old(self).destroyed_capabilities(),
-            forall|core_index: wcontainers_address_space::CoreIndex| #[trigger]
-                final(self).allocation_log_at_last_stop(core_index) == old(
-                    self,
-                ).allocation_log_at_last_stop(core_index),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
                 final(self).allocation_share_at_last_stop(allocation) == old(
                     self,
@@ -63,102 +109,345 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
     ;
 }
 
-/// The hooks over a task's life.
-pub trait TaskLifecycle<Machine: wcontainers_machine::Machine<Self::MemoryCapabilities>>:
-    KernelMemory<Machine> {
-    #[allow(unused_variables, reason = "the empty body of a hook reads none of what it is given")]
-    fn on_task_stopped<
-        Core: wcontainers_logical_core::LogicalCore<Machine::Memory, Self::MemoryCapabilities>,
+/// A view over a logical core that is scoped to running tasks.
+pub trait TaskRunner<
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+    Core: wcontainers_logical_core::LogicalCore<Memory, MemoryCapabilities>,
+    Machine: wcontainers_machine::Machine<MemoryCapabilities, Memory = Memory>,
+    Kernel: KernelMemory<Machine, MemoryCapabilities = MemoryCapabilities> + ?Sized,
+>: Sized {
+    spec fn logical_core(&self) -> Core;
+
+    /// The answer of the last `lemma_account_for_stop` on this runner, while only operations that keep it have run on it since.
+    spec fn last_stop_is_accounted_for(&self) -> bool;
+
+    /// Counts the runner's stop accounted for when the address spaces hold the share of each allocation that the kernel core counts.
+    proof fn lemma_account_for_stop(tracked &mut self, tracked kernel: &Kernel)
+        requires
+            kernel.machine() == old(self).logical_core().machine(),
+        ensures
+            final(self).logical_core() == old(self).logical_core(),
+            final(self).last_stop_is_accounted_for() == forall|
+                allocation: MemoryAllocationIdentifier,
+            | #[trigger]
+                kernel.allocation_share_at_last_stop(allocation)
+                    == address_spaces_allocation_share::<Machine::Memory, _, _>(
+                    kernel.address_spaces(),
+                    allocation,
+                ),
+    ;
+
+    /// Another runner of the same machine holds a logical core with a different number.
+    proof fn lemma_index_is_unique(tracked &mut self, tracked other: &Self)
+        requires
+            old(self).logical_core().machine() == other.logical_core().machine(),
+        ensures
+            *final(self) == *old(self),
+            final(self).logical_core().index() != other.logical_core().index(),
+    ;
+
+    /// Lends the logical core to be read and never changed, so that its own lemmas apply.
+    proof fn borrow_logical_core(tracked &self) -> (tracked core: &Core)
+        ensures
+            *core == self.logical_core(),
+    ;
+
+    /// Reads the logical core's number, as the logical core's own `core_index` does.
+    fn core_index(&self) -> (core_index: u64)
+        ensures
+            core_index as wcontainers_address_space::CoreIndex == self.logical_core().index(),
+    ;
+
+    /// Reads the logical core's kind, as the logical core's own `kind` does.
+    fn kind(&self) -> (kind: Core::Kind)
+        ensures
+            call_ensures(Core::kind, (&self.logical_core(),), kind),
+    ;
+
+    /// Runs the task on the logical core until it stops or fails, and on a stop saves the processor state in the task and returns why.
+    fn run<
         ProcessorState,
         ProcessorException,
-        InterruptReceipt,
-    >(
+        RunError,
+        Flag: wcontainers_interrupter::InterruptFlag,
+        Run: wcontainers_guest_executor::Execution<
+            ProcessorState,
+            ProcessorException,
+            RunError,
+            Memory,
+            Flag,
+        >,
+    >(&mut self, task: &mut Task<MemoryCapabilities, ProcessorState>, execution: Run) -> (ran:
+        Result<
+        wcontainers_guest_executor::Stop<ProcessorException, Flag::InterruptReceipt>,
+        RunError,
+    >)
+        requires
+            old(self).last_stop_is_accounted_for(),
+            forall|core: &mut Core|
+                #![trigger call_requires(Run::run::<MemoryCapabilities, Core>, (execution, core, &old(task).memory_capabilities))]
+                *core == old(self).logical_core() ==> call_requires(
+                    Run::run::<MemoryCapabilities, Core>,
+                    (execution, core, &old(task).memory_capabilities),
+                ),
+        ensures
+            final(task).memory_capabilities == old(task).memory_capabilities,
+            exists|
+                core: &mut Core,
+                stopped: Result<
+                    (
+                        wcontainers_guest_executor::Stop<
+                            ProcessorException,
+                            Flag::InterruptReceipt,
+                        >,
+                        ProcessorState,
+                    ),
+                    RunError,
+                >,
+            |
+                #![trigger call_ensures(Run::run::<MemoryCapabilities, Core>, (execution, core, &old(task).memory_capabilities), stopped)]
+                {
+                    &&& *core == old(self).logical_core()
+                    &&& *final(core) == final(self).logical_core()
+                    &&& call_ensures(
+                        Run::run::<MemoryCapabilities, Core>,
+                        (execution, core, &old(task).memory_capabilities),
+                        stopped,
+                    )
+                    &&& match stopped {
+                        Ok((stop, processor_state)) => {
+                            &&& ran == Ok::<_, RunError>(stop)
+                            &&& final(task).saved_processor_state == Some(processor_state)
+                        },
+                        Err(error) => ran == Err::<
+                            wcontainers_guest_executor::Stop<
+                                ProcessorException,
+                                Flag::InterruptReceipt,
+                            >,
+                            _,
+                        >(error),
+                    }
+                },
+    ;
+
+    /// Sets the task's memory capabilities the logical core reads through, as the logical core's own `set_memory_capabilities` does.
+    fn set_memory_capabilities<'capabilities>(
         &mut self,
-        core: &mut Core,
-        task: &mut Task<Self::MemoryCapabilities, ProcessorState>,
-        stop: wcontainers_guest_executor::Stop<ProcessorException, InterruptReceipt>,
+        memory_capabilities: &'capabilities MemoryCapabilities,
+        address_spaces: &mut [&mut MemoryCapabilities::AddressSpace],
+    ) -> (missing: Option<
+        &'capabilities wcontainers_logical_core::AddressSpaceCapability<Memory, MemoryCapabilities>,
+    >)
+        requires
+            forall|core: &mut Core, spaces: &mut [&mut MemoryCapabilities::AddressSpace]|
+                #![trigger call_requires(Core::set_memory_capabilities, (core, memory_capabilities, spaces))]
+                *core == old(self).logical_core() && spaces@ == old(address_spaces)@
+                    ==> call_requires(
+                    Core::set_memory_capabilities,
+                    (core, memory_capabilities, spaces),
+                ),
+        ensures
+            final(self).last_stop_is_accounted_for() == old(self).last_stop_is_accounted_for(),
+            exists|core: &mut Core, spaces: &mut [&mut MemoryCapabilities::AddressSpace]|
+                #![trigger call_ensures(Core::set_memory_capabilities, (core, memory_capabilities, spaces), missing)]
+                *core == old(self).logical_core() && *final(core) == final(self).logical_core()
+                    && spaces@ == old(address_spaces)@ && final(spaces)@ == final(address_spaces)@
+                    && call_ensures(
+                    Core::set_memory_capabilities,
+                    (core, memory_capabilities, spaces),
+                    missing,
+                ),
+    ;
+
+    /// Lends bytes from an address for reading as the logical core's own `borrow_for_read` does.
+    fn borrow_for_read(
+        &mut self,
+        address: u64,
+        length: u64,
+        access: wcontainers_memory_shard::Access,
+    ) -> (borrowed: Result<Core::ReadOnlyBytes<'_>, wcontainers_logical_core::BorrowForReadError>)
+        requires
+            forall|core: &mut Core|
+                #![trigger call_requires(Core::borrow_for_read, (core, address, length, access))]
+                *core == old(self).logical_core() ==> call_requires(
+                    Core::borrow_for_read,
+                    (core, address, length, access),
+                ),
+        ensures
+            final(self).last_stop_is_accounted_for() == old(self).last_stop_is_accounted_for(),
+            exists|core: &mut Core|
+                #![trigger call_ensures(Core::borrow_for_read, (core, address, length, access), borrowed)]
+                *core == old(self).logical_core() && *final(core) == final(self).logical_core()
+                    && call_ensures(
+                    Core::borrow_for_read,
+                    (core, address, length, access),
+                    borrowed,
+                ),
+    ;
+
+    /// Lends bytes from an address for writing as the logical core's own `borrow_for_write` does.
+    fn borrow_for_write(&mut self, address: u64, length: u64) -> (borrowed: Result<
+        Core::WritableBytes<'_>,
+        wcontainers_logical_core::BorrowForWriteError,
+    >)
+        requires
+            forall|core: &mut Core|
+                #![trigger call_requires(Core::borrow_for_write, (core, address, length))]
+                *core == old(self).logical_core() ==> call_requires(
+                    Core::borrow_for_write,
+                    (core, address, length),
+                ),
+        ensures
+            final(self).last_stop_is_accounted_for() == old(self).last_stop_is_accounted_for(),
+            exists|core: &mut Core|
+                #![trigger call_ensures(Core::borrow_for_write, (core, address, length), borrowed)]
+                *core == old(self).logical_core() && *final(core) == final(self).logical_core()
+                    && call_ensures(Core::borrow_for_write, (core, address, length), borrowed),
+    ;
+
+    /// Takes the memory shards over each address space's ranges out of the logical core's row of it, dropping its old copies of them.
+    fn invalidate_translation_lookaside_buffer(
+        &mut self,
+        address_spaces: &mut [wcontainers_logical_core::AddressSpaceRanges<
+            '_,
+            MemoryCapabilities::AddressSpace,
+        >],
     )
         requires
-            old(self).machine() == old(core).machine(),
-            old(task).memory_capabilities.machine() == old(core).machine(),
-            old(core).allocation_log_sequence() == old(self).allocation_log_at_last_stop(
-                old(core).index(),
-            ),
-            forall|allocation: MemoryAllocationIdentifier| #[trigger]
-                old(self).allocation_share_at_last_stop(allocation)
-                    == address_spaces_allocation_share::<Machine::Memory, _, _>(
-                    old(self).address_spaces(),
-                    allocation,
+            forall|
+                core: &mut Core,
+                spaces: &mut [wcontainers_logical_core::AddressSpaceRanges<
+                    '_,
+                    MemoryCapabilities::AddressSpace,
+                >],
+            |
+                #![trigger call_requires(Core::invalidate_translation_lookaside_buffer, (core, spaces))]
+                *core == old(self).logical_core() && spaces@ == old(address_spaces)@
+                    ==> call_requires(
+                    Core::invalidate_translation_lookaside_buffer,
+                    (core, spaces),
                 ),
-            address_spaces_are_well_formed::<Machine::Memory, _>(
-                old(self).address_spaces(),
-                old(core).machine(),
-            ),
         ensures
-            final(core).index() == old(core).index(),
-            final(core).machine() == old(core).machine(),
-            final(self).machine() == old(core).machine(),
-            final(self).allocation_log_at_last_stop(old(core).index())
-                == final(core).allocation_log_sequence(),
-            forall|core_index: wcontainers_address_space::CoreIndex|
-                core_index != old(core).index()
-                    ==> #[trigger] final(self).allocation_log_at_last_stop(core_index) == old(
-                    self,
-                ).allocation_log_at_last_stop(core_index),
-            forall|allocation: MemoryAllocationIdentifier| #[trigger]
-                final(self).allocation_share_at_last_stop(allocation)
-                    == address_spaces_allocation_share::<Machine::Memory, _, _>(
-                    final(self).address_spaces(),
-                    allocation,
+            final(self).last_stop_is_accounted_for() == old(self).last_stop_is_accounted_for(),
+            exists|
+                core: &mut Core,
+                spaces: &mut [wcontainers_logical_core::AddressSpaceRanges<
+                    '_,
+                    MemoryCapabilities::AddressSpace,
+                >],
+            |
+                #![trigger call_ensures(Core::invalidate_translation_lookaside_buffer, (core, spaces), ())]
+                *core == old(self).logical_core() && *final(core) == final(self).logical_core()
+                    && spaces@ == old(address_spaces)@ && final(spaces)@ == final(address_spaces)@
+                    && call_ensures(
+                    Core::invalidate_translation_lookaside_buffer,
+                    (core, spaces),
+                    (),
                 ),
-            changes_only_as_operations_may::<Machine::Memory, _>(
-                old(self).address_spaces(),
-                old(self).destroyed_capabilities(),
-                final(self).address_spaces(),
-                final(self).destroyed_capabilities(),
-                old(core).index(),
-            ),
-            final(core).translation_lookaside_buffer().dom().subset_of(
-                final(self).address_spaces().dom().union(
-                    old(core).translation_lookaside_buffer().dom().difference(
-                        old(self).address_spaces().dom(),
-                    ),
-                ),
-            ),
-            final(task).memory_capabilities.state().values().subset_of(
-                old(task).memory_capabilities.state().values().union(
-                    final(self).address_spaces().dom(),
-                ).union(
-                    final(self).destroyed_capabilities().difference(
-                        old(self).destroyed_capabilities(),
-                    ),
-                ),
-            ),
-            final(task).memory_capabilities.machine() == old(core).machine(),
+    ;
+
+    /// Allocates `length` bytes on the runner's logical core and places all of them in the address space at the address, or places nothing when it fails.
+    fn allocate_and_place(
+        &mut self,
+        kernel: &mut Kernel,
+        capability: &wcontainers_logical_core::AddressSpaceCapability<
+            Machine::Memory,
+            MemoryCapabilities,
+        >,
+        address: u64,
+        length: u64,
+        permissions: wcontainers_memory_shard::MemoryPermissions,
+    ) -> (placed: Result<(), wcontainers_address_space::MemoryError>)
+        requires
+            old(self).logical_core().machine() == old(kernel).machine(),
             address_spaces_are_well_formed::<Machine::Memory, _>(
-                final(self).address_spaces(),
-                old(core).machine(),
+                old(kernel).address_spaces(),
+                old(kernel).machine(),
             ),
-            wcontainers_memory::allocation_log::accounts_for_allocations(
-                old(core).allocation_log_sequence(),
-                final(core).allocation_log_sequence(),
-                |allocation|
-                    address_spaces_allocation_share::<Machine::Memory, _, _>(
-                        final(self).address_spaces(),
-                        allocation,
-                    ) - address_spaces_allocation_share::<Machine::Memory, _, _>(
-                        old(self).address_spaces(),
-                        allocation,
-                    ),
+            old(kernel).address_spaces().contains_key(*capability),
+        ensures
+            final(kernel).machine() == old(kernel).machine(),
+            final(kernel).destroyed_capabilities() == old(kernel).destroyed_capabilities(),
+            final(self).last_stop_is_accounted_for() == old(self).last_stop_is_accounted_for(),
+            counts_new_changes::<Machine, Kernel>(
+                old(kernel),
+                final(kernel),
+                old(self).logical_core().allocation_log_sequence(),
+                final(self).logical_core().allocation_log_sequence(),
             ),
-    {
-    }
+            placed is Err ==> final(self).logical_core() == old(self).logical_core() || (exists|
+                error,
+            |
+                allocates(old(self).logical_core(), final(self).logical_core(), length, Err(error)))
+                || exists|view, made|
+                allocates(old(self).logical_core(), made, length, Ok(view)) && deallocates(
+                    made,
+                    final(self).logical_core(),
+                    view.spec_view_target().ownership@,
+                ),
+            ({
+                let before = old(kernel).address_spaces().index(*capability);
+                let after = final(kernel).address_spaces().index(*capability);
+
+                &&& final(kernel).address_spaces() == old(kernel).address_spaces().insert(
+                    *capability,
+                    after,
+                )
+                &&& after.capability() == before.capability()
+                &&& after.presumed_translation_lookaside_buffers()
+                    == before.presumed_translation_lookaside_buffers()
+                &&& after.dropped_memory_shards() == before.dropped_memory_shards()
+                &&& placed is Err ==> after.state() == before.state()
+                &&& placed is Ok ==> {
+                    &&& after.state().contains_key(address)
+                    &&& after.state().remove(address) == before.state()
+                    &&& after.state().index(address).permissions == permissions
+                    &&& allocates(
+                        old(self).logical_core(),
+                        final(self).logical_core(),
+                        length,
+                        Ok(after.state().index(address).backing),
+                    )
+                }
+            }),
+    ;
+
+    /// Ends the allocation of a view that holds all of it on the runner's logical core, as the logical core's own `deallocate` does.
+    fn destroy_allocation(
+        &mut self,
+        kernel: &mut Kernel,
+        view: <Machine::Memory as wcontainers_memory::Memory>::View,
+    )
+        requires
+            old(self).logical_core().machine() == old(kernel).machine(),
+            view.spec_view_target().ownership@.machine == old(kernel).machine(),
+            view.spec_view_target().ownership.frac() == 1real,
+            view.spec_view_target().start == 0,
+            view.spec_view_target().length == view.spec_view_target().ownership@.length,
+        ensures
+            final(kernel).machine() == old(kernel).machine(),
+            final(kernel).address_spaces() == old(kernel).address_spaces(),
+            final(kernel).destroyed_capabilities() == old(kernel).destroyed_capabilities(),
+            final(self).last_stop_is_accounted_for() == old(self).last_stop_is_accounted_for(),
+            counts_new_changes::<Machine, Kernel>(
+                old(kernel),
+                final(kernel),
+                old(self).logical_core().allocation_log_sequence(),
+                final(self).logical_core().allocation_log_sequence(),
+            ),
+            deallocates(
+                old(self).logical_core(),
+                final(self).logical_core(),
+                view.spec_view_target().ownership@,
+            ),
+    ;
 }
 
 /// The address spaces of a kernel's tasks, each under its capability.
 pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabilities>>:
     MachineOwned {
-    type MemoryCapabilities: MemoryCapabilityTable<Machine::Memory>;
+    type MemoryCapabilities: MemoryCapabilityTable<Machine::Memory> + Send;
 
     type CreateAddressSpaceError;
 
@@ -173,13 +462,7 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
         wcontainers_logical_core::AddressSpaceCapability<Machine::Memory, Self::MemoryCapabilities>,
     >;
 
-    /// The allocation log the core with this index had when the hook last finished on it.
-    spec fn allocation_log_at_last_stop(
-        &self,
-        core_index: wcontainers_address_space::CoreIndex,
-    ) -> Seq<wcontainers_memory::allocation_log::MemoryAllocationChange>;
-
-    /// The share of the allocation that the address spaces had when the hook last finished on any core.
+    /// The share of the allocation that the kernel core counts from the allocations it made and ended.
     spec fn allocation_share_at_last_stop(&self, allocation: MemoryAllocationIdentifier) -> real;
 
     /// Constructs a new untouched address space.
@@ -190,10 +473,6 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
         ensures
             final(self).machine() == old(self).machine(),
             final(self).destroyed_capabilities() == old(self).destroyed_capabilities(),
-            forall|core_index: wcontainers_address_space::CoreIndex| #[trigger]
-                final(self).allocation_log_at_last_stop(core_index) == old(
-                    self,
-                ).allocation_log_at_last_stop(core_index),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
                 final(self).allocation_share_at_last_stop(allocation) == old(
                     self,
@@ -236,10 +515,6 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
         ensures
             final(self).machine() == old(self).machine(),
             final(self).destroyed_capabilities() == old(self).destroyed_capabilities(),
-            forall|core_index: wcontainers_address_space::CoreIndex| #[trigger]
-                final(self).allocation_log_at_last_stop(core_index) == old(
-                    self,
-                ).allocation_log_at_last_stop(core_index),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
                 final(self).allocation_share_at_last_stop(allocation) == old(
                     self,
@@ -315,10 +590,6 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
             ),
             final(self).machine() == old(self).machine(),
             final(self).address_spaces() == old(self).address_spaces().remove(*capability),
-            forall|core_index: wcontainers_address_space::CoreIndex| #[trigger]
-                final(self).allocation_log_at_last_stop(core_index) == old(
-                    self,
-                ).allocation_log_at_last_stop(core_index),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
                 final(self).allocation_share_at_last_stop(allocation) == old(
                     self,
@@ -351,32 +622,44 @@ pub open spec fn address_spaces_allocation_share<
 >(
     address_spaces: Map<Capability, Space>,
     allocation: wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier,
-) -> real {
-    wcontainers_address_space::memory_shards_allocation_share(
-        address_spaces_memory_shards::<Memory, Capability, Space>(address_spaces),
-        allocation,
-    )
-}
-
-/// The memory shards of the address spaces, placed and dropped.
-pub open spec fn address_spaces_memory_shards<
-    Memory: wcontainers_memory::Memory,
-    Capability,
-    Space: wcontainers_address_space::AddressSpace<Memory>,
->(address_spaces: Map<Capability, Space>) -> vstd::multiset::Multiset<
-    (u64, wcontainers_memory_shard::MemoryShard<Memory::View>),
->
+) -> real
     decreases address_spaces.dom().len(),
 {
     if address_spaces.dom().len() > 0 {
         let capability = address_spaces.dom().choose();
         let address_space = address_spaces.index(capability);
-        vstd::multiset::Multiset::from_set(address_space.state().kv_pairs()).add(
-            address_space.dropped_memory_shards(),
-        ).add(address_spaces_memory_shards(address_spaces.remove(capability)))
+        wcontainers_address_space::memory_shards_allocation_share(
+            vstd::multiset::Multiset::from_set(address_space.state().kv_pairs()),
+            allocation,
+        ) + wcontainers_address_space::memory_shards_allocation_share(
+            vstd::multiset::Multiset::from_set(address_space.dropped_memory_shards().kv_pairs()),
+            allocation,
+        ) + address_spaces_allocation_share::<Memory, Capability, Space>(
+            address_spaces.remove(capability),
+            allocation,
+        )
     } else {
-        vstd::multiset::Multiset::empty()
+        0real
     }
+}
+
+/// Whether the later kernel core counts each allocation's share as the earlier one did plus the count of the changes the log gained.
+pub open spec fn counts_new_changes<
+    Machine: wcontainers_machine::Machine<Kernel::MemoryCapabilities>,
+    Kernel: KernelMemory<Machine> + ?Sized,
+>(
+    earlier: &Kernel,
+    later: &Kernel,
+    before: Seq<wcontainers_memory::allocation_log::MemoryAllocationChange>,
+    after: Seq<wcontainers_memory::allocation_log::MemoryAllocationChange>,
+) -> bool {
+    forall|allocation: MemoryAllocationIdentifier| #[trigger]
+        later.allocation_share_at_last_stop(allocation) == earlier.allocation_share_at_last_stop(
+            allocation,
+        ) + wcontainers_memory::allocation_log::allocation_count_change(
+            after.skip(before.len() as int),
+            allocation,
+        ) as real
 }
 
 /// Whether every capability belongs to the machine.
@@ -404,31 +687,38 @@ pub open spec fn address_spaces_are_well_formed<
         }
 }
 
-/// Whether each capability stays, or is new and was never destroyed, or is gone and destroyed with no other core joined to it before.
-pub open spec fn changes_only_as_operations_may<
+/// Whether a call of the logical core's `allocate` took it from `before` to `after` and gave what was allocated.
+#[verifier::prophetic]
+pub open spec fn allocates<
     Memory: wcontainers_memory::Memory,
-    Space: wcontainers_address_space::AddressSpace<Memory>,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+    Core: wcontainers_logical_core::LogicalCore<Memory, MemoryCapabilities>,
 >(
-    before: Map<Space::AddressSpaceCapability, Space>,
-    destroyed_before: Set<Space::AddressSpaceCapability>,
-    after: Map<Space::AddressSpaceCapability, Space>,
-    destroyed_after: Set<Space::AddressSpaceCapability>,
-    core: wcontainers_address_space::CoreIndex,
+    before: Core,
+    after: Core,
+    length: u64,
+    allocated: Result<Memory::View, Memory::AllocateError>,
 ) -> bool {
-    &&& destroyed_before.subset_of(destroyed_after)
-    &&& forall|capability: Space::AddressSpaceCapability| #[trigger]
-        destroyed_after.contains(capability) && !destroyed_before.contains(capability)
-            ==> !after.contains_key(capability)
-    &&& forall|capability: Space::AddressSpaceCapability| #[trigger]
-        after.contains_key(capability) && !before.contains_key(capability)
-            ==> !destroyed_before.contains(capability)
-    &&& forall|capability: Space::AddressSpaceCapability| #[trigger]
-        before.contains_key(capability) && !after.contains_key(capability) ==> {
-            &&& destroyed_after.contains(capability)
-            &&& before.index(capability).presumed_translation_lookaside_buffers().remove(
-                core,
-            ).is_empty()
-        }
+    exists|core: &mut Core|
+        #![trigger call_ensures(Core::allocate, (core, length), allocated)]
+        *core == before && *final(core) == after && call_ensures(
+            Core::allocate,
+            (core, length),
+            allocated,
+        )
+}
+
+/// Whether a call of the logical core's `deallocate` on a view of the allocation took it from `before` to `after`.
+#[verifier::prophetic]
+pub open spec fn deallocates<
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+    Core: wcontainers_logical_core::LogicalCore<Memory, MemoryCapabilities>,
+>(before: Core, after: Core, allocation: MemoryAllocationIdentifier) -> bool {
+    exists|core: &mut Core, view: Memory::View|
+        #![trigger call_ensures(Core::deallocate, (core, view), ())]
+        *core == before && *final(core) == after && view.spec_view_target().ownership@ == allocation
+            && call_ensures(Core::deallocate, (core, view), ())
 }
 
 pub open spec fn holds_no_memory<

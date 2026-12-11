@@ -5348,12 +5348,14 @@ dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
  "wcontainers-guest-executor",
+ "wcontainers-interrupter",
  "wcontainers-logical-core",
  "wcontainers-machine",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-processor",
  "wcontainers-volatile-bytes",
 ]
 
@@ -5706,6 +5708,7 @@ name = "wcontainers-processor"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-address-space",
  "wcontainers-logical-core",
  "wcontainers-machine-owned",
  "wcontainers-memory",
