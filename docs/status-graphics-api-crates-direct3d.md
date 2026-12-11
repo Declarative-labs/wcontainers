@@ -11,6 +11,61 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-11 (second): failure wiring tested; parameters nothing reads removed
+
+Branch `graphics-api-crates-direct3d-layout`; his main 2bff7de4c is inside it. Evidence: d3d/evidence/run-1211b/.
+
+- On the lines this run wrote or changed, at 954779aef (MEASURED, fresh clones): argument plants 164 sites, 80 run and
+  80 caught, 84 unviable, 0 unreached; cargo-mutants over the run's diff 91 mutants, 78 caught, 0 missed, 13 unviable;
+  56 hand plants, 55 caught. The one survivor (the merge of a writer's failures into generation, src/emit.rs) is older
+  code, listed below.
+
+- CORRECTION. The run before said each failure message (`KNOWN LIST`, `HELD VALUE`, `SUITE ARGUMENT`) was tested. Only
+  the message functions were. Now tests drive a writer, built over the pinned metadata, with made-up types holding a C
+  union in each of the three places, and state that generation fails with the message (src/glue_record.rs
+  `known_answer_tests`, src/glue_hostile.rs `union_failure_tests`).
+- The recorder's text order: a made-up answer of two known parts shows `Ok((1, 2))`, and a list then a value
+  `Ok(([1, 2], 3))`, the values drawn in order (`a_known_answers_parts_show_the_values_drawn_in_order`).
+- Every other failure the Direct3D writers push got the same plant (remove the push). Each one now has a test that
+  drives it with made-up input, except the merge of the writer's failures into generation (src/emit.rs `generate`). That
+  one needs a generation run that fails from end to end, and no made-up input of today's code gives one. Open.
+- A table entry the glue knows no calling convention of is its own function (`table_entry`), and is tested.
+- The same check of a slot's own methods was written seven times. It is now one method (`Writer::own_method`), tested.
+- An interface id given to a driven call must name one of its arguments. One that names none fails generation.
+- A kind's traits are each base once, by a set of those seen (the filter for bases outside the set reached nothing
+  and went).
+- A method's call is built once (`DrivenCall`) and every drive of it (plain, null elements, limits) takes the same one,
+  in place of the same six arguments written at five places.
+- cargo-mutants 27.1.0 over the whole of glue_record.rs and glue_hostile.rs (at 8d5d27177): 850 mutants, 810 caught,
+  0 missed, 40 unviable. The run before: 861, 31 missed. Each older miss got a test, or its code went where it was
+  equivalent (the arm of no part, the dead include, the seven copies of the slot check, the tuple check of `makers_of`).
+- Parameters nothing read, removed: `driven_call` and `makers_of` `receiver_type`, `calling` `interfaces`, the Khronos
+  `trait_type` `scalar_of` and `c_return_type` `command`, and `api` of `codecs`, `struct_values` and `shapes_from`. A data
+  module's path is now worked out where it is included (`data_module_path`).
+- Removed because nothing reached it: the recorder's include of data modules (it names none), and the arm of an answer of
+  no part (the general arm writes the same `()`).
+- The Khronos stand-in library (fakes/opengl-es/fake_egl.c) is kept at tests/fake-egl-opengl-es.c and compared by the
+  Khronos written-tree test, so a change of the fake writer is seen.
+- Every written file and both printed reports are byte-identical before and after.
+- The argument plants over the whole generator src (count per file group: sites run, caught, survived, unreached):
+  | File group | Sites | Run | Caught | Survived | Timed out | Unreached |
+  |---|---|---|---|---|---|---|
+  | Direct3D and shared, before (3659fa103) | 10225 | 7033 | 6273 | 743 | 17 | 520 |
+  | Direct3D and shared, after (8d5d27177) | 10212 | 7023 | 6345 | 649 | 29 | 456 |
+  | Khronos, before | 927 | 640 | 531 | 109 | 0 | 48 |
+  | Khronos, after | 923 | 631 | 584 | 47 | 0 | 48 |
+  | Gallium and Mesa compiler, before | 2271 | 175 | 107 | 68 | 0 | 1674 |
+  | Gallium and Mesa compiler, after | 2271 | 159 | 107 | 52 | 0 | 1674 |
+  | All, before | 13423 | 7848 | 6911 | 920 | 17 | 2242 |
+  | All, after | 13406 | 7813 | 7036 | 748 | 29 | 2178 |
+
+  "Before" is the run of 2026-12-11 (first): 920 survived and 2242 unreached, its survivors never confirmed as text.
+  "After": every survivor of the one-build schemata was written again as text and run in a copy of its own (a no-plant
+  baseline passing first in each of the 12 copies); 748 survived as text, 0 were caught, and 75 did not compile as text
+  (left out of "Run"). The 748 and the 2178 are the backlog: not settled, worked down by the order in the run's report.
+- Unchanged and open: the Gallium and Mesa compiler generator has no written-tree test (1674 unreached); the
+  `LargeInteger` row of MAPPING.md maps nothing in this set (its 13 sites survive) and stays as the owner reviews it.
+
 ## Run of 2026-12-11: salts only where a union is reached; every call argument planted
 
 Branch `graphics-api-crates-direct3d-layout`; his main 12a735520 is inside it. Evidence: d3d/evidence/run-1211a/.
