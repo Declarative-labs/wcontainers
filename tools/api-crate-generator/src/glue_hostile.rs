@@ -954,19 +954,14 @@ impl Writer<'_, '_> {
     }
 
     /// A descriptor argument the suite or the driver passes: index 1 of the heap of the type the method takes, bound in
-    /// `prelude` (leaving the call with `skip` when none is held); one, an optional one or a list of one, by `ty`.
-    #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
-    fn descriptor_argument(&self, place: &str, name: &str, ty: &str, prelude: &mut String, counter: &mut usize, skip: &str) -> Option<String> {
+    /// `prelude` (`bind_held`); one, an optional one or a list of one, by `ty`.
+    fn descriptor_argument(&self, place: &str, name: &str, ty: &str, prelude: &mut String, counter: &mut usize) -> Option<String> {
         let (heap_type, visible) = self.descriptor_argument_type(place, name)?;
         let field = heap_field(heap_type, visible);
         let path = format!("{}::Descriptor", alias(self.g.apis[self.g.descriptor_api()?]));
         *counter += 1;
         let var = format!("v{counter}");
-        if skip == "None" {
-            let _ = writeln!(prelude, "        let {var} = o.{field}.as_ref()?;");
-        } else {
-            let _ = writeln!(prelude, "        let Some({var}) = o.{field}.as_ref() else {{ return {skip}; }};");
-        }
+        bind_held(prelude, &var, &format!("o.{field}.as_ref()"));
         let one = format!("{path} {{ heap: {var}, index: 1 }}");
         Some(if ty.starts_with("&[") || ty.starts_with("&'_ [") { format!("&[{one}]") } else if ty.starts_with("Option<") { format!("Some({one})") } else { one })
     }
@@ -1086,10 +1081,10 @@ impl Writer<'_, '_> {
         None
     }
 
-    /// The expression of one argument, with the lines that bind what it needs (each of which leaves the call with
-    /// `skip` when an object is missing); none when the driver cannot make it.
+    /// The expression of one argument, with the lines that bind what it needs (`bind_held`); none when the driver cannot
+    /// make it.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
-    fn argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize, skip: &str, riid: Option<&str>) -> Option<String> {
+    fn argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize, riid: Option<&str>) -> Option<String> {
         // The limit drive (`suite`): an argument at a glue's limit. A count is `at_u32`; an array is the one element the
         // suite passes, `at` times (none when the suite passes no element); a structure's field pointing at elements is the
         // elements the suite puts there, repeated to `at`.
@@ -1106,7 +1101,7 @@ impl Writer<'_, '_> {
                 return Some(value);
             }
             let saved = self.suite_limit.replace(Vec::new());
-            let value = self.argument(place, name, ty, scope, codecs, prelude, counter, skip, riid);
+            let value = self.argument(place, name, ty, scope, codecs, prelude, counter, riid);
             self.suite_limit.replace(saved);
             let value = value?;
             let (before, after) = if value.starts_with("Some(") { ("Some(", ")") } else { ("", "") };
@@ -1132,7 +1127,7 @@ impl Writer<'_, '_> {
             return Some((*value).to_string());
         }
         let t = ty.trim();
-        if let Some(descriptor) = self.descriptor_argument(place, name, t, prelude, counter, skip) {
+        if let Some(descriptor) = self.descriptor_argument(place, name, t, prelude, counter) {
             return Some(descriptor);
         }
         // GPU addresses (the GPU address line): of the buffer held, each address of a structure 64 bytes past the one before
@@ -1143,11 +1138,7 @@ impl Writer<'_, '_> {
             let var = format!("v{counter}");
             let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| codecs.shapes.known_argument_without_union(&ty).unwrap_or_else(|why| self.fail_argument(place, name, &why)));
             let value = self.address_value(t, &var, &mut |at| format!("{}_u64", 16 + 64 * at), &mut || "32".to_string(), &mut other)?;
-            if skip == "None" {
-                let _ = writeln!(prelude, "        let {var} = o.b0.as_ref()?;");
-            } else {
-                let _ = writeln!(prelude, "        let Some({var}) = o.b0.as_ref() else {{ return {skip}; }};");
-            }
+            bind_held(prelude, &var, "o.b0.as_ref()");
             return Some(value);
         }
         if riid.is_some() && t.ends_with("Guid") {
@@ -1188,7 +1179,7 @@ impl Writer<'_, '_> {
             }
             // An array given or not: one element, as every array the suite passes.
             if (inner.starts_with("&[") || inner.starts_with("&'_ ["))
-                && let Some(value) = self.argument(place, name, inner, scope, codecs, prelude, counter, skip, riid).filter(|value| value != "&[]")
+                && let Some(value) = self.argument(place, name, inner, scope, codecs, prelude, counter, riid).filter(|value| value != "&[]")
             {
                 return Some(format!("Some({value})"));
             }
@@ -1236,22 +1227,14 @@ impl Writer<'_, '_> {
                 *counter += 1;
                 let var = format!("v{counter}");
                 let object = self.object_of(kind);
-                if skip == "None" {
-                    let _ = writeln!(prelude, "        let {var} = {object}?;");
-                } else {
-                    let _ = writeln!(prelude, "        let Some({var}) = {object} else {{ return {skip}; }};");
-                }
+                bind_held(prelude, &var, &object);
                 return Some(if by_ref { var } else { format!("{var}.clone()") });
             }
             Shape::Ref { path, kinds } => {
                 let first = first_held(&self.ref_arms(&path, &kinds))?;
                 *counter += 1;
                 let var = format!("v{counter}");
-                if skip == "None" {
-                    let _ = writeln!(prelude, "        let {var} = ({first})?;");
-                } else {
-                    let _ = writeln!(prelude, "        let Some({var}) = ({first}) else {{ return {skip}; }};");
-                }
+                bind_held(prelude, &var, &format!("({first})"));
                 return Some(var);
             }
             Shape::Unknown { .. } | Shape::Unmakeable => return None,
@@ -1544,21 +1527,11 @@ impl Writer<'_, '_> {
         out
     }
 
-    /// One call of the driver or the suite (`call_lines`): a drive skips a call whose object is not held.
-    fn driven_call(&self, call: &DrivenCall<'_>, codecs: &Codecs) -> Option<(String, String)> {
-        self.call_lines(call, "false", codecs)
-    }
-
-    /// One call of a maker (`call_lines`): it makes nothing when an object its call needs is not held.
-    fn made_call(&self, call: &DrivenCall<'_>, codecs: &Codecs) -> Option<(String, String)> {
-        self.call_lines(call, "None", codecs)
-    }
-
-    /// The lines that bind a call's receiver and arguments, and the call; none when an argument cannot be made.
+    /// The lines of one call of the driver, a maker or the suite that bind its receiver and arguments, and the call.
     ///
-    /// The receiver is `this`, of kind `bind`. `skip` is what the call returns where an object it needs is not held
-    /// (`None`: `?`).
-    fn call_lines(&self, call: &DrivenCall<'_>, skip: &str, codecs: &Codecs) -> Option<(String, String)> {
+    /// The receiver is `this`, of kind `bind`, bound as every object the call needs is (`bind_held`). None when an
+    /// argument cannot be made.
+    fn driven_call(&self, call: &DrivenCall<'_>, codecs: &Codecs) -> Option<(String, String)> {
         let DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid } = *call;
         // An interface id names one of the call's arguments: one that names none is the generator's mistake.
         if let Some((riid_name, _)) = riid
@@ -1571,11 +1544,7 @@ impl Writer<'_, '_> {
         let receiver = match bind {
             Some(kind) => {
                 let this = self.object_of(kind);
-                if skip == "None" {
-                    let _ = writeln!(prelude, "        let this = {this}?;");
-                } else {
-                    let _ = writeln!(prelude, "        let Some(this) = {this} else {{ return {skip}; }};");
-                }
+                bind_held(&mut prelude, "this", &this);
                 "this"
             }
             None => "&o.api",
@@ -1584,7 +1553,7 @@ impl Writer<'_, '_> {
         let mut args = Vec::new();
         for (name, ty) in inputs {
             let iid = riid.filter(|(riid_name, _)| riid_name == name).map(|(_, iid)| iid);
-            args.push(self.argument(place, name, ty, scope, codecs, &mut prelude, &mut counter, skip, iid)?);
+            args.push(self.argument(place, name, ty, scope, codecs, &mut prelude, &mut counter, iid)?);
         }
         // By the trait's path, the receiver's type inferred: the linter's conformance_untested_method reads a call of
         // `Trait::method(value)`, not one through a qualified self type (`<T as Trait>::method`).
@@ -1654,7 +1623,7 @@ impl Writer<'_, '_> {
         }
         let pattern = if parts.len() > 1 { format!("({})", (0..parts.len()).map(|p| format!("p{p}")).collect::<Vec<_>>().join(", ")) } else { "p0".to_string() };
         if !stores.is_empty()
-            && let Some((prelude, call)) = self.made_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid: None }, codecs)
+            && let Some((prelude, call)) = self.driven_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid: None }, codecs)
         {
             makers.push(Maker { place: place.to_string(), prelude, call, fallible, pattern, stores });
         }
@@ -1665,7 +1634,7 @@ impl Writer<'_, '_> {
         if let (Some((path, kinds)), Some(riid)) = (unknown, riid) {
             for kind in kinds {
                 let iid = self.iid(&g.kinds[kind].newest);
-                if let Some((prelude, call)) = self.made_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid: Some((&riid, &iid)) }, codecs) {
+                if let Some((prelude, call)) = self.driven_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid: Some((&riid, &iid)) }, codecs) {
                     let pattern = format!("{path}::{}(p0)", g.kinds[kind].name);
                     makers.push(Maker { place: format!("{place} for {}", g.kinds[kind].name), prelude, call, fallible, pattern, stores: vec![(kind, "p0".to_string())] });
                 }
@@ -1877,6 +1846,13 @@ fn split_top(list: &str) -> Vec<String> {
         parts.push(list[start..].trim().to_string());
     }
     parts
+}
+
+/// Binds `var` in `prelude` to the object `held` names, leaving the call where none is held.
+///
+/// The call leaves with its return type's default: a drive's `false` (skipped), a maker's `None` (nothing made).
+fn bind_held(prelude: &mut String, var: &str, held: &str) {
+    let _ = writeln!(prelude, "        let Some({var}) = {held} else {{ return Default::default(); }};");
 }
 
 /// One call the driver, a maker or the suite writes: its method's place, the kind it is called on (none for an export),
@@ -4218,7 +4194,7 @@ mod union_failure_tests {
         for (place, name, ty) in cases {
             with_writer_of_no_api(|writer| {
                 let (mut prelude, mut counter) = (String::new(), 0);
-                assert_eq!(writer.argument(place, name, ty, &[], &codecs(), &mut prelude, &mut counter, super::NONE_TEXT, None), None, "{place}");
+                assert_eq!(writer.argument(place, name, ty, &[], &codecs(), &mut prelude, &mut counter, None), None, "{place}");
                 let message = argument_union_failure(place, name, WHY);
                 assert_eq!(*writer.failures.borrow(), vec![message.clone()], "{place}");
                 assert_eq!(generation_with(&writer.failures.borrow()), Err(format!("COMPLETE FAILED: 1 findings\n{message}\n")));
@@ -4264,10 +4240,18 @@ mod argument_guard_tests {
     fn each_further_bytes_argument_is_bound_to_its_own_name() {
         with_writer_of_no_api(|writer| {
             let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&[]));
-            let mut bytes = |name: &str| writer.argument("A::Copy", name, "&mut dyn VolatileBytesMut", &[], &codecs, &mut prelude, &mut counter, super::NONE_TEXT, None);
+            let mut bytes = |name: &str| writer.argument("A::Copy", name, "&mut dyn VolatileBytesMut", &[], &codecs, &mut prelude, &mut counter, None);
             assert_eq!((bytes("into").as_deref(), bytes("from").as_deref()), (Some("&mut lying"), Some("&mut lying1")));
             assert_eq!(prelude, "        let mut lying = bytes();\n        let mut lying1 = bytes();\n");
         });
+    }
+
+    /// A held object is bound, and a missing one leaves the call with its return type's default.
+    #[test]
+    fn a_missing_object_leaves_the_call_with_its_default() {
+        let mut prelude = String::new();
+        super::bind_held(&mut prelude, "v1", "o.k3.as_ref()");
+        assert_eq!(prelude, "        let Some(v1) = o.k3.as_ref() else { return Default::default(); };\n");
     }
 
     /// A driven call given an interface id that names none of its arguments makes no call and fails generation.
@@ -4291,7 +4275,7 @@ mod argument_guard_tests {
         with_writer_of_no_api(|writer| {
             let codecs = codecs(&["a::structures::Plain"]);
             let (mut prelude, mut counter) = (String::new(), 0);
-            let mut argument = |ty: &str| writer.argument("A::Set", "value", ty, &[], &codecs, &mut prelude, &mut counter, super::NONE_TEXT, None);
+            let mut argument = |ty: &str| writer.argument("A::Set", "value", ty, &[], &codecs, &mut prelude, &mut counter, None);
             assert_eq!(argument("&a::structures::Guid").as_deref(), Some("&Default::default()"));
             assert_eq!(argument("&a::structures::Plain").as_deref(), Some("&Default::default()"));
             assert_eq!(argument("&a::structures::Undecoded"), None);

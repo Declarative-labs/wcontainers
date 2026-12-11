@@ -494,7 +494,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR);
                         answer.ok()
                     })
@@ -511,7 +513,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_COMMAND_QUEUE);
                         answer.ok()
                     })
@@ -528,7 +532,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP);
                         answer.ok()
                     })
@@ -545,7 +551,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_DEVICE);
                         answer.ok()
                     })
@@ -562,7 +570,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_FENCE);
                         answer.ok()
                     })
@@ -579,7 +589,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST);
                         answer.ok()
                     })
@@ -596,7 +608,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_PIPELINE_STATE);
                         answer.ok()
                     })
@@ -613,7 +627,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_QUERY_HEAP);
                         answer.ok()
                     })
@@ -630,7 +646,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_RESOURCE);
                         answer.ok()
                     })
@@ -647,7 +665,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_ROOT_SIGNATURE);
                         answer.ok()
                     })
@@ -663,7 +683,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -683,7 +705,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -703,7 +727,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -723,7 +749,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -743,7 +771,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -763,7 +793,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -783,7 +815,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -803,7 +837,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -823,7 +859,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -843,7 +881,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_allocator(
                             this,
                             direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -864,7 +904,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -889,7 +931,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -914,7 +958,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -939,7 +985,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -964,7 +1012,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -989,7 +1039,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -1014,7 +1066,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -1039,7 +1093,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -1064,7 +1120,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -1089,7 +1147,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_graphics_pipeline_state(
                             this,
                             &{
@@ -1114,7 +1174,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1139,7 +1201,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1164,7 +1228,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1189,7 +1255,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1214,7 +1282,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1239,7 +1309,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1264,7 +1336,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1289,7 +1363,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1314,7 +1390,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1339,7 +1417,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_compute_pipeline_state(
                             this,
                             &{
@@ -1364,8 +1444,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1389,8 +1473,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1414,8 +1502,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1439,8 +1531,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1464,8 +1560,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1489,8 +1589,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1514,8 +1618,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1539,8 +1647,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1564,8 +1676,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1589,8 +1705,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
-                        let v1 = o.k51.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = o.k51.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_command_list(
                             this,
                             drawn.draw::<u32>(),
@@ -1614,7 +1734,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR);
                         answer.ok()
                     })
@@ -1631,7 +1753,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_COMMAND_QUEUE);
                         answer.ok()
                     })
@@ -1648,7 +1772,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP);
                         answer.ok()
                     })
@@ -1665,7 +1791,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_DEVICE);
                         answer.ok()
                     })
@@ -1682,7 +1810,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_FENCE);
                         answer.ok()
                     })
@@ -1699,7 +1829,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST);
                         answer.ok()
                     })
@@ -1716,7 +1848,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_PIPELINE_STATE);
                         answer.ok()
                     })
@@ -1733,7 +1867,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_QUERY_HEAP);
                         answer.ok()
                     })
@@ -1750,7 +1886,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_RESOURCE);
                         answer.ok()
                     })
@@ -1767,7 +1905,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_ROOT_SIGNATURE);
                         answer.ok()
                     })
@@ -1784,7 +1924,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -1806,7 +1948,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -1828,7 +1972,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -1850,7 +1996,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -1872,7 +2020,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -1894,7 +2044,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -1916,7 +2068,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -1938,7 +2092,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -1960,7 +2116,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -1982,7 +2140,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_root_signature(
                             this,
                             drawn.draw::<u32>(),
@@ -2004,7 +2164,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR);
                         answer.ok()
                     })
@@ -2021,7 +2183,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_COMMAND_QUEUE);
                         answer.ok()
                     })
@@ -2038,7 +2202,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP);
                         answer.ok()
                     })
@@ -2055,7 +2221,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_DEVICE);
                         answer.ok()
                     })
@@ -2072,7 +2240,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_FENCE);
                         answer.ok()
                     })
@@ -2089,7 +2259,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST);
                         answer.ok()
                     })
@@ -2106,7 +2278,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_PIPELINE_STATE);
                         answer.ok()
                     })
@@ -2123,7 +2297,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_QUERY_HEAP);
                         answer.ok()
                     })
@@ -2140,7 +2316,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_RESOURCE);
                         answer.ok()
                     })
@@ -2157,7 +2335,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_ROOT_SIGNATURE);
                         answer.ok()
                     })
@@ -2174,7 +2354,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2196,7 +2378,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2218,7 +2402,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2240,7 +2426,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2262,7 +2450,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2284,7 +2474,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2306,7 +2498,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2328,7 +2522,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2350,7 +2546,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2372,7 +2570,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_fence(
                             this,
                             drawn.draw::<u64>(),
@@ -2394,7 +2594,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -2419,7 +2621,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -2444,7 +2648,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -2469,7 +2675,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -2494,7 +2702,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -2519,7 +2729,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -2544,7 +2756,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -2569,7 +2783,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -2594,7 +2810,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -2619,7 +2837,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let this = o.k54.as_ref()?;
+                        let Some(this) = o.k54.as_ref() else {
+                            return Default::default();
+                        };
                         let answer = direct3d_12::Device::create_query_heap(
                             this,
                             &direct3d_12::structures::QueryHeapDesc {
@@ -3079,7 +3299,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3104,7 +3326,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3129,7 +3353,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3154,7 +3380,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3179,7 +3407,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3204,7 +3434,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3229,7 +3461,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3254,7 +3488,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3279,7 +3515,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3304,7 +3542,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -3328,7 +3568,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3346,7 +3588,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3364,7 +3608,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3382,7 +3628,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3400,7 +3648,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3418,7 +3668,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3436,7 +3688,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3454,7 +3708,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3472,7 +3728,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3490,7 +3748,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -3509,7 +3769,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3532,7 +3794,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3555,7 +3819,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3578,7 +3844,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3601,7 +3869,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3624,7 +3894,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3647,7 +3919,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3670,7 +3944,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3693,7 +3969,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3716,7 +3994,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -3739,7 +4019,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -3772,7 +4054,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -3805,7 +4089,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -3838,7 +4124,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -3871,7 +4159,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -3904,7 +4194,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -3937,7 +4229,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -3970,7 +4264,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -4003,7 +4299,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -4036,7 +4334,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -4069,8 +4369,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4092,8 +4396,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4115,8 +4423,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4138,8 +4450,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4161,8 +4477,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4184,8 +4504,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4207,8 +4531,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4230,8 +4558,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4253,8 +4585,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4276,8 +4612,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -4299,7 +4639,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4323,7 +4665,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4347,7 +4691,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4371,7 +4717,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4395,7 +4743,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4419,7 +4769,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4443,7 +4795,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4467,7 +4821,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4491,7 +4847,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4515,7 +4873,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -4539,7 +4899,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4559,7 +4921,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4579,7 +4943,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4599,7 +4965,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4619,7 +4987,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4639,7 +5009,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4659,7 +5031,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4679,7 +5053,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4699,7 +5075,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4719,7 +5097,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -4739,7 +5119,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR);
                 answer.ok()
             })
@@ -4754,7 +5136,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_COMMAND_QUEUE);
                 answer.ok()
             })
@@ -4769,7 +5153,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP);
                 answer.ok()
             })
@@ -4784,7 +5170,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_DEVICE);
                 answer.ok()
             })
@@ -4799,7 +5187,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_FENCE);
                 answer.ok()
             })
@@ -4814,7 +5204,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST);
                 answer.ok()
             })
@@ -4829,7 +5221,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_PIPELINE_STATE);
                 answer.ok()
             })
@@ -4844,7 +5238,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_QUERY_HEAP);
                 answer.ok()
             })
@@ -4859,7 +5255,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_RESOURCE);
                 answer.ok()
             })
@@ -4874,7 +5272,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_ROOT_SIGNATURE);
                 answer.ok()
             })
@@ -4889,7 +5289,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -4909,7 +5311,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -4929,7 +5333,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -4949,7 +5355,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -4969,7 +5377,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -4989,7 +5399,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -5009,7 +5421,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -5029,7 +5443,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -5049,7 +5465,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -5069,7 +5487,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -5089,7 +5509,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5112,7 +5534,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5135,7 +5559,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5158,7 +5584,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5181,7 +5609,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5204,7 +5634,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5227,7 +5659,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5250,7 +5684,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5273,7 +5709,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5296,7 +5734,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5321,7 +5761,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -5346,7 +5788,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -5366,7 +5810,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -5390,7 +5836,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -5424,8 +5872,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -5448,7 +5900,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -5473,7 +5927,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -5494,7 +5950,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR);
                 answer.ok()
             })
@@ -5510,7 +5968,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -5531,7 +5991,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5558,7 +6020,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -5583,7 +6047,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -5603,7 +6069,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -5627,7 +6095,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -5661,8 +6131,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -5685,7 +6159,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -5710,7 +6186,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -5731,7 +6209,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_COMMAND_QUEUE);
                 answer.ok()
             })
@@ -5747,7 +6227,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -5768,7 +6250,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -5795,7 +6279,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -5820,7 +6306,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -5840,7 +6328,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -5864,7 +6354,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -5898,8 +6390,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -5922,7 +6418,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -5947,7 +6445,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -5968,7 +6468,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_FENCE);
                 answer.ok()
             })
@@ -5984,7 +6486,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -6005,7 +6509,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -6032,7 +6538,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -6057,7 +6565,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -6077,7 +6587,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -6101,7 +6613,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -6135,8 +6649,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -6159,7 +6677,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -6184,7 +6704,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -6205,7 +6727,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST);
                 answer.ok()
             })
@@ -6221,7 +6745,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -6242,7 +6768,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -6269,7 +6797,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -6294,7 +6824,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -6314,7 +6846,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -6338,7 +6872,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -6372,8 +6908,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -6396,7 +6936,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -6421,7 +6963,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -6442,7 +6986,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_PIPELINE_STATE);
                 answer.ok()
             })
@@ -6458,7 +7004,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -6479,7 +7027,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -6506,7 +7056,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -6531,7 +7083,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -6551,7 +7105,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -6575,7 +7131,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -6609,8 +7167,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -6633,7 +7195,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -6658,7 +7222,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -6679,7 +7245,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_QUERY_HEAP);
                 answer.ok()
             })
@@ -6695,7 +7263,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -6716,7 +7286,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -6743,7 +7315,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -6768,7 +7342,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -6788,7 +7364,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -6812,7 +7390,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -6846,8 +7426,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -6870,7 +7454,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -6895,7 +7481,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -6916,7 +7504,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_RESOURCE);
                 answer.ok()
             })
@@ -6932,7 +7522,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -6953,7 +7545,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -6980,7 +7574,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_queue(
                     this,
                     &direct3d_12::structures::CommandQueueDesc {
@@ -7005,7 +7601,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         let answer = {
             let o = &*o;
             made(|| {
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_allocator(
                     this,
                     direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
@@ -7025,7 +7623,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_graphics_pipeline_state(
                     this,
                     &{
@@ -7049,7 +7649,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
                     this,
                     &{
@@ -7083,8 +7685,12 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
-                let v1 = o.k51.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
+                let Some(v1) = o.k51.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_command_list(
                     this,
                     drawn.draw::<u32>(),
@@ -7107,7 +7713,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_descriptor_heap(
                     this,
                     &direct3d_12::structures::DescriptorHeapDesc {
@@ -7132,7 +7740,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_root_signature(
                     this,
                     drawn.draw::<u32>(),
@@ -7153,7 +7763,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_ROOT_SIGNATURE);
                 answer.ok()
             })
@@ -7169,7 +7781,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_fence(
                     this,
                     drawn.draw::<u64>(),
@@ -7190,7 +7804,9 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             let o = &*o;
             made(|| {
                 let mut drawn = KnownValues::new();
-                let this = o.k54.as_ref()?;
+                let Some(this) = o.k54.as_ref() else {
+                    return Default::default();
+                };
                 let answer = direct3d_12::Device::create_query_heap(
                     this,
                     &direct3d_12::structures::QueryHeapDesc {
@@ -7354,7 +7970,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k0.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = direct3d_common::Blob::get_buffer_pointer(this);
@@ -7377,7 +7993,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k0.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -7409,7 +8025,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k1.as_ref() else {
-                return false;
+                return Default::default();
             };
             let mut lying = bytes();
             failure_is_negative({
@@ -7437,7 +8053,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k1.as_ref() else { return false; };
+        let Some(this) = o.k1.as_ref() else { return Default::default(); };
         failure_is_negative({ let answer = { let answer = direct3d_common::DestructionNotifier::unregister_destruction_callback(this, drawn.draw::<u32>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK, format!("{:?}", &answer))); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -7456,7 +8072,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k51.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -7488,7 +8104,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k52.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -7526,7 +8142,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k52.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -7558,10 +8174,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k52.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k55.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -7593,7 +8209,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k53.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -7625,7 +8241,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_command_queue(this, &direct3d_12::structures::CommandQueueDesc { type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE, priority: drawn.draw::<i32>(), flags: direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -7644,7 +8260,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k54.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -7689,7 +8305,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -7709,7 +8325,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k54.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -7770,10 +8386,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k54.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k51.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -7821,7 +8437,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_descriptor_heap(this, &direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, num_descriptors: drawn.draw::<u32>(), flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: drawn.draw::<u32>() }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -7841,7 +8457,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k54.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -7887,8 +8503,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
-        let Some(v1) = o.d0.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
+        let Some(v1) = o.d0.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::Device::create_shader_resource_view(this, o.k59.as_ref(), Some(&direct3d_12::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_12::enumerations::D3D12_SRV_DIMENSION_BUFFER, shader4_component_mapping: drawn.draw::<u32>(), anonymous: direct3d_12::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_12::structures::BufferSrv { first_element: 0x565554535251504f_u64, num_elements: 0x5a595857_u32, structure_byte_stride: 0x5e5d5c5b_u32, flags: direct3d_12::enumerations::BufferSrvFlags(0x6261605f_i32) }, texture_1d: direct3d_12::structures::Tex1DSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, resource_min_lod_clamp: f32::from_bits(0x5a595857) }, texture_1d_array: direct3d_12::structures::Tex1DArraySrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, first_array_slice: 0x5a595857_u32, array_size: 0x5e5d5c5b_u32, resource_min_lod_clamp: f32::from_bits(0x6261605f) }, texture_2d: direct3d_12::structures::Tex2DSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, plane_slice: 0x5a595857_u32, resource_min_lod_clamp: f32::from_bits(0x5e5d5c5b) }, texture_2d_array: direct3d_12::structures::Tex2DArraySrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, first_array_slice: 0x5a595857_u32, array_size: 0x5e5d5c5b_u32, plane_slice: 0x6261605f_u32, resource_min_lod_clamp: f32::from_bits(0x0) }, texture_2dms: direct3d_12::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x5251504f_u32 }, texture_2dms_array: direct3d_12::structures::Tex2DmsArraySrv { first_array_slice: 0x5251504f_u32, array_size: 0x56555453_u32 }, texture_3d: direct3d_12::structures::Tex3DSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, resource_min_lod_clamp: f32::from_bits(0x5a595857) }, texture_cube: direct3d_12::structures::TexcubeSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, resource_min_lod_clamp: f32::from_bits(0x5a595857) }, texture_cube_array: direct3d_12::structures::TexcubeArraySrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, first_2d_array_face: 0x5a595857_u32, num_cubes: 0x5e5d5c5b_u32, resource_min_lod_clamp: f32::from_bits(0x6261605f) }, raytracing_acceleration_structure: direct3d_12::structures::RaytracingAccelerationStructureSrv { location: 0x565554535251504f_u64 } } }), direct3d_12::Descriptor { heap: v1, index: 1 }); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW)); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -7906,8 +8522,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         answers.start_call(&call_label);
         driven.attempt(|| {
-        let Some(this) = o.k54.as_ref() else { return false; };
-        let Some(v1) = o.d2.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
+        let Some(v1) = o.d2.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::Device::create_render_target_view(this, o.k59.as_ref(), Some(&direct3d_12::structures::RenderTargetViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_12::enumerations::D3D12_RTV_DIMENSION_BUFFER, anonymous: direct3d_12::structures::RenderTargetViewDescAnonymous { buffer: direct3d_12::structures::BufferRtv { first_element: 0x4f4e4d4c4b4a4948_u64, num_elements: 0x53525150_u32 }, texture_1d: direct3d_12::structures::Tex1DRtv { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_12::structures::Tex1DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_12::structures::Tex2DRtv { mip_slice: 0x4b4a4948_u32, plane_slice: 0x4f4e4d4c_u32 }, texture_2d_array: direct3d_12::structures::Tex2DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32, plane_slice: 0x0_u32 }, texture_2dms: direct3d_12::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_12::structures::Tex2DmsArrayRtv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_12::structures::Tex3DRtv { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } }), direct3d_12::Descriptor { heap: v1, index: 1 }); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW)); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -7926,7 +8542,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         failure_is_negative({ let answer = { let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: drawn.draw::<u32>(), visible_node_mask: drawn.draw::<u32>() }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -7946,7 +8562,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k54.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -7992,7 +8608,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::Device::get_copyable_footprints(this, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.draw::<u64>()); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS, format!("{:?}", &answer))); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -8012,7 +8628,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k54.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -8061,7 +8677,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k55.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8094,7 +8710,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k55.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -8130,7 +8746,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -8162,10 +8778,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k51.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = {
@@ -8198,7 +8814,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8236,7 +8852,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8275,7 +8891,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8312,13 +8928,13 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k59.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v2) = o.s59.as_ref().or(o.k59.as_ref()) else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8356,7 +8972,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k56.as_ref() else { return false; };
+        let Some(this) = o.k56.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::copy_texture_region(this, &direct3d_12::structures::TextureCopyLocation { resource: None, type_: direct3d_12::enumerations::D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, anonymous: direct3d_12::structures::TextureCopyLocationAnonymous { placed_footprint: direct3d_12::structures::PlacedSubresourceFootprint { offset: 0x41403f3e3d3c3b3a_u64, footprint: direct3d_12::structures::SubresourceFootprint { format: directx_graphics_infrastructure::enumerations::Format(0x45444342_i32), width: 0x49484746_u32, height: 0x4d4c4b4a_u32, depth: 0x51504f4e_u32, row_pitch: 0x55545352_u32 } }, subresource_index: 0x3d3c3b3a_u32 } }, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.draw::<u32>(), &direct3d_12::structures::TextureCopyLocation { resource: None, type_: direct3d_12::enumerations::D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, anonymous: direct3d_12::structures::TextureCopyLocationAnonymous { placed_footprint: direct3d_12::structures::PlacedSubresourceFootprint { offset: 0x636261605f5e5d5c_u64, footprint: direct3d_12::structures::SubresourceFootprint { format: directx_graphics_infrastructure::enumerations::Format(0x67666564_i32), width: 0x6b6a6968_u32, height: 0x6f6e6d6c_u32, depth: 0x73727170_u32, row_pitch: 0x77767574_u32 } }, subresource_index: 0x5f5e5d5c_u32 } }, Some(&direct3d_12::structures::Box { left: drawn.draw::<u32>(), top: drawn.draw::<u32>(), front: drawn.draw::<u32>(), right: drawn.draw::<u32>(), bottom: drawn.draw::<u32>(), back: drawn.draw::<u32>() })); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION)); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -8375,7 +8991,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8409,10 +9025,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k57.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8443,7 +9059,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k56.as_ref() else { return false; };
+        let Some(this) = o.k56.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::resource_barrier(this, &[direct3d_12::structures::ResourceBarrier { flags: direct3d_12::enumerations::D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY, anonymous: direct3d_12::structures::ResourceBarrierAnonymous::Transition(direct3d_12::structures::ResourceTransitionBarrier { resource: o.k59.as_ref(), subresource: drawn.draw::<u32>(), state_before: direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, state_after: direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER }) }]); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER)); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -8462,7 +9078,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8496,7 +9112,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8528,7 +9144,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8562,7 +9178,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8596,8 +9212,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k56.as_ref() else { return false; };
-        let Some(v1) = o.g0.as_ref() else { return false; };
+        let Some(this) = o.k56.as_ref() else { return Default::default(); };
+        let Some(v1) = o.g0.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::set_graphics_root_descriptor_table(this, drawn.draw::<u32>(), direct3d_12::Descriptor { heap: v1, index: 1 }); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE)); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -8616,8 +9232,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k56.as_ref() else { return false; };
-        let Some(v1) = o.b0.as_ref() else { return false; };
+        let Some(this) = o.k56.as_ref() else { return Default::default(); };
+        let Some(v1) = o.b0.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::set_compute_root_constant_buffer_view(this, drawn.draw::<u32>(), direct3d_12::GpuAddress { resource: v1, offset: 16_u64 }); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW)); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -8636,8 +9252,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k56.as_ref() else { return false; };
-        let Some(v1) = o.b0.as_ref() else { return false; };
+        let Some(this) = o.k56.as_ref() else { return Default::default(); };
+        let Some(v1) = o.b0.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::set_graphics_root_constant_buffer_view(this, drawn.draw::<u32>(), direct3d_12::GpuAddress { resource: v1, offset: 16_u64 }); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW)); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -8656,8 +9272,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k56.as_ref() else { return false; };
-        let Some(v1) = o.b0.as_ref() else { return false; };
+        let Some(this) = o.k56.as_ref() else { return Default::default(); };
+        let Some(v1) = o.b0.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::set_compute_root_unordered_access_view(this, drawn.draw::<u32>(), direct3d_12::GpuAddress { resource: v1, offset: 16_u64 }); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW)); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -8675,8 +9291,8 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         answers.start_call(&call_label);
         driven.attempt(|| {
-        let Some(this) = o.k56.as_ref() else { return false; };
-        let Some(v1) = o.b0.as_ref() else { return false; };
+        let Some(this) = o.k56.as_ref() else { return Default::default(); };
+        let Some(v1) = o.b0.as_ref() else { return Default::default(); };
         answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: 16_u64 }, size_in_bytes: 32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS })); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER)); answer })
     });
         answers.not_called_since(noted, &call_label);
@@ -8696,10 +9312,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.b0.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8742,10 +9358,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.b0.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8790,13 +9406,13 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.d2.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v2) = o.d3.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8832,10 +9448,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.d2.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8877,10 +9493,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k58.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8917,10 +9533,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k58.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -8957,13 +9573,13 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k58.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v2) = o.k59.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -9002,7 +9618,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k59.as_ref() else {
-                return false;
+                return Default::default();
             };
             failure_is_negative({
                 let answer = direct3d_12::Resource::map(
@@ -9038,7 +9654,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k59.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = direct3d_12::Resource::unmap(
@@ -9068,7 +9684,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
             let Some(this) = o.k59.as_ref() else {
-                return false;
+                return Default::default();
             };
             answered({
                 let answer = {
@@ -9170,7 +9786,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
             let Some(this) = o.k52.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = {
                 let answer = direct3d_12::CommandQueue::execute_command_lists(
@@ -9209,7 +9825,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut limited = { let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }; limited.vs.shader_bytecode = limited.vs.shader_bytecode.iter().cycle().take(at).cloned().collect(); limited }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
@@ -9229,7 +9845,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut limited = { let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }; limited.ps.shader_bytecode = limited.ps.shader_bytecode.iter().cycle().take(at).cloned().collect(); limited }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
@@ -9249,7 +9865,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut limited = { let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }; limited.ds.shader_bytecode = limited.ds.shader_bytecode.iter().cycle().take(at).cloned().collect(); limited }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
@@ -9269,7 +9885,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut limited = { let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }; limited.hs.shader_bytecode = limited.hs.shader_bytecode.iter().cycle().take(at).cloned().collect(); limited }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
@@ -9289,7 +9905,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut limited = { let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }; limited.gs.shader_bytecode = limited.gs.shader_bytecode.iter().cycle().take(at).cloned().collect(); limited }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
@@ -9309,7 +9925,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut limited = { let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }; limited.stream_output.so_declaration = limited.stream_output.so_declaration.iter().cycle().take(at).cloned().collect(); limited }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
@@ -9329,7 +9945,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut limited = { let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }; limited.stream_output.buffer_strides = limited.stream_output.buffer_strides.iter().cycle().take(at).cloned().collect(); limited }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
@@ -9349,7 +9965,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut limited = { let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }; limited.input_layout.input_element_descs = limited.input_layout.input_element_descs.iter().cycle().take(at).cloned().collect(); limited }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
@@ -9369,7 +9985,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::create_graphics_pipeline_state(this, &{ let mut limited = { let mut desc = direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: None, vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: vec![drawn.draw::<u8>()] }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: vec![direct3d_12::structures::SoDeclarationEntry { stream: drawn.draw::<u32>(), semantic_name: Some(std::ffi::CString::from(c"known")), semantic_index: drawn.draw::<u32>(), start_component: drawn.draw::<u8>(), component_count: drawn.draw::<u8>(), output_slot: drawn.draw::<u8>() }], buffer_strides: vec![drawn.draw::<u32>()], rasterized_stream: drawn.draw::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: true, independent_blend_enable: true, render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: true, logic_op_enable: true, src_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, src_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, dest_blend_alpha: direct3d_12::enumerations::D3D12_BLEND_ZERO, blend_op_alpha: direct3d_12::enumerations::D3D12_BLEND_OP_ADD, logic_op: direct3d_12::enumerations::D3D12_LOGIC_OP_SET, render_target_write_mask: drawn.draw::<u8>() }) }, sample_mask: drawn.draw::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::D3D12_FILL_MODE_WIREFRAME, cull_mode: direct3d_12::enumerations::D3D12_CULL_MODE_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_12::enumerations::D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: true, depth_write_mask: direct3d_12::enumerations::D3D12_DEPTH_WRITE_MASK_ALL, depth_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER, stencil_enable: true, stencil_read_mask: drawn.draw::<u8>(), stencil_write_mask: drawn.draw::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_depth_fail_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_pass_op: direct3d_12::enumerations::D3D12_STENCIL_OP_KEEP, stencil_func: direct3d_12::enumerations::D3D12_COMPARISON_FUNC_NEVER } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: vec![direct3d_12::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_12::enumerations::D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }] }, ib_strip_cut_value: direct3d_12::enumerations::D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0XFFFF, primitive_topology_type: direct3d_12::enumerations::D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT, num_render_targets: drawn.draw::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS), dsv_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, node_mask: drawn.draw::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: vec![drawn.draw::<u8>()] }, flags: direct3d_12::enumerations::D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG }; desc.root_signature = o.k60.as_ref(); desc }; limited.cached_pso.cached_blob = limited.cached_pso.cached_blob.iter().cycle().take(at).cloned().collect(); limited }, &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
         true
         });
@@ -9390,7 +10006,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k54.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = {
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
@@ -9453,7 +10069,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k54.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = {
                 let answer = direct3d_12::Device::create_compute_pipeline_state(
@@ -9516,7 +10132,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k54.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = {
                 let answer = direct3d_12::Device::create_root_signature(
@@ -9553,7 +10169,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k54.as_ref() else { return false; };
+        let Some(this) = o.k54.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::Device::get_copyable_footprints(this, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: drawn.draw::<u64>(), width: drawn.draw::<u64>(), height: drawn.draw::<u32>(), depth_or_array_size: drawn.draw::<u16>(), mip_levels: drawn.draw::<u16>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, drawn.draw::<u32>(), at_u32, drawn.draw::<u64>()); answers.push(format!("{} -> {}", direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS, format!("{:?}", &answer))); answer };
         true
         });
@@ -9573,7 +10189,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k56.as_ref() else { return false; };
+        let Some(this) = o.k56.as_ref() else { return Default::default(); };
         let _ = { let answer = direct3d_12::GraphicsCommandList::resource_barrier(this, &(0..at).map(|_| direct3d_12::structures::ResourceBarrier { flags: direct3d_12::enumerations::D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY, anonymous: direct3d_12::structures::ResourceBarrierAnonymous::Transition(direct3d_12::structures::ResourceTransitionBarrier { resource: o.k59.as_ref(), subresource: drawn.draw::<u32>(), state_before: direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, state_after: direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER }) }).collect::<Vec<_>>()[..]); answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER)); answer };
         true
         });
@@ -9593,7 +10209,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         answers.start();
         driven.attempt(|| {
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = {
                 let answer = direct3d_12::GraphicsCommandList::set_descriptor_heaps(
@@ -9625,10 +10241,10 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.b0.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = {
                 let answer = direct3d_12::GraphicsCommandList::ia_set_vertex_buffers(
@@ -9670,10 +10286,10 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.b0.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = {
                 let answer = direct3d_12::GraphicsCommandList::so_set_targets(
@@ -9718,10 +10334,10 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k56.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.d2.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = {
                 let answer = direct3d_12::GraphicsCommandList::clear_render_target_view(

@@ -8274,7 +8274,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Adapter::enum_outputs(
                         this,
                         drawn.draw::<u32>(),
@@ -8293,7 +8295,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -8312,7 +8316,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -8331,7 +8337,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -8351,7 +8359,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -8370,7 +8380,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -8389,7 +8401,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -8408,7 +8422,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -8427,7 +8443,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -8446,7 +8464,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -8465,7 +8485,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -8484,7 +8506,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -8504,7 +8528,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -8523,7 +8549,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -8542,7 +8570,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -8561,7 +8591,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -8580,7 +8612,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k61.as_ref()?;
+                    let Some(this) = o.k61.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -8600,7 +8634,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Device::get_adapter(this);
                     answer.ok()
                 })
@@ -8616,7 +8652,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -8635,7 +8673,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -8654,7 +8694,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -8674,7 +8716,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -8693,7 +8737,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -8712,7 +8758,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -8731,7 +8779,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -8750,7 +8800,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -8769,7 +8821,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -8788,7 +8842,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -8807,7 +8863,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -8827,7 +8885,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -8846,7 +8906,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -8865,7 +8927,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -8884,7 +8948,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -8903,7 +8969,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k64.as_ref()?;
+                    let Some(this) = o.k64.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -8924,7 +8992,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
                     answer.ok()
                 })
@@ -8941,7 +9011,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
                     answer.ok()
                 })
@@ -8958,7 +9030,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
                     answer.ok()
                 })
@@ -8976,7 +9050,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
                     answer.ok()
                 })
@@ -8993,7 +9069,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
                     answer.ok()
                 })
@@ -9010,7 +9088,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
                     answer.ok()
                 })
@@ -9027,7 +9107,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
                     answer.ok()
                 })
@@ -9044,7 +9126,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
                     answer.ok()
                 })
@@ -9061,7 +9145,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
                     answer.ok()
                 })
@@ -9078,7 +9164,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
                     answer.ok()
                 })
@@ -9095,7 +9183,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
                     answer.ok()
                 })
@@ -9113,7 +9203,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
                     answer.ok()
                 })
@@ -9130,7 +9222,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
                     answer.ok()
                 })
@@ -9147,7 +9241,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
                     answer.ok()
                 })
@@ -9164,7 +9260,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
                     answer.ok()
                 })
@@ -9181,7 +9279,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
                     answer.ok()
                 })
@@ -9198,7 +9298,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -9217,7 +9319,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -9236,7 +9340,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -9256,7 +9362,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -9275,7 +9383,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -9294,7 +9404,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -9313,7 +9425,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -9332,7 +9446,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -9351,7 +9467,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -9370,7 +9488,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -9389,7 +9509,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -9409,7 +9531,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -9428,7 +9552,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -9447,7 +9573,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -9466,7 +9594,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -9485,7 +9615,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -9506,8 +9638,10 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
-                    let v1 = (if let Some(x) = o.k61.as_ref() {
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
+                    let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
                     } else if let Some(x) = o.k62.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
@@ -9545,7 +9679,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                         Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
                     } else {
                         None
-                    })?;
+                    }) else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
                     answer.ok()
                 })
@@ -9562,8 +9698,10 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
-                    let v1 = (if let Some(x) = o.k61.as_ref() {
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
+                    let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
                     } else if let Some(x) = o.k62.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
@@ -9601,8 +9739,10 @@ pub fn make_all(o: &mut Objects) -> usize {
                         Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
                     } else {
                         None
-                    })?;
-                    let v2 = (if let Some(x) = o.k61.as_ref() {
+                    }) else {
+                        return Default::default();
+                    };
+                    let Some(v2) = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
                     } else if let Some(x) = o.k62.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
@@ -9640,7 +9780,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                         Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
                     } else {
                         None
-                    })?;
+                    }) else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                     answer.ok()
                 })
@@ -9657,8 +9799,10 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
-                    let v1 = (if let Some(x) = o.k61.as_ref() {
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
+                    let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
                     } else if let Some(x) = o.k62.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
@@ -9696,7 +9840,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                         Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
                     } else {
                         None
-                    })?;
+                    }) else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                     answer.ok()
                 })
@@ -9713,7 +9859,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(
                         this,
                         drawn.draw::<u32>(),
@@ -9733,7 +9881,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory::enum_adapters(
                         this,
                         drawn.draw::<u32>(),
@@ -9753,8 +9903,10 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k66.as_ref()?;
-                    let v1 = (if let Some(x) = o.k61.as_ref() {
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
+                    let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
                     } else if let Some(x) = o.k62.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
@@ -9792,7 +9944,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                         Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
                     } else {
                         None
-                    })?;
+                    }) else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
                     answer.ok()
                 })
@@ -9808,7 +9962,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -9827,7 +9983,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -9846,7 +10004,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -9866,7 +10026,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -9885,7 +10047,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -9904,7 +10068,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -9923,7 +10089,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -9942,7 +10110,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -9961,7 +10131,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -9980,7 +10152,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -9999,7 +10173,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -10019,7 +10195,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -10038,7 +10216,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -10057,7 +10237,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -10076,7 +10258,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -10095,7 +10279,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k66.as_ref()?;
+                    let Some(this) = o.k66.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -10116,8 +10302,10 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k67.as_ref()?;
-                    let v1 = (if let Some(x) = o.k61.as_ref() {
+                    let Some(this) = o.k67.as_ref() else {
+                        return Default::default();
+                    };
+                    let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
                     } else if let Some(x) = o.k62.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
@@ -10155,7 +10343,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                         Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
                     } else {
                         None
-                    })?;
+                    }) else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
                     answer.ok()
                 })
@@ -10172,8 +10362,10 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k67.as_ref()?;
-                    let v1 = (if let Some(x) = o.k61.as_ref() {
+                    let Some(this) = o.k67.as_ref() else {
+                        return Default::default();
+                    };
+                    let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
                     } else if let Some(x) = o.k62.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
@@ -10211,8 +10403,12 @@ pub fn make_all(o: &mut Objects) -> usize {
                         Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
                     } else {
                         None
-                    })?;
-                    let v2 = o.k72.as_ref()?;
+                    }) else {
+                        return Default::default();
+                    };
+                    let Some(v2) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: drawn.draw::<u32>() }, v2, o.k70.as_ref());
                     answer.ok()
                 })
@@ -10228,7 +10424,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -10247,7 +10445,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -10266,7 +10466,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -10286,7 +10488,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -10305,7 +10509,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -10324,7 +10530,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -10343,7 +10551,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -10362,7 +10572,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -10381,7 +10593,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -10400,7 +10614,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -10419,7 +10635,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -10439,7 +10657,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -10458,7 +10678,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -10477,7 +10699,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -10496,7 +10720,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -10515,7 +10741,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -10535,7 +10763,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -10554,7 +10784,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -10573,7 +10805,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -10593,7 +10827,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -10612,7 +10848,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -10631,7 +10869,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -10650,7 +10890,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -10669,7 +10911,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -10688,7 +10932,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -10707,7 +10953,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -10726,7 +10974,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -10746,7 +10996,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -10765,7 +11017,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -10784,7 +11038,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -10803,7 +11059,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -10822,7 +11080,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k69.as_ref()?;
+                    let Some(this) = o.k69.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -10843,8 +11103,10 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k70.as_ref()?;
-                    let v1 = (if let Some(x) = o.k61.as_ref() {
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
+                    let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
                     } else if let Some(x) = o.k62.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
@@ -10882,7 +11144,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                         Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
                     } else {
                         None
-                    })?;
+                    }) else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
                     answer.ok()
                 })
@@ -10898,8 +11162,10 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
-                    let v1 = (if let Some(x) = o.k61.as_ref() {
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
+                    let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
                     } else if let Some(x) = o.k62.as_ref() {
                         Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
@@ -10937,7 +11203,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                         Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
                     } else {
                         None
-                    })?;
+                    }) else {
+                        return Default::default();
+                    };
                     let answer =
                         directx_graphics_infrastructure::Output1::duplicate_output(this, v1);
                     answer.ok()
@@ -10954,7 +11222,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -10973,7 +11243,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -10992,7 +11264,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -11012,7 +11286,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -11031,7 +11307,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -11050,7 +11328,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -11069,7 +11349,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -11088,7 +11370,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -11107,7 +11391,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -11126,7 +11412,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -11145,7 +11433,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -11165,7 +11455,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -11184,7 +11476,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -11203,7 +11497,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -11222,7 +11518,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -11241,7 +11539,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k70.as_ref()?;
+                    let Some(this) = o.k70.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -11262,7 +11562,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer =
                         directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(
                             this,
@@ -11282,7 +11584,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -11301,7 +11605,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -11320,7 +11626,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -11340,7 +11648,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -11359,7 +11669,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -11378,7 +11690,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -11397,7 +11711,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -11416,7 +11732,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -11435,7 +11753,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -11454,7 +11774,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -11473,7 +11795,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -11493,7 +11817,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -11512,7 +11838,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -11531,7 +11859,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -11550,7 +11880,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -11569,7 +11901,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k71.as_ref()?;
+                    let Some(this) = o.k71.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -11590,7 +11924,9 @@ pub fn make_all(o: &mut Objects) -> usize {
                 let o = &*o;
                 made(|| {
                     let mut drawn = KnownValues::new();
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer =
                         directx_graphics_infrastructure::Resource1::create_subresource_surface(
                             this,
@@ -11610,7 +11946,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -11629,7 +11967,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -11648,7 +11988,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -11668,7 +12010,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -11687,7 +12031,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -11706,7 +12052,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -11725,7 +12073,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -11744,7 +12094,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -11763,7 +12115,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -11782,7 +12136,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -11801,7 +12157,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -11821,7 +12179,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -11840,7 +12200,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -11859,7 +12221,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -11878,7 +12242,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -11897,7 +12263,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -11917,7 +12285,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -11936,7 +12306,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -11955,7 +12327,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -11975,7 +12349,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -11994,7 +12370,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -12013,7 +12391,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -12032,7 +12412,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -12051,7 +12433,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -12070,7 +12454,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -12089,7 +12475,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -12108,7 +12496,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -12128,7 +12518,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -12147,7 +12539,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -12166,7 +12560,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -12185,7 +12581,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -12204,7 +12602,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k72.as_ref()?;
+                    let Some(this) = o.k72.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -12224,7 +12624,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -12243,7 +12645,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -12262,7 +12666,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -12282,7 +12688,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -12301,7 +12709,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -12320,7 +12730,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -12339,7 +12751,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -12358,7 +12772,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -12377,7 +12793,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -12396,7 +12814,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -12415,7 +12835,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -12435,7 +12857,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -12454,7 +12878,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -12473,7 +12899,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -12492,7 +12920,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -12511,7 +12941,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -12531,7 +12963,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -12550,7 +12984,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -12569,7 +13005,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -12589,7 +13027,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -12608,7 +13048,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -12627,7 +13069,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -12646,7 +13090,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -12665,7 +13111,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -12684,7 +13132,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -12703,7 +13153,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -12722,7 +13174,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -12742,7 +13196,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -12761,7 +13217,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -12780,7 +13238,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -12799,7 +13259,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -12818,7 +13280,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k73.as_ref()?;
+                    let Some(this) = o.k73.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -12838,7 +13302,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -12857,7 +13323,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -12876,7 +13344,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -12896,7 +13366,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -12915,7 +13387,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -12934,7 +13408,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -12953,7 +13429,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -12972,7 +13450,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -12991,7 +13471,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -13010,7 +13492,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -13029,7 +13513,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -13049,7 +13535,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -13068,7 +13556,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -13087,7 +13577,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -13106,7 +13598,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -13125,7 +13619,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::SwapChain1::get_core_window(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -13145,7 +13641,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer =
                         directx_graphics_infrastructure::SwapChain::get_fullscreen_state(this);
                     answer.ok()
@@ -13162,7 +13660,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer =
                         directx_graphics_infrastructure::SwapChain::get_containing_output(this);
                     answer.ok()
@@ -13179,7 +13679,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -13198,7 +13700,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -13217,7 +13721,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -13237,7 +13743,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -13256,7 +13764,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -13275,7 +13785,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -13294,7 +13806,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -13313,7 +13827,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -13332,7 +13848,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -13351,7 +13869,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -13370,7 +13890,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -13390,7 +13912,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -13409,7 +13933,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -13428,7 +13954,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -13447,7 +13975,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -13466,7 +13996,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::DeviceSubObject::get_device(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -13486,7 +14018,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
@@ -13505,7 +14039,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
@@ -13524,7 +14060,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
@@ -13544,7 +14082,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
@@ -13563,7 +14103,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
@@ -13582,7 +14124,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
@@ -13601,7 +14145,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
@@ -13620,7 +14166,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
@@ -13639,7 +14187,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
@@ -13658,7 +14208,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
@@ -13677,7 +14229,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
@@ -13697,7 +14251,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
@@ -13716,7 +14272,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
@@ -13735,7 +14293,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
@@ -13754,7 +14314,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
@@ -13773,7 +14335,9 @@ pub fn make_all(o: &mut Objects) -> usize {
             let answer = {
                 let o = &*o;
                 made(|| {
-                    let this = o.k74.as_ref()?;
+                    let Some(this) = o.k74.as_ref() else {
+                        return Default::default();
+                    };
                     let answer = directx_graphics_infrastructure::Object::get_parent(
                         this,
                         &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
@@ -14800,7 +15364,7 @@ pub fn drive_where(
     if wanted(IDXGI_ADAPTER4) {
         driven.attempt(|| {
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Adapter4::get_desc3(this);
             true
@@ -14810,7 +15374,7 @@ pub fn drive_where(
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k61.as_ref() else { return false; };
+        let Some(this) = o.k61.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Adapter3::register_hardware_content_protection_teardown_status_event(this, component_object_model::structures::Handle(drawn.draw()));
         true
         });
@@ -14819,7 +15383,7 @@ pub fn drive_where(
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k61.as_ref() else { return false; };
+        let Some(this) = o.k61.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Adapter3::unregister_hardware_content_protection_teardown_status(this, drawn.draw::<u32>());
         true
         });
@@ -14829,7 +15393,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Adapter3::query_video_memory_info(
                 this,
@@ -14844,7 +15408,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Adapter3::set_video_memory_reservation(
                 this,
@@ -14859,7 +15423,7 @@ pub fn drive_where(
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k61.as_ref() else { return false; };
+        let Some(this) = o.k61.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Adapter3::register_video_memory_budget_change_notification_event(this, component_object_model::structures::Handle(drawn.draw()));
         true
         });
@@ -14868,7 +15432,7 @@ pub fn drive_where(
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k61.as_ref() else { return false; };
+        let Some(this) = o.k61.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Adapter3::unregister_video_memory_budget_change_notification(this, drawn.draw::<u32>());
         true
         });
@@ -14877,7 +15441,7 @@ pub fn drive_where(
     if wanted(IDXGI_ADAPTER2) {
         driven.attempt(|| {
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Adapter2::get_desc2(this);
             true
@@ -14887,7 +15451,7 @@ pub fn drive_where(
     if wanted(IDXGI_ADAPTER1) {
         driven.attempt(|| {
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Adapter1::get_desc1(this);
             true
@@ -14898,7 +15462,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ =
                 directx_graphics_infrastructure::Adapter::enum_outputs(this, drawn.draw::<u32>());
@@ -14909,7 +15473,7 @@ pub fn drive_where(
     if wanted(IDXGI_ADAPTER) {
         driven.attempt(|| {
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Adapter::get_desc(this);
             true
@@ -14920,7 +15484,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Adapter::check_interface_support(
                 this,
@@ -14939,7 +15503,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
@@ -14959,7 +15523,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let v1 = if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -15018,7 +15582,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k61.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
@@ -15036,7 +15600,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEBUG1) {
         driven.attempt(|| {
             let Some(this) = o.k62.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Debug1::enable_leak_tracking_for_thread(this);
             true
@@ -15046,7 +15610,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEBUG1) {
         driven.attempt(|| {
             let Some(this) = o.k62.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Debug1::disable_leak_tracking_for_thread(this);
             true
@@ -15056,7 +15620,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEBUG1) {
         driven.attempt(|| {
             let Some(this) = o.k62.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ =
                 directx_graphics_infrastructure::Debug1::is_leak_tracking_enabled_for_thread(this);
@@ -15068,7 +15632,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k62.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Debug::report_live_objects(
                 this,
@@ -15088,7 +15652,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::present_buffer(
                 this,
@@ -15104,7 +15668,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::set_source_rect(
                 this,
@@ -15123,7 +15687,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::set_target_rect(
                 this,
@@ -15142,7 +15706,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k63.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::set_dest_size(
                 this,
@@ -15156,7 +15720,7 @@ pub fn drive_where(
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k63.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::get_source_rect(this);
             true
@@ -15166,7 +15730,7 @@ pub fn drive_where(
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k63.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::get_target_rect(this);
             true
@@ -15176,7 +15740,7 @@ pub fn drive_where(
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k63.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::get_dest_size(this);
             true
@@ -15185,7 +15749,7 @@ pub fn drive_where(
     // IDXGIDecodeSwapChain::SetColorSpace on DecodeSwapChain
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
-        let Some(this) = o.k63.as_ref() else { return false; };
+        let Some(this) = o.k63.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::DecodeSwapChain::set_color_space(this, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_NOMINAL_RANGE);
         true
         });
@@ -15194,7 +15758,7 @@ pub fn drive_where(
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k63.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DecodeSwapChain::get_color_space(this);
             true
@@ -15205,7 +15769,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device4::offer_resources1(
                 this,
@@ -15220,7 +15784,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEVICE4) {
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device4::reclaim_resources1(
                 this,
@@ -15233,7 +15797,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEVICE3) {
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device3::trim(this);
             true
@@ -15243,7 +15807,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEVICE2) {
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device2::offer_resources(
                 this,
@@ -15257,7 +15821,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEVICE2) {
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device2::reclaim_resources(
                 this,
@@ -15271,7 +15835,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device2::enqueue_set_event(
                 this,
@@ -15285,7 +15849,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device1::set_maximum_frame_latency(
                 this,
@@ -15298,7 +15862,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEVICE1) {
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device1::get_maximum_frame_latency(this);
             true
@@ -15308,7 +15872,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEVICE) {
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device::get_adapter(this);
             true
@@ -15318,7 +15882,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEVICE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k64.as_ref() else { return false; };
+        let Some(this) = o.k64.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
         true
         });
@@ -15328,7 +15892,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device::set_gpu_thread_priority(
                 this,
@@ -15341,7 +15905,7 @@ pub fn drive_where(
     if wanted(IDXGI_DEVICE) {
         driven.attempt(|| {
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Device::get_gpu_thread_priority(this);
             true
@@ -15352,7 +15916,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
@@ -15372,7 +15936,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let v1 = if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -15431,7 +15995,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k64.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
@@ -15449,7 +16013,7 @@ pub fn drive_where(
     if wanted(IDXGI_DISPLAY_CONTROL) {
         driven.attempt(|| {
             let Some(this) = o.k65.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DisplayControl::is_stereo_enabled(this);
             true
@@ -15459,7 +16023,7 @@ pub fn drive_where(
     if wanted(IDXGI_DISPLAY_CONTROL) {
         driven.attempt(|| {
             let Some(this) = o.k65.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DisplayControl::set_stereo_enabled(this, true);
             true
@@ -15470,7 +16034,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory7::register_adapters_changed_event(
                 this,
@@ -15484,7 +16048,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory7::unregister_adapters_changed_event(
                 this,
@@ -15498,7 +16062,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(
                 this,
@@ -15518,7 +16082,7 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY5) {
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let mut lying = bytes();
             let _ = directx_graphics_infrastructure::Factory5::check_feature_support(
@@ -15534,7 +16098,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
                 this,
@@ -15552,7 +16116,7 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY3) {
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory3::get_creation_flags(this);
             true
@@ -15562,7 +16126,7 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory2::is_windowed_stereo_enabled(this);
             true
@@ -15572,8 +16136,8 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k66.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        let Some(this) = o.k66.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
         true
         });
@@ -15582,9 +16146,9 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k66.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let Some(v2) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        let Some(this) = o.k66.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
+        let Some(v2) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
         true
         });
@@ -15594,7 +16158,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory2::get_shared_resource_adapter_luid(
                 this,
@@ -15608,7 +16172,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory2::register_stereo_status_window(
                 this,
@@ -15623,7 +16187,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory2::register_stereo_status_event(
                 this,
@@ -15637,7 +16201,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory2::unregister_stereo_status(
                 this,
@@ -15651,7 +16215,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory2::register_occlusion_status_window(
                 this,
@@ -15666,7 +16230,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory2::register_occlusion_status_event(
                 this,
@@ -15680,7 +16244,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory2::unregister_occlusion_status(
                 this,
@@ -15693,8 +16257,8 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY2) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k66.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        let Some(this) = o.k66.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
         true
         });
@@ -15704,7 +16268,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory1::enum_adapters1(
                 this,
@@ -15717,7 +16281,7 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY1) {
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory1::is_current(this);
             true
@@ -15728,7 +16292,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ =
                 directx_graphics_infrastructure::Factory::enum_adapters(this, drawn.draw::<u32>());
@@ -15740,7 +16304,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory::make_window_association(
                 this,
@@ -15754,7 +16318,7 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY) {
         driven.attempt(|| {
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Factory::get_window_association(this);
             true
@@ -15764,8 +16328,8 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k66.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        let Some(this) = o.k66.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
         true
         });
@@ -15775,7 +16339,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
@@ -15795,7 +16359,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let v1 = if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -15854,7 +16418,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k66.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
@@ -15872,8 +16436,8 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY_MEDIA) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k67.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        let Some(this) = o.k67.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
         let _ = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
         true
         });
@@ -15882,9 +16446,9 @@ pub fn drive_where(
     if wanted(IDXGI_FACTORY_MEDIA) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k67.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
-        let Some(v2) = o.k72.as_ref() else { return false; };
+        let Some(this) = o.k67.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
+        let Some(v2) = o.k72.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: drawn.draw::<u32>() }, v2, o.k70.as_ref());
         true
         });
@@ -15894,7 +16458,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::set_message_count_limit(
                 this,
@@ -15914,7 +16478,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::clear_stored_messages(
                 this,
@@ -15932,7 +16496,7 @@ pub fn drive_where(
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::get_num_stored_messages_allowed_by_retrieval_filters(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
@@ -15942,7 +16506,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_num_stored_messages(
                 this,
@@ -15960,7 +16524,7 @@ pub fn drive_where(
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::get_num_messages_discarded_by_message_count_limit(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
@@ -15970,7 +16534,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_message_count_limit(
                 this,
@@ -15988,7 +16552,7 @@ pub fn drive_where(
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::get_num_messages_allowed_by_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
@@ -15997,7 +16561,7 @@ pub fn drive_where(
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::get_num_messages_denied_by_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
         true
         });
@@ -16007,7 +16571,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::clear_storage_filter(
                 this,
@@ -16026,7 +16590,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_empty_storage_filter(
                 this,
@@ -16045,7 +16609,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_deny_all_storage_filter(
                 this,
@@ -16064,7 +16628,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_copy_of_storage_filter(
                 this,
@@ -16083,7 +16647,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::pop_storage_filter(
                 this,
@@ -16102,7 +16666,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_storage_filter_stack_size(
                 this,
@@ -16121,7 +16685,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::clear_retrieval_filter(
                 this,
@@ -16140,7 +16704,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_empty_retrieval_filter(
                 this,
@@ -16159,7 +16723,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_deny_all_retrieval_filter(
                 this,
@@ -16178,7 +16742,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::push_copy_of_retrieval_filter(
                 this,
@@ -16197,7 +16761,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::pop_retrieval_filter(
                 this,
@@ -16216,7 +16780,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_retrieval_filter_stack_size(
                 this,
@@ -16234,7 +16798,7 @@ pub fn drive_where(
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::add_message(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, drawn.draw::<i32>(), c"known");
         true
         });
@@ -16242,7 +16806,7 @@ pub fn drive_where(
     // IDXGIInfoQueue::AddApplicationMessage on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::add_application_message(this, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, c"known");
         true
         });
@@ -16251,7 +16815,7 @@ pub fn drive_where(
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, false);
         true
         });
@@ -16260,7 +16824,7 @@ pub fn drive_where(
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, false);
         true
         });
@@ -16270,7 +16834,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_id(
                 this,
@@ -16290,7 +16854,7 @@ pub fn drive_where(
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS);
         true
         });
@@ -16299,7 +16863,7 @@ pub fn drive_where(
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k68.as_ref() else { return false; };
+        let Some(this) = o.k68.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR);
         true
         });
@@ -16309,7 +16873,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_id(
                 this,
@@ -16329,7 +16893,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::set_mute_debug_output(
                 this,
@@ -16349,7 +16913,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k68.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::InfoQueue::get_mute_debug_output(
                 this,
@@ -16368,7 +16932,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::KeyedMutex::acquire_sync(
                 this,
@@ -16383,7 +16947,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::KeyedMutex::release_sync(
                 this,
@@ -16397,7 +16961,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DeviceSubObject::get_device(
                 this,
@@ -16416,7 +16980,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
@@ -16436,7 +17000,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
-                return false;
+                return Default::default();
             };
             let v1 = if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -16495,7 +17059,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k69.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
@@ -16513,7 +17077,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT6) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output6::get_desc1(this);
             true
@@ -16523,7 +17087,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT6) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ =
                 directx_graphics_infrastructure::Output6::check_hardware_composition_support(this);
@@ -16534,8 +17098,8 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT5) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k70.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
         true
         });
@@ -16543,8 +17107,8 @@ pub fn drive_where(
     // IDXGIOutput4::CheckOverlayColorSpaceSupport on Output
     if wanted(IDXGI_OUTPUT4) {
         driven.attempt(|| {
-        let Some(this) = o.k70.as_ref() else { return false; };
-        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
         let _ = directx_graphics_infrastructure::Output4::check_overlay_color_space_support(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, v1);
         true
         });
@@ -16553,7 +17117,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT3) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -16594,7 +17158,7 @@ pub fn drive_where(
             } else {
                 None
             }) else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output3::check_overlay_support(
                 this,
@@ -16608,7 +17172,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT2) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output2::supports_overlays(this);
             true
@@ -16618,7 +17182,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT1) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output1::get_display_mode_list1(
                 this,
@@ -16632,7 +17196,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT1) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k70.as_ref() else { return false; };
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
         let v1 = if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None };
         let _ = directx_graphics_infrastructure::Output1::find_closest_matching_mode1(this, &directx_graphics_infrastructure::structures::ModeDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, stereo: true }, v1);
         true
@@ -16642,10 +17206,10 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT1) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output1::get_display_surface_data1(this, v1);
             true
@@ -16655,7 +17219,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT1) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -16696,7 +17260,7 @@ pub fn drive_where(
             } else {
                 None
             }) else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output1::duplicate_output(this, v1);
             true
@@ -16706,7 +17270,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::get_desc(this);
             true
@@ -16716,7 +17280,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::get_display_mode_list(
                 this,
@@ -16730,7 +17294,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k70.as_ref() else { return false; };
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
         let v1 = if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None };
         let _ = directx_graphics_infrastructure::Output::find_closest_matching_mode(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, v1);
         true
@@ -16740,7 +17304,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::wait_for_v_blank(this);
             true
@@ -16750,7 +17314,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = (if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -16791,7 +17355,7 @@ pub fn drive_where(
             } else {
                 None
             }) else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::take_ownership(this, v1, true);
             true
@@ -16801,7 +17365,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::release_ownership(this);
             true
@@ -16811,7 +17375,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::get_gamma_control_capabilities(this);
             true
@@ -16822,7 +17386,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::set_gamma_control(
                 this,
@@ -16853,7 +17417,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::get_gamma_control(this);
             true
@@ -16863,10 +17427,10 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::set_display_surface(this, v1);
             true
@@ -16876,10 +17440,10 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let Some(v1) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::get_display_surface_data(this, v1);
             true
@@ -16889,7 +17453,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Output::get_frame_statistics(this);
             true
@@ -16900,7 +17464,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
@@ -16920,7 +17484,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let v1 = if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -16979,7 +17543,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
@@ -16997,7 +17561,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT_DUPLICATION) {
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::OutputDuplication::get_desc(this);
             true
@@ -17008,7 +17572,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(
                 this,
@@ -17021,7 +17585,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT_DUPLICATION) {
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let mut lying = bytes();
             let _ = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(
@@ -17034,7 +17598,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT_DUPLICATION) {
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let mut lying = bytes();
             let _ = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(
@@ -17047,7 +17611,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT_DUPLICATION) {
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let mut lying = bytes();
             let _ = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(
@@ -17060,7 +17624,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT_DUPLICATION) {
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ =
                 directx_graphics_infrastructure::OutputDuplication::un_map_desktop_surface(this);
@@ -17071,7 +17635,7 @@ pub fn drive_where(
     if wanted(IDXGI_OUTPUT_DUPLICATION) {
         driven.attempt(|| {
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::OutputDuplication::release_frame(this);
             true
@@ -17082,7 +17646,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
@@ -17102,7 +17666,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let v1 = if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -17161,7 +17725,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k71.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
@@ -17180,7 +17744,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource1::create_subresource_surface(
                 this,
@@ -17193,7 +17757,7 @@ pub fn drive_where(
     if wanted(IDXGI_RESOURCE) {
         driven.attempt(|| {
             let Some(this) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource::get_shared_handle(this);
             true
@@ -17203,7 +17767,7 @@ pub fn drive_where(
     if wanted(IDXGI_RESOURCE) {
         driven.attempt(|| {
             let Some(this) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource::get_usage(this);
             true
@@ -17213,7 +17777,7 @@ pub fn drive_where(
     if wanted(IDXGI_RESOURCE) {
         driven.attempt(|| {
             let Some(this) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource::set_eviction_priority(
                 this,
@@ -17226,7 +17790,7 @@ pub fn drive_where(
     if wanted(IDXGI_RESOURCE) {
         driven.attempt(|| {
             let Some(this) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource::get_eviction_priority(this);
             true
@@ -17237,7 +17801,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DeviceSubObject::get_device(
                 this,
@@ -17256,7 +17820,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
@@ -17276,7 +17840,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let v1 = if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -17335,7 +17899,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
@@ -17354,7 +17918,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Surface2::get_resource(
                 this,
@@ -17372,7 +17936,7 @@ pub fn drive_where(
     if wanted(IDXGI_SURFACE1) {
         driven.attempt(|| {
             let Some(this) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Surface1::get_dc(this, true);
             true
@@ -17383,7 +17947,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Surface1::release_dc(
                 this,
@@ -17401,7 +17965,7 @@ pub fn drive_where(
     if wanted(IDXGI_SURFACE) {
         driven.attempt(|| {
             let Some(this) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Surface::get_desc(this);
             true
@@ -17411,7 +17975,7 @@ pub fn drive_where(
     if wanted(IDXGI_SURFACE) {
         driven.attempt(|| {
             let Some(this) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Surface::unmap(this);
             true
@@ -17422,7 +17986,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DeviceSubObject::get_device(
                 this,
@@ -17441,7 +18005,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
@@ -17461,7 +18025,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let v1 = if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -17520,7 +18084,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
@@ -17539,7 +18103,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(
                 this,
@@ -17553,7 +18117,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN3) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ =
                 directx_graphics_infrastructure::SwapChain3::get_current_back_buffer_index(this);
@@ -17563,7 +18127,7 @@ pub fn drive_where(
     // IDXGISwapChain3::CheckColorSpaceSupport on SwapChain
     if wanted(IDXGI_SWAP_CHAIN3) {
         driven.attempt(|| {
-        let Some(this) = o.k74.as_ref() else { return false; };
+        let Some(this) = o.k74.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::SwapChain3::check_color_space_support(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
         true
         });
@@ -17571,7 +18135,7 @@ pub fn drive_where(
     // IDXGISwapChain3::SetColorSpace1 on SwapChain
     if wanted(IDXGI_SWAP_CHAIN3) {
         driven.attempt(|| {
-        let Some(this) = o.k74.as_ref() else { return false; };
+        let Some(this) = o.k74.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::SwapChain3::set_color_space1(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
         true
         });
@@ -17581,7 +18145,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain2::set_source_size(
                 this,
@@ -17595,7 +18159,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN2) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain2::get_source_size(this);
             true
@@ -17606,7 +18170,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain2::set_maximum_frame_latency(
                 this,
@@ -17619,7 +18183,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN2) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain2::get_maximum_frame_latency(this);
             true
@@ -17629,7 +18193,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN2) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain2::get_frame_latency_waitable_object(
                 this,
@@ -17642,7 +18206,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain2::set_matrix_transform(
                 this,
@@ -17662,7 +18226,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN2) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain2::get_matrix_transform(this);
             true
@@ -17672,7 +18236,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::get_desc1(this);
             true
@@ -17682,7 +18246,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::get_fullscreen_desc(this);
             true
@@ -17692,7 +18256,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::get_hwnd(this);
             true
@@ -17703,7 +18267,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::get_core_window(
                 this,
@@ -17721,7 +18285,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::is_temporary_mono_supported(this);
             true
@@ -17731,7 +18295,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::get_restrict_to_output(this);
             true
@@ -17742,7 +18306,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::set_background_color(
                 this,
@@ -17760,7 +18324,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::get_background_color(this);
             true
@@ -17770,7 +18334,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::set_rotation(
                 this,
@@ -17783,7 +18347,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::get_rotation(this);
             true
@@ -17794,7 +18358,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::present(
                 this,
@@ -17808,7 +18372,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::get_buffer(this, 0_u32);
             true
@@ -17818,7 +18382,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::set_fullscreen_state(
                 this,
@@ -17832,7 +18396,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::get_fullscreen_state(this);
             true
@@ -17842,7 +18406,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::get_desc(this);
             true
@@ -17853,7 +18417,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::resize_buffers(
                 this,
@@ -17870,7 +18434,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let Some(this) = o.k74.as_ref() else { return false; };
+        let Some(this) = o.k74.as_ref() else { return Default::default(); };
         let _ = directx_graphics_infrastructure::SwapChain::resize_target(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED });
         true
         });
@@ -17879,7 +18443,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::get_containing_output(this);
             true
@@ -17889,7 +18453,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::get_frame_statistics(this);
             true
@@ -17899,7 +18463,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::get_last_present_count(this);
             true
@@ -17910,7 +18474,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::DeviceSubObject::get_device(
                 this,
@@ -17929,7 +18493,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::set_private_data(
                 this,
@@ -17949,7 +18513,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let v1 = if let Some(x) = o.k61.as_ref() {
                 Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
@@ -18008,7 +18572,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::Object::get_parent(
                 this,
@@ -18026,7 +18590,7 @@ pub fn drive_where(
     if wanted(IDXGI_SWAP_CHAIN_MEDIA) {
         driven.attempt(|| {
             let Some(this) = o.k75.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ =
                 directx_graphics_infrastructure::SwapChainMedia::get_frame_statistics_media(this);
@@ -18038,7 +18602,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k75.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChainMedia::set_present_duration(
                 this,
@@ -18052,7 +18616,7 @@ pub fn drive_where(
         driven.attempt(|| {
             let mut drawn = KnownValues::new();
             let Some(this) = o.k75.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChainMedia::check_present_duration_support(
                 this,
@@ -18065,7 +18629,7 @@ pub fn drive_where(
     if wanted(IDX_GRAPHICS_ANALYSIS) {
         driven.attempt(|| {
             let Some(this) = o.k76.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::GraphicsAnalysis::begin_capture(this);
             true
@@ -18075,7 +18639,7 @@ pub fn drive_where(
     if wanted(IDX_GRAPHICS_ANALYSIS) {
         driven.attempt(|| {
             let Some(this) = o.k76.as_ref() else {
-                return false;
+                return Default::default();
             };
             let _ = directx_graphics_infrastructure::GraphicsAnalysis::end_capture(this);
             true

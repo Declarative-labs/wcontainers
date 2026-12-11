@@ -2408,3 +2408,63 @@ mod failing_generation_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod place_tests {
+    use super::{At, Generator, Key, key, pointee};
+
+    const DIRECT3D_11: &str = "Windows.Win32.Graphics.Direct3D11";
+    /// Direct3D 11's place in the `direct3d-11` set.
+    const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
+
+    /// Runs `test` over a generator of the `direct3d-11` set in which no object kind is any interface.
+    fn with_no_kind(test: impl FnOnce(&Generator<'_>)) {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let mut generator = Generator::new(&index, crate::api::by_name("direct3d-11").expect("the set")).expect("a generator of the set");
+        for kind in &mut generator.kinds {
+            kind.ancestors.clear();
+        }
+        generator.kind_of.clear();
+        test(&generator);
+    }
+
+    fn method<'g>(generator: &'g Generator<'_>, interface: &str, name: &str) -> &'g crate::metadata::Method {
+        let interface: Key = key(DIRECT3D_11, interface);
+        generator.read.interfaces[&interface].methods.iter().find(|method| method.name == name).expect("the method")
+    }
+
+    /// An element in, an element out and a held object of an interface no kind is are each unmapped at their place.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_of_no_kind_is_unmapped_at_its_place() {
+        with_no_kind(|g| {
+            let get_device = method(g, "ID3D11DeviceChild", "GetDevice");
+            let device = pointee(&get_device.params[0].ty).expect("a pointer").0;
+            let _ = g.element_in(device, AT, "A::In(p)");
+            let _ = g.element_out(device, AT, "A::Out(p)");
+            let _ = g.object_held(&key(DIRECT3D_11, "ID3D11Device"), AT, "A::Held(p)");
+            let no_kind = "no object kind is an ID3D11Device";
+            assert_eq!(*g.unmapped.borrow(), [format!("A::In(p): {no_kind}"), format!("A::Out(p): {no_kind}"), format!("A::Held(p): {no_kind}")]);
+        });
+    }
+
+    /// A signature's objects of no kind, passed in, as a list in and handed out, are each unmapped at their parameter.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_signatures_objects_of_no_kind_are_unmapped_at_their_parameters() {
+        with_no_kind(|g| {
+            let _ = g.signature(method(g, "ID3D11DeviceContext", "OMSetRenderTargets"), AT, "Set");
+            let _ = g.signature(method(g, "ID3D11DeviceContext", "OMGetRenderTargets"), AT, "Get");
+            assert_eq!(
+                *g.unmapped.borrow(),
+                [
+                    "Set(ppRenderTargetViews): no object kind is an ID3D11RenderTargetView",
+                    "Set(pDepthStencilView): no object kind is an ID3D11DepthStencilView",
+                    "Get(ppRenderTargetViews): no object kind is an ID3D11RenderTargetView",
+                    "Get(ppDepthStencilView): no object kind is an ID3D11DepthStencilView",
+                ]
+            );
+        });
+    }
+}
