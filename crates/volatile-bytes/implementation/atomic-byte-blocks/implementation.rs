@@ -28,7 +28,16 @@ mod threads;
 #[cfg(test)]
 extern crate std;
 #[cfg(all(test, not(loom)))]
+mod counts;
+#[cfg(all(test, not(loom)))]
 mod wrapping;
+
+/// How many cores Kani's harness of one large count asks memories for, so that a cap on the count past its every-count harness
+/// is found too; proptest draws the counts above it.
+///
+/// The largest step that finishes in ten minutes on the rented machine: 512 took 420 seconds, 2048 ran past 1200 (measured).
+#[cfg(any(kani, test))]
+const MANY_CORES: u64 = 512;
 
 /// A range of the bytes of one allocation that a core's memory made.
 ///

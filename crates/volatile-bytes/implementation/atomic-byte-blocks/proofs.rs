@@ -422,11 +422,6 @@ fn each_core_gets_a_memory_holding_no_block() {
     }
 }
 
-/// How many cores the harness of one large count asks memories for, so that a cap on the count past `CORES` is found too.
-///
-/// The largest step that finishes in ten minutes on the rented machine: 512 took 420 seconds, 2048 ran past 1200 (measured).
-const MANY_CORES: u64 = 512;
-
 #[kani::proof]
 #[kani::unwind(514)]
 fn each_of_many_cores_gets_a_memory_holding_no_block() {
