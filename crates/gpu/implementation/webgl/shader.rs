@@ -179,9 +179,7 @@ pub(crate) fn write_glsl(
         for line in out.lines() {
             flipped.push_str(line);
             flipped.push('\n');
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("gl_Position = ") {
-                flipped.push_str(&line[..line.len() - trimmed.len()]);
+            if line.trim_start().starts_with("gl_Position = ") {
                 flipped.push_str("gl_Position.y = -gl_Position.y;\n");
             }
         }
@@ -213,14 +211,13 @@ fn single_sample_masks(source: String) -> String {
     for line in source.lines() {
         out.push_str(line);
         out.push(LINE_END);
-        let trimmed = line.trim_start();
-        if let Some(mask) = trimmed
+        if let Some(mask) = line
+            .trim_start()
             .strip_prefix(SAMPLE_MASK_WRITE)
             .and_then(|m| m.strip_suffix(STATEMENT_END))
         {
-            let indent = &line[..line.len() - trimmed.len()];
             out.push_str(&format!(
-                "{indent}if (gl_NumSamples == 1 && (({mask}) & 1) == 0) {{ discard; }}\n"
+                "if (gl_NumSamples == 1 && (({mask}) & 1) == 0) {{ discard; }}\n"
             ));
         }
     }
@@ -533,13 +530,10 @@ fn qualifiers_written(source: String, qualified: &[Qualified], noperspective: bo
         return source;
     }
     let mut out = String::with_capacity(source.len() * 2);
-    let mut in_main = false;
     for (i, line) in source.lines().enumerate() {
-        in_main |= line == MAIN;
         let declared = qualified
             .iter()
-            .find(|q| line.ends_with(&format!(" {VARYING}{};", q.location)))
-            .filter(|_| !in_main);
+            .find(|q| line.ends_with(&format!(" {VARYING}{};", q.location)));
         match declared {
             Some(q) => {
                 let mut words: Vec<&str> = line.split(WORD_GAP).collect();
@@ -933,7 +927,6 @@ fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> 
                 };
                 own.push(((at.group, at.binding), (binding.group, binding.binding)));
                 let var = GlobalVariable {
-                    name: original.name.as_ref().map(|n| format!("{n}_{}", own.len())),
                     binding: Some(at),
                     ..original.clone()
                 };
@@ -968,15 +961,6 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
     use naga::{Expression, GlobalVariable, Handle, ImageClass, Span, Type, TypeInner};
     use std::collections::BTreeMap;
     let m = &module.module;
-    let depth = |var: Handle<GlobalVariable>| {
-        matches!(
-            m.types[m.global_variables[var].ty].inner,
-            TypeInner::Image {
-                class: ImageClass::Depth { .. },
-                ..
-            }
-        )
-    };
     // The plain reads: the function (by handle, or entry point by index) and the expression.
     let functions = m.functions.iter().map(|(h, f)| (Ok(h), f));
     let entries = m.entry_points.iter().enumerate();
@@ -1004,7 +988,7 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
                 continue;
             };
             match f.expressions[image] {
-                Expression::GlobalVariable(var) if depth(var) => sites.push((index, h, var)),
+                Expression::GlobalVariable(var) => sites.push((index, h, var)),
                 _ => {
                     return Err("webgl: a depth texture read plainly through a function \
                                 argument (not built)");
@@ -1056,7 +1040,6 @@ fn plain_depth_reads(module: &ShaderModule) -> Result<Option<Split>, &'static st
         };
         own.push(((at.group, at.binding), (binding.group, binding.binding)));
         let copy = GlobalVariable {
-            name: original.name.as_ref().map(|n| format!("{n}_plain")),
             binding: Some(at),
             ty,
             ..original.clone()
@@ -1358,7 +1341,7 @@ fn constant(
     };
     match &from[e] {
         l if leaf(l) => Ok((to.append(l.clone(), naga::Span::UNDEFINED), false)),
-        Expression::Compose { ty, components } if components.iter().all(|&c| leaf(&from[c])) => {
+        Expression::Compose { ty, components } => {
             let components = components
                 .iter()
                 .map(|&c| to.append(from[c].clone(), naga::Span::UNDEFINED))
@@ -1426,12 +1409,12 @@ fn call_in_place(
         let mut split = Vec::new();
         let range_of =
             |a: u32, b: u32| Range::new_from_bounds(handles[a as usize], handles[b as usize]);
-        if range.start < at.index() as u32 {
-            split.push(Statement::Emit(range_of(
-                range.start,
-                at.index() as u32 - 1,
-            )));
-        }
+        // What the range emits before `at`; empty where `at` is its first (never the arena's
+        // first expression, which a read is built from).
+        split.push(Statement::Emit(range_of(
+            range.start,
+            at.index() as u32 - 1,
+        )));
         split.push(call);
         if at.index() as u32 + 1 < range.end {
             split.push(Statement::Emit(range_of(
@@ -1607,7 +1590,7 @@ fn results(module: &ShaderModule) -> impl Iterator<Item = (naga::Binding, u32)> 
     result.into_iter().flat_map(move |r| {
         let single = r.binding.clone().map(|b| (b, length(r.ty)));
         let fields = match &m.types[r.ty].inner {
-            naga::TypeInner::Struct { members, .. } if r.binding.is_none() => &members[..],
+            naga::TypeInner::Struct { members, .. } => &members[..],
             _ => &[],
         };
         single.into_iter().chain(
@@ -1627,7 +1610,7 @@ fn arguments(module: &ShaderModule) -> impl Iterator<Item = naga::Binding> + '_ 
         .flat_map(|e| &e.function.arguments)
         .flat_map(move |a| {
             let fields = match &m.types[a.ty].inner {
-                naga::TypeInner::Struct { members, .. } if a.binding.is_none() => &members[..],
+                naga::TypeInner::Struct { members, .. } => &members[..],
                 _ => &[],
             };
             a.binding
@@ -1914,9 +1897,9 @@ fn outputs(module: &ShaderModule) -> Vec<(String, u32)> {
         naga::TypeInner::Vector { size, scalar } if scalar.width == 4 => 4 * size as u32,
         _ => 0,
     };
-    let mut found: Vec<(u32, u32)> = match (&result.binding, &m.types[result.ty].inner) {
-        (Some(naga::Binding::Location { location, .. }), _) => vec![(*location, size(result.ty))],
-        (None, naga::TypeInner::Struct { members, .. }) => members
+    // A vertex program's result holds its position, so its locations are a struct's members.
+    let mut found: Vec<(u32, u32)> = match &m.types[result.ty].inner {
+        naga::TypeInner::Struct { members, .. } => members
             .iter()
             .filter_map(|member| match member.binding {
                 Some(naga::Binding::Location { location, .. }) => Some((location, size(member.ty))),
@@ -2439,6 +2422,112 @@ mod tests {
             let got = needs(&module_of(&wgsl, entry, stage));
             assert!(got.contains(want), "{wgsl}: {got:?} lacks {want:?}");
         }
+    }
+
+    /// The uses WGSL writes as the interface names them: two sources for blending
+    /// (`DUAL_SOURCE_BLEND`), a value interpolated per sample (`SAMPLE_SHADING`) and an array of
+    /// bindings (`RESOURCE_TABLES`); and those naga holds that WGSL cannot write, made by changing a
+    /// module that WGSL writes: a cull distance (`CULL_DISTANCE`), a point size (`POINT_SIZE`) and a
+    /// 64-bit float (`SHADER_F64`).
+    #[test]
+    fn needs_names_the_feature_of_each_use_beyond_wgsl() {
+        let wgsl_cases = [
+            (
+                "enable dual_source_blending;
+                struct O { @location(0) @blend_src(0) a: vec4<f32>, @location(0) @blend_src(1) b: vec4<f32> }
+                @fragment fn fs() -> O { return O(vec4<f32>(0.0), vec4<f32>(1.0)); }",
+                "fs",
+                ShaderStage::Fragment,
+                Features::DUAL_SOURCE_BLEND,
+            ),
+            (
+                "@fragment fn fs(@location(0) @interpolate(perspective, sample) v: vec4<f32>) -> @location(0) vec4<f32> { return v; }",
+                "fs",
+                ShaderStage::Fragment,
+                Features::SAMPLE_SHADING,
+            ),
+            (
+                "enable wgpu_binding_array;
+                @group(0) @binding(0) var ts: binding_array<texture_2d<f32>, 4>;
+                @compute @workgroup_size(1) fn cs() { let t = textureLoad(ts[1], vec2<i32>(0), 0); }",
+                "cs",
+                ShaderStage::Compute,
+                Features::RESOURCE_TABLES,
+            ),
+        ];
+        for (wgsl, entry, stage, want) in wgsl_cases {
+            let got = needs(&module_of(wgsl, entry, stage));
+            assert!(got.contains(want), "{wgsl}: {got:?} lacks {want:?}");
+        }
+        let changed = |wgsl: &str, entry: &str, stage, change: &dyn Fn(&mut naga::Module)| {
+            let mut module = naga::front::wgsl::parse_str(wgsl).expect("parses");
+            change(&mut module);
+            let info = naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .expect("validates");
+            needs(&ShaderModule {
+                module,
+                info,
+                entry_point: entry.into(),
+                stage,
+                key: [0; 32],
+            })
+        };
+        // The second member of the vertex program's output struct made the built-in `to`.
+        let member_made = |to: naga::BuiltIn| {
+            move |m: &mut naga::Module| {
+                let (h, mut t) = m
+                    .types
+                    .iter()
+                    .find(|(_, t)| t.name.as_deref() == Some("Out"))
+                    .map(|(h, t)| (h, t.clone()))
+                    .expect("the output struct");
+                if let naga::TypeInner::Struct { members, .. } = &mut t.inner {
+                    members[1].binding = Some(naga::Binding::BuiltIn(to));
+                }
+                m.types.replace(h, t);
+            }
+        };
+        let culled = "
+            enable clip_distances;
+            struct Out { @builtin(position) p: vec4<f32>, @builtin(clip_distances) d: array<f32, 2> }
+            @vertex fn vs() -> Out { return Out(vec4<f32>(0.0), array<f32, 2>(1.0, 2.0)); }";
+        let got = changed(
+            culled,
+            "vs",
+            ShaderStage::Vertex,
+            &member_made(naga::BuiltIn::CullDistance),
+        );
+        assert!(got.contains(Features::CULL_DISTANCE), "{got:?}");
+        let sized = "
+            struct Out { @builtin(position) p: vec4<f32>, @location(0) s: f32 }
+            @vertex fn vs() -> Out { return Out(vec4<f32>(0.0), 2.0); }";
+        let got = changed(
+            sized,
+            "vs",
+            ShaderStage::Vertex,
+            &member_made(naga::BuiltIn::PointSize),
+        );
+        assert!(got.contains(Features::POINT_SIZE), "{got:?}");
+        let plain = "@compute @workgroup_size(1) fn cs() {}";
+        let got = changed(
+            plain,
+            "cs",
+            ShaderStage::Compute,
+            &|m: &mut naga::Module| {
+                m.types.insert(
+                    naga::Type {
+                        name: None,
+                        inner: naga::TypeInner::Scalar(naga::Scalar::F64),
+                    },
+                    naga::Span::UNDEFINED,
+                );
+            },
+        );
+        assert!(got.contains(Features::SHADER_F64), "{got:?}");
     }
 
     /// A vertex program's clip distances are counted, and written as `gl_ClipDistance` under
@@ -3201,5 +3290,140 @@ mod tests {
                     @fragment fn main() -> @location(0) vec4<f32> { return textureLoad(t, vec2(0), 0); }";
         let m = module_of(last, "main", ShaderStage::Fragment);
         assert!(first_free_binding(&m.module).is_err());
+    }
+
+    /// A program's own functions follow the plain depth reads' helpers, and every call of them moves
+    /// with them, in whatever block it is made: a call in a block, in each arm of an if, in a switch's
+    /// case and in a loop's body and continuing. A call left behind would name a helper, whose
+    /// arguments it does not give, and the module would not validate.
+    #[test]
+    fn calls_in_every_kind_of_block_follow_the_functions_they_call() {
+        let wgsl = "
+            @group(0) @binding(1) var t: texture_depth_2d;
+            fn half() -> f32 { return 0.5; }
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                var sum = textureLoad(t, vec2<i32>(p.xy), 0);
+                {
+                    sum += half();
+                }
+                if (p.x > 1.0) {
+                    sum += half();
+                } else {
+                    sum -= half();
+                }
+                switch (i32(p.y)) {
+                    case 0: { sum += half(); }
+                    default: { sum -= half(); }
+                }
+                loop {
+                    sum += half();
+                    continuing {
+                        sum -= half();
+                        break if sum > 2.0;
+                    }
+                }
+                return vec4<f32>(sum);
+            }";
+        let module = ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
+        let (plain, own) = plain_depth_reads(&module)
+            .expect("rewrites into a module that validates")
+            .expect("reads plainly");
+        assert_eq!(own, [((0, 2), (0, 1))]);
+        let calls: Vec<String> = plain
+            .module
+            .functions
+            .iter()
+            .map(|(_, f)| f.name.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(calls.last().map(String::as_str), Some("half"), "{calls:?}");
+    }
+
+    /// A plain depth read's offset is copied into its helper whole where it is a constant or a zero
+    /// value, and component by component where it is built of literals.
+    #[test]
+    fn a_plain_depth_reads_offset_of_any_constant_form_is_copied() {
+        let wgsl = "
+            const OFF = vec2<i32>(1, -1);
+            @group(0) @binding(0) var s: sampler;
+            @group(0) @binding(1) var t: texture_depth_2d;
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                let named = textureSampleLevel(t, s, p.xy, 0, OFF);
+                let zero = textureSampleLevel(t, s, p.xy, 0, vec2<i32>());
+                let built = textureSampleLevel(t, s, p.xy, 0, vec2<i32>(2, 3));
+                return vec4<f32>(named, zero, built, 1.0);
+            }";
+        let module = ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
+        let (plain, own) = plain_depth_reads(&module)
+            .expect("rewrites into a module that validates")
+            .expect("reads plainly");
+        assert_eq!(own, [((0, 2), (0, 1))]);
+        assert_eq!(plain.module.functions.len(), 3);
+    }
+
+    /// Without `noperspective`, a fragment program reads each linear value through its carrier
+    /// alone: the value's declaration becomes the carrier's, with the same qualifiers.
+    #[test]
+    fn a_linear_values_declaration_becomes_its_carriers() {
+        let wgsl = "
+            @fragment fn fs(@location(3) @interpolate(linear) v: vec4<f32>) -> @location(0) vec4<f32> {
+                return v;
+            }";
+        let module = module_of(wgsl, "fs", ShaderStage::Fragment);
+        let (glsl, _, _) = write_glsl(&module, GlslSettings::default()).expect("writes");
+        let declarations: Vec<&str> = glsl
+            .lines()
+            .filter(|l| {
+                l.ends_with(&format!(" {VARYING}3;")) || l.ends_with(&format!(" {CARRIED}3;"))
+            })
+            .collect();
+        assert_eq!(
+            declarations,
+            [format!("smooth in vec4 {CARRIED}3;")],
+            "{glsl}"
+        );
+    }
+
+    /// A plain depth read in a switch's case is called there, where it was emitted.
+    #[test]
+    fn a_plain_depth_read_in_a_switch_case_is_called_in_it() {
+        let wgsl = "
+            @group(0) @binding(1) var t: texture_depth_2d;
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                var sum = 0.0;
+                switch (i32(p.y)) {
+                    case 0: { sum += textureLoad(t, vec2<i32>(p.xy), 0); }
+                    default: { sum -= 1.0; }
+                }
+                return vec4<f32>(sum);
+            }";
+        let module = ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
+        let (plain, own) = plain_depth_reads(&module)
+            .expect("rewrites into a module that validates")
+            .expect("reads plainly");
+        assert_eq!(own, [((0, 2), (0, 1))]);
+        let (glsl, _, _) = write_glsl(&plain, GlslSettings::default()).expect("writes");
+        assert_eq!(glsl.matches("_wc_plain_depth_").count(), 2, "{glsl}");
+    }
+
+    /// The vertex outputs transform feedback writes, in location order, with their size in bytes:
+    /// four a 32-bit component, and none for a 16-bit scalar or vector, which it cannot write.
+    #[test]
+    fn outputs_are_sized_by_what_transform_feedback_writes() {
+        let wgsl = "
+            enable f16;
+            struct Out {
+                @builtin(position) p: vec4<f32>,
+                @location(2) wide: vec3<f32>,
+                @location(0) @interpolate(flat) one: u32,
+                @location(1) half: f16,
+                @location(3) halves: vec2<f16>,
+            }
+            @vertex fn vs() -> Out { return Out(vec4<f32>(0.0), vec3<f32>(1.0), 2u, 1.0h, vec2<f16>(1.0h)); }";
+        let module = module_of(wgsl, "vs", ShaderStage::Vertex);
+        let named = |l: u32| format!("{VARYING}{l}");
+        assert_eq!(
+            outputs(&module),
+            [(named(0), 4), (named(1), 0), (named(2), 12), (named(3), 0)]
+        );
     }
 }
