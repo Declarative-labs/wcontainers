@@ -1,4 +1,4 @@
-//! What the build scripts of the inside and the monitor share: names in the environment cargo gives them, and
+//! What the build scripts of the crates built on Mesa share: names in the environment cargo gives them, and
 //! the directives they answer with.
 
 /// The build's output directory.
