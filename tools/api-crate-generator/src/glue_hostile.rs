@@ -1081,20 +1081,20 @@ impl Writer<'_, '_> {
         None
     }
 
-    /// A fixed array's or a list's argument, as `plain_argument` makes it (`Some`); none where `t` is neither.
+    /// A fixed array's (`[T; N]`, `&[T; N]`) or a list's (`&[T]`) argument (`Some`); none where `t` is neither.
     ///
     /// A list is one element, as every array the suite passes. Neither binds anything in the call's prelude.
     fn slice_argument(&self, place: &str, name: &str, t: &str, scope: &[usize], codecs: &Codecs) -> Option<Option<String>> {
         // Plain data is a known value (src/glue_hostile.rs `Shapes`): never its type's default where it has another, and
         // of an enumeration a value the glue passes, so that a glue dropping or mixing up an argument is seen.
-        let bare_type = t.trim_start_matches('&').trim_start_matches("'_ ").trim();
-        if (t.starts_with("&[") || t.starts_with('[')) && t.contains(';') {
+        let bare_type = t.trim_start_matches('&').trim();
+        if t.contains(';') {
             let reference = if t.starts_with('&') { "&" } else { "" };
             let known = codecs.shapes.known_argument_without_union(bare_type).unwrap_or_else(|why| self.fail_argument(place, name, &why));
             // (Every fixed array the suite passes has a known value: none is the driver's not making it.)
             return Some(known.map(|value| format!("{reference}{value}")));
         }
-        let element = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']'))?;
+        let element = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']'))?;
         // One element, as every array the suite passes (arrays of one count must have one length): an object the
         // suite holds (or none), or a known value.
         if let Some(object) = element.trim().strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
@@ -1215,9 +1215,7 @@ impl Writer<'_, '_> {
                 return Some(format!("Some(&{value})"));
             }
             // An array given or not: one element, as every array the suite passes.
-            if (inner.starts_with("&[") || inner.starts_with("&'_ ["))
-                && let Some(value) = self.slice_argument(place, name, inner, scope, codecs).flatten().filter(|value| value != "&[]")
-            {
+            if let Some(value) = self.slice_argument(place, name, inner, scope, codecs).flatten().filter(|value| value != "&[]") {
                 return Some(format!("Some({value})"));
             }
             return Some("None".to_string());
