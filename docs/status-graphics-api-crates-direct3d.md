@@ -11,6 +11,30 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-11: salts only where a union is reached; every call argument planted
+
+Branch `graphics-api-crates-direct3d-layout`; his main 12a735520 is inside it. Evidence: d3d/evidence/run-1211a/.
+
+- CORRECTION. The run of 2026-12-10 said the dead wiring was settled. It was not: the salt argument of `known_value`
+  at the two known lists of glue_record.rs reached nothing (the check's K1 and K2 survived, tree byte-identical).
+- At the cause: a known value takes a salt only where a C union can be met and is reached. `Shapes` has
+  `known_answer` / `known_argument` (salted) and `known_answer_without_union` / `known_argument_without_union`
+  (no salt; a union held is an error naming it). A recorder's list, a suite's structure of objects, a value a line of
+  src/api.rs completes, an array, a list's element and a field beside a GPU address take no salt, and a union in any of
+  them fails generation with a stated message (`KNOWN LIST`, `HELD VALUE`, `SUITE ARGUMENT`), each tested. K1 and K2
+  can no longer be written: the calls have no salt argument. The guard that was always true (a known structure out)
+  and the separate "is it known" walker went; an answer's text now follows its own known value.
+- The generator's printed reports (Direct3D set, Khronos) are compared with kept copies
+  (tools/api-crate-generator/tests/report-*.txt) by the written-tree tests: a change of any count or line is seen.
+- The argument plants: every argument of every call (function, method, the format family of macros) in the whole
+  generator src replaced by a constant of its type, one schemata build, one run per plant. Its counts are in the run's
+  report; the survivors are listed there by file and kind. Most are outside the lines of this run: failure-message
+  context (`place`), arguments of code no metadata reaches, and the Gallium and Mesa compiler generator (no test writes
+  their crates).
+- every_answered_format_ability_is_served (Direct3D 12 front over lavapipe) waits on the WebGPU `Gpu` (graphics
+  implementations track): once it stops answering BLEND for the six SNORM formats wgpu refuses, the test shows every
+  answered ability served with no device lost.
+
 ## 0. Run of 2026-11-27 afternoon: the check's findings, the two rulings, D3 continued
 
 Commits: f710cf5b2 (lengths reference, exact C tests, CreateQuery test, the C caller moved), 54a46fafb (GPU addresses
