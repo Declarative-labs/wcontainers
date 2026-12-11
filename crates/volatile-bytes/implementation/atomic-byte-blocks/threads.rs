@@ -43,43 +43,55 @@ use std::vec;
 /// bytes alone 1340 (measured).
 const LENGTH: usize = 6;
 
-/// Runs a check, written `check(arguments)`, at each of the lengths, shortest first.
+/// Runs a check, written `check(arguments)`, at each of the lengths, shortest first, and adds up the comparisons each made.
 macro_rules! at_lengths {
     ($check:ident $arguments:tt, $($length:literal)*) => {
-        $($check::<$length> $arguments;)*
+        0 $(+ $check::<$length> $arguments)*
     };
 }
 
-/// Runs a check, written `check(arguments)`, at each view length from one byte up to `LENGTH`, shortest first.
+/// Runs a check, written `check(arguments)`, at each view length from one byte up to `LENGTH`, and adds up its comparisons.
 ///
-/// A fault that a short view shows is found at once, with no wait for the longest views, whose orders are many more.
+/// A fault that a short view shows is found at once, with no wait for the longest views, whose orders are many more. Each test
+/// asserts how many comparisons were made, so a check that compared nothing fails its test.
 macro_rules! every_length {
-    ($check:ident $arguments:tt) => {
+    ($check:ident $arguments:tt) => {{
         const _: () = assert!(LENGTH == 6, "the lengths listed end at LENGTH");
         at_lengths!($check $arguments, 1 2 3 4 5 6)
-    };
+    }};
 }
 
 /// How many allocations the pair models use.
 const ALLOCATIONS: usize = 3;
 
-/// How many values a run of bytes the models use takes: a sixteenth of a byte's values, so that no two runs share a value.
-const RUN: u8 = 0x10;
+/// How many bytes each table of values below holds: one for each place of the longest allocation a model uses.
+const LONGEST: usize = LENGTH + 1;
 
-/// The first value of the bytes one thread writes.
-const FIRST: u8 = 0xA * RUN + 1;
+// The values the models write: no two places of any of these tables hold the same value, so every byte read tells which write
+// left it. The reference reads these tables itself; the models take them through `leading`.
 
-/// The first value of the bytes another thread writes.
-const SECOND: u8 = 0xB * RUN + 1;
+/// What the bytes of each allocation hold before a pair model starts.
+const BEFORE: [[u8; LONGEST]; ALLOCATIONS] = [
+    [0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17],
+    [0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27],
+    [0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37],
+];
 
-/// Returns `N` bytes counting up from `first`, one more at each place.
-fn counting<const N: usize>(first: u8) -> [u8; N] {
-    core::array::from_fn(|place| first + place as u8)
-}
+/// What one thread writes.
+const FIRST: [u8; LONGEST] = [0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7];
 
-/// Returns what the bytes of each allocation hold before a pair model starts: values no model writes and no other byte holds.
-fn before<const N: usize>() -> [[u8; N]; ALLOCATIONS] {
-    core::array::from_fn(|at| counting((at as u8 + 1) * RUN + 1))
+/// What another thread writes.
+const SECOND: [u8; LONGEST] = [0xB1, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7];
+
+/// What the allocation of the overlapping copies holds before the model starts.
+const SPAN_BEFORE: [u8; LONGEST] = [0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47];
+
+/// What the writer writes over every byte of that allocation.
+const SPAN_WRITTEN: [u8; LONGEST] = [0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7];
+
+/// Returns the first `N` values of a table.
+fn leading<const N: usize>(values: &[u8; LONGEST]) -> [u8; N] {
+    core::array::from_fn(|place| values[place])
 }
 
 /// Every order the three allocations can be made in, so that every copy runs in both directions across them.
@@ -94,13 +106,13 @@ const ORDERS: [[usize; ALLOCATIONS]; 6] = [
     [2, 1, 0],
 ];
 
-/// An operation of one thread on whole allocations, each named by its place in `before`.
+/// An operation of one thread on whole allocations, each named by its place in `BEFORE`.
 ///
-/// A write writes bytes counting up from the value it holds.
+/// A write writes the leading values of its table.
 #[derive(Clone, Copy)]
 enum Operation {
     Read(usize),
-    Write(usize, u8),
+    Write(usize, &'static [u8; LONGEST]),
     Copy { into: usize, from: usize },
 }
 
@@ -135,7 +147,7 @@ impl Seen {
 fn steps(operation: Operation, place: usize) -> Vec<Step> {
     match operation {
         Operation::Read(at) => Vec::from([Step::Load(at)]),
-        Operation::Write(at, first) => Vec::from([Step::Store(at, Some(first + place as u8))]),
+        Operation::Write(at, values) => Vec::from([Step::Store(at, Some(values[place]))]),
         Operation::Copy { into, from } => Vec::from([Step::Load(from), Step::Store(into, None)]),
     }
 }
@@ -151,7 +163,7 @@ fn reference<const N: usize>(operations: [Operation; 2]) -> Seen {
             if positions.count_ones() as usize != runs[0].len() {
                 continue;
             }
-            let mut held = before::<N>().map(|bytes| bytes[place]);
+            let mut held = BEFORE.map(|bytes| bytes[place]);
             let mut taken = [0; 2];
             let mut loaded = [None; 2];
             for position in 0..total {
@@ -179,9 +191,9 @@ fn reference<const N: usize>(operations: [Operation; 2]) -> Seen {
 fn run<const N: usize>(operation: Operation, views: [StaticBytes; ALLOCATIONS]) -> Option<[u8; N]> {
     match operation {
         Operation::Read(at) => Some(views[at].read_array_at(0)),
-        Operation::Write(at, first) => {
+        Operation::Write(at, values) => {
             let mut target = views[at];
-            target.write_array_at(0, counting::<N>(first));
+            target.write_array_at(0, leading::<N>(values));
             None
         }
         Operation::Copy { into, from } => {
@@ -210,8 +222,8 @@ fn observe<const N: usize>(operations: [Operation; 2], order: [usize; ALLOCATION
         }
         assert_eq!(memory.chunks.len(), 2, "the allocations lie in one block");
         let views = made.map(Option::unwrap);
-        for (mut view, bytes) in views.into_iter().zip(before::<N>()) {
-            view.write_array_at(0, bytes);
+        for (mut view, values) in views.into_iter().zip(&BEFORE) {
+            view.write_array_at(0, leading::<N>(values));
         }
         let other = thread::spawn(move || run::<N>(operations[1], views));
         let here = run::<N>(operations[0], views);
@@ -232,99 +244,134 @@ fn observe<const N: usize>(operations: [Operation; 2], order: [usize; ALLOCATION
 }
 
 /// Checks that the values Loom's orders give for the two operations on views of `N` bytes are exactly the reference's.
-fn pair<const N: usize>(operations: [Operation; 2]) {
+///
+/// Returns how many orders of making the allocations it compared.
+fn pair<const N: usize>(operations: [Operation; 2]) -> usize {
+    let mut compared = 0;
     for order in ORDERS {
         assert_eq!(observe::<N>(operations, order), reference::<N>(operations));
+        compared += 1;
     }
+    compared
 }
+
+/// How many comparisons a pair model makes: six orders at each of six lengths.
+const PAIR_COMPARISONS: usize = 36;
 
 #[test]
 fn two_reads() {
-    every_length!(pair([Operation::Read(0), Operation::Read(0)]));
+    assert_eq!(
+        every_length!(pair([Operation::Read(0), Operation::Read(0)])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn a_read_beside_a_write() {
-    every_length!(pair([Operation::Read(0), Operation::Write(0, FIRST)]));
+    assert_eq!(
+        every_length!(pair([Operation::Read(0), Operation::Write(0, &FIRST)])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn a_read_of_a_copys_source() {
-    every_length!(pair([
-        Operation::Read(0),
-        Operation::Copy { into: 1, from: 0 }
-    ]));
+    assert_eq!(
+        every_length!(pair([
+            Operation::Read(0),
+            Operation::Copy { into: 1, from: 0 }
+        ])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn a_read_of_a_copys_target() {
-    every_length!(pair([
-        Operation::Read(1),
-        Operation::Copy { into: 1, from: 0 }
-    ]));
+    assert_eq!(
+        every_length!(pair([
+            Operation::Read(1),
+            Operation::Copy { into: 1, from: 0 }
+        ])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn two_writes() {
-    every_length!(pair([
-        Operation::Write(0, FIRST),
-        Operation::Write(0, SECOND)
-    ]));
+    assert_eq!(
+        every_length!(pair([
+            Operation::Write(0, &FIRST),
+            Operation::Write(0, &SECOND)
+        ])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn a_write_to_a_copys_source() {
-    every_length!(pair([
-        Operation::Write(0, FIRST),
-        Operation::Copy { into: 1, from: 0 }
-    ]));
+    assert_eq!(
+        every_length!(pair([
+            Operation::Write(0, &FIRST),
+            Operation::Copy { into: 1, from: 0 }
+        ])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn a_write_to_a_copys_target() {
-    every_length!(pair([
-        Operation::Write(1, FIRST),
-        Operation::Copy { into: 1, from: 0 }
-    ]));
+    assert_eq!(
+        every_length!(pair([
+            Operation::Write(1, &FIRST),
+            Operation::Copy { into: 1, from: 0 }
+        ])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn two_copies_from_one_source() {
-    every_length!(pair([
-        Operation::Copy { into: 1, from: 0 },
-        Operation::Copy { into: 2, from: 0 }
-    ]));
+    assert_eq!(
+        every_length!(pair([
+            Operation::Copy { into: 1, from: 0 },
+            Operation::Copy { into: 2, from: 0 }
+        ])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn a_copy_from_another_copys_target() {
-    every_length!(pair([
-        Operation::Copy { into: 1, from: 0 },
-        Operation::Copy { into: 2, from: 1 }
-    ]));
+    assert_eq!(
+        every_length!(pair([
+            Operation::Copy { into: 1, from: 0 },
+            Operation::Copy { into: 2, from: 1 }
+        ])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn two_copies_into_one_target() {
-    every_length!(pair([
-        Operation::Copy { into: 1, from: 0 },
-        Operation::Copy { into: 1, from: 2 }
-    ]));
+    assert_eq!(
+        every_length!(pair([
+            Operation::Copy { into: 1, from: 0 },
+            Operation::Copy { into: 1, from: 2 }
+        ])),
+        PAIR_COMPARISONS
+    );
 }
 
 #[test]
 fn two_copies_each_from_the_others_target() {
-    every_length!(pair([
-        Operation::Copy { into: 1, from: 0 },
-        Operation::Copy { into: 0, from: 1 }
-    ]));
+    assert_eq!(
+        every_length!(pair([
+            Operation::Copy { into: 1, from: 0 },
+            Operation::Copy { into: 0, from: 1 }
+        ])),
+        PAIR_COMPARISONS
+    );
 }
-
-/// The first value of what the allocation of the overlapping copies holds before the model starts.
-const SPAN_BEFORE: u8 = 4 * RUN + 1;
-
-/// The first value of what the writer writes over every byte of that allocation.
-const SPAN_WRITTEN: u8 = 0xC * RUN + 1;
 
 /// Returns what the reference allows each byte of an allocation of `span` bytes to end with, after a copy beside the write.
 ///
@@ -333,14 +380,10 @@ const SPAN_WRITTEN: u8 = 0xC * RUN + 1;
 /// each target byte, and of the writer's stores into that byte and into its source byte in either order, gives the values that
 /// byte can end with; every other byte ends written.
 fn overlapping_reference(span: usize, into: usize, from: usize) -> Vec<BTreeSet<u8>> {
-    let (held_before, written) = (
-        |byte: usize| SPAN_BEFORE + byte as u8,
-        |byte: usize| SPAN_WRITTEN + byte as u8,
-    );
     (0..span)
         .map(|byte| {
             if !(into..into + span - 1).contains(&byte) {
-                return BTreeSet::from([written(byte)]);
+                return BTreeSet::from([SPAN_WRITTEN[byte]]);
             }
             let source = byte - into + from;
             let mut allowed = BTreeSet::new();
@@ -348,20 +391,19 @@ fn overlapping_reference(span: usize, into: usize, from: usize) -> Vec<BTreeSet<
             for writes in [[source, byte], [byte, source]] {
                 for load in 0..4 {
                     for store in load + 1..4 {
-                        let mut held = [(source, held_before(source)), (byte, held_before(byte))];
-                        let (mut loaded, mut next) = (None, writes.into_iter());
+                        let (mut held, mut loaded, mut next) =
+                            (SPAN_BEFORE, None, writes.into_iter());
                         for position in 0..4 {
                             if position == load {
-                                loaded = Some(held[0].1);
+                                loaded = Some(held[source]);
                             } else if position == store {
-                                held[1].1 = loaded.unwrap();
+                                held[byte] = loaded.unwrap();
                             } else {
                                 let at = next.next().unwrap();
-                                let slot = usize::from(at == byte);
-                                held[slot].1 = written(at);
+                                held[at] = SPAN_WRITTEN[at];
                             }
                         }
-                        allowed.insert(held[1].1);
+                        allowed.insert(held[byte]);
                     }
                 }
             }
@@ -379,10 +421,10 @@ fn observe_overlapping<const SPAN: usize>(into: usize, from: usize) -> Vec<BTree
     loom::model(move || {
         let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
         let mut view = memory.make(SPAN as u64, Ghost::assume_new()).unwrap();
-        view.write_array_at(0, counting::<SPAN>(SPAN_BEFORE));
+        view.write_array_at(0, leading::<SPAN>(&SPAN_BEFORE));
         let mut writer = view;
         let writing =
-            thread::spawn(move || writer.write_array_at(0, counting::<SPAN>(SPAN_WRITTEN)));
+            thread::spawn(move || writer.write_array_at(0, leading::<SPAN>(&SPAN_WRITTEN)));
         let source = view;
         view.copy_from(into as u64, &source, from as u64, SPAN - 1);
         writing.join().unwrap();
@@ -395,20 +437,26 @@ fn observe_overlapping<const SPAN: usize>(into: usize, from: usize) -> Vec<BTree
 }
 
 /// Checks a copy one byte toward the end, and one toward the start, inside an allocation of `SPAN` bytes.
-fn overlapping<const SPAN: usize>() {
+///
+/// Returns how many directions it compared.
+fn overlapping<const SPAN: usize>() -> usize {
+    let mut compared = 0;
     for (into, from) in [(1, 0), (0, 1)] {
         assert_eq!(
             observe_overlapping::<SPAN>(into, from),
             overlapping_reference(SPAN, into, from)
         );
+        compared += 1;
     }
+    compared
 }
 
 #[test]
 fn an_overlapping_copy_beside_a_write() {
     // Copies of one byte up to `LENGTH` bytes, each in an allocation one byte longer.
     const _: () = assert!(LENGTH == 6, "the copies listed end at LENGTH bytes");
-    at_lengths!(overlapping(), 2 3 4 5 6 7);
+    // Two directions at each of six lengths.
+    assert_eq!(at_lengths!(overlapping(), 2 3 4 5 6 7), 12);
 }
 
 /// Checks that each byte read holds one of the values the stated writes left in its own place.
@@ -426,8 +474,12 @@ macro_rules! assert_each_byte_one_of {
 }
 
 /// Checks that two parts of one allocation of `2 * N` bytes, each written on its own thread, and its neighbour keep their bytes.
-fn two_parts<const N: usize>() {
-    loom::model(|| {
+///
+/// Returns how many bytes of the three views it compared at the end of the last run.
+fn two_parts<const N: usize>() -> usize {
+    let checked = Arc::new(Mutex::new(0));
+    let kept = Arc::clone(&checked);
+    loom::model(move || {
         let mut memory = StaticCoreMemory::for_cores(1).pop().unwrap();
         let mut make = |length: usize| memory.make(length as u64, Ghost::assume_new()).unwrap();
         // One allocation cut in two, and the allocation made right after it in the same block: a first allocation fills the
@@ -442,9 +494,9 @@ fn two_parts<const N: usize>() {
         );
         let mut back = front.split_off_bare(N as u64);
         let (held, first, second) = (
-            counting::<N>(RUN + 1),
-            counting::<N>(FIRST),
-            counting::<N>(SECOND),
+            leading::<N>(&BEFORE[0]),
+            leading::<N>(&FIRST),
+            leading::<N>(&SECOND),
         );
         front.write_array_at(0, held);
         back.write_array_at(0, held);
@@ -462,10 +514,14 @@ fn two_parts<const N: usize>() {
         assert_eq!(front.read_array_at::<N>(0), first);
         assert_eq!(back.read_array_at::<N>(0), second);
         assert_eq!(neighbour.read_array_at::<N>(0), held);
+        *kept.lock().unwrap() = front.len() + back.len() + neighbour.len();
     });
+    let checked = *checked.lock().unwrap();
+    usize::try_from(checked).unwrap()
 }
 
 #[test]
 fn two_parts_of_one_allocation_on_two_threads_and_its_neighbour_keep_their_own_bytes() {
-    every_length!(two_parts());
+    // The three views' bytes at the end of a run, at each of six lengths: 3 * (1 + 2 + 3 + 4 + 5 + 6).
+    assert_eq!(every_length!(two_parts()), 63);
 }
