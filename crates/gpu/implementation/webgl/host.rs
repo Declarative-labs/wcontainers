@@ -318,3 +318,45 @@ pub(crate) fn decode(format: Format, blocks: &[u8], blocks_wide: usize) -> Vec<u
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Blocks two wide and two high decode into texels at their own places, each row of blocks as
+    /// many texel rows high as a block is, and nothing past them: two-pixel blocks (R, G0, B, G1 make
+    /// pixels (R, G0, B) and (R, G1, B), alpha one), and BC1 blocks of one colour each (both
+    /// endpoints the same RGB565 colour and every index 0 give that colour, its 5 and 6 bits widened
+    /// to 8 by repeating their high bits, alpha one: Direct3D 11.3's BC1 format).
+    #[test]
+    fn blocks_two_rows_high_decode_into_their_own_places() {
+        let pairs = [
+            [1u8, 2, 3, 4],
+            [5, 6, 7, 8],
+            [9, 10, 11, 12],
+            [13, 14, 15, 16],
+        ]
+        .concat();
+        let texels: Vec<u8> = [
+            [1u8, 2, 3, 255, 1, 4, 3, 255, 5, 6, 7, 255, 5, 8, 7, 255],
+            [
+                9, 10, 11, 255, 9, 12, 11, 255, 13, 14, 15, 255, 13, 16, 15, 255,
+            ],
+        ]
+        .concat();
+        assert_eq!(decode(Format::Rgbg8Unorm, &pairs, 2), texels);
+        let solid = |colour: u16| {
+            let [lo, hi] = colour.to_le_bytes();
+            [lo, hi, lo, hi, 0, 0, 0, 0]
+        };
+        let blocks = [solid(0xf800), solid(0x07e0), solid(0x001f), solid(0xffff)].concat();
+        let colours = [
+            [[255u8, 0, 0, 255], [0, 255, 0, 255]],
+            [[0, 0, 255, 255], [255, 255, 255, 255]],
+        ];
+        let want: Vec<u8> = (0..8)
+            .flat_map(|y| (0..8).flat_map(move |x| colours[y / 4][x / 4]))
+            .collect();
+        assert_eq!(decode(Format::Bc1RgbaUnorm, &blocks, 2), want);
+    }
+}
