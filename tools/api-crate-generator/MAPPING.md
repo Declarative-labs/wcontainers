@@ -38,7 +38,6 @@ and returns of the set it was written for each row maps.
 | ObjectField | interface pointer field -> Option<&'a object kind>, borrowed as an object passed in is, the struct generic over the lifetime and the API | 26 |
 | UnionField | C union -> a struct of every member, each read from the same bytes | 39 |
 | SelectedUnion | C union whose member a field of its structure picks (an exception line names that field and each value's member) -> an enum of the members, one variant each, the picking field dropped; any other value of it refused by the serving glue | 1 |
-| LargeInteger | LARGE_INTEGER -> i64 | 0 |
 | Descriptor | CPU or GPU descriptor handle (D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE) -> Descriptor { heap, index }: a heap the call holds and an index into it (a GPU one: shader visible); a list of them -> &[Descriptor], its count and range flag dropped (the descriptor line of src/api.rs) | 6 |
 | GpuAddress | GPU virtual address (D3D12_GPU_VIRTUAL_ADDRESS, a UINT64 the metadata does not name) -> GpuAddress { resource, offset }: a buffer the call holds and an offset into it; a structure holding them is generic over its addresses, Option where a size of zero leaves them unused (the GPU address line of src/api.rs) | 7 |
 | ExceptionLine | a form the metadata alone does not describe -> as its exception line in src/api.rs says | 17 |

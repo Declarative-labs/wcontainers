@@ -69,7 +69,8 @@ struct Kind {
     api: usize,
     name: String,
     root: Key,
-    newest: Vec<Key>,
+    /// The newest version: the one member no other member of the chain is a version of.
+    newest: Key,
     /// Every interface an object of this kind is: its versions and all their bases.
     ancestors: BTreeSet<Key>,
 }
@@ -290,12 +291,45 @@ fn slice(apis: &[&Api], read: &mut metadata::Namespaces, interface_api: &mut BTr
     interface_api.retain(|interface_key, position| !sliced(*position) || keep.contains(interface_key));
 }
 
+/// The newest version of the chain rooted at `root`, or a failure where the chain branches.
+///
+/// It is the one member of `members` no other member is a version of (`has_version`); two such members fail the
+/// generator, since a kind is bound by one newest interface.
+fn newest_of(root: &Key, members: &[Key], has_version: impl Fn(&Key) -> bool) -> Result<Key, String> {
+    let newest: Vec<&Key> = members.iter().filter(|member| !has_version(member)).collect();
+    match newest.as_slice() {
+        [one] => Ok((*one).clone()),
+        _ => Err(format!("KIND {}: {} newest versions ({}); a kind is one chain of versions", root.1, newest.len(), newest.iter().map(|key| key.1.as_str()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+#[cfg(test)]
+mod newest_tests {
+    use super::{key, newest_of};
+
+    /// A chain A, A1, A2 has the newest version A2; one that branches fails, naming both newest.
+    ///
+    /// It branches where A2 and A3 are both versions of A1, neither of the other.
+    #[test]
+    fn a_kind_has_one_newest_version_and_a_branching_chain_fails() {
+        let members = [key("N", "A"), key("N", "A1"), key("N", "A2")];
+        let versioned = ["A", "A1"];
+        assert_eq!(newest_of(&members[0], &members, |member| versioned.contains(&member.1.as_str())), Ok(key("N", "A2")));
+        let branching = [key("N", "A"), key("N", "A1"), key("N", "A2"), key("N", "A3")];
+        assert_eq!(
+            newest_of(&branching[0], &branching, |member| versioned.contains(&member.1.as_str())),
+            Err("KIND A: 2 newest versions (A2, A3); a kind is one chain of versions".to_string())
+        );
+    }
+}
+
 /// The selected-union line of a structure (src/api.rs `Exception::Selected`): its picking field, its union field, and each
 /// value with the member it picks.
 pub(crate) type SelectedLine = (&'static str, &'static str, &'static [(i32, &'static str)]);
 
 impl<'a> Generator<'a> {
-    fn new(index: &TypeIndex, apis: &'a [&'a Api]) -> Generator<'a> {
+    /// A generator over the APIs `apis` read from `index`; fails where a chain of interface versions branches.
+    fn new(index: &TypeIndex, apis: &'a [&'a Api]) -> Result<Generator<'a>, String> {
         let mut namespaces: Vec<&str> = vec![UNKNOWN.0, FOUNDATION];
         for api in apis {
             namespaces.extend(api.namespaces);
@@ -348,8 +382,8 @@ impl<'a> Generator<'a> {
             asked: RefCell::new(crate::trust::Ledger::default()),
             text_paths: std::cell::OnceCell::new(),
         };
-        generator.find_kinds();
-        generator
+        generator.find_kinds()?;
+        Ok(generator)
     }
 
     fn is_version(&self, interface: &Interface) -> bool {
@@ -411,7 +445,7 @@ impl<'a> Generator<'a> {
         format!("crate::constants::{name}")
     }
 
-    fn find_kinds(&mut self) {
+    fn find_kinds(&mut self) -> Result<(), String> {
         let mut roots: BTreeMap<Key, Vec<Key>> = BTreeMap::new();
         for interface_key in self.interface_api.keys() {
             let api = self.apis[self.interface_api[interface_key]];
@@ -422,19 +456,10 @@ impl<'a> Generator<'a> {
             roots.entry(root).or_default().push(interface_key.clone());
         }
         for (root, members) in roots {
-            let newest: Vec<Key> = members
-                .iter()
-                .filter(|member| {
-                    !members.iter().any(|other| {
-                        self.read.interfaces.get(other).is_some_and(|o| o.base.as_ref() == Some(*member) && self.is_version(o))
-                    })
-                })
-                .cloned()
-                .collect();
-            let mut ancestors = BTreeSet::new();
-            for member in &newest {
-                ancestors.extend(self.bases_of(member));
-            }
+            let newest = newest_of(&root, &members, |member| {
+                members.iter().any(|other| self.read.interfaces.get(other).is_some_and(|o| o.base.as_ref() == Some(member) && self.is_version(o)))
+            })?;
+            let ancestors: BTreeSet<Key> = self.bases_of(&newest).into_iter().collect();
             let index = self.kinds.len();
             for member in &members {
                 self.kind_of.insert(member.clone(), index);
@@ -447,6 +472,12 @@ impl<'a> Generator<'a> {
                 ancestors,
             });
         }
+        Ok(())
+    }
+
+    /// The interfaces of the set an object of kind `kind` is: its newest version, then each of its bases in the set.
+    fn kind_traits(&self, kind: &Kind) -> Vec<Key> {
+        self.bases_of(&kind.newest).into_iter().filter(|base| self.interface_api.contains_key(base)).collect()
     }
 
     fn count(&self, row: Row) {
@@ -757,10 +788,6 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn is_large_integer(record_key: &Key) -> bool {
-        record_key.0 == FOUNDATION && (record_key.1 == "LARGE_INTEGER" || record_key.1 == "ULARGE_INTEGER")
-    }
-
     /// Whether a record holds an object, so that it is generic over the API.
     fn record_is_generic(&self, record_key: &Key) -> bool {
         if let Some(&memo) = self.generic_memo.borrow().get(record_key) {
@@ -840,10 +867,6 @@ impl<'a> Generator<'a> {
                 if self.interface_api.contains_key(&named_key) || named_key == key(UNKNOWN.0, UNKNOWN.1) {
                     self.count(Row::ObjectField);
                     return format!("Option<{}>", self.object_held(&named_key, at, place));
-                }
-                if Self::is_large_integer(&named_key) {
-                    self.count(Row::LargeInteger);
-                    return "i64".to_string();
                 }
                 let Some(record) = self.read.records.get(&named_key) else {
                     self.unmapped(Row::Unmapped, format!("{place}: type {}.{} not in the metadata read", named_key.0, named_key.1));
@@ -1349,17 +1372,13 @@ impl<'a> Generator<'a> {
         let _ = writeln!(out, "/// {}", spec.summary);
         let _ = writeln!(out, "pub trait {top}: {bound} {{");
         for kind in self.kinds.iter().filter(|kind| kind.api == api) {
-            let mut bounds: Vec<String> = kind
-                .newest
-                .iter()
-                .map(|newest| format!("{}{}", self.trait_path(newest, api).trim_start_matches("crate::"), self.api_binding(newest)))
-                .collect();
+            let mut bounds = vec![format!("{}{}", self.trait_path(&kind.newest, api).trim_start_matches("crate::"), self.api_binding(&kind.newest))];
             {
                 for face in spec.faces_of(&kind.root.1).iter() {
                     if let Some(face_key) = self.interface_api.keys().find(|k| k.1 == *face) {
                         let face_kind = self.kind_of.get(face_key).map(|&k| &self.kinds[k]);
-                        let face_newest = face_kind.and_then(|k| k.newest.iter().find(|n| self.bases_of(n).contains(face_key)).cloned()).unwrap_or_else(|| face_key.clone());
-                        bounds.push(format!("{}{}", self.trait_path(&face_newest, api).trim_start_matches("crate::"), self.api_binding(&face_newest)));
+                        let face_newest = face_kind.map_or(face_key, |k| &k.newest);
+                        bounds.push(format!("{}{}", self.trait_path(face_newest, api).trim_start_matches("crate::"), self.api_binding(face_newest)));
                     }
                 }
             }
@@ -1369,9 +1388,9 @@ impl<'a> Generator<'a> {
             if let Exception::BoundObject { name, kind, .. } = exception
                 && let Some(kind_key) = self.interface_api.keys().find(|k| k.1 == *kind)
             {
-                let newest = self.kind_of.get(kind_key).and_then(|&k| self.kinds[k].newest.first().cloned()).unwrap_or_else(|| kind_key.clone());
+                let newest = self.kind_of.get(kind_key).map_or(kind_key, |&k| &self.kinds[k].newest);
                 let _ = writeln!(out, "    /// The object an API built on this one hands out as a `{kind}` (an exception line of src/api.rs).");
-                let _ = writeln!(out, "    type {name}: {}{};", self.trait_path(&newest, api).trim_start_matches("crate::"), self.api_binding(&newest));
+                let _ = writeln!(out, "    type {name}: {}{};", self.trait_path(newest, api).trim_start_matches("crate::"), self.api_binding(newest));
             }
         }
         if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
@@ -1489,7 +1508,7 @@ impl<'a> Generator<'a> {
             }
             Type::Name(_) => {
                 let named_key = named(ty).unwrap_or_default();
-                if named_key == key(GUID.0, GUID.1) || Self::is_large_integer(&named_key) {
+                if named_key == key(GUID.0, GUID.1) {
                     return true;
                 }
                 match self.read.records.get(&named_key) {
@@ -1919,7 +1938,7 @@ fn with_imports(apis: &[&Api], own: usize, header: &str, body: &str) -> String {
 }
 
 pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool) -> Result<String, String> {
-    let generator = Generator::new(index, apis);
+    let generator = Generator::new(index, apis)?;
     let mut report = String::new();
     // Traits first: they decide which enums and which records of other namespaces the data files hold.
     let mut trait_texts: BTreeMap<Key, String> = BTreeMap::new();
@@ -1968,9 +1987,6 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
         for (record_key, api) in pending {
             written.insert(record_key.clone());
             let Some(record) = generator.read.records.get(&record_key) else { continue };
-            if Generator::is_large_integer(&record_key) {
-                continue;
-            }
             let name = generator.record_name(&record_key);
             match record.kind {
                 RecordKind::Enum => generator.enumeration_text(record, &name, &mut enumerations[api]),
@@ -2102,6 +2118,8 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
     let mut failures: Vec<String> = Vec::new();
     if writes_glue {
         let writer = glue::Writer::new(&generator);
+        // The plain data's shapes, which every glue reads (a value that holds nothing is written as literals).
+        glue::read_shapes(&writer, &out.join("crates"));
         for (api, spec) in apis.iter().enumerate().skip(1) {
             let folder = out.join("crates").join(spec.folder);
             report.push_str(&glue::write_direct(&writer, api, &folder)?);
@@ -2304,7 +2322,7 @@ fn returned_structures_through_pointers(read: &mut metadata::Namespaces) {
     let structures: BTreeSet<Key> = read
         .records
         .iter()
-        .filter(|(record_key, record)| matches!(record.kind, RecordKind::Struct | RecordKind::Union) && !Generator::is_large_integer(record_key))
+        .filter(|(_, record)| matches!(record.kind, RecordKind::Struct | RecordKind::Union))
         .map(|(record_key, _)| record_key.clone())
         .collect();
     for interface in read.interfaces.values_mut() {
@@ -2354,5 +2372,39 @@ mod returned_structure_tests {
         super::returned_structures_through_pointers(&mut read);
         let after = count_of(&read, "ID3D12Device", "GetResourceAllocationInfo", "pResourceDescs");
         assert_eq!((before, after), (Some(1), Some(2)));
+    }
+}
+
+#[cfg(test)]
+mod failing_generation_tests {
+    use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE, Exception};
+
+    /// A writer's failure fails generation itself, here the Direct3D set with no selected-union line.
+    ///
+    /// Without its one such line (`D3D12_RESOURCE_BARRIER`) the barrier is a C union, and the suite's known list of
+    /// barriers (ResourceBarrier) and its structure of objects cannot be made without a salt: the writers push both
+    /// failures (src/glue_hostile.rs), and generation fails with them (src/complete.rs `check`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_writers_failure_fails_generation() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let exceptions: Vec<Exception> = DIRECT3D_12.exceptions.iter().filter(|line| !matches!(line, Exception::Selected { .. })).copied().collect();
+        let made_up = Api { exceptions: Box::leak(exceptions.into_boxed_slice()), ..DIRECT3D_12 };
+        let out = std::env::temp_dir().join(format!("gac-failing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        let answer = super::generate(&index, &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &made_up], &out, true);
+        let _ = std::fs::remove_dir_all(&out);
+        let failure = answer.expect_err("generation fails");
+        let lines: Vec<&str> = failure.lines().collect();
+        let union = "direct3d_12::structures::ResourceBarrierAnonymous is a C union, whose known bytes are folded from a salt";
+        assert_eq!(
+            lines[lines.len().saturating_sub(3)..],
+            [
+                "COMPLETE FAILED: 2 findings".to_string(),
+                format!("SUITE ARGUMENT ID3D12GraphicsCommandList::ResourceBarrier(barriers): {union}, and this form of argument takes no salt"),
+                format!("HELD VALUE direct3d_12::structures::ResourceBarrier<'_, Self::Api>: {union}, and a structure of objects takes no salt"),
+            ]
+        );
     }
 }

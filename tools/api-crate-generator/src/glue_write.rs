@@ -1553,9 +1553,10 @@ impl Writer<'_, '_> {
     }
 }
 
-/// The line of `slot`'s entry in its interface's table of entry points: the glue's function, or the refusal of a form
-/// the glue carries not; none where the glue knows no calling convention of the form, which fails the generator (no null
-/// entry is ever written).
+/// The line of `slot`'s entry in its interface's table: the glue's function, or the refusal of a form it carries not.
+///
+/// None where the glue knows no calling convention of the form, which fails the generator (no null entry is ever
+/// written).
 fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> Option<String> {
     let Some(glued) = &slot.glued else {
         return match writer.refusal(slot.method) {
@@ -1577,10 +1578,6 @@ fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> Option<String> {
 pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
     writer.current.set(api);
-    // The plain data's shapes, so that a value that holds nothing is written as literals (`nothing_of`).
-    if let Some(crates) = crate_folder.parent() {
-        *writer.shapes.borrow_mut() = super::hostile::shapes_from(writer, crates);
-    }
     writer.coded.borrow_mut().clear();
     writer.codecs.borrow_mut().clear();
     writer.pointed_written.borrow_mut().clear();
@@ -1704,7 +1701,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let mut kinds_text = String::new();
     for kind in g.kinds.iter().filter(|kind| kind.api == api) {
         let fn_name = format!("{}_interfaces", snake(&kind.name));
-        let mut bounds: Vec<String> = kind.newest.iter().map(|n| writer.trait_path(n)).collect();
+        let mut bounds = vec![writer.trait_path(&kind.newest)];
         let faces: Vec<Key> = spec
             .faces_of(&kind.root.1)
             .into_iter()
@@ -1713,14 +1710,13 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         bounds.extend(faces.iter().map(|face| writer.trait_path(face)));
         let _ = writeln!(kinds_text, "/// The tables an object of the kind `{}` answers, by interface; IUnknown's is the first.", kind.name);
         let _ = writeln!(kinds_text, "pub fn {fn_name}<V: {}>(interface: &Guid) -> Option<Table> {{", bounds.join(" + "));
-        for newest in &kind.newest {
-            let ancestors: Vec<String> = g.bases_of(newest).iter().filter(|k| g.interface_api.contains_key(*k)).map(|k| writer.iid(k)).collect();
-            let table_const = format!("Tables::<V>::{}", upper(&g.trait_names[newest]));
-            let _ = writeln!(kinds_text, "    if *interface == IID_IUNKNOWN || [{}].contains(interface) {{", ancestors.join(", "));
-            let _ = writeln!(kinds_text, "        #[expect(unsafe_code, reason = \"a table of entry points the C side calls\")]");
-            let _ = writeln!(kinds_text, "        // SAFETY: `{}Table` lays out `{}`, and each of its entries checks the type of the object it finds.", g.trait_names[newest], newest.1);
-            let _ = writeln!(kinds_text, "        return Some(unsafe {{ Table::new({table_const}) }});\n    }}");
-        }
+        let newest = &kind.newest;
+        let ancestors: Vec<String> = g.kind_traits(kind).iter().map(|k| writer.iid(k)).collect();
+        let table_const = format!("Tables::<V>::{}", upper(&g.trait_names[newest]));
+        let _ = writeln!(kinds_text, "    if *interface == IID_IUNKNOWN || [{}].contains(interface) {{", ancestors.join(", "));
+        let _ = writeln!(kinds_text, "        #[expect(unsafe_code, reason = \"a table of entry points the C side calls\")]");
+        let _ = writeln!(kinds_text, "        // SAFETY: `{}Table` lays out `{}`, and each of its entries checks the type of the object it finds.", g.trait_names[newest], newest.1);
+        let _ = writeln!(kinds_text, "        return Some(unsafe {{ Table::new({table_const}) }});\n    }}");
         for face in &faces {
             let face_api = g.interface_api[face];
             let ancestors: Vec<String> = g.bases_of(face).iter().filter(|k| g.interface_api.contains_key(*k)).map(|k| writer.iid(k)).collect();
@@ -2486,7 +2482,7 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
             .filter_map(|face| g.interface_api.keys().find(|k| k.1 == *face).cloned())
             .collect();
         let mut listed: BTreeSet<String> = BTreeSet::new();
-        for interface in kind.newest.iter().chain(&faces) {
+        for interface in std::iter::once(&kind.newest).chain(&faces) {
             listed.extend(g.bases_of(interface).iter().filter(|k| g.interface_api.contains_key(*k)).map(|k| writer.iid(k)));
         }
         let fn_name = format!("{}_interfaces", snake(&kind.name));
@@ -2561,8 +2557,9 @@ mod table_entry_tests {
     use super::{Slot, table_entry};
     use crate::metadata::Method;
 
-    /// A slot the glue carries not, whose form has no calling convention the glue knows (a fixed array returned by value),
-    /// writes no entry and fails generation, naming the slot and why.
+    /// A slot of a form of no known calling convention writes no entry and fails generation.
+    ///
+    /// The form is a fixed array returned by value; the failure names the slot and why.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_slot_of_no_known_calling_convention_fails_generation() {
@@ -2588,8 +2585,10 @@ mod own_method_tests {
         Slot { interface: (UNKNOWN.0.to_string(), interface.to_string()), method, name: "slot".to_string(), glued: None }
     }
 
-    /// A slot is IUnknown's own method only when it is of IUnknown and IUnknown's methods in the read (QueryInterface,
-    /// AddRef, Release, as unknwn.h declares them) hold its name: a method of the same name of another interface is not.
+    /// A slot is IUnknown's own method only when it is of IUnknown and IUnknown's read methods hold its name.
+    ///
+    /// They are QueryInterface, AddRef and Release, as unknwn.h declares them; a method of the same name of another
+    /// interface is not.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_slot_is_an_interfaces_own_method_by_its_interface_and_its_name() {

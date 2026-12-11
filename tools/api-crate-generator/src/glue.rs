@@ -914,9 +914,6 @@ impl<'g, 'a> Writer<'g, 'a> {
                 if named_key == key(GUID.0, GUID.1) {
                     return Some("GuidLayout".to_string());
                 }
-                if Generator::is_large_integer(&named_key) {
-                    return Some("i64".to_string());
-                }
                 let record = self.g.read.records.get(&named_key)?;
                 match record.kind {
                     RecordKind::Enum => Some(record.underlying.as_ref().and_then(primitive).unwrap_or("i32").to_string()),
@@ -963,9 +960,6 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let named_key = named(ty)?;
                 if named_key == key(GUID.0, GUID.1) {
                     return Some((format!("get_guid(bytes, {at})"), false));
-                }
-                if Generator::is_large_integer(&named_key) {
-                    return Some((format!("get_i64(bytes, {at})"), false));
                 }
                 let record = self.g.read.records.get(&named_key)?;
                 match record.kind {
@@ -1026,9 +1020,6 @@ impl<'g, 'a> Writer<'g, 'a> {
                 if named_key == key(GUID.0, GUID.1) {
                     return Some(format!("put_guid(bytes, {at}, {});", value.strip_prefix('*').map_or_else(|| format!("&{value}"), str::to_string)));
                 }
-                if Generator::is_large_integer(&named_key) {
-                    return Some(format!("put_i64(bytes, {at}, {value});"));
-                }
                 let record = self.g.read.records.get(&named_key)?;
                 match record.kind {
                     // A newtype's one field (an array's element, `*item`, is a reference: its field read through it).
@@ -1075,9 +1066,6 @@ impl<'g, 'a> Writer<'g, 'a> {
             return Ok(Part::Value { c: p.to_string(), rust: p.to_string(), form: ValueForm::Same });
         }
         let named_key = named(ty).ok_or_else(|| format!("{ty:?}"))?;
-        if Generator::is_large_integer(&named_key) {
-            return Ok(Part::Value { c: "i64".to_string(), rust: "i64".to_string(), form: ValueForm::Same });
-        }
         let record = self.g.read.records.get(&named_key).ok_or_else(|| format!("{} not read", named_key.1))?;
         match record.kind {
             RecordKind::Enum => {
@@ -1194,7 +1182,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         // A structure returned by a COM method crosses through a pointer the caller passes after `this`, which the method
         // also returns (d3d12.h's C form, `RetVal`): zeros are written through it and it is answered.
         let returned_record = named(&method.return_type)
-            .filter(|k| self.g.read.records.get(k).is_some_and(|record| matches!(record.kind, RecordKind::Struct | RecordKind::Union)) && !Generator::is_large_integer(k))
+            .filter(|k| self.g.read.records.get(k).is_some_and(|record| matches!(record.kind, RecordKind::Struct | RecordKind::Union)))
             .and_then(|_| primitive_or_record_size(&self.layouts, &method.return_type));
         if attribute_named(&method.attributes, "ReturnsPointer").is_some() {
             // Read as its pointer first (src/emit.rs `returned_structures_through_pointers`): zeros written through it,
@@ -1417,7 +1405,7 @@ impl<'g, 'a> Writer<'g, 'a> {
     fn texts_of(&self, ty: &Type) -> Option<String> {
         let named_key = named(ty)?;
         let record = self.g.read.records.get(&named_key)?;
-        if !matches!(record.kind, RecordKind::Struct | RecordKind::Union) || Generator::is_large_integer(&named_key) {
+        if !matches!(record.kind, RecordKind::Struct | RecordKind::Union) {
             return None;
         }
         let coded = self.codec_of(&named_key)?;
@@ -1433,7 +1421,6 @@ impl<'g, 'a> Writer<'g, 'a> {
         let named_key = named(inner).ok_or("an element of no name")?;
         if let Some(record) = self.g.read.records.get(&named_key)
             && matches!(record.kind, RecordKind::Struct | RecordKind::Union)
-            && !Generator::is_large_integer(&named_key)
         {
             let coded = self.codec_of(&named_key).ok_or_else(|| format!("an array of {} the glue cannot copy as bytes", named_key.1))?;
             if !coded.indirect.is_empty() {
@@ -1572,7 +1559,6 @@ impl<'g, 'a> Writer<'g, 'a> {
         if let Some(named_key) = &named_key
             && let Some(record) = self.g.read.records.get(named_key)
             && matches!(record.kind, RecordKind::Struct | RecordKind::Union)
-            && !Generator::is_large_integer(named_key)
         {
             let coded = self.codec_of(named_key).ok_or("a structure the glue cannot copy as bytes")?;
             // A structure pointing at memory of its own, or holding an object, is followed only passed in and given (src/glue_write.rs
@@ -1737,7 +1723,7 @@ mod c_caller;
 mod served;
 
 pub(super) use c_caller::write_c_caller;
-pub(super) use hostile::{write_hostile, write_suite};
+pub(super) use hostile::{read_shapes, write_hostile, write_suite};
 pub(super) use record::write_recorder;
 pub(super) use served::write_served;
 pub(super) use write::{serialized, write_direct};
@@ -1756,7 +1742,7 @@ fn with_writer_of_no_api(test: impl FnOnce(&Writer<'_, '_>)) {
 fn with_writer_of(apis: &[&crate::api::Api], test: impl FnOnce(&Writer<'_, '_>)) {
     let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
     let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
-    let generator = Generator::new(&index, apis);
+    let generator = Generator::new(&index, apis).expect("a generator of the APIs");
     test(&Writer::new(&generator));
 }
 

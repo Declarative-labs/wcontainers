@@ -22,7 +22,7 @@ use crate::metadata::{Attribute, Literal, Method, Record, RecordKind, attribute_
 /// The closed list of kinds a parameter, a return or a field is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
-    /// An integer, a float, a BOOL, an HRESULT, a GUID or a LARGE_INTEGER by value.
+    /// An integer, a float, a BOOL, an HRESULT or a GUID by value.
     Number,
     /// A value of an enumeration (by its type, or a number whose `AssociatedEnum` names it).
     Flags(String),
@@ -222,7 +222,7 @@ impl Classifier<'_, '_> {
             }
             Type::Name(_) => {
                 let named_key = named(ty).unwrap_or_default();
-                if named_key == key(GUID.0, GUID.1) || Generator::is_large_integer(&named_key) {
+                if named_key == key(GUID.0, GUID.1) {
                     return Kind::Number;
                 }
                 if named_key == key(UNKNOWN.0, UNKNOWN.1) {
@@ -888,7 +888,7 @@ mod failure_tests {
     fn an_enumeration_not_read_fails_the_classification() {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
-        let g = Generator::new(&index, &[]);
+        let g = Generator::new(&index, &[]).expect("a generator of no API");
         let classifier = Classifier { g: &g, structures: RefCell::new(BTreeMap::new()), enumerations: RefCell::new(BTreeMap::new()), unlinked: RefCell::new(BTreeSet::new()), failures: RefCell::new(Vec::new()) };
         let _ = classifier.enumeration("MADE_UP_FLAGS", "A::Set(flags)");
         assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: A::Set(flags): the enumeration MADE_UP_FLAGS is not in the metadata read".to_string()]);

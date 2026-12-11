@@ -1290,14 +1290,7 @@ impl Writer<'_, '_> {
         for &kind in &own_kinds {
             let k = &g.kinds[kind];
             let name = format!("Recorded{}", k.name);
-            let mut traits: Vec<Key> = Vec::new();
-            for newest in &k.newest {
-                for base in g.bases_of(newest) {
-                    if g.interface_api.contains_key(&base) && !traits.contains(&base) {
-                        traits.push(base);
-                    }
-                }
-            }
+            let traits = g.kind_traits(k);
             let mut implemented: Vec<Key> = traits.clone();
             for interface_key in &traits {
                 let root_has_api = !g.apiless.borrow().contains(&g.chain_root(interface_key));
@@ -1610,8 +1603,10 @@ mod known_answer_tests {
         (method, Glued { parts, ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false })
     }
 
-    /// A known answer of several parts draws its values in the order of the parts, a list's elements each, as recorder.rs
-    /// `KnownValues` documents (each number the next of 1, 2 and on): its line shows each part's own draws.
+    /// A known answer of several parts draws its values in the order of the parts.
+    ///
+    /// A list's elements each draw, as recorder.rs `KnownValues` documents (each number the next of 1, 2 and on): its
+    /// line shows each part's own draws.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_known_answers_parts_show_the_values_drawn_in_order() {
@@ -1632,8 +1627,10 @@ mod known_answer_tests {
         ..crate::api::COMPONENT_OBJECT_MODEL
     };
 
-    /// A value is answered as one of a list only at the method and the value its line names: another value of that
-    /// method, and a value of the same name of another method, are known values (the first draw, 1).
+    /// A value is one of a list only at the method and the value its line names.
+    ///
+    /// Another value of that method, and a value of the same name of another method, are known values (the first draw,
+    /// 1).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn only_the_value_its_line_names_is_answered_as_one_of_a_list() {
@@ -1648,8 +1645,10 @@ mod known_answer_tests {
         });
     }
 
-    /// A recorder's known list whose element holds a C union fails generation with `known_element_failure`'s message, as
-    /// a list of the recorder's own length and as one of the caller's: its element takes no salt.
+    /// A recorder's known list whose element holds a C union fails generation.
+    ///
+    /// The failure is `known_element_failure`'s message, as a list of the recorder's own length and as one of the
+    /// caller's: its element takes no salt.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_known_list_of_an_element_holding_a_union_fails_generation() {
@@ -1729,8 +1728,9 @@ mod made_value_failure_tests {
 mod made_value_guard_tests {
     use super::super::with_writer_of_no_api;
 
-    /// The recorder makes a value of a type the set's crates write no structure of only where it has a default of its own:
-    /// never of a structure, an associated type (`A as T`) or a qualified path (`<T>::Kind`).
+    /// The recorder makes a value of a type of no structure only where it has a default of its own.
+    ///
+    /// It makes none of a structure, an associated type (`A as T`) or a qualified path (`<T>::Kind`).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn the_recorder_makes_no_value_of_a_structure_or_an_associated_type_it_does_not_know() {

@@ -842,7 +842,7 @@ impl Writer<'_, '_> {
         let Some(Exception::Descriptors { made_by, device, .. }) = self.g.descriptors_line() else { return String::new() };
         let Some(device_key) = self.g.interface_api.keys().find(|k| k.1 == *device).cloned() else { return String::new() };
         let method = crate::names::escaped(snake(made_by.split("::").nth(1).unwrap_or_default()));
-        let heap_iid = self.g.kinds[heap_kind].newest.first().map(|newest| self.iid(newest)).unwrap_or_default();
+        let heap_iid = self.iid(&self.g.kinds[heap_kind].newest);
         let made = format!("{}::UnknownObject::{}(heap)", alias(self.g.apis[api]), self.g.kinds[heap_kind].name);
         let mut text = String::from("    // The descriptor line's heaps (src/api.rs): one of each type its methods take.\n");
         for (t, visible) in self.descriptor_heap_types(api) {
@@ -895,7 +895,7 @@ impl Writer<'_, '_> {
         let Some(Exception::Descriptors { device, .. }) = self.g.descriptors_line() else { return String::new() };
         let Some(device_key) = self.g.interface_api.keys().find(|k| k.1 == *device).cloned() else { return String::new() };
         let method = crate::names::escaped(snake(made_by.split("::").nth(1).unwrap_or_default()));
-        let iid = self.g.kinds[resource_kind].newest.first().map(|newest| self.iid(newest)).unwrap_or_default();
+        let iid = self.iid(&self.g.kinds[resource_kind].newest);
         let made = format!("{}::UnknownObject::{}(buffer)", alias(self.g.apis[api]), self.g.kinds[resource_kind].name);
         format!(
             "    // The GPU address line's buffer (src/api.rs `SUITE_BUFFER`).\n    if o.b0.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {}, &{iid}).ok());\n        o.b0 = match made {{ Some({made}) => Some(buffer), _ => None }};\n    }}\n",
@@ -1515,9 +1515,7 @@ impl Writer<'_, '_> {
         let k = &g.kinds[kind];
         let spec = g.apis[k.api];
         let mut out = Vec::new();
-        // Each base once, in the order met (every base of a kind's newest version is of the set).
-        let mut seen = BTreeSet::new();
-        let mut traits: Vec<crate::emit::Key> = k.newest.iter().flat_map(|newest| g.bases_of(newest)).filter(|base| seen.insert(base.clone())).collect();
+        let mut traits = g.kind_traits(k);
         let saved = self.current.replace(k.api);
         for interface_key in &traits {
             for slot in self.slots(interface_key).into_iter().filter(|slot| self.own_method(slot, interface_key)) {
@@ -1546,10 +1544,22 @@ impl Writer<'_, '_> {
         out
     }
 
-    /// One call of the driver or a maker: the lines that bind its receiver (`this`, of kind `bind`) and arguments, and
-    /// the call; none when an argument cannot be made.
+    /// One call of the driver or the suite (`call_lines`): a drive skips a call whose object is not held.
     fn driven_call(&self, call: &DrivenCall<'_>, codecs: &Codecs) -> Option<(String, String)> {
-        let DrivenCall { place, bind, trait_path, rust_name, inputs, scope, skip, riid } = *call;
+        self.call_lines(call, "false", codecs)
+    }
+
+    /// One call of a maker (`call_lines`): it makes nothing when an object its call needs is not held.
+    fn made_call(&self, call: &DrivenCall<'_>, codecs: &Codecs) -> Option<(String, String)> {
+        self.call_lines(call, "None", codecs)
+    }
+
+    /// The lines that bind a call's receiver and arguments, and the call; none when an argument cannot be made.
+    ///
+    /// The receiver is `this`, of kind `bind`. `skip` is what the call returns where an object it needs is not held
+    /// (`None`: `?`).
+    fn call_lines(&self, call: &DrivenCall<'_>, skip: &str, codecs: &Codecs) -> Option<(String, String)> {
+        let DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid } = *call;
         // An interface id names one of the call's arguments: one that names none is the generator's mistake.
         if let Some((riid_name, _)) = riid
             && !inputs.iter().any(|(name, _)| name == riid_name)
@@ -1620,7 +1630,7 @@ impl Writer<'_, '_> {
         let of_device = super::same_present(receiver, self.descriptor_kinds(api).map(|(device, _)| device));
         let judged = self.descriptor_device_kinds(api);
         let kind = *kinds.iter().find(|kind| of_device || !judged.contains(kind)).or(kinds.first())?;
-        let iid = self.g.kinds[kind].newest.first().map(|newest| self.iid(newest))?;
+        let iid = self.iid(&self.g.kinds[kind].newest);
         Some((riid, iid))
     }
 
@@ -1644,7 +1654,7 @@ impl Writer<'_, '_> {
         }
         let pattern = if parts.len() > 1 { format!("({})", (0..parts.len()).map(|p| format!("p{p}")).collect::<Vec<_>>().join(", ")) } else { "p0".to_string() };
         if !stores.is_empty()
-            && let Some((prelude, call)) = self.driven_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, skip: "None", riid: None }, codecs)
+            && let Some((prelude, call)) = self.made_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid: None }, codecs)
         {
             makers.push(Maker { place: place.to_string(), prelude, call, fallible, pattern, stores });
         }
@@ -1654,8 +1664,8 @@ impl Writer<'_, '_> {
         });
         if let (Some((path, kinds)), Some(riid)) = (unknown, riid) {
             for kind in kinds {
-                let Some(iid) = g.kinds[kind].newest.first().map(|newest| self.iid(newest)) else { continue };
-                if let Some((prelude, call)) = self.driven_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, skip: "None", riid: Some((&riid, &iid)) }, codecs) {
+                let iid = self.iid(&g.kinds[kind].newest);
+                if let Some((prelude, call)) = self.made_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid: Some((&riid, &iid)) }, codecs) {
                     let pattern = format!("{path}::{}(p0)", g.kinds[kind].name);
                     makers.push(Maker { place: format!("{place} for {}", g.kinds[kind].name), prelude, call, fallible, pattern, stores: vec![(kind, "p0".to_string())] });
                 }
@@ -1719,7 +1729,7 @@ impl Writer<'_, '_> {
                 let (inputs, result) = self.trait_signature(method, sig_api, "Self::Api", &place);
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
-                if let Some((prelude, call)) = self.driven_call(&DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, skip: "false", riid: None }, codecs) {
+                if let Some((prelude, call)) = self.driven_call(&DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None }, codecs) {
                     calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
                 }
                 if let Some((prelude, call)) = self.fuzzed_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
@@ -1737,7 +1747,7 @@ impl Writer<'_, '_> {
                 continue;
             }
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
-            if let Some((prelude, call)) = self.driven_call(&DrivenCall { place: &function.name, bind: None, trait_path: &top_trait, rust_name: &rust_name, inputs: &inputs, scope: &scope, skip: "false", riid: None }, codecs) {
+            if let Some((prelude, call)) = self.driven_call(&DrivenCall { place: &function.name, bind: None, trait_path: &top_trait, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None }, codecs) {
                 calls.push((function.name.clone(), prelude, call));
             }
             if let Some((prelude, call)) = self.fuzzed_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs) {
@@ -1870,8 +1880,8 @@ fn split_top(list: &str) -> Vec<String> {
 }
 
 /// One call the driver, a maker or the suite writes: its method's place, the kind it is called on (none for an export),
-/// its trait's path and the method's name, its arguments (name, type), the kinds in reach, what the call returns where
-/// an object it needs is not held, and the interface id it asks for (the argument's name and the id), if any.
+/// its trait's path and the method's name, its arguments (name, type), the kinds in reach, and the interface id it asks
+/// for (the argument's name and the id), if any.
 #[derive(Clone, Copy)]
 struct DrivenCall<'c> {
     place: &'c str,
@@ -1880,12 +1890,10 @@ struct DrivenCall<'c> {
     rust_name: &'c str,
     inputs: &'c [(String, String)],
     scope: &'c [usize],
-    skip: &'c str,
     riid: Option<(&'c str, &'c str)>,
 }
 
-/// The decoders of the structures each direct crate of the set writes, by the structure's path, and the structures
-/// that derive `Default`.
+/// What the set's direct crates decode: each structure's decoder by its path, and the structures that derive `Default`.
 pub(super) struct Codecs {
     decoders: BTreeMap<String, (String, String, u64)>,
     defaults: BTreeSet<String>,
@@ -2395,10 +2403,12 @@ fn struct_text(path: &str, parts: &[String]) -> String {
     format!("{} {{ {} }}", debug_name(path), parts.join(", "))
 }
 
-/// The shapes of the set's crates' plain data (their structures' fields, enumerations and newtypes), for a writer that
-/// writes values of them before the recorder is written.
-pub(super) fn shapes_from(writer: &Writer<'_, '_>, crates: &Path) -> Shapes {
-    codecs(writer, crates).shapes
+/// Sets the writer's shapes of the set's plain data once, after the interface crates are written and before any glue.
+///
+/// The shapes are the structures' fields, the enumerations and the newtypes, read from the interface crates
+/// (`shapes_of`), which no glue writes.
+pub(in crate::emit) fn read_shapes(writer: &Writer<'_, '_>, crates: &Path) {
+    *writer.shapes.borrow_mut() = codecs(writer, crates).shapes;
 }
 
 /// Sets the writer's structure values from the set's crates (zero bytes as literals, a decoder of zero bytes, or
@@ -2420,7 +2430,6 @@ pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path) {
     for (path, (module, ident, size)) in &codecs.decoders {
         values.entry(path.clone()).or_insert_with(|| format!("{module}::decode_{ident}(&[u8::MIN; {size}])"));
     }
-    *writer.shapes.borrow_mut() = codecs.shapes;
 }
 
 /// The path of the data module of the API crate in `folder` from an implementation crate of the API crate in `from`.
@@ -3209,7 +3218,7 @@ impl Writer<'_, '_> {
                 let rust_name = Self::method_name(method);
                 let asked = glued.as_ref().and_then(|glued| self.asked_interface(glued, &result, &scope, Some(k)));
                 // The method's call, the same in every drive of it below.
-                let drive = DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, skip: "false", riid: asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())) };
+                let drive = DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())) };
                 *self.seconds.borrow_mut() = Some(Vec::new());
                 let driven = self.driven_call(&drive, codecs);
                 *self.seconds.borrow_mut() = None;
@@ -3359,7 +3368,7 @@ impl Writer<'_, '_> {
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
             let asked = self.glue_of(function, &function.name).ok().and_then(|glued| self.asked_interface(&glued, &result, &scope, None));
             *self.seconds.borrow_mut() = Some(Vec::new());
-            let driven = self.driven_call(&DrivenCall { place: &function.name, bind: None, trait_path: &top, rust_name: &rust_name, inputs: &inputs, scope: &scope, skip: "false", riid: asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())) }, codecs);
+            let driven = self.driven_call(&DrivenCall { place: &function.name, bind: None, trait_path: &top, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())) }, codecs);
             *self.seconds.borrow_mut() = None;
             if let Some((prelude, call)) = driven {
                 let logged = compared(&function.name, self.glue_of(function, &function.name).is_ok(), &result, &prelude, &every_noted(&result, &call));
@@ -4197,9 +4206,10 @@ mod union_failure_tests {
         Codecs { decoders: Default::default(), defaults: Default::default(), modules: Vec::new(), shapes }
     }
 
-    /// Each form of suite argument that takes no salt, given a type holding a C union, makes no argument and fails
-    /// generation with `argument_union_failure`'s message, once per argument: a fixed array, a list's element, and a value
-    /// a line of src/api.rs completes (`@KNOWN@`, here CreateGraphicsPipelineState's `desc`).
+    /// A suite argument that takes no salt and holds a C union fails generation.
+    ///
+    /// It makes no argument and pushes `argument_union_failure`'s message, once per argument: a fixed array, a list's
+    /// element, and a value a line of src/api.rs completes (`@KNOWN@`, here CreateGraphicsPipelineState's `desc`).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_suite_argument_holding_a_union_unsalted_fails_generation() {
@@ -4208,7 +4218,7 @@ mod union_failure_tests {
         for (place, name, ty) in cases {
             with_writer_of_no_api(|writer| {
                 let (mut prelude, mut counter) = (String::new(), 0);
-                assert_eq!(writer.argument(place, name, ty, &[], &codecs(), &mut prelude, &mut counter, "None", None), None, "{place}");
+                assert_eq!(writer.argument(place, name, ty, &[], &codecs(), &mut prelude, &mut counter, super::NONE_TEXT, None), None, "{place}");
                 let message = argument_union_failure(place, name, WHY);
                 assert_eq!(*writer.failures.borrow(), vec![message.clone()], "{place}");
                 assert_eq!(generation_with(&writer.failures.borrow()), Err(format!("COMPLETE FAILED: 1 findings\n{message}\n")));
@@ -4216,8 +4226,10 @@ mod union_failure_tests {
         }
     }
 
-    /// A suite's structure of objects whose field holds a C union is made of nothing and fails generation with
-    /// `held_union_failure`'s message; one whose field has no known value is made of nothing and fails nothing here.
+    /// A suite's structure of objects holding a C union is made of nothing and fails generation.
+    ///
+    /// The failure is `held_union_failure`'s message; one whose field has no known value is made of nothing and fails
+    /// nothing here.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_structure_of_objects_holding_a_union_fails_generation() {
@@ -4239,19 +4251,20 @@ mod argument_guard_tests {
     use super::{Codecs, Shapes};
     use crate::emit::glue::with_writer_of_no_api;
 
-    /// Codecs of no structure but the made-up ones that derive `Default`, `defaults`.
+    /// No decoder, and only the made-up structures `defaults` deriving `Default`.
     fn codecs(defaults: &[&str]) -> Codecs {
         Codecs { decoders: Default::default(), defaults: defaults.iter().map(|path| path.to_string()).collect(), modules: Vec::new(), shapes: Shapes::default() }
     }
 
-    /// The first of a call's caller's bytes is `lying`, each further one its own `lying<n>` (`n` the call's next number),
-    /// each bound once in the call's prelude.
+    /// A call's caller's bytes are `lying`, then `lying<n>`, each bound once in its prelude.
+    ///
+    /// `n` is the call's next number.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn each_further_bytes_argument_is_bound_to_its_own_name() {
         with_writer_of_no_api(|writer| {
             let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&[]));
-            let mut bytes = |name: &str| writer.argument("A::Copy", name, "&mut dyn VolatileBytesMut", &[], &codecs, &mut prelude, &mut counter, "None", None);
+            let mut bytes = |name: &str| writer.argument("A::Copy", name, "&mut dyn VolatileBytesMut", &[], &codecs, &mut prelude, &mut counter, super::NONE_TEXT, None);
             assert_eq!((bytes("into").as_deref(), bytes("from").as_deref()), (Some("&mut lying"), Some("&mut lying1")));
             assert_eq!(prelude, "        let mut lying = bytes();\n        let mut lying1 = bytes();\n");
         });
@@ -4263,20 +4276,22 @@ mod argument_guard_tests {
     fn an_interface_id_naming_no_argument_fails_generation() {
         with_writer_of_no_api(|writer| {
             let inputs = [("desc".to_string(), "u32".to_string())];
-            assert_eq!(writer.driven_call(&super::DrivenCall { place: "A::Query", bind: None, trait_path: "A", rust_name: "query", inputs: &inputs, scope: &[], skip: "false", riid: Some(("riid", "IID_A")) }, &codecs(&[])), None);
+            assert_eq!(writer.driven_call(&super::DrivenCall { place: "A::Query", bind: None, trait_path: "A", rust_name: "query", inputs: &inputs, scope: &[], riid: Some(("riid", "IID_A")) }, &codecs(&[])), None);
             assert_eq!(*writer.failures.borrow(), vec!["DRIVEN CALL A::Query: the interface id riid names no argument".to_string()]);
         });
     }
 
-    /// A suite's structure argument is its default where it is a GUID or derives `Default`, and none where no decoder of it
-    /// was read; an object of another implementation, an `impl` and a `dyn` type are never made; any other is its default.
+    /// A suite's structure argument is its default, or none where it cannot be made.
+    ///
+    /// It is its default where it is a GUID or derives `Default`, and none where no decoder of it was read; an object
+    /// of another implementation, an `impl` and a `dyn` type are never made; any other is its default.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_suite_argument_is_its_default_none_or_never_made_by_its_type() {
         with_writer_of_no_api(|writer| {
             let codecs = codecs(&["a::structures::Plain"]);
             let (mut prelude, mut counter) = (String::new(), 0);
-            let mut argument = |ty: &str| writer.argument("A::Set", "value", ty, &[], &codecs, &mut prelude, &mut counter, "None", None);
+            let mut argument = |ty: &str| writer.argument("A::Set", "value", ty, &[], &codecs, &mut prelude, &mut counter, super::NONE_TEXT, None);
             assert_eq!(argument("&a::structures::Guid").as_deref(), Some("&Default::default()"));
             assert_eq!(argument("&a::structures::Plain").as_deref(), Some("&Default::default()"));
             assert_eq!(argument("&a::structures::Undecoded"), None);
@@ -4288,9 +4303,10 @@ mod argument_guard_tests {
         });
     }
 
-    /// The fuzzer's random argument: an object of another implementation, an `impl` and a `dyn` type are never made; any
-    /// other type it knows nothing of is its default. A list is of `count` elements bound in the prelude (`s<n>`), and
-    /// empty where its element is a reference (no element outlives the expression that makes it).
+    /// The fuzzer makes no foreign, `impl` or `dyn` argument, and defaults any other it knows nothing of.
+    ///
+    /// A list is of `count` elements bound in the prelude (`s<n>`), and empty where its element is a reference (no
+    /// element outlives the expression that makes it).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_random_argument_of_another_implementation_impl_or_dyn_is_never_made() {
@@ -4312,8 +4328,9 @@ mod argument_guard_tests {
 mod codecs_tests {
     use crate::emit::glue::with_writer_of;
 
-    /// A decoder is read from a direct crate's data.rs with the size its line `Reads .. from the <size> bytes` states:
-    /// none before any size is stated, and none of a generic structure (its decoder needs the API's type).
+    /// A decoder is read from data.rs with the size its `Reads .. from the <size> bytes` line states.
+    ///
+    /// None is read before any size is stated, and none of a generic structure (its decoder needs the API's type).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_decoder_is_read_only_with_a_stated_size_and_of_no_generic_structure() {

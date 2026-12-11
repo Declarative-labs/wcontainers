@@ -172,8 +172,7 @@ impl Writer<'_, '_> {
     /// The table of the descriptor line's device kind (its newest interface's).
     fn device_table(&self, device_kind: usize) -> String {
         let k = &self.g.kinds[device_kind];
-        let newest = k.newest.first().cloned().unwrap_or_else(|| k.root.clone());
-        format!("{}Table", self.g.trait_names[&newest])
+        format!("{}Table", self.g.trait_names[&k.newest])
     }
 
     /// The kinds whose objects the device line judges by the device that made them: every kind of the API holding the
@@ -683,8 +682,7 @@ impl Writer<'_, '_> {
                     let count_name = &glued.parts[*count].0;
                     let param_name = &param.name;
                     let interface_key = self.out_interface(param);
-                    let newest = self.g.kinds[*kind].newest.first().cloned();
-                    let adopt = if newest.as_ref() == interface_key.as_ref() { "from_owned" } else { "from_owned_older" };
+                    let adopt = if Some(&self.g.kinds[*kind].newest) == interface_key.as_ref() { "from_owned" } else { "from_owned_older" };
                     let system = self.system_path(*kind, api_type);
                     if limited.insert(*count) {
                         let _ = writeln!(body, "        let Some({count_name}_most) = {}.filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};", self.to_usize(method, *count, count_name));
@@ -976,8 +974,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(body, "        let mut {name}: Raw = null_mut();");
                     args.push(format!("&raw mut {name}"));
                     let interface_key = self.out_interface(param);
-                    let newest = self.g.kinds[kinds[0]].newest.first().cloned();
-                    let adopt = if newest.as_ref() == interface_key.as_ref() { "from_owned" } else { "from_owned_older" };
+                    let adopt = if Some(&self.g.kinds[kinds[0]].newest) == interface_key.as_ref() { "from_owned" } else { "from_owned_older" };
                     let system = self.system_path(kinds[0], api_type);
                     let _ = writeln!(after, "        #[expect(unsafe_code, reason = \"{place}: {}, {}\")]", param.name, if *made { "Out and ComOutPtr" } else { "an object the metadata's Out hands over" });
                     let _ = writeln!(after, "        // SAFETY: the metadata's `{}` is `Out`{}: after a success, null or one reference to an object of `{}`.", param.name, if *made { " and `ComOutPtr`" } else { "" }, interface_key.as_ref().map_or("", |k| k.1.as_str()));
@@ -1146,10 +1143,10 @@ impl Writer<'_, '_> {
         let own_kinds: Vec<usize> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect();
         for &kind in &own_kinds {
             let k = &g.kinds[kind];
-            let newest = k.newest.first().cloned().unwrap_or_else(|| k.root.clone());
-            let table = format!("{}Table", g.trait_names[&newest]);
+            let newest = &k.newest;
+            let table = format!("{}Table", g.trait_names[newest]);
             let name = format!("System{}", k.name);
-            let iid = self.iid(&newest);
+            let iid = self.iid(newest);
             let _ = writeln!(text, "/// An object of the C side's of the kind `{}`, held by one counted reference.", k.name);
             let own: String = self.kind_fields(kind).iter().map(|(field, ty)| format!("    {field}: {ty},\n")).collect();
             let fields = self.new_fields(kind);
@@ -1189,13 +1186,13 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "        let unknown = unsafe {{ ForeignObject::<UnknownTable>::from_owned(raw) }}?;");
             for &kind in &(0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect::<Vec<_>>() {
                 let k = &g.kinds[kind];
-                let newest = k.newest.first().cloned().unwrap_or_else(|| k.root.clone());
-                let table = format!("{}Table", g.trait_names[&newest]);
+                let newest = &k.newest;
+                let table = format!("{}Table", g.trait_names[newest]);
                 let iids: Vec<String> = k.ancestors.iter().filter(|a| g.interface_api.contains_key(*a)).map(|a| self.iid(a)).collect();
                 let protected = self.g.exceptions().any(|exception| matches!(exception, Exception::ProtectThreads { kind: protected, .. } if k.root.1 == *protected));
                 let _ = writeln!(text, "        if [{}].contains(riid) {{", iids.join(", "));
-                let _ = writeln!(text, "            #[expect(unsafe_code, reason = \"QueryInterface for the newest interface of the kind\")]\n            // SAFETY: `{}` names the interface `{table}` lays out.", self.iid(&newest));
-                let _ = writeln!(text, "            if let Some(object) = unsafe {{ unknown.query::<{table}>(&{}) }} {{", self.iid(&newest));
+                let _ = writeln!(text, "            #[expect(unsafe_code, reason = \"QueryInterface for the newest interface of the kind\")]\n            // SAFETY: `{}` names the interface `{table}` lays out.", self.iid(newest));
+                let _ = writeln!(text, "            if let Some(object) = unsafe {{ unknown.query::<{table}>(&{}) }} {{", self.iid(newest));
                 let _ = writeln!(text, "                let object = System{} {{ object, api: PhantomData{} }};", k.name, self.new_fields(kind));
                 if protected {
                     let _ = writeln!(text, "                protect_threads(&object).ok()?;");
@@ -1236,11 +1233,11 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "        let unknown = unsafe {{ ForeignObject::<UnknownTable>::from_owned(raw) }}?;");
             for &kind in &kinds {
                 let k = &g.kinds[kind];
-                let newest = k.newest.first().cloned().unwrap_or_else(|| k.root.clone());
-                let table = format!("{}Table", g.trait_names[&newest]);
+                let newest = &k.newest;
+                let table = format!("{}Table", g.trait_names[newest]);
                 let system = if k.api == api { format!("System{}", k.name) } else { format!("{}::System{}", direct_alias(g.apis[k.api].folder), k.name) };
-                let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"QueryInterface for the newest interface of the kind\")]\n        // SAFETY: `{}` names the interface `{table}` lays out.", self.iid(&newest));
-                let _ = writeln!(text, "        if let Some(object) = unsafe {{ unknown.query::<{table}>(&{}) }} {{", self.iid(&newest));
+                let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"QueryInterface for the newest interface of the kind\")]\n        // SAFETY: `{}` names the interface `{table}` lays out.", self.iid(newest));
+                let _ = writeln!(text, "        if let Some(object) = unsafe {{ unknown.query::<{table}>(&{}) }} {{", self.iid(newest));
                 let _ = writeln!(text, "            return Some({enum_path}::{}({system} {{ object, api: PhantomData{} }}));\n        }}", k.name, self.new_fields(kind));
             }
             let _ = writeln!(text, "        None\n    }};\n    body()\n}}\n");
@@ -1346,14 +1343,7 @@ impl Writer<'_, '_> {
         for &kind in &own_kinds {
             let k = &g.kinds[kind];
             let name = format!("System{}", k.name);
-            let mut traits: Vec<Key> = Vec::new();
-            for newest in &k.newest {
-                for base in g.bases_of(newest) {
-                    if g.interface_api.contains_key(&base) && !traits.contains(&base) {
-                        traits.push(base);
-                    }
-                }
-            }
+            let traits = g.kind_traits(k);
             // Each trait once per type: a face's chain may share bases with the kind's or another face's.
             let mut implemented: Vec<Key> = traits.clone();
             for interface_key in &traits {

@@ -119,14 +119,7 @@ impl Writer<'_, '_> {
     fn served_traits(&self, kind: usize) -> Vec<(Key, usize)> {
         let g = self.g;
         let k = &g.kinds[kind];
-        let mut traits: Vec<(Key, usize)> = Vec::new();
-        for newest in &k.newest {
-            for base in g.bases_of(newest) {
-                if g.interface_api.contains_key(&base) && !traits.iter().any(|(key, _)| *key == base) {
-                    traits.push((base, k.api));
-                }
-            }
-        }
+        let mut traits: Vec<(Key, usize)> = g.kind_traits(k).into_iter().map(|base| (base, k.api)).collect();
         let faces: Vec<Key> = g.apis[k.api].faces_of(&k.root.1).into_iter().filter_map(|face| g.interface_api.keys().find(|key| key.1 == *face).cloned()).collect();
         for face in &faces {
             let face_api = g.interface_api[face];
