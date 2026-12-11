@@ -137,22 +137,33 @@ fn instances_go_back_to_the_pool_and_waiting_conversions_start() {
 fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
     let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
     let changed = wcontainers_shader_converters_conformance::texels_without_bitcode_magic();
-    let converters = ContainedShaderConverters::new(());
-    let stated = Err(Failure::Ended(format!(
-        "dxil-spirv stopped: wasm trap: wasm `unreachable` instruction executed: {} failed at \
-         dxil-spirv/third_party/bc-decoder/llvm_decoder.cpp:90",
-        wcontainers_shader_converters_conformance::MAGIC_ASSERTION
-    )));
-    assert_eq!(
-        converters.call(Function::DxilToSpirv, &changed, NO_FLAGS),
-        stated
-    );
-    assert_eq!(
-        converters.call(Function::DxilToSpirv, &changed, NO_FLAGS),
-        stated
-    );
-    let [registers, none] = converters
-        .call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS)
+    // The calls run on a thread of their own, each awaited for `PATIENCE`: a write the host counted
+    // short would keep the module writing, and the run would end only by its fuel.
+    let (sent, received) = mpsc::channel();
+    std::thread::spawn(move || {
+        let converters = ContainedShaderConverters::new(());
+        for _ in 0..2 {
+            let _ = sent.send(converters.call(Function::DxilToSpirv, &changed, NO_FLAGS));
+        }
+        let _ = sent.send(converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS));
+    });
+    let stated = || {
+        Err(Failure::Ended(format!(
+            "dxil-spirv stopped: wasm trap: wasm `unreachable` instruction executed: {} failed at \
+             dxil-spirv/third_party/bc-decoder/llvm_decoder.cpp:90",
+            wcontainers_shader_converters_conformance::MAGIC_ASSERTION
+        )))
+    };
+    for run in 0..2 {
+        assert_eq!(
+            received.recv_timeout(PATIENCE).ok(),
+            Some(stated()),
+            "run {run}"
+        );
+    }
+    let [registers, none] = received
+        .recv_timeout(PATIENCE)
+        .expect("the registers within PATIENCE")
         .unwrap();
     // Seven resources, three words each.
     assert_eq!((registers.len(), none.len()), (7 * 3 * 4, 0));
