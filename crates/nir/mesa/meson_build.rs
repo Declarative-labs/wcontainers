@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
     dead_code,
     reason = "the build scripts on Mesa use only some of the shared names"
 )]
-#[path = "../../executor/implementation/hardware-virtualization-inside/build_environment.rs"]
+#[path = "build_environment.rs"]
 mod build_environment;
 #[allow(
     unused_imports,
