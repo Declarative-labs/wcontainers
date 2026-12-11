@@ -7,6 +7,7 @@ edition = "2024"
 path = "interface.rs"
 
 [dependencies]
+wcontainers-address-space = { path = "../address-space" }
 wcontainers-memory-capability-table = { path = "../memory-capability-table" }
 wcontainers-logical-core = { path = "../logical-core" }
 wcontainers-machine-owned = { path = "../machine-owned" }

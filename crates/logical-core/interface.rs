@@ -1,8 +1,5 @@
 #![no_std]
 
-extern crate alloc;
-
-use alloc::vec::Vec;
 use thiserror::Error;
 use vstd::prelude::*;
 #[allow(
@@ -158,11 +155,11 @@ pub trait LogicalCore<
     ;
 
     /// Sets the task's memory capabilities this core reads through, as a context switch does, joining and leaving among the address spaces it is handed.
-    fn set_memory_capabilities(
+    fn set_memory_capabilities<'capabilities>(
         &mut self,
-        memory_capabilities: &MemoryCapabilities,
+        memory_capabilities: &'capabilities MemoryCapabilities,
         address_spaces: &mut [&mut MemoryCapabilities::AddressSpace],
-    ) -> (missing: Vec<u64>)
+    ) -> (missing: Option<&'capabilities AddressSpaceCapability<Memory, MemoryCapabilities>>)
         requires
             memory_capabilities.machine() == old(self).machine(),
             belong_to_machine(old(address_spaces)@, old(self).machine()),
@@ -389,20 +386,20 @@ pub open spec fn reconciles<
         ) ==> copies_after.index(capability).subset_of(copies_before.index(capability))
 }
 
-/// Whether `missing` is exactly the starts of the task's address spaces that the core lacks.
+/// Whether `missing` is the capability of one of the task's address spaces that the core lacks, or none when the core lacks none.
 pub open spec fn asks<
     Memory: wcontainers_memory::Memory,
     MemoryCapabilities: MemoryCapabilityTable<Memory>,
 >(
-    missing: Vec<u64>,
+    missing: Option<&AddressSpaceCapability<Memory, MemoryCapabilities>>,
     copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
     memory_capabilities: MemoryCapabilities,
 ) -> bool {
-    forall|start: u64|
-        #![trigger missing@.contains(start)]
-        #![trigger memory_capabilities.state().contains_key(start)]
-        missing@.contains(start) <==> memory_capabilities.state().contains_key(start)
-            && !copies.contains_key(memory_capabilities.state().index(start))
+    match missing {
+        Some(capability) => memory_capabilities.state().values().contains(*capability)
+            && !copies.contains_key(*capability),
+        None => has_joined_every_address_space(copies, memory_capabilities),
+    }
 }
 
 pub open spec fn belong_to_machine<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>>(
