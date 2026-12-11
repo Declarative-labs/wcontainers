@@ -252,6 +252,11 @@ fn each_level_keeps_its_own_smallest_value_mark() {
 }
 
 #[test]
+fn a_minimum_past_the_first_row_or_layer_is_found() {
+    reached(checks::a_minimum_past_the_first_row_or_layer_is_found);
+}
+
+#[test]
 fn mips_of_a_format_not_rendered_lose_the_device() {
     reached(checks::mips_of_a_format_not_rendered_lose_the_device);
 }

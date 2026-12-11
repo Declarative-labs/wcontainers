@@ -2191,13 +2191,20 @@ pub fn signed_normalised_minimum_judged_by_whole_components() {
         row.resize(pitch, pad);
         row.repeat(4)
     };
-    let cases: [Case; 5] = [
+    let cases: [Case; 6] = [
         (
             "16-bit components 0x0012 and 0x1280, then cleared",
             Format::Rg16Snorm,
             vec![(4, 4, 16, texel([0x12, 0, 0x80, 0x12], 16, 0))],
             false,
             [0xff, 0x7f, 0x01, 0x80],
+        ),
+        (
+            "16-bit components 0x0012 and 0x1280, then loaded",
+            Format::Rg16Snorm,
+            vec![(4, 4, 16, texel([0x12, 0, 0x80, 0x12], 16, 0))],
+            true,
+            [0x12, 0, 0x80, 0x12],
         ),
         (
             "rows padded with 0x80, then cleared",
@@ -7720,6 +7727,78 @@ pub fn each_target_of_a_pass_is_replaced_by_its_own_load_op() {
     );
     assert_eq!(read, Err(GpuError::DeviceLost), "pass two, target 1 loaded");
     assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+}
+
+/// A host write is judged to hold a signed normalised minimum wherever it lands: a 2 by 2
+/// `rgba8snorm` texture of two layers is written whole in one call, holding -128 only at texel
+/// (1, 1) of layer 0, in its second row (A), or only at texel (1, 0) of layer 1 (B). A pass then
+/// loads that layer (a draw would read -128 as -127), so its read back is refused and the device
+/// lost.
+pub fn a_minimum_past_the_first_row_or_layer_is_found() {
+    use crate::kit;
+    let usage = TextureUsage::RENDER
+        | TextureUsage::SAMPLE
+        | TextureUsage::COPY_SRC
+        | TextureUsage::COPY_DST;
+    let snorm = Format::Rgba8Snorm;
+    let (lowest, kept) = ([0x80u8; 4], [0x10u8; 4]);
+    let cases = [
+        (
+            "A",
+            0u32,
+            [kept, kept, kept, lowest, kept, kept, kept, kept],
+        ),
+        ("B", 1, [kept, kept, kept, kept, kept, lowest, kept, kept]),
+    ];
+    for (case, layer, texels) in cases {
+        let mut b = host::make();
+        if !b.caps().formats.uses[snorm as usize].contains(FormatUse::RENDER) {
+            return not_run_because(format!("{snorm:?} does not render here"));
+        }
+        let t = kit::texture(
+            &mut b,
+            TextureDimension::D2,
+            snorm,
+            [2, 2, 2],
+            1,
+            usage,
+            false,
+        );
+        let layers = Extent {
+            width: 2,
+            height: 2,
+            depth_or_layers: 2,
+        };
+        b.write_texture(
+            &layer_at(&t, 0, 0, 0, false),
+            layers,
+            &texels.concat(),
+            8,
+            2,
+            WriteMode::Ordered,
+        );
+        let v = kit::target(&mut b, &t, snorm, 0, layer);
+        let mut pass = kit::pass(&v, [0; 4], None);
+        if let Some(c) = pass.colors[0].as_mut() {
+            c.load = LoadOp::Load;
+        }
+        b.begin_pass(&pass);
+        b.end_pass();
+        let mut got = [0u8; 16];
+        let read = b.read_back_now(
+            &ReadSource::Texture {
+                region: layer_at(&t, layer, 0, 0, false),
+                extent: Extent {
+                    width: 2,
+                    height: 2,
+                    depth_or_layers: 1,
+                },
+            },
+            &mut got,
+        );
+        assert_eq!(read, Err(GpuError::DeviceLost), "{case}");
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{case}");
+    }
 }
 
 /// The host keeps track of which level of a signed normalised texture holds the smallest value,

@@ -239,6 +239,7 @@ suite!(
     each_target_of_a_pass_is_replaced_by_its_own_load_op,
     a_cleared_slice_replaces_only_a_level_of_one_slice,
     each_level_keeps_its_own_smallest_value_mark,
+    a_minimum_past_the_first_row_or_layer_is_found,
     mips_of_a_format_not_rendered_lose_the_device,
     mips_of_one_value_keep_it_where_generate_mipmap_cannot_serve,
     mips_of_a_format_not_filtered_are_drawn_and_filtered_in_the_program,
