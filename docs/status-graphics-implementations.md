@@ -4255,5 +4255,5 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   bound either way). WebGL whole files at 22b5656f0 (no other WebGL file changed since): capture.rs 41 (39
   caught, 2 hang), convert.rs 55 (53 caught, 2 unviable); caps.rs 41 (27 caught, 2 unviable, 12 missed: its
   three limit mutants are caught at 047b85438 by `the_limits_are_the_contexts_less_what_the_back_end_keeps`, the
-  9 others make `|` of distinct flags `^`, the same value). Not reached in this run: WebGL's other 11 files
-  (2,970 mutants; one mutant costs about 18 processor-minutes), WebGPU's other files, the shaders crate's readers.
+  9 others make `|` of distinct flags `^`, the same value). Not reached in this run: WebGL's other 12 files
+  (3,102 mutants; one mutant costs about 18 processor-minutes), WebGPU's other files, the shaders crate's readers.
