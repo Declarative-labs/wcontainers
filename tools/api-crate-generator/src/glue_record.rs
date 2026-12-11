@@ -995,7 +995,7 @@ impl Writer<'_, '_> {
             Exception::OneOf { method: m, value, list, default } if *m == place => Some((*value, *list, *default)),
             _ => None,
         });
-        for ((name, part), param) in glued.parts.iter().zip(&method.params) {
+        for ((_, part), param) in glued.parts.iter().zip(&method.params) {
             match part {
                 Part::ObjectOut { kinds, .. } if kinds.len() > 1 => {
                     // An object of one of several kinds: the recorder makes the least derived, the hostile implementation the
@@ -1123,7 +1123,6 @@ impl Writer<'_, '_> {
                     // A structure out among the answers: a known one (none known fails generation, as any known answer).
                     answers.push(KNOWN_MARK.to_string());
                     texts.push(None);
-                    let _ = name;
                 }
                 // (A result the recorder can make is never one whose fallback is an error or none: those are answered
                 // the same by the next arm.)
@@ -1132,7 +1131,6 @@ impl Writer<'_, '_> {
                     // its default. (The hostile implementation's answers are not held: none is noted.)
                     let value = self.made_value(result).unwrap_or_default();
                     let _ = writeln!(text, "        {value}\n    }}");
-                    let _ = name;
                     return text;
                 }
                 Part::BoundOut { .. } if !self.hostile.get() && self.g.bound_object(place).is_some() && (result.starts_with("Result<") || result.starts_with("Option<")) => {
@@ -1151,7 +1149,6 @@ impl Writer<'_, '_> {
                     };
                     self.note_answer(place, Answer::of(result, fallback_text(self, result, &fallback)));
                     let _ = writeln!(text, "        // A structure or a bound object: the recorder makes none.\n        {none}\n    }}");
-                    let _ = name;
                     return text;
                 }
                 _ => {}
@@ -1194,7 +1191,6 @@ impl Writer<'_, '_> {
             // A not-yet exception line: the recorder's data is always ready, the hostile implementation's never (it has
             // touched the bytes all the same), so that both answers cross both glues.
             0 if glued.not_yet.is_some() => (!self.hostile.get()).to_string(),
-            0 => "()".to_string(),
             1 => answers.remove(0),
             _ => format!("({})", answers.join(", ")),
         };
@@ -1310,7 +1306,7 @@ impl Writer<'_, '_> {
                 if is_root && root_has_api {
                     let _ = writeln!(text, "    type Api = A;\n");
                 }
-                for slot in self.slots(interface_key).iter().filter(|slot| slot.interface == *interface_key && g.read.interfaces[interface_key].methods.iter().any(|m| m.name == slot.method.name)) {
+                for slot in self.slots(interface_key).iter().filter(|slot| self.own_method(slot, interface_key)) {
                     let place = format!("{}::{}", interface_key.1, slot.method.name);
                     let (inputs, result) = self.trait_signature(slot.method, api, "Self::Api", &place);
                     text.push_str(&self.recorded_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, &place, api));
@@ -1337,7 +1333,7 @@ impl Writer<'_, '_> {
                     }
                     let saved = self.current.replace(face_api);
                     let slots = self.slots(face);
-                    for slot in slots.iter().filter(|slot| slot.interface == interface_key && g.read.interfaces[&interface_key].methods.iter().any(|m| m.name == slot.method.name)) {
+                    for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
                         let place = format!("{}::{}", interface_key.1, slot.method.name);
                         let (inputs, result) = self.trait_signature(slot.method, face_api, "Self::Api", &place);
                         text.push_str(&self.recorded_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, &place, api));
@@ -1452,19 +1448,12 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     writer.current.set(api);
     let spec = g.apis[api];
     let crates = crate_folder.parent().ok_or("no crates folder")?;
-    let modules = super::hostile::struct_values(writer, crates, api);
+    let _ = super::hostile::struct_values(writer, crates, api);
     writer.recorded_answers.borrow_mut().clear();
     let text = writer.recorder(api);
     writer.recorders_answers.borrow_mut().append(&mut writer.recorded_answers.borrow_mut());
     writer.struct_values.borrow_mut().clear();
     let mut text = with_recorder_imports(g, &text);
-    // The direct crates' data modules, for the structures the recorder makes from zero bytes.
-    let included: String = modules.iter().filter(|(module, _)| text.contains(&format!("{module}::"))).map(|(module, from)| format!("#[path = \"{from}\"]\nmod {module};\n")).collect();
-    if !included.is_empty() {
-        let lines: Vec<&str> = text.lines().collect();
-        let at = lines.iter().position(|line| !(line.starts_with("//!") || line.starts_with("#![") || line.is_empty())).unwrap_or(lines.len());
-        text = format!("{}\n{included}\n{}\n", lines[..at].join("\n"), lines[at..].join("\n"));
-    }
     let folder = crate_folder.join("implementation").join("recorder");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
@@ -1587,5 +1576,169 @@ mod answer_tests {
     fn a_bound_object_is_answered_by_its_maker() {
         assert_eq!(bound_object_answer("Result<<Self::Api as A>::Buffer, HResult>", "A::made_buffer()".to_string()), "A::made_buffer().ok_or(E_NOTIMPL)");
         assert_eq!(bound_object_answer("Option<<Self::Api as A>::Buffer>", "A::made_buffer()".to_string()), "A::made_buffer()");
+    }
+}
+
+#[cfg(test)]
+mod known_answer_tests {
+    use windows_metadata::Type;
+
+    use super::super::hostile::Shapes;
+    use super::super::{Glued, Part, ValueForm, generation_with, with_writer_of_no_api};
+    use super::{Answer, known_element_failure};
+    use crate::metadata::{Method, Param};
+
+    fn u32_value() -> Part {
+        Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same }
+    }
+
+    /// A value out (one `u32`).
+    fn value_out() -> Part {
+        Part::ValueOut { size: 4, element: Box::new(u32_value()) }
+    }
+
+    /// A list out of `u32`s, counted by part `count`.
+    fn values_out(count: usize) -> Part {
+        Part::ValuesOut { count, element: Box::new(u32_value()), size: 4, by_pointer: false }
+    }
+
+    /// A made-up method of a status whose parts are `parts`, with its made-up C parameters, one per part.
+    fn made_up(parts: Vec<(&str, Part)>) -> (Method, Glued) {
+        let params = parts.iter().map(|(name, _)| Param { name: name.to_string(), ty: Type::U32, is_in: false, is_out: true, is_optional: false, attributes: Vec::new() }).collect();
+        let method = Method { name: "Get".to_string(), return_type: Type::I32, params, library: None, attributes: Vec::new() };
+        let parts = parts.into_iter().map(|(name, part)| (name.to_string(), part)).collect();
+        (method, Glued { parts, ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false })
+    }
+
+    /// A known answer of several parts draws its values in the order of the parts, a list's elements each, as recorder.rs
+    /// `KnownValues` documents (each number the next of 1, 2 and on): its line shows each part's own draws.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_known_answers_parts_show_the_values_drawn_in_order() {
+        with_writer_of_no_api(|writer| {
+            let (method, glued) = made_up(vec![("first", value_out()), ("second", value_out())]);
+            let _ = writer.recorded_method_text(&method, Some(&glued), "get", &[], "Result<(u32, u32), HResult>", "A::Get", 0);
+            let (method, glued) = made_up(vec![("count", Part::Count), ("list", values_out(0)), ("last", value_out())]);
+            let _ = writer.recorded_method_text(&method, Some(&glued), "list", &[], "Result<(Vec<u32>, u32), HResult>", "A::List", 0);
+            let answers = writer.recorded_answers.borrow();
+            assert_eq!(answers.get("A::Get"), Some(&Answer::Shown("Ok((1, 2))".to_string())));
+            assert_eq!(answers.get("A::List"), Some(&Answer::Shown("Ok(([1, 2], 3))".to_string())));
+        });
+    }
+
+    /// A made-up API whose one exception line answers `A::Get`'s `level` as one of a list (src/api.rs `OneOf`).
+    const ONE_OF: crate::api::Api = crate::api::Api {
+        exceptions: &[crate::api::Exception::OneOf { method: "A::Get", value: "level", list: "levels", default: &[1] }],
+        ..crate::api::COMPONENT_OBJECT_MODEL
+    };
+
+    /// A value is answered as one of a list only at the method and the value its line names: another value of that
+    /// method, and a value of the same name of another method, are known values (the first draw, 1).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn only_the_value_its_line_names_is_answered_as_one_of_a_list() {
+        super::super::with_writer_of(&[&ONE_OF], |writer| {
+            let (method, glued) = made_up(vec![("other", value_out())]);
+            let _ = writer.recorded_method_text(&method, Some(&glued), "get", &[], "Result<u32, HResult>", "A::Get", 0);
+            let (method, glued) = made_up(vec![("level", value_out())]);
+            let _ = writer.recorded_method_text(&method, Some(&glued), "other", &[], "Result<u32, HResult>", "A::Other", 0);
+            let answers = writer.recorded_answers.borrow();
+            assert_eq!(answers.get("A::Get"), Some(&Answer::Shown("Ok(1)".to_string())));
+            assert_eq!(answers.get("A::Other"), Some(&Answer::Shown("Ok(1)".to_string())));
+        });
+    }
+
+    /// A recorder's known list whose element holds a C union fails generation with `known_element_failure`'s message, as
+    /// a list of the recorder's own length and as one of the caller's: its element takes no salt.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_known_list_of_an_element_holding_a_union_fails_generation() {
+        let why = "a::structures::Either is a C union, whose known bytes are folded from a salt";
+        let counts = [("A::Fixed", Part::Count), ("A::Counted", u32_value())];
+        for (place, count) in counts {
+            with_writer_of_no_api(|writer| {
+                *writer.shapes.borrow_mut() = Shapes::of_structures(&[("a::structures::Either", &[("x", "u32"), ("y", "f32")], true)]);
+                let (method, glued) = made_up(vec![("count", count), ("list", values_out(0))]);
+                let _ = writer.recorded_method_text(&method, Some(&glued), "get", &[], "Result<Vec<a::structures::Either>, HResult>", place, 0);
+                let failures = vec![
+                    format!("NO NAMED TEXT {place}"),
+                    known_element_failure(place, why),
+                    format!("PANIC BODY recorder {place}: no known value of Vec<a::structures::Either>"),
+                ];
+                assert_eq!(*writer.failures.borrow(), failures, "{place}");
+                assert_eq!(generation_with(&writer.failures.borrow()), Err(format!("COMPLETE FAILED: 3 findings\n{}\n", failures.join("\n"))));
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod made_value_failure_tests {
+    use windows_metadata::Type;
+
+    use super::super::{Coded, Glued, Part, with_writer_of_no_api};
+    use crate::metadata::{Method, Param};
+
+    /// A structure the recorder can make no value of: no crate of the set holds it.
+    const UNKNOWN: &str = "a::structures::Unknown";
+
+    fn unknown_structure() -> Coded {
+        Coded { size: 4, mirror: "UnknownLayout".to_string(), ident: "unknown".to_string(), path: UNKNOWN.to_string(), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None }
+    }
+
+    fn method(params: &[&str]) -> Method {
+        let params = params.iter().map(|name| Param { name: name.to_string(), ty: Type::U32, is_in: false, is_out: true, is_optional: false, attributes: Vec::new() }).collect();
+        Method { name: "Get".to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() }
+    }
+
+    /// An array's element of a structure the recorder makes no value of fails generation, naming the structure.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_element_of_no_value_fails_generation() {
+        with_writer_of_no_api(|writer| {
+            assert_eq!(writer.element_value(&Part::StructIn { optional: false, coded: unknown_structure() }), "Default::default()");
+            assert_eq!(*writer.failures.borrow(), vec![format!("PANIC BODY recorder: no value of {UNKNOWN}")]);
+        });
+    }
+
+    /// A method the glue carries not, answering a structure the recorder makes no value of, fails generation.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_unglued_answer_of_no_value_fails_generation() {
+        with_writer_of_no_api(|writer| {
+            let _ = writer.recorded_method_text(&method(&[]), None, "get", &[], UNKNOWN, "A::Get", 0);
+            assert_eq!(*writer.failures.borrow(), vec!["NO NAMED TEXT A::Get".to_string(), format!("PANIC BODY recorder A::Get: no value of {UNKNOWN}")]);
+        });
+    }
+
+    /// The hostile implementation's structure out that it makes no value of, answered by value, fails generation.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_hostile_structure_out_of_no_value_fails_generation() {
+        with_writer_of_no_api(|writer| {
+            writer.hostile.set(true);
+            let parts = vec![("desc".to_string(), Part::StructOut { coded: unknown_structure() })];
+            let glued = Glued { parts, ranges: Vec::new(), status: false, returned: None, not_yet: None, returns_pointer: false };
+            let _ = writer.recorded_method_text(&method(&["desc"]), Some(&glued), "get", &[], UNKNOWN, "A::Get", 0);
+            assert_eq!(*writer.failures.borrow(), vec!["NO NAMED TEXT A::Get".to_string(), format!("PANIC BODY recorder A::Get: no structure or bound object of {UNKNOWN}")]);
+        });
+    }
+}
+
+#[cfg(test)]
+mod made_value_guard_tests {
+    use super::super::with_writer_of_no_api;
+
+    /// The recorder makes a value of a type the set's crates write no structure of only where it has a default of its own:
+    /// never of a structure, an associated type (`A as T`) or a qualified path (`<T>::Kind`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn the_recorder_makes_no_value_of_a_structure_or_an_associated_type_it_does_not_know() {
+        with_writer_of_no_api(|writer| {
+            assert_eq!(writer.made_value("u32").as_deref(), Some("Default::default()"));
+            assert_eq!(writer.made_value("a::structures::Unknown"), None);
+            assert_eq!(writer.made_value("Self::Api as A"), None);
+            assert_eq!(writer.made_value("<T>::Buffer"), None);
+        });
     }
 }

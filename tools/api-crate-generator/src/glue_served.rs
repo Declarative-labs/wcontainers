@@ -141,10 +141,9 @@ impl Writer<'_, '_> {
 
     /// The methods of one trait a kind implements, each with both signatures.
     fn served_methods(&self, interface_key: &Key, trait_api: usize) -> Vec<ServedMethod> {
-        let g = self.g;
         let saved = self.current.replace(trait_api);
         let mut methods = Vec::new();
-        for slot in self.slots(interface_key).iter().filter(|slot| slot.interface == *interface_key && g.read.interfaces[interface_key].methods.iter().any(|m| m.name == slot.method.name)) {
+        for slot in self.slots(interface_key).iter().filter(|slot| self.own_method(slot, interface_key)) {
             let place = format!("{}::{}", interface_key.1, slot.method.name);
             methods.push(self.served_method(slot.method, &Self::method_name(slot.method), trait_api, "Self::Api", place));
         }
@@ -380,4 +379,22 @@ fn with_served_imports(writer: &Writer<'_, '_>, text: &str) -> String {
     out.push_str(&lines[at..].join("\n"));
     out.push('\n');
     out
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::super::with_writer_of;
+    use super::ServedMethod;
+
+    /// A served function answering a type it can write no refusal of fails generation, naming its place.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_served_answer_of_no_refusal_fails_generation() {
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
+            let unknown = "a::structures::Unknown".to_string();
+            let method = ServedMethod { rust_name: "get".to_string(), inputs: Vec::new(), result: unknown.clone(), serve_inputs: Vec::new(), serve_result: unknown, place: "A::Get".to_string() };
+            writer.served_function(&mut String::new(), &mut String::new(), &method, "get", "&self", "target", 0);
+            assert_eq!(*writer.failures.borrow(), vec!["PANIC BODY served A::Get: no refusal of a::structures::Unknown".to_string()]);
+        });
+    }
 }

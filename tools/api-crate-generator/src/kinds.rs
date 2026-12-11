@@ -874,3 +874,23 @@ mod tests {
         assert_eq!(literal(0x1, "u32"), "0x1_u32");
     }
 }
+
+#[cfg(test)]
+mod failure_tests {
+    use std::cell::RefCell;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::{Classifier, Generator};
+
+    /// An enumeration a parameter names that the metadata read holds not fails the classification, naming its place.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_enumeration_not_read_fails_the_classification() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let g = Generator::new(&index, &[]);
+        let classifier = Classifier { g: &g, structures: RefCell::new(BTreeMap::new()), enumerations: RefCell::new(BTreeMap::new()), unlinked: RefCell::new(BTreeSet::new()), failures: RefCell::new(Vec::new()) };
+        let _ = classifier.enumeration("MADE_UP_FLAGS", "A::Set(flags)");
+        assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: A::Set(flags): the enumeration MADE_UP_FLAGS is not in the metadata read".to_string()]);
+    }
+}

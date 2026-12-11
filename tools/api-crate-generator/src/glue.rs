@@ -1742,6 +1742,34 @@ pub(super) use record::write_recorder;
 pub(super) use served::write_served;
 pub(super) use write::{serialized, write_direct};
 
+/// Runs `test` with a writer over a generator of no API, read from the pinned metadata (`GAC_WINMD`).
+///
+/// For tests that drive a writer with made-up types and places. It panics without the metadata, so such a test never
+/// passes having checked nothing.
+#[cfg(test)]
+fn with_writer_of_no_api(test: impl FnOnce(&Writer<'_, '_>)) {
+    with_writer_of(&[], test);
+}
+
+/// Runs `test` with a writer over a generator of the APIs `apis`, read from the pinned metadata (`GAC_WINMD`).
+#[cfg(test)]
+fn with_writer_of(apis: &[&crate::api::Api], test: impl FnOnce(&Writer<'_, '_>)) {
+    let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+    let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+    let generator = Generator::new(&index, apis);
+    test(&Writer::new(&generator));
+}
+
+/// Returns what generation answers for the failures `failures` alone (src/complete.rs `check`), over an empty tree.
+#[cfg(test)]
+fn generation_with(failures: &[String]) -> Result<String, String> {
+    let out = std::env::temp_dir().join(format!("gac-failures-{}-{:?}", std::process::id(), std::thread::current().id()));
+    std::fs::create_dir_all(out.join("crates")).expect("an empty tree");
+    let answer = crate::complete::check(&out, failures);
+    let _ = std::fs::remove_dir_all(&out);
+    answer
+}
+
 /// The refusals of the UINT64s and SIZE_Ts a Direct3D 12 method reaches, as (method or structure, field), by `judged`
 /// (src/api.rs `UINT64_JUDGED`): a number passes; an address, or one no line judges, refuses the method (default deny).
 fn uint64_refusals(found: Vec<(String, String)>, judged: &[(&str, &str, crate::api::Uint64)]) -> Vec<String> {

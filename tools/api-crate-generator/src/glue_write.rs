@@ -37,6 +37,11 @@ impl Writer<'_, '_> {
         chain
     }
 
+    /// Whether `slot` is a method of `interface_key` itself that the read holds (a slice of an API keeps only some).
+    pub(super) fn own_method(&self, slot: &Slot<'_>, interface_key: &Key) -> bool {
+        slot.interface == *interface_key && self.g.read.interfaces[interface_key].methods.iter().any(|m| m.name == slot.method.name)
+    }
+
     pub(super) fn slots(&self, interface_key: &Key) -> Vec<Slot<'_>> {
         let mut slots = Vec::new();
         for member in self.chain(interface_key) {
@@ -216,7 +221,7 @@ impl Writer<'_, '_> {
         // however many arrays it counts (one comparison per count, which a test reaches at and one past the limit).
         let mut pre = String::new();
         let mut limited_out: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
-        for ((name, part), param) in glued.parts.iter().zip(&method.params) {
+        for ((name, part), _) in glued.parts.iter().zip(&method.params) {
             let (count, size, by_pointer) = match part {
                 Part::ValuesOut { count, size, by_pointer, .. } => (*count, size.to_string(), *by_pointer),
                 Part::ObjectsOut { count, .. } => (*count, "size_of::<usize>()".to_string(), false),
@@ -243,7 +248,6 @@ impl Writer<'_, '_> {
                 let _ = writeln!(pre, "    let {name}_length: Option<usize> = {count_name}_most.map(|count| {bytes});");
             }
             let _ = writeln!(inner, "            let {name}_length = {};", fail(&format!("{name}_length"), "E_INVALIDARG"));
-            let _ = param;
         }
         let this_lookup = match bound {
             Some(_) => format!("let found = {};", fail("object::<V>(KEY, this.addr())", "E_POINTER")),
@@ -1549,6 +1553,27 @@ impl Writer<'_, '_> {
     }
 }
 
+/// The line of `slot`'s entry in its interface's table of entry points: the glue's function, or the refusal of a form
+/// the glue carries not; none where the glue knows no calling convention of the form, which fails the generator (no null
+/// entry is ever written).
+fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> Option<String> {
+    let Some(glued) = &slot.glued else {
+        return match writer.refusal(slot.method) {
+            Ok(refusal) => {
+                let mut list = vec!["Raw".to_string()];
+                list.extend(refusal.params.iter().map(|(_, c, _)| c.clone()));
+                let returns = if refusal.returned == "()" { String::new() } else { format!(" -> {}", refusal.returned) };
+                Some(format!("    pub {}: unsafe extern \"system\" fn({}){returns},\n", slot.name, list.join(", ")))
+            }
+            Err(why) => {
+                writer.failures.borrow_mut().push(format!("NULL ENTRY {}::{}: {why}", slot.interface.1, slot.method.name));
+                None
+            }
+        };
+    };
+    Some(format!("    pub {}: {},\n", slot.name, writer.fn_type(glued, slot.method, true)))
+}
+
 pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
     writer.current.set(api);
@@ -1576,22 +1601,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(abi, "/// `{}`'s table of entry points, in the metadata's order; every entry is a function (none is null).", interface_key.1);
         let _ = writeln!(abi, "#[repr(C)]\npub struct {table} {{\n    pub unknown: UnknownTable,");
         for slot in &slots {
-            match &slot.glued {
-                Some(glued) => {
-                    let _ = writeln!(abi, "    pub {}: {},", slot.name, writer.fn_type(glued, slot.method, true));
-                }
-                None => match writer.refusal(slot.method) {
-                    Ok(refusal) => {
-                        let mut list = vec!["Raw".to_string()];
-                        list.extend(refusal.params.iter().map(|(_, c, _)| c.clone()));
-                        let returns = if refusal.returned == "()" { String::new() } else { format!(" -> {}", refusal.returned) };
-                        let _ = writeln!(abi, "    pub {}: unsafe extern \"system\" fn({}){returns},", slot.name, list.join(", "));
-                    }
-                    Err(why) => {
-                        // No null entry is ever written: a form whose calling convention the glue does not know fails the generator.
-                        writer.failures.borrow_mut().push(format!("NULL ENTRY {}::{}: {why}", slot.interface.1, slot.method.name));
-                    }
-                },
+            if let Some(entry) = table_entry(writer, slot) {
+                abi.push_str(&entry);
             }
         }
         let _ = writeln!(abi, "}}\n");
@@ -1691,7 +1702,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     }
     // Interfaces each kind answers.
     let mut kinds_text = String::new();
-    for (kind_index, kind) in g.kinds.iter().enumerate().filter(|(_, kind)| kind.api == api) {
+    for kind in g.kinds.iter().filter(|kind| kind.api == api) {
         let fn_name = format!("{}_interfaces", snake(&kind.name));
         let mut bounds: Vec<String> = kind.newest.iter().map(|n| writer.trait_path(n)).collect();
         let faces: Vec<Key> = spec
@@ -1720,7 +1731,6 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             let _ = writeln!(kinds_text, "        return Some(unsafe {{ Table::new({table_const}) }});\n    }}");
         }
         let _ = writeln!(kinds_text, "    None\n}}\n");
-        let _ = kind_index;
     }
     // Exports.
     let functions: Vec<&Method> = if spec.top_trait.is_some() {
@@ -1980,7 +1990,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(found_enums, "/// Returns the tables registered for `B`, if any.\npub fn bound_{snake_name}<B: 'static>() -> Option<Interfaces> {{");
         let _ = writeln!(found_enums, "    BOUND_{upper_name}.lock().unwrap_or_else(PoisonError::into_inner).get(&core::any::TypeId::of::<B>()).copied()\n}}\n");
     }
-    let calling = writer.calling(api, &interfaces, &export_fields.iter().map(|(n, _, _, gl)| (n.clone(), gl)).collect::<Vec<_>>(), &functions);
+    let calling = writer.calling(api, &export_fields.iter().map(|(n, _, _, gl)| (n.clone(), gl)).collect::<Vec<_>>(), &functions);
     // The crate's files.
     let folder = crate_folder.join("implementation").join("direct");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
@@ -2540,5 +2550,56 @@ mod serialized_tests {
         assert!(tests > 0, "the template has tests");
         assert_eq!(template.matches("let _serial").count(), 0, "the template opens none itself");
         assert_eq!(serialized(template).matches("\n    let _serial = serial();\n").count(), tests);
+    }
+}
+
+#[cfg(test)]
+mod table_entry_tests {
+    use windows_metadata::Type;
+
+    use super::super::with_writer_of_no_api;
+    use super::{Slot, table_entry};
+    use crate::metadata::Method;
+
+    /// A slot the glue carries not, whose form has no calling convention the glue knows (a fixed array returned by value),
+    /// writes no entry and fails generation, naming the slot and why.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_slot_of_no_known_calling_convention_fails_generation() {
+        with_writer_of_no_api(|writer| {
+            let method = Method { name: "Get".to_string(), return_type: Type::ArrayFixed(Box::new(Type::U8), 4), params: Vec::new(), library: None, attributes: Vec::new() };
+            let slot = Slot { interface: ("A".to_string(), "IA".to_string()), method: &method, name: "get".to_string(), glued: None };
+            assert_eq!(table_entry(writer, &slot), None);
+            assert_eq!(*writer.failures.borrow(), vec![format!("NULL ENTRY IA::Get: return: {:?} by value", Type::ArrayFixed(Box::new(Type::U8), 4))]);
+        });
+    }
+}
+
+#[cfg(test)]
+mod own_method_tests {
+    use windows_metadata::Type;
+
+    use super::super::with_writer_of_no_api;
+    use super::Slot;
+    use crate::emit::{UNKNOWN, key};
+    use crate::metadata::Method;
+
+    fn slot<'m>(method: &'m Method, interface: &str) -> Slot<'m> {
+        Slot { interface: (UNKNOWN.0.to_string(), interface.to_string()), method, name: "slot".to_string(), glued: None }
+    }
+
+    /// A slot is IUnknown's own method only when it is of IUnknown and IUnknown's methods in the read (QueryInterface,
+    /// AddRef, Release, as unknwn.h declares them) hold its name: a method of the same name of another interface is not.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_slot_is_an_interfaces_own_method_by_its_interface_and_its_name() {
+        with_writer_of_no_api(|writer| {
+            let named = |name: &str| Method { name: name.to_string(), return_type: Type::U32, params: Vec::new(), library: None, attributes: Vec::new() };
+            let (add_ref, missing) = (named("AddRef"), named("Missing"));
+            let unknown = key(UNKNOWN.0, UNKNOWN.1);
+            assert!(writer.own_method(&slot(&add_ref, UNKNOWN.1), &unknown));
+            assert!(!writer.own_method(&slot(&add_ref, "IOther"), &unknown));
+            assert!(!writer.own_method(&slot(&missing, UNKNOWN.1), &unknown));
+        });
     }
 }

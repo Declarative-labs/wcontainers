@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use super::{Glued, MOST_ELEMENTS, NOWHERE, Part, Writer, direct_alias, snake, upper};
+use super::{Glued, MOST_ELEMENTS, NOWHERE, Part, Writer, direct_alias, snake};
 use crate::api::{Exception, Hold};
 use crate::emit::{At, HEADER, Key, alias};
 use crate::metadata::Method;
@@ -1108,7 +1108,7 @@ impl Writer<'_, '_> {
         crate::emit::named(inner)
     }
 
-    pub(super) fn calling(&self, api: usize, interfaces: &[Key], exports: &[(String, &Glued)], functions: &[&Method]) -> String {
+    pub(super) fn calling(&self, api: usize, exports: &[(String, &Glued)], functions: &[&Method]) -> String {
         let g = self.g;
         let spec = g.apis[api];
         let top = g.top_path(api, usize::MAX);
@@ -1142,7 +1142,6 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{interface}::{method}, called out\")]\n    // SAFETY: a live object whose table holds `{method}` where the metadata orders it; TRUE is a BOOL.");
             let _ = writeln!(text, "    let _ = unsafe {{ (protection.entry_points().{slot})(protection.raw(), 1) }};\n    Ok(())\n}}\n");
         }
-        let _ = interfaces;
         // The object types, one per kind.
         let own_kinds: Vec<usize> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect();
         for &kind in &own_kinds {
@@ -1365,7 +1364,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(text, "    type Api = A;\n");
                 }
                 let slots = self.slots(interface_key);
-                for slot in slots.iter().filter(|slot| slot.interface == *interface_key && g.read.interfaces[interface_key].methods.iter().any(|m| m.name == slot.method.name)) {
+                for slot in slots.iter().filter(|slot| self.own_method(slot, interface_key)) {
                     let place = format!("{}::{}", interface_key.1, slot.method.name);
                     let (inputs, result) = self.trait_signature(slot.method, api, "Self::Api", &place);
                     text.push_str(&self.calling_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, "self.object", &slot.name, true, "A", &place, None));
@@ -1395,7 +1394,7 @@ impl Writer<'_, '_> {
                     }
                     let saved = self.current.replace(face_api);
                     let slots = self.slots(face);
-                    for slot in slots.iter().filter(|slot| slot.interface == interface_key && g.read.interfaces[&interface_key].methods.iter().any(|m| m.name == slot.method.name)) {
+                    for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
                         let place = format!("{}::{}", interface_key.1, slot.method.name);
                         // The face's trait names its own API's types (its UnknownRef, its Object enums).
                         let (inputs, result) = self.trait_signature(slot.method, face_api, "Self::Api", &place);
@@ -1496,8 +1495,6 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "impl {other_direct}::System for {name} {{}}\n");
             }
         }
-        let _ = upper;
-        let _ = alias;
         text
     }
 }
@@ -1557,3 +1554,22 @@ fn end_foreign_lent(key: (usize, usize, u32)) -> Option<ForeignLent> {
 }
 
 "#;
+
+#[cfg(test)]
+mod failure_tests {
+    use windows_metadata::Type;
+
+    use super::super::with_writer_of;
+    use crate::metadata::Method;
+
+    /// A calling glue's method answering a type it can write no value of that holds nothing fails generation.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_answer_of_no_value_that_holds_nothing_fails_generation() {
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
+            let method = Method { name: "Get".to_string(), return_type: Type::Void, params: Vec::new(), library: None, attributes: Vec::new() };
+            let _ = writer.calling_method(&method, None, "get", &[], "a::structures::Unknown", "target", "slot", true, "A", "A::Get", None);
+            assert_eq!(*writer.failures.borrow(), vec!["PANIC BODY calling glue A::Get: no value that holds nothing of a::structures::Unknown".to_string()]);
+        });
+    }
+}

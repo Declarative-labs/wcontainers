@@ -133,8 +133,7 @@ fn write_constants(registry: &Registry, set: &Set, report: &mut String) -> Resul
 }
 
 /// The trait's type of a part, or none when the part is left out of the trait.
-fn trait_type(part: &Part, scalar_of: &Param) -> Option<String> {
-    let _ = scalar_of;
+fn trait_type(part: &Part) -> Option<String> {
     Some(match part {
         Part::Value(s) => s.rust.to_string(),
         Part::Handle { kind, optional: false } => format!("&Self::{kind}"),
@@ -196,7 +195,7 @@ fn return_type(method: &Method) -> Option<String> {
 fn signature(set: &Set, method: &Method, with_self_types: bool) -> String {
     let mut params = vec!["&self".to_string()];
     for (part, param) in method.parts.iter().zip(&method.command.params) {
-        if let Some(ty) = trait_type(part, param) {
+        if let Some(ty) = trait_type(part) {
             let ty = if with_self_types { ty } else { ty.replace("Self::", "") };
             params.push(format!("{}: {ty}", param_name(param)));
         }
@@ -293,7 +292,7 @@ fn write_interface(set: &Set, classified: &Classified) -> String {
     }
     for method in &classified.methods {
         text.push_str(&doc(set, method));
-        let arguments = 1 + method.parts.iter().zip(&method.command.params).filter(|(part, param)| trait_type(part, param).is_some()).count();
+        let arguments = 1 + method.parts.iter().zip(&method.command.params).filter(|(part, _)| trait_type(part).is_some()).count();
         if arguments > MOST_ARGUMENTS {
             let _ = writeln!(text, "    #[expect(clippy::too_many_arguments, reason = \"the command's parameters, as the registry declares them\")]");
         }
@@ -343,22 +342,19 @@ fn c_param_type(part: &Part, param: &Param) -> String {
     }
 }
 
-fn c_return_type(ret: &Return, command: &super::registry::Command) -> Option<String> {
+fn c_return_type(ret: &Return) -> Option<String> {
     match ret {
         Return::Unit => None,
         Return::Value(s) => Some(s.c.to_string()),
         Return::Success => Some("u32".to_string()),
         Return::Handle(_) => Some("*mut c_void".to_string()),
-        Return::Text => {
-            let _ = command;
-            Some("*const u8".to_string())
-        }
+        Return::Text => Some("*const u8".to_string()),
     }
 }
 
 fn entry_type(method: &Method) -> String {
     let params: Vec<String> = method.parts.iter().zip(&method.command.params).map(|(part, param)| c_param_type(part, param)).collect();
-    let ret = c_return_type(&method.ret, &method.command).map(|r| format!(" -> {r}")).unwrap_or_default();
+    let ret = c_return_type(&method.ret).map(|r| format!(" -> {r}")).unwrap_or_default();
     format!("unsafe extern \"system\" fn({}){ret}", params.join(", "))
 }
 
@@ -1028,7 +1024,7 @@ fn fake_method(method: &Method) -> String {
     let name = &method.command.name;
     let types: Vec<String> = method.parts.iter().zip(&method.command.params).map(|(part, param)| c_of(&c_param_type(part, param))).collect();
     let params: Vec<String> = types.iter().enumerate().map(|(at, ty)| format!("{ty} p{at}")).collect();
-    let ret = c_return_type(&method.ret, &method.command).map_or("void".to_string(), |r| c_of(&r));
+    let ret = c_return_type(&method.ret).map_or("void".to_string(), |r| c_of(&r));
     let mut body = String::new();
     for (at, part) in method.parts.iter().enumerate() {
         let size = |elem: &Scalar| format!("sizeof({})", c_of(elem.c));

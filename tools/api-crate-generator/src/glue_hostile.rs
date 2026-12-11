@@ -1272,7 +1272,6 @@ impl Writer<'_, '_> {
         if bare.contains("Foreign") || bare.contains("impl ") || bare.contains("dyn ") {
             return None;
         }
-        let _ = name;
         Some(format!("{reference}Default::default()"))
     }
 
@@ -1517,16 +1516,14 @@ impl Writer<'_, '_> {
         let spec = g.apis[k.api];
         let mut out = Vec::new();
         let mut traits: Vec<crate::emit::Key> = Vec::new();
-        for newest in &k.newest {
-            for base in g.bases_of(newest) {
-                if g.interface_api.contains_key(&base) && !traits.contains(&base) {
-                    traits.push(base);
-                }
+        for base in k.newest.iter().flat_map(|newest| g.bases_of(newest)).filter(|base| g.interface_api.contains_key(base)) {
+            if !traits.contains(&base) {
+                traits.push(base);
             }
         }
         let saved = self.current.replace(k.api);
         for interface_key in &traits {
-            for slot in self.slots(interface_key).into_iter().filter(|slot| slot.interface == *interface_key && g.read.interfaces[interface_key].methods.iter().any(|m| m.name == slot.method.name)) {
+            for slot in self.slots(interface_key).into_iter().filter(|slot| self.own_method(slot, interface_key)) {
                 out.push((interface_key.clone(), self.trait_path(interface_key), k.api, slot.method, slot.glued));
             }
         }
@@ -1543,7 +1540,7 @@ impl Writer<'_, '_> {
                 }
                 traits.push(interface_key.clone());
                 self.current.set(face_api);
-                for slot in self.slots(face).into_iter().filter(|slot| slot.interface == interface_key && g.read.interfaces[&interface_key].methods.iter().any(|m| m.name == slot.method.name)) {
+                for slot in self.slots(face).into_iter().filter(|slot| self.own_method(slot, &interface_key)) {
                     out.push((interface_key.clone(), self.trait_path(&interface_key), face_api, slot.method, slot.glued));
                 }
             }
@@ -1555,7 +1552,7 @@ impl Writer<'_, '_> {
     /// One call of the driver or a maker: the lines that bind its receiver (`this`, of kind `bind`) and arguments, and
     /// the call; none when an argument cannot be made.
     #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
-    fn driven_call(&self, place: &str, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>) -> Option<(String, String)> {
+    fn driven_call(&self, place: &str, bind: Option<usize>, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>) -> Option<(String, String)> {
         let mut prelude = String::new();
         let receiver = match bind {
             Some(kind) => {
@@ -1577,7 +1574,6 @@ impl Writer<'_, '_> {
         }
         // By the trait's path, the receiver's type inferred: the linter's conformance_untested_method reads a call of
         // `Trait::method(value)`, not one through a qualified self type (`<T as Trait>::method`).
-        let _ = receiver_type;
         let call = format!("{trait_path}::{rust_name}({receiver}{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
         Some((with_known(prelude, &call), call))
     }
@@ -1627,11 +1623,11 @@ impl Writer<'_, '_> {
     /// The makers of one method: what it hands out (an object, objects of a tuple, or an interface by id, one maker per
     /// kind it can name).
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
-    fn makers_of(&self, place: &str, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], result: &str, glued: &super::Glued, scope: &[usize], codecs: &Codecs) -> Vec<Maker> {
+    fn makers_of(&self, place: &str, bind: Option<usize>, trait_path: &str, rust_name: &str, inputs: &[(String, String)], result: &str, glued: &super::Glued, scope: &[usize], codecs: &Codecs) -> Vec<Maker> {
         let g = self.g;
         let fallible = result.starts_with("Result<");
         let inner = if fallible { result["Result<".len()..].rsplit_once(',').map_or(result, |(value, _)| value).trim() } else { result.trim() };
-        let parts: Vec<String> = if inner.starts_with('(') && inner.ends_with(')') { split_top(&inner[1..inner.len() - 1]) } else { vec![inner.to_string()] };
+        let parts: Vec<String> = inner.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')).map_or_else(|| vec![inner.to_string()], split_top);
         let mut makers = Vec::new();
         let mut stores: Vec<(usize, String)> = Vec::new();
         let mut unknown: Option<(String, Vec<usize>)> = None;
@@ -1644,7 +1640,7 @@ impl Writer<'_, '_> {
         }
         let pattern = if parts.len() > 1 { format!("({})", (0..parts.len()).map(|p| format!("p{p}")).collect::<Vec<_>>().join(", ")) } else { "p0".to_string() };
         if !stores.is_empty()
-            && let Some((prelude, call)) = self.driven_call(place, bind, receiver_type, trait_path, rust_name, inputs, scope, codecs, "None", None)
+            && let Some((prelude, call)) = self.driven_call(place, bind, trait_path, rust_name, inputs, scope, codecs, "None", None)
         {
             makers.push(Maker { place: place.to_string(), prelude, call, fallible, pattern, stores });
         }
@@ -1655,7 +1651,7 @@ impl Writer<'_, '_> {
         if let (Some((path, kinds)), Some(riid)) = (unknown, riid) {
             for kind in kinds {
                 let Some(iid) = g.kinds[kind].newest.first().map(|newest| self.iid(newest)) else { continue };
-                if let Some((prelude, call)) = self.driven_call(place, bind, receiver_type, trait_path, rust_name, inputs, scope, codecs, "None", Some((&riid, &iid))) {
+                if let Some((prelude, call)) = self.driven_call(place, bind, trait_path, rust_name, inputs, scope, codecs, "None", Some((&riid, &iid))) {
                     let pattern = format!("{path}::{}(p0)", g.kinds[kind].name);
                     makers.push(Maker { place: format!("{place} for {}", g.kinds[kind].name), prelude, call, fallible, pattern, stores: vec![(kind, "p0".to_string())] });
                 }
@@ -1719,13 +1715,13 @@ impl Writer<'_, '_> {
                 let (inputs, result) = self.trait_signature(method, sig_api, "Self::Api", &place);
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
-                if let Some((prelude, call)) = self.driven_call(&place, Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None) {
+                if let Some((prelude, call)) = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None) {
                     calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
                 }
                 if let Some((prelude, call)) = self.fuzzed_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
                     fuzzed.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
                 }
-                makers.extend(self.makers_of(&place, Some(k), &system(k), &trait_path, &rust_name, &inputs, &result, &glued, &scope, codecs));
+                makers.extend(self.makers_of(&place, Some(k), &trait_path, &rust_name, &inputs, &result, &glued, &scope, codecs));
             }
         }
         for function in self.exported(api) {
@@ -1737,13 +1733,13 @@ impl Writer<'_, '_> {
                 continue;
             }
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
-            if let Some((prelude, call)) = self.driven_call(&function.name, None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs, "false", None) {
+            if let Some((prelude, call)) = self.driven_call(&function.name, None, &top_trait, &rust_name, &inputs, &scope, codecs, "false", None) {
                 calls.push((function.name.clone(), prelude, call));
             }
             if let Some((prelude, call)) = self.fuzzed_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs) {
                 fuzzed.push((function.name.clone(), prelude, call));
             }
-            makers.extend(self.makers_of(&function.name, None, "Api", &top_trait, &rust_name, &inputs, &result, &glued, &scope, codecs));
+            makers.extend(self.makers_of(&function.name, None, &top_trait, &rust_name, &inputs, &result, &glued, &scope, codecs));
         }
         let _ = writeln!(text, "/// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new; returns how\n/// many kinds hold one.\npub fn make_all(o: &mut Objects) -> usize {{\n    for _ in 0..6 {{\n        let before = o.kinds_held();");
         for maker in &makers {
@@ -1989,6 +1985,23 @@ const KNOWN_INTEGERS: [&str; 10] = ["u8", "u16", "u32", "u64", "usize", "i8", "i
 const KNOWN_SPAN: usize = 126;
 /// What a known value's salt moves by from one field to the next.
 const KNOWN_STEP: usize = 7;
+
+/// A made-up structure of a test: its path, its fields (name, type), and whether it is a C union.
+#[cfg(test)]
+type MadeUpStructure<'a> = (&'a str, &'a [(&'a str, &'a str)], bool);
+
+#[cfg(test)]
+impl Shapes {
+    /// Shapes of made-up structures only.
+    pub(super) fn of_structures(structures: &[MadeUpStructure<'_>]) -> Shapes {
+        let mut shapes = Shapes::default();
+        for (path, fields, union) in structures {
+            let fields = fields.iter().map(|(name, ty)| (name.to_string(), ty.to_string())).collect();
+            shapes.structs.insert(path.to_string(), (fields, *union));
+        }
+        shapes
+    }
+}
 
 impl Shapes {
     /// The type of the field `field` of the structure `path`, as its crate names it.
@@ -3175,7 +3188,7 @@ impl Writer<'_, '_> {
                 let rust_name = Self::method_name(method);
                 let asked = glued.as_ref().and_then(|glued| self.asked_interface(glued, &result, &scope, Some(k)));
                 *self.seconds.borrow_mut() = Some(Vec::new());
-                let driven = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                let driven = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
                 *self.seconds.borrow_mut() = None;
                 if let Some((prelude, call)) = driven {
                     // The kind by its API's alias and its name (two APIs may name a kind alike: DXGI's `Device` and Direct3D
@@ -3191,7 +3204,7 @@ impl Writer<'_, '_> {
                     if glued.is_some() && inputs.iter().any(|(_, ty)| ty.contains("[Option<") || ty.trim().starts_with("Option<&[")) {
                         self.suite_none.set(true);
                         *self.seconds.borrow_mut() = Some(Vec::new());
-                        let nulled = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                        let nulled = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
                         *self.seconds.borrow_mut() = None;
                         self.suite_none.set(false);
                         // (A nulled call always differs from the call: every case driven here has an object element or an
@@ -3236,7 +3249,7 @@ impl Writer<'_, '_> {
                     }
                     *self.suite_limit.borrow_mut() = limited;
                     *self.seconds.borrow_mut() = Some(Vec::new());
-                    let driven = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                    let driven = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
                     *self.seconds.borrow_mut() = None;
                     self.suite_limit.borrow_mut().clear();
                     let Some((prelude, call)) = driven else {
@@ -3267,7 +3280,7 @@ impl Writer<'_, '_> {
                     limited.extend(start.map(|start| (glued.parts[start].0.clone(), super::Limited::Value("u32::MIN".to_string()))));
                     *self.suite_limit.borrow_mut() = limited;
                     *self.seconds.borrow_mut() = Some(Vec::new());
-                    let driven = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                    let driven = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
                     *self.seconds.borrow_mut() = None;
                     self.suite_limit.borrow_mut().clear();
                     let Some((prelude, call)) = driven else {
@@ -3296,7 +3309,7 @@ impl Writer<'_, '_> {
                     // (A structure in is always an argument of the trait.)
                     *self.suite_limit.borrow_mut() = vec![(name.clone(), super::Limited::Field(path.clone()))];
                     *self.seconds.borrow_mut() = Some(Vec::new());
-                    let driven = self.driven_call(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                    let driven = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
                     *self.seconds.borrow_mut() = None;
                     self.suite_limit.borrow_mut().clear();
                     let Some((prelude, call)) = driven.filter(|(_, call)| call.contains(&format!("limited.{path} = "))) else {
@@ -3311,7 +3324,7 @@ impl Writer<'_, '_> {
                     limit_calls.push((label, place.clone(), prelude, logged, super::limit_number(most), refused_answer(&result), false));
                 }
                 if let Some(glued) = glued {
-                    makers.extend(self.makers_of(&place, Some(k), &generic(k), &trait_path, &rust_name, &inputs, &result, &glued, &scope, codecs));
+                    makers.extend(self.makers_of(&place, Some(k), &trait_path, &rust_name, &inputs, &result, &glued, &scope, codecs));
                 }
             }
         }
@@ -3323,14 +3336,14 @@ impl Writer<'_, '_> {
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
             let asked = self.glue_of(function, &function.name).ok().and_then(|glued| self.asked_interface(&glued, &result, &scope, None));
             *self.seconds.borrow_mut() = Some(Vec::new());
-            let driven = self.driven_call(&function.name, None, "A", &top, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+            let driven = self.driven_call(&function.name, None, &top, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
             *self.seconds.borrow_mut() = None;
             if let Some((prelude, call)) = driven {
                 let logged = compared(&function.name, self.glue_of(function, &function.name).is_ok(), &result, &prelude, &every_noted(&result, &call));
                 calls.push((function.name.clone(), format!("{}.to_string()", self.text_constant(&function.name)), prelude, check(&result, &logged, &scope)));
             }
             if let Ok(glued) = self.glue_of(function, &function.name) {
-                makers.extend(self.makers_of(&function.name, None, "A", &top, &rust_name, &inputs, &result, &glued, &scope, codecs));
+                makers.extend(self.makers_of(&function.name, None, &top, &rust_name, &inputs, &result, &glued, &scope, codecs));
             }
         }
         // The methods that create an object first, then the others that hand out an object of their own kind; only when
@@ -4139,5 +4152,151 @@ mod answer_text_tests {
         assert_eq!(shapes.zero_text("a::structures::Desc"), Some(format!("{wanted:?}")));
         assert_eq!(shapes.zero_text("a::structures::Either"), None);
         assert_eq!(shapes.zero_text("a::structures::Unknown"), None);
+    }
+}
+
+#[cfg(test)]
+mod union_failure_tests {
+    use super::{Codecs, Shapes, argument_union_failure, held_union_failure};
+    use crate::emit::glue::{generation_with, with_writer_of_no_api};
+
+    /// Why a known value takes no C union where no salt reaches it (`Shapes::known_in`'s error).
+    const WHY: &str = "a::structures::Either is a C union, whose known bytes are folded from a salt";
+
+    /// A made-up union, a structure of objects holding it, and one holding a field of no known value.
+    fn codecs() -> Codecs {
+        let either: &[(&str, &str)] = &[("x", "u32"), ("y", "f32")];
+        let shapes = Shapes::of_structures(&[
+            ("a::structures::Either", either, true),
+            ("a::structures::Bound", &[("count", "u32"), ("either", "a::structures::Either")], false),
+            ("a::structures::Unknowing", &[("other", "a::structures::Unknown")], false),
+        ]);
+        Codecs { decoders: Default::default(), defaults: Default::default(), modules: Vec::new(), shapes }
+    }
+
+    /// Each form of suite argument that takes no salt, given a type holding a C union, makes no argument and fails
+    /// generation with `argument_union_failure`'s message, once per argument: a fixed array, a list's element, and a value
+    /// a line of src/api.rs completes (`@KNOWN@`, here CreateGraphicsPipelineState's `desc`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_suite_argument_holding_a_union_unsalted_fails_generation() {
+        let completed = "ID3D12Device::CreateGraphicsPipelineState";
+        let cases = [("A::Fixed", "pair", "[a::structures::Either; 2]"), ("A::Listed", "list", "&[a::structures::Either]"), (completed, "desc", "&a::structures::Either")];
+        for (place, name, ty) in cases {
+            with_writer_of_no_api(|writer| {
+                let (mut prelude, mut counter) = (String::new(), 0);
+                assert_eq!(writer.argument(place, name, ty, &[], &codecs(), &mut prelude, &mut counter, "None", None), None, "{place}");
+                let message = argument_union_failure(place, name, WHY);
+                assert_eq!(*writer.failures.borrow(), vec![message.clone()], "{place}");
+                assert_eq!(generation_with(&writer.failures.borrow()), Err(format!("COMPLETE FAILED: 1 findings\n{message}\n")));
+            });
+        }
+    }
+
+    /// A suite's structure of objects whose field holds a C union is made of nothing and fails generation with
+    /// `held_union_failure`'s message; one whose field has no known value is made of nothing and fails nothing here.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_structure_of_objects_holding_a_union_fails_generation() {
+        with_writer_of_no_api(|writer| {
+            assert_eq!(writer.held_value("a::structures::Bound", &[], &codecs()), None);
+            let message = held_union_failure("a::structures::Bound", WHY);
+            assert_eq!(*writer.failures.borrow(), vec![message.clone()]);
+            assert_eq!(generation_with(&writer.failures.borrow()), Err(format!("COMPLETE FAILED: 1 findings\n{message}\n")));
+        });
+        with_writer_of_no_api(|writer| {
+            assert_eq!(writer.held_value("a::structures::Unknowing", &[], &codecs()), None);
+            assert!(writer.failures.borrow().is_empty());
+        });
+    }
+}
+
+#[cfg(test)]
+mod argument_guard_tests {
+    use super::{Codecs, Shapes};
+    use crate::emit::glue::with_writer_of_no_api;
+
+    /// Codecs of no structure but the made-up ones that derive `Default`, `defaults`.
+    fn codecs(defaults: &[&str]) -> Codecs {
+        Codecs { decoders: Default::default(), defaults: defaults.iter().map(|path| path.to_string()).collect(), modules: Vec::new(), shapes: Shapes::default() }
+    }
+
+    /// The first of a call's caller's bytes is `lying`, each further one its own `lying<n>` (`n` the call's next number),
+    /// each bound once in the call's prelude.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_further_bytes_argument_is_bound_to_its_own_name() {
+        with_writer_of_no_api(|writer| {
+            let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&[]));
+            let mut bytes = |name: &str| writer.argument("A::Copy", name, "&mut dyn VolatileBytesMut", &[], &codecs, &mut prelude, &mut counter, "None", None);
+            assert_eq!((bytes("into").as_deref(), bytes("from").as_deref()), (Some("&mut lying"), Some("&mut lying1")));
+            assert_eq!(prelude, "        let mut lying = bytes();\n        let mut lying1 = bytes();\n");
+        });
+    }
+
+    /// A suite's structure argument is its default where it is a GUID or derives `Default`, and none where no decoder of it
+    /// was read; an object of another implementation, an `impl` and a `dyn` type are never made; any other is its default.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_suite_argument_is_its_default_none_or_never_made_by_its_type() {
+        with_writer_of_no_api(|writer| {
+            let codecs = codecs(&["a::structures::Plain"]);
+            let (mut prelude, mut counter) = (String::new(), 0);
+            let mut argument = |ty: &str| writer.argument("A::Set", "value", ty, &[], &codecs, &mut prelude, &mut counter, "None", None);
+            assert_eq!(argument("&a::structures::Guid").as_deref(), Some("&Default::default()"));
+            assert_eq!(argument("&a::structures::Plain").as_deref(), Some("&Default::default()"));
+            assert_eq!(argument("&a::structures::Undecoded"), None);
+            assert_eq!(argument("a::Foreign"), None);
+            assert_eq!(argument("impl Sized"), None);
+            assert_eq!(argument("&dyn Sized"), None);
+            assert_eq!(argument("a::Other").as_deref(), Some("Default::default()"));
+            assert!(writer.failures.borrow().is_empty());
+        });
+    }
+
+    /// The fuzzer's random argument: an object of another implementation, an `impl` and a `dyn` type are never made; any
+    /// other type it knows nothing of is its default. A list is of `count` elements bound in the prelude (`s<n>`), and
+    /// empty where its element is a reference (no element outlives the expression that makes it).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_random_argument_of_another_implementation_impl_or_dyn_is_never_made() {
+        with_writer_of_no_api(|writer| {
+            let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&["a::structures::Plain"]));
+            let mut random = |ty: &str| writer.argument_random(ty, &[], &codecs, &mut prelude, &mut counter);
+            assert_eq!(random("a::Foreign"), None);
+            assert_eq!(random("impl Sized"), None);
+            assert_eq!(random("&dyn Sized"), None);
+            assert_eq!(random("a::Other").as_deref(), Some("Default::default()"));
+            assert_eq!(random("&[&a::structures::Plain]").as_deref(), Some("&[]"));
+            assert_eq!(random("&[u32]").as_deref(), Some("s1.as_slice()"));
+            assert_eq!(prelude, "        let s1: Vec<_> = (0..count).map(|_| r.value::<u32>()).collect();\n");
+        });
+    }
+}
+
+#[cfg(test)]
+mod codecs_tests {
+    use crate::emit::glue::with_writer_of;
+
+    /// A decoder is read from a direct crate's data.rs with the size its line `Reads .. from the <size> bytes` states:
+    /// none before any size is stated, and none of a generic structure (its decoder needs the API's type).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_decoder_is_read_only_with_a_stated_size_and_of_no_generic_structure() {
+        let out = std::env::temp_dir().join(format!("gac-codecs-{}", std::process::id()));
+        let direct = out.join("component-object-model").join("implementation").join("direct");
+        std::fs::create_dir_all(&direct).expect("a made-up crate");
+        let data = "pub fn decode_first(bytes: &[u8]) -> a::structures::First {\n\
+                    /// Reads `Generic` from the 8 bytes C lays out.\n\
+                    pub fn decode_generic(bytes: &[u8]) -> a::structures::Generic<A> {\n\
+                    /// Reads `Plain` from the 4 bytes C lays out.\n\
+                    pub fn decode_plain(bytes: &[u8]) -> a::structures::Plain {\n";
+        std::fs::write(direct.join("data.rs"), data).expect("a made-up data.rs");
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
+            let codecs = super::codecs(writer, &out, 0);
+            let plain = ("a::structures::Plain".to_string(), ("data_component_object_model".to_string(), "plain".to_string(), 4));
+            assert_eq!(codecs.decoders, std::collections::BTreeMap::from([plain]));
+        });
+        let _ = std::fs::remove_dir_all(&out);
     }
 }
