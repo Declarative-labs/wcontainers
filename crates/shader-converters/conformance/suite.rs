@@ -27,6 +27,17 @@ const DXIL_TEXELS: &[u8] = include_bytes!("shaders/cs_texels.dxil");
 /// `RWBuffer<uint> targets[2]` at u0 and `RWBuffer<uint> more[]` from u2, all in space 0.
 const DXIL_BUFFER_ARRAY: &[u8] = include_bytes!("shaders/cs_buffer_array.dxil");
 
+/// The DXIL dxc makes of `views.hlsl`'s `cs_view_kinds`: `Texture2D<float4>` t0, `Texture2D<uint4>`
+/// t1, `Texture2D<int4>` t2 and `RWTexture2D<uint4>` u0, all in space 0.
+const DXIL_VIEW_KINDS: &[u8] = include_bytes!("shaders/cs_view_kinds.dxil");
+
+/// The DXIL dxc makes of `msarray.hlsl`'s `ps_msarray`: `Texture2DMSArray<float4>` t0.
+const DXIL_MULTISAMPLED_ARRAY: &[u8] = include_bytes!("shaders/ps_msarray.dxil");
+
+/// The DXIL dxc makes of `one_d.hlsl`'s `cs_one_d`: `Texture1D<float>` t0, `Texture1DArray<float>`
+/// t1, `RWTexture1D<float>` u0 and `RWTexture1DArray<uint>` u1.
+const DXIL_ONE_D: &[u8] = include_bytes!("shaders/cs_one_d.dxil");
+
 /// The DXIL dxc makes of `shadow.hlsl`'s `ps_shadow_compared_green`, which gathers the green channel
 /// compared and declares no constant buffer.
 const DXIL_COMPARED_GREEN: &[u8] = include_bytes!("shaders/ps_shadow_compared_green.dxil");
@@ -41,6 +52,8 @@ const STORAGE: u32 = 2;
 const SAMPLER: u32 = 3;
 
 /// A view's shape and the kind of value it holds (`ViewShape` and `ViewValue` in `cpp/boundary.h`).
+const TEXTURE: u32 = 0;
+const MULTISAMPLED_ARRAY: u32 = 1;
 const TYPED_BUFFER: u32 = 2;
 const OTHER: u32 = 3;
 const NO_VALUE: u32 = 0;
@@ -230,6 +243,38 @@ pub fn lists_dxil_views<T: ShaderConverters>(subject: T) {
     .concat();
     assert_eq!(words(&views), stated);
     assert!(none.is_empty());
+    // Textures: 2D of each kind of value, a multisampled array, and 1D.
+    for (dxil, stated) in [
+        (
+            DXIL_VIEW_KINDS,
+            [
+                vec![2],
+                vec![0, 1, TEXTURE, 0, 0, 1, FLOAT],
+                vec![0, 1, TEXTURE, 0, 1, 1, UINT],
+                vec![0, 1, TEXTURE, 0, 2, 1, SINT],
+                vec![1, 1, TEXTURE, 0, 0, 1, UINT],
+            ]
+            .concat(),
+        ),
+        (
+            DXIL_MULTISAMPLED_ARRAY,
+            [vec![2], vec![0, 1, MULTISAMPLED_ARRAY, 0, 0, 1, FLOAT]].concat(),
+        ),
+        (
+            DXIL_ONE_D,
+            [
+                vec![2],
+                vec![0, 1, TEXTURE, 0, 0, 1, FLOAT],
+                vec![0, 1, TEXTURE, 0, 1, 1, FLOAT],
+                vec![1, 1, TEXTURE, 0, 0, 1, FLOAT],
+                vec![1, 1, TEXTURE, 0, 1, 1, UINT],
+            ]
+            .concat(),
+        ),
+    ] {
+        let [views, _] = subject.call(Function::DxilViews, dxil, NO_FLAGS).unwrap();
+        assert_eq!(words(&views), stated);
+    }
 }
 
 /// Checks that bytes that are no shader are refused: by dxbc-spirv as a container whose checksum
