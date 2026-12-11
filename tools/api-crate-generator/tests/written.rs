@@ -1,11 +1,17 @@
 //! What the generator writes for the Direct3D set (`direct3d-glue`) is, byte for byte, what the repository keeps in
-//! crates/, the crates every suite runs on, and the mapping rule it states is the repository's MAPPING.md. It needs
+//! crates/, the crates every suite runs on, the mapping rule it states is the repository's MAPPING.md, and the report it
+//! prints (each method's mapping, every count and every line refused or left out) is the one kept beside this test. It needs
 //! `GAC_WINMD` (the pinned metadata) and `GAC_TREE` (the repository's root), so it is ignored unless asked for
 //! (`--include-ignored`), and fails when asked for without them: it never passes having checked nothing. It is the
 //! mutation run's oracle for the generator: any change of what it writes is seen.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+/// The report the generator prints for the Direct3D set, kept in the tree (relative to its root) for review.
+const DIRECT3D_REPORT: &str = "tools/api-crate-generator/tests/report-direct3d-glue.txt";
+/// The report the generator prints for OpenGL ES and EGL, kept in the tree for review.
+const KHRONOS_REPORT: &str = "tools/api-crate-generator/tests/report-khronos.txt";
 
 /// The API folders the set writes.
 const FOLDERS: [&str; 5] = ["component-object-model", "direct3d-common", "directx-graphics-infrastructure", "direct3d-11", "direct3d-12"];
@@ -39,17 +45,19 @@ fn written_equals_the_tree() {
     };
     let out = std::env::temp_dir().join(format!("gac-written-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
-    let status = Command::new(env!("CARGO_BIN_EXE_api-crate-generator"))
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator"))
         .arg("generate")
         .arg(&winmd)
         .arg("direct3d-glue")
         .arg(&out)
-        .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
+        .output()
         .expect("the generator runs");
-    assert!(status.success(), "the generator fails: {status}");
+    assert!(run.status.success(), "the generator fails: {}", run.status);
     let mut differing = Vec::new();
+    if std::fs::read(Path::new(&tree).join(DIRECT3D_REPORT)).ok().as_ref() != Some(&run.stdout) {
+        differing.push(format!("the report ({DIRECT3D_REPORT})"));
+    }
     for folder in FOLDERS {
         let written_root = out.join("crates").join(folder);
         let kept_root = Path::new(&tree).join("crates").join(folder);
@@ -124,7 +132,8 @@ fn the_names_are_the_documented_texts() {
     assert!(missing.is_empty(), "not in the names modules: {missing:?}");
 }
 
-/// Checks that every Rust file the generator writes for OpenGL ES and EGL (`khronos`) is the tree's.
+/// Checks that every Rust file the generator writes for OpenGL ES and EGL (`khronos`) is the tree's, and its report the
+/// one kept beside this test.
 ///
 /// The tree's are crates/egl and crates/opengl-es, but the hand-written browser implementation (`implementation/webgl`).
 /// It needs `GAC_KHRONOS` (the three pinned registries fetch-registries.sh prints, one per line) and `GAC_TREE`, and fails when
@@ -139,19 +148,21 @@ fn khronos_rust_written_equals_the_tree() {
     let registries: Vec<String> = registries.to_string_lossy().lines().map(str::to_string).collect();
     let out = std::env::temp_dir().join(format!("gac-khronos-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
-    let status = Command::new(env!("CARGO_BIN_EXE_api-crate-generator"))
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator"))
         .arg("khronos")
         .args(&registries)
         .arg(&out)
-        .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
+        .output()
         .expect("the generator runs");
-    assert!(status.success(), "the generator fails: {status}");
+    assert!(run.status.success(), "the generator fails: {}", run.status);
     let rust = |root: &Path| -> Vec<PathBuf> {
         files(root).into_iter().filter(|file| file.extension().is_some_and(|extension| extension == "rs") && !file.starts_with("implementation/webgl")).collect()
     };
     let mut differing = Vec::new();
+    if std::fs::read(Path::new(&tree).join(KHRONOS_REPORT)).ok().as_ref() != Some(&run.stdout) {
+        differing.push(format!("the report ({KHRONOS_REPORT})"));
+    }
     let mut compared = 0;
     for folder in ["egl", "opengl-es"] {
         let written_root = out.join("crates").join(folder);
