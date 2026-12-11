@@ -232,11 +232,9 @@ mod tests {
         use wcontainers_opengl_es::OpenGlEs;
         use wcontainers_opengl_es::constants as gles;
         let library = crate::platform::library(None).expect("the system's EGL library");
-        let (gl, _held) = crate::platform::context::<
-            _,
-            wcontainers_opengl_es_direct::OpenGlEsContext,
-        >(library)
-        .expect("an OpenGL ES 3.0 context");
+        let (gl, _held) =
+            crate::platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
+                .expect("an OpenGL ES 3.0 context");
         let get = |name| {
             let mut value = [0];
             gl.get_integerv(name, &mut value);
@@ -244,7 +242,8 @@ mod tests {
         };
         let kept = 2;
         let caps = super::caps(&gl, kept, &std::collections::BTreeSet::new(), "");
-        let blocks = get(gles::MAX_VERTEX_UNIFORM_BLOCKS).min(get(gles::MAX_FRAGMENT_UNIFORM_BLOCKS));
+        let blocks =
+            get(gles::MAX_VERTEX_UNIFORM_BLOCKS).min(get(gles::MAX_FRAGMENT_UNIFORM_BLOCKS));
         let targets = get(gles::MAX_DRAW_BUFFERS).min(get(gles::MAX_COLOR_ATTACHMENTS));
         assert_eq!(caps.limits.uniform_buffers_per_stage, blocks - kept);
         assert_eq!(caps.limits.color_targets, targets);
