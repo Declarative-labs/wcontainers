@@ -162,7 +162,11 @@ fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
         })
     };
     for run in 0..2 {
-        assert_eq!(next("a conversion of the changed shader"), stated(), "run {run}");
+        assert_eq!(
+            next("a conversion of the changed shader"),
+            stated(),
+            "run {run}"
+        );
     }
     let [registers, none] = next("the registers' read").unwrap();
     // Seven resources, three words each.
