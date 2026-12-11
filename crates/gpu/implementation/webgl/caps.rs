@@ -222,4 +222,32 @@ mod tests {
         );
         assert_eq!(super::sample_bits(vec![260, -252, 512]), 0);
     }
+
+    /// The limits a context gives are GL's own less what the back end keeps: the uniform blocks
+    /// both stages take less those the caller says a stage cannot use, and 16 bytes a sample in
+    /// every colour target at once (the widest colour format, four 32-bit channels).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_limits_are_the_contexts_less_what_the_back_end_keeps() {
+        use wcontainers_opengl_es::OpenGlEs;
+        use wcontainers_opengl_es::constants as gles;
+        let library = crate::platform::library(None).expect("the system's EGL library");
+        let (gl, _held) = crate::platform::context::<
+            _,
+            wcontainers_opengl_es_direct::OpenGlEsContext,
+        >(library)
+        .expect("an OpenGL ES 3.0 context");
+        let get = |name| {
+            let mut value = [0];
+            gl.get_integerv(name, &mut value);
+            u32::try_from(value[0]).unwrap()
+        };
+        let kept = 2;
+        let caps = super::caps(&gl, kept, &std::collections::BTreeSet::new(), "");
+        let blocks = get(gles::MAX_VERTEX_UNIFORM_BLOCKS).min(get(gles::MAX_FRAGMENT_UNIFORM_BLOCKS));
+        let targets = get(gles::MAX_DRAW_BUFFERS).min(get(gles::MAX_COLOR_ATTACHMENTS));
+        assert_eq!(caps.limits.uniform_buffers_per_stage, blocks - kept);
+        assert_eq!(caps.limits.color_targets, targets);
+        assert_eq!(caps.limits.color_bytes_per_sample, targets * 16);
+    }
 }

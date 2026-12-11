@@ -11,6 +11,9 @@ use wcontainers_shader_converters::{
 use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
+#[cfg(test)]
+mod unit_tests;
+
 /// The boundary's one signature: `(data, size, flags, slots) -> status`.
 type BoundaryFunction = unsafe extern "C" fn(*const u8, usize, u32, *mut usize) -> c_int;
 
