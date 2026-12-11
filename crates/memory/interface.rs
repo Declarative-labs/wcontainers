@@ -14,6 +14,9 @@ pub trait Memory: MachineOwned + Sync {
     type View: SharedVolatileBytesMut;
 
     type AllocateError;
+
+    /// The value every byte of a new allocation starts with, or none when the memory promises no starting value.
+    spec fn allocated_byte_expectation() -> Option<u8>;
 }
 
 } // verus!

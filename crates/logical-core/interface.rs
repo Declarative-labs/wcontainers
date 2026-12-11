@@ -122,6 +122,13 @@ pub trait LogicalCore<
                 &&& target.ownership.frac() == 1real
                 &&& target.ownership@.machine == old(self).machine()
                 &&& target.ownership@.length == length
+                &&& forall|offset: u64, byte: u8|
+                    offset < length && Memory::allocated_byte_expectation() == Some(byte)
+                        ==> #[trigger] wcontainers_volatile_bytes::ever_holds(
+                        target,
+                        offset,
+                        Seq::empty().push(byte),
+                    )
                 &&& final(self).allocation_log_sequence() == old(
                     self,
                 ).allocation_log_sequence().push(
