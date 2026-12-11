@@ -1,0 +1,35 @@
+[package]
+name = "wcontainers-kernel-core-vec"
+description = "A kernel core that keeps its address spaces in a Vec beside their capabilities and finds them with `==`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-address-space = { path = "../../../address-space" }
+wcontainers-capability-table = { path = "../../../capability-table" }
+wcontainers-guest-executor = { path = "../../../guest-executor" }
+wcontainers-interrupter = { path = "../../../interrupter" }
+wcontainers-kernel-core = { path = "../.." }
+wcontainers-logical-core = { path = "../../../logical-core" }
+wcontainers-machine = { path = "../../../machine" }
+wcontainers-machine-owned = { path = "../../../machine-owned" }
+wcontainers-memory = { path = "../../../memory" }
+wcontainers-memory-capability-table = { path = "../../../memory-capability-table" }
+wcontainers-memory-shard = { path = "../../../memory-shard" }
+wcontainers-processor = { path = "../../../processor" }
+wcontainers-standard-library-assumptions = { path = "../../../standard-library-assumptions" }
+wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
