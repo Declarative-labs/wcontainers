@@ -75,11 +75,11 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
                 &&& made.machine() == machine.machine()
                 &&& made.address_spaces().is_empty()
                 &&& forall|allocation: MemoryAllocationIdentifier| #[trigger]
-                    made.allocation_share_at_last_stop(allocation)
-                        == address_spaces_allocation_share::<Machine::Memory, _, _>(
-                        made.address_spaces(),
-                        allocation,
-                    )
+                    made.expected_allocation_share(allocation) == address_spaces_allocation_share::<
+                        Machine::Memory,
+                        _,
+                        _,
+                    >(made.address_spaces(), allocation)
                 &&& runners@.map_values(
                     |runner: Self::TaskRunner| runner.logical_core().index(),
                 ).to_set() == machine.processor().core_indices()
@@ -101,9 +101,9 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
             final(self).address_spaces() == old(self).address_spaces(),
             final(self).destroyed_capabilities() == old(self).destroyed_capabilities(),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
-                final(self).allocation_share_at_last_stop(allocation) == old(
+                final(self).expected_allocation_share(allocation) == old(
                     self,
-                ).allocation_share_at_last_stop(allocation),
+                ).expected_allocation_share(allocation),
             created matches Ok(task) ==> holds_no_memory(task.memory_capabilities),
             created matches Ok(task) ==> task.memory_capabilities.machine() == old(self).machine(),
     ;
@@ -131,11 +131,11 @@ pub trait TaskRunner<
             final(self).last_stop_is_accounted_for() == forall|
                 allocation: MemoryAllocationIdentifier,
             | #[trigger]
-                kernel.allocation_share_at_last_stop(allocation)
-                    == address_spaces_allocation_share::<Machine::Memory, _, _>(
-                    kernel.address_spaces(),
-                    allocation,
-                ),
+                kernel.expected_allocation_share(allocation) == address_spaces_allocation_share::<
+                    Machine::Memory,
+                    _,
+                    _,
+                >(kernel.address_spaces(), allocation),
     ;
 
     /// Another runner of the same machine holds a logical core with a different number.
@@ -443,7 +443,7 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
     >;
 
     /// The share of the allocation that the kernel core counts from the allocations it made and ended.
-    spec fn allocation_share_at_last_stop(&self, allocation: MemoryAllocationIdentifier) -> real;
+    spec fn expected_allocation_share(&self, allocation: MemoryAllocationIdentifier) -> real;
 
     /// Constructs a new untouched address space.
     fn create_address_space(&mut self) -> (created: Result<
@@ -454,9 +454,9 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
             final(self).machine() == old(self).machine(),
             final(self).destroyed_capabilities() == old(self).destroyed_capabilities(),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
-                final(self).allocation_share_at_last_stop(allocation) == old(
+                final(self).expected_allocation_share(allocation) == old(
                     self,
-                ).allocation_share_at_last_stop(allocation),
+                ).expected_allocation_share(allocation),
             match created {
                 Ok(capability) => {
                     let address_space = final(self).address_spaces().index(capability);
@@ -496,9 +496,9 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
             final(self).machine() == old(self).machine(),
             final(self).destroyed_capabilities() == old(self).destroyed_capabilities(),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
-                final(self).allocation_share_at_last_stop(allocation) == old(
+                final(self).expected_allocation_share(allocation) == old(
                     self,
-                ).allocation_share_at_last_stop(allocation),
+                ).expected_allocation_share(allocation),
             match address_spaces {
                 Ok(address_spaces) => {
                     &&& forall|index: int|
@@ -571,9 +571,9 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
             final(self).machine() == old(self).machine(),
             final(self).address_spaces() == old(self).address_spaces().remove(*capability),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
-                final(self).allocation_share_at_last_stop(allocation) == old(
+                final(self).expected_allocation_share(allocation) == old(
                     self,
-                ).allocation_share_at_last_stop(allocation),
+                ).expected_allocation_share(allocation),
     ;
 }
 
@@ -634,9 +634,8 @@ pub open spec fn counts_new_changes<
     after: Seq<wcontainers_memory::allocation_log::MemoryAllocationChange>,
 ) -> bool {
     forall|allocation: MemoryAllocationIdentifier| #[trigger]
-        later.allocation_share_at_last_stop(allocation) == earlier.allocation_share_at_last_stop(
-            allocation,
-        ) + wcontainers_memory::allocation_log::allocation_count_change(
+        later.expected_allocation_share(allocation) == earlier.expected_allocation_share(allocation)
+            + wcontainers_memory::allocation_log::allocation_count_change(
             after.skip(before.len() as int),
             allocation,
         ) as real
