@@ -1448,7 +1448,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     writer.current.set(api);
     let spec = g.apis[api];
     let crates = crate_folder.parent().ok_or("no crates folder")?;
-    let _ = super::hostile::struct_values(writer, crates, api);
+    let _ = super::hostile::struct_values(writer, crates);
     writer.recorded_answers.borrow_mut().clear();
     let text = writer.recorder(api);
     writer.recorders_answers.borrow_mut().append(&mut writer.recorded_answers.borrow_mut());

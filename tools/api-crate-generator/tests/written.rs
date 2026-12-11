@@ -12,6 +12,9 @@ use std::process::{Command, Stdio};
 const DIRECT3D_REPORT: &str = "tools/api-crate-generator/tests/report-direct3d-glue.txt";
 /// The report the generator prints for OpenGL ES and EGL, kept in the tree for review.
 const KHRONOS_REPORT: &str = "tools/api-crate-generator/tests/report-khronos.txt";
+/// The stand-in OpenGL ES and EGL library the generator writes for the Khronos fuzz (fuzz-khronos.sh), kept in the tree
+/// for review.
+const KHRONOS_FAKE: &str = "tools/api-crate-generator/tests/fake-egl-opengl-es.c";
 
 /// The API folders the set writes.
 const FOLDERS: [&str; 5] = ["component-object-model", "direct3d-common", "directx-graphics-infrastructure", "direct3d-11", "direct3d-12"];
@@ -162,6 +165,9 @@ fn khronos_rust_written_equals_the_tree() {
     let mut differing = Vec::new();
     if std::fs::read(Path::new(&tree).join(KHRONOS_REPORT)).ok().as_ref() != Some(&run.stdout) {
         differing.push(format!("the report ({KHRONOS_REPORT})"));
+    }
+    if std::fs::read(out.join("fakes").join("opengl-es").join("fake_egl.c")).ok() != std::fs::read(Path::new(&tree).join(KHRONOS_FAKE)).ok() {
+        differing.push(format!("the stand-in library ({KHRONOS_FAKE})"));
     }
     let mut compared = 0;
     for folder in ["egl", "opengl-es"] {

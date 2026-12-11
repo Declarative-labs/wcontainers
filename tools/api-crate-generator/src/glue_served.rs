@@ -325,11 +325,11 @@ pub(in crate::emit) fn write_served(writer: &Writer<'_, '_>, api: usize, crate_f
     let crates = crate_folder.parent().ok_or("no crates folder")?;
     // The structures a refusal makes from zero bytes (src/glue_hostile.rs `struct_values`), decoded by the direct crates'
     // data modules, which the served crate includes as the recorder does.
-    let modules = super::hostile::struct_values(writer, crates, api);
+    let modules = super::hostile::struct_values(writer, crates);
     let text = writer.served(api);
     writer.struct_values.borrow_mut().clear();
     let mut text = with_served_imports(writer, &text);
-    let included: String = modules.iter().filter(|(module, _)| text.contains(&format!("{module}::"))).map(|(module, from)| format!("#[path = \"{from}\"]\nmod {module};\n")).collect();
+    let included: String = modules.iter().filter(|(module, _)| text.contains(&format!("{module}::"))).map(|(module, folder)| format!("#[path = \"{}\"]\nmod {module};\n", super::hostile::data_module_path(folder, spec.folder))).collect();
     if !included.is_empty() {
         let lines: Vec<&str> = text.lines().collect();
         let at = lines.iter().position(|line| !(line.starts_with("//!") || line.starts_with("#![") || line.is_empty())).unwrap_or(lines.len());

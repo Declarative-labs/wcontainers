@@ -1553,6 +1553,13 @@ impl Writer<'_, '_> {
     /// the call; none when an argument cannot be made.
     #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
     fn driven_call(&self, place: &str, bind: Option<usize>, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>) -> Option<(String, String)> {
+        // An interface id names one of the call's arguments: one that names none is the generator's mistake.
+        if let Some((riid_name, _)) = riid
+            && !inputs.iter().any(|(name, _)| name == riid_name)
+        {
+            self.failures.borrow_mut().push(format!("DRIVEN CALL {place}: the interface id {riid_name} names no argument"));
+            return None;
+        }
         let mut prelude = String::new();
         let receiver = match bind {
             Some(kind) => {
@@ -1576,6 +1583,12 @@ impl Writer<'_, '_> {
         // `Trait::method(value)`, not one through a qualified self type (`<T as Trait>::method`).
         let call = format!("{trait_path}::{rust_name}({receiver}{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
         Some((with_known(prelude, &call), call))
+    }
+
+    /// One call of the driver, whose calls leave with `false` where an object they need is not held: `driven_call`'s.
+    #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
+    fn driver_call(&self, place: &str, bind: Option<usize>, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs) -> Option<(String, String)> {
+        self.driven_call(place, bind, trait_path, rust_name, inputs, scope, codecs, "false", None)
     }
 
     /// One fuzzed call: the receiver bound as `driven_call` binds it, every argument random.
@@ -1715,7 +1728,7 @@ impl Writer<'_, '_> {
                 let (inputs, result) = self.trait_signature(method, sig_api, "Self::Api", &place);
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
-                if let Some((prelude, call)) = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", None) {
+                if let Some((prelude, call)) = self.driver_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
                     calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
                 }
                 if let Some((prelude, call)) = self.fuzzed_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
@@ -1733,7 +1746,7 @@ impl Writer<'_, '_> {
                 continue;
             }
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
-            if let Some((prelude, call)) = self.driven_call(&function.name, None, &top_trait, &rust_name, &inputs, &scope, codecs, "false", None) {
+            if let Some((prelude, call)) = self.driver_call(&function.name, None, &top_trait, &rust_name, &inputs, &scope, codecs) {
                 calls.push((function.name.clone(), prelude, call));
             }
             if let Some((prelude, call)) = self.fuzzed_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs) {
@@ -1870,7 +1883,7 @@ fn split_top(list: &str) -> Vec<String> {
 pub(super) struct Codecs {
     decoders: BTreeMap<String, (String, String, u64)>,
     defaults: BTreeSet<String>,
-    /// The data modules the hostile crate includes: module name and path from the crate.
+    /// The data modules the hostile crate includes: module name and the folder of its API's crate.
     modules: Vec<(String, String)>,
     /// Every structure and enumeration of the set as the interface crates write them, for known values made without
     /// any code of the glue.
@@ -2378,15 +2391,14 @@ fn struct_text(path: &str, parts: &[String]) -> String {
 
 /// The shapes of the set's crates' plain data (their structures' fields, enumerations and newtypes), for a writer that
 /// writes values of them before the recorder is written.
-pub(super) fn shapes_from(writer: &Writer<'_, '_>, crates: &Path, api: usize) -> Shapes {
-    codecs(writer, crates, api).shapes
+pub(super) fn shapes_from(writer: &Writer<'_, '_>, crates: &Path) -> Shapes {
+    codecs(writer, crates).shapes
 }
 
 /// Sets the writer's structure values from the set's crates (zero bytes as literals, a decoder of zero bytes, or
-/// `Default`), and returns the
-/// data modules they name: module name and path from an implementation's crate.
-pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path, api: usize) -> Vec<(String, String)> {
-    let codecs = codecs(writer, crates, api);
+/// `Default`), and returns the data modules they name: module name and the folder of its API's crate.
+pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path) -> Vec<(String, String)> {
+    let codecs = codecs(writer, crates);
     let mut values = writer.struct_values.borrow_mut();
     values.clear();
     for path in &codecs.defaults {
@@ -2406,8 +2418,13 @@ pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path, api: usize) 
     codecs.modules
 }
 
+/// The path of the data module of the API crate in `folder` from an implementation crate of the API crate in `from`.
+pub(super) fn data_module_path(folder: &str, from: &str) -> String {
+    if folder == from { "../direct/data.rs".to_string() } else { format!("../../../{folder}/implementation/direct/data.rs") }
+}
+
 /// Reads the decoders and `Default` structures the set's crates were written with.
-fn codecs(writer: &Writer<'_, '_>, crates: &Path, api: usize) -> Codecs {
+fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
     let g = writer.g;
     let mut decoders = BTreeMap::new();
     let mut defaults = BTreeSet::new();
@@ -2442,7 +2459,6 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path, api: usize) -> Codecs {
         let data = crates.join(spec.folder).join("implementation").join("direct").join("data.rs");
         let Ok(text) = std::fs::read_to_string(&data) else { continue };
         let module = format!("data_{}", spec.folder.replace('-', "_"));
-        let from = if spec.folder == g.apis[api].folder { "../direct/data.rs".to_string() } else { format!("../../../{}/implementation/direct/data.rs", spec.folder) };
         let mut size = 0;
         let mut used = false;
         for line in text.lines() {
@@ -2461,7 +2477,7 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path, api: usize) -> Codecs {
             }
         }
         if used {
-            modules.push((module, from));
+            modules.push((module, spec.folder.to_string()));
         }
     }
     let shapes = shapes_of(g, crates, &newtypes);
@@ -2474,8 +2490,8 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     writer.current.set(api);
     let spec = g.apis[api];
     let crates = crate_folder.parent().ok_or("no crates folder")?;
-    let codecs = codecs(writer, crates, api);
-    let _ = struct_values(writer, crates, api);
+    let codecs = codecs(writer, crates);
+    let _ = struct_values(writer, crates);
     writer.hostile.set(true);
     let recorder = writer.recorder(api);
     writer.hostile.set(false);
@@ -2501,8 +2517,8 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     text = text.replace("Recorder", "HostileLibrary").replace("Recorded", "Hostile").replace("_recorder", "_hostile").replace("recorder", "hostile implementation");
     text = text.replacen("//! A recording implementation of", "//! The hostile implementation (src/glue_hostile.rs) of", 1);
     let mut modules = String::new();
-    for (module, from) in &codecs.modules {
-        let _ = writeln!(modules, "#[path = \"{from}\"]\nmod {module};");
+    for (module, folder) in &codecs.modules {
+        let _ = writeln!(modules, "#[path = \"{}\"]\nmod {module};", data_module_path(folder, spec.folder));
     }
     // After the inner attributes: the data modules, and the imports of every crate named.
     let mut imports: Vec<String> = Vec::new();
@@ -3492,7 +3508,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     writer.current.set(api);
     let spec = g.apis[api];
     let crates = crate_folder.parent().ok_or("no crates folder")?;
-    let mut codecs = codecs(writer, crates, api);
+    let mut codecs = codecs(writer, crates);
     // The suite names no implementation: structures it cannot default are not made, and their calls skipped.
     codecs.decoders.clear();
     codecs.modules.clear();
@@ -4234,6 +4250,17 @@ mod argument_guard_tests {
         });
     }
 
+    /// A driven call given an interface id that names none of its arguments makes no call and fails generation.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_interface_id_naming_no_argument_fails_generation() {
+        with_writer_of_no_api(|writer| {
+            let inputs = [("desc".to_string(), "u32".to_string())];
+            assert_eq!(writer.driven_call("A::Query", None, "A", "query", &inputs, &[], &codecs(&[]), "false", Some(("riid", "IID_A"))), None);
+            assert_eq!(*writer.failures.borrow(), vec!["DRIVEN CALL A::Query: the interface id riid names no argument".to_string()]);
+        });
+    }
+
     /// A suite's structure argument is its default where it is a GUID or derives `Default`, and none where no decoder of it
     /// was read; an object of another implementation, an `impl` and a `dyn` type are never made; any other is its default.
     #[test]
@@ -4293,7 +4320,7 @@ mod codecs_tests {
                     pub fn decode_plain(bytes: &[u8]) -> a::structures::Plain {\n";
         std::fs::write(direct.join("data.rs"), data).expect("a made-up data.rs");
         with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
-            let codecs = super::codecs(writer, &out, 0);
+            let codecs = super::codecs(writer, &out);
             let plain = ("a::structures::Plain".to_string(), ("data_component_object_model".to_string(), "plain".to_string(), 4));
             assert_eq!(codecs.decoders, std::collections::BTreeMap::from([plain]));
         });

@@ -557,6 +557,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             let _ = writeln!(interface, "    pub {}: {},", crate::names::escaped(field.clone()), owned_type(kind, header, ""));
         }
         let _ = writeln!(interface, "}}\n");
+        let _ = plain;
     }
     Ok(())
 }
@@ -692,6 +693,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
     for (at, param) in function.params.iter().enumerate() {
         let name = &names[at];
         let base = param.base.trim_start_matches("const ").trim();
+        let is_const = param.base.starts_with("const ");
         let row = crate::cheader::row_of(function, param, header).ok_or_else(|| format!("{}({}): unmapped", function.name, param.name))?;
         let p = match row.split(':').next().unwrap_or(row) {
             "shader read" => {
@@ -862,6 +864,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
             "shader given back" => Param { signature: None, before: vec![], argument: String::new(), c: "*mut c_void".to_string(), fact: None },
             other => return Err(format!("{}({}): the row {other} has no glue", function.name, param.name)),
         };
+        let _ = is_const;
         params.push(p);
     }
     Ok((params, out, written))
@@ -1007,6 +1010,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             let _ = writeln!(report, "  NOT OFFERED {}: {reason}", function.name);
             continue;
         }
+        let marks_before = marks;
         let mut method_text = String::new();
         let mut glue_text = String::new();
         let signature_params: Vec<String> = params.iter().filter_map(|p| p.signature.clone()).collect();
@@ -1114,6 +1118,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         if instances.is_empty() {
             return Err(format!("{}: offered for no stage", function.name));
         }
+        let _ = marks_before;
         if staged {
             // One glue function generic over the stage, its marks once; each stage's method calls it.
             let bound = if STAGES_TAKEN.iter().any(|(name, _)| *name == function.name) { format!(": stage::{}", taken_marker(&function.name)) } else { String::new() };
