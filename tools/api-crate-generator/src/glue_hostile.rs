@@ -1081,10 +1081,47 @@ impl Writer<'_, '_> {
         None
     }
 
-    /// The expression of one argument, with the lines that bind what it needs (`bind_held`); none when the driver cannot
-    /// make it.
+    /// A fixed array's or a list's argument, as `plain_argument` makes it (`Some`); none where `t` is neither.
+    ///
+    /// A list is one element, as every array the suite passes. Neither binds anything in the call's prelude.
+    fn slice_argument(&self, place: &str, name: &str, t: &str, scope: &[usize], codecs: &Codecs) -> Option<Option<String>> {
+        // Plain data is a known value (src/glue_hostile.rs `Shapes`): never its type's default where it has another, and
+        // of an enumeration a value the glue passes, so that a glue dropping or mixing up an argument is seen.
+        let bare_type = t.trim_start_matches('&').trim_start_matches("'_ ").trim();
+        if (t.starts_with("&[") || t.starts_with('[')) && t.contains(';') {
+            let reference = if t.starts_with('&') { "&" } else { "" };
+            let known = codecs.shapes.known_argument_without_union(bare_type).unwrap_or_else(|why| self.fail_argument(place, name, &why));
+            // (Every fixed array the suite passes has a known value: none is the driver's not making it.)
+            return Some(known.map(|value| format!("{reference}{value}")));
+        }
+        let element = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']'))?;
+        // One element, as every array the suite passes (arrays of one count must have one length): an object the
+        // suite holds (or none), or a known value.
+        if let Some(object) = element.trim().strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+            // The null-element drive: the element none, which C passes as a null pointer ("unbind this slot").
+            if self.suite_none.get() {
+                return Some(Some("&[None]".to_string()));
+            }
+            match self.shape(object.trim(), scope) {
+                Shape::Object { kind, by_ref: true } => return Some(Some(format!("&[{}]", self.object_of(kind)))),
+                // A reference of several kinds: the first object held of any of them, or none (an expression, so that the
+                // limit drive makes each element anew).
+                Shape::Ref { path, kinds } => return Some(Some(format!("&[{}]", first_held(&self.ref_arms(&path, &kinds)).unwrap_or_else(|| "None".to_string())))),
+                _ => return Some(Some("&[None]".to_string())),
+            }
+        }
+        if let Some(value) = codecs.shapes.known_argument_without_union(element).unwrap_or_else(|why| self.fail_argument(place, name, &why)).filter(|value| value != "None") {
+            return Some(Some(format!("&[{value}]")));
+        }
+        // (Every other list the suite passes is of structures of objects: none made is the driver's not making it.)
+        Some(self.held_value(element, scope, codecs).map(|value| format!("&[{value}]")))
+    }
+
+    /// The expression of one argument and the lines that bind what it needs; none when the driver cannot make it.
+    ///
+    /// Each object it needs is bound by `bind_held`.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
-    fn argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize, riid: Option<&str>) -> Option<String> {
+    fn argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
         // The limit drive (`suite`): an argument at a glue's limit. A count is `at_u32`; an array is the one element the
         // suite passes, `at` times (none when the suite passes no element); a structure's field pointing at elements is the
         // elements the suite puts there, repeated to `at`.
@@ -1093,17 +1130,14 @@ impl Writer<'_, '_> {
             return Some("None".to_string());
         }
         let limited = self.suite_limit.borrow().iter().find(|(limited, _)| limited == name).map(|(_, how)| how.clone());
+        if let Some(super::Limited::Count) = limited {
+            return Some("at_u32".to_string());
+        }
+        if let Some(super::Limited::Value(value)) = limited {
+            return Some(value);
+        }
+        let value = self.plain_argument(place, name, ty, scope, codecs, prelude, counter)?;
         if let Some(how) = limited {
-            if how == super::Limited::Count {
-                return Some("at_u32".to_string());
-            }
-            if let super::Limited::Value(value) = how {
-                return Some(value);
-            }
-            let saved = self.suite_limit.replace(Vec::new());
-            let value = self.argument(place, name, ty, scope, codecs, prelude, counter, riid);
-            self.suite_limit.replace(saved);
-            let value = value?;
             let (before, after) = if value.starts_with("Some(") { ("Some(", ")") } else { ("", "") };
             if let super::Limited::Field(path) = how {
                 let structure = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix('&')?;
@@ -1115,6 +1149,12 @@ impl Writer<'_, '_> {
             }
             return Some(format!("{before}&(0..at).map(|_| {element}).collect::<Vec<_>>()[..]{after}"));
         }
+        Some(value)
+    }
+
+    /// The expression of one argument as the suite passes it with no limit, and the lines that bind what it needs.
+    #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
+    fn plain_argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
         // A value src/api.rs `SUITE_ARGUMENTS` gives for this argument of this method: valid by the method's documented
         // rules, so that the call reaches the implementation through both glues and is compared.
         if let Some((_, _, value)) = crate::api::SUITE_ARGUMENTS.iter().find(|(at, argument, _)| *at == place && *argument == name) {
@@ -1140,9 +1180,6 @@ impl Writer<'_, '_> {
             let value = self.address_value(t, &var, &mut |at| format!("{}_u64", 16 + 64 * at), &mut || "32".to_string(), &mut other)?;
             bind_held(prelude, &var, "o.b0.as_ref()");
             return Some(value);
-        }
-        if riid.is_some() && t.ends_with("Guid") {
-            return riid.map(|iid| format!("&{iid}"));
         }
         if t.contains("VolatileBytes") {
             // The first of a call's caller's bytes is the one compared; any other is its own, written and not compared.
@@ -1179,42 +1216,14 @@ impl Writer<'_, '_> {
             }
             // An array given or not: one element, as every array the suite passes.
             if (inner.starts_with("&[") || inner.starts_with("&'_ ["))
-                && let Some(value) = self.argument(place, name, inner, scope, codecs, prelude, counter, riid).filter(|value| value != "&[]")
+                && let Some(value) = self.slice_argument(place, name, inner, scope, codecs).flatten().filter(|value| value != "&[]")
             {
                 return Some(format!("Some({value})"));
             }
             return Some("None".to_string());
         }
-        // Plain data is a known value (src/glue_hostile.rs `Shapes`): never its type's default where it has another, and
-        // of an enumeration a value the glue passes, so that a glue dropping or mixing up an argument is seen.
-        let bare_type = t.trim_start_matches('&').trim_start_matches("'_ ").trim();
-        if (t.starts_with("&[") || t.starts_with('[')) && t.contains(';') {
-            let reference = if t.starts_with('&') { "&" } else { "" };
-            let known = codecs.shapes.known_argument_without_union(bare_type).unwrap_or_else(|why| self.fail_argument(place, name, &why));
-            // (Every fixed array the suite passes has a known value: none is the driver's not making it.)
-            return known.map(|value| format!("{reference}{value}"));
-        }
-        if let Some(element) = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
-            // One element, as every array the suite passes (arrays of one count must have one length): an object the
-            // suite holds (or none), or a known value.
-            if let Some(object) = element.trim().strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
-                // The null-element drive: the element none, which C passes as a null pointer ("unbind this slot").
-                if self.suite_none.get() {
-                    return Some("&[None]".to_string());
-                }
-                match self.shape(object.trim(), scope) {
-                    Shape::Object { kind, by_ref: true } => return Some(format!("&[{}]", self.object_of(kind))),
-                    // A reference of several kinds: the first object held of any of them, or none (an expression, so that the
-                    // limit drive makes each element anew).
-                    Shape::Ref { path, kinds } => return Some(format!("&[{}]", first_held(&self.ref_arms(&path, &kinds)).unwrap_or_else(|| "None".to_string()))),
-                    _ => return Some("&[None]".to_string()),
-                }
-            }
-            if let Some(value) = codecs.shapes.known_argument_without_union(element).unwrap_or_else(|why| self.fail_argument(place, name, &why)).filter(|value| value != "None") {
-                return Some(format!("&[{value}]"));
-            }
-            // (Every other list the suite passes is of structures of objects: none made is the driver's not making it.)
-            return self.held_value(element, scope, codecs).map(|value| format!("&[{value}]"));
+        if let Some(value) = self.slice_argument(place, name, t, scope, codecs) {
+            return value;
         }
         if t == "&str" {
             return Some("\"known\"".to_string());
@@ -1552,8 +1561,11 @@ impl Writer<'_, '_> {
         let mut counter = 0;
         let mut args = Vec::new();
         for (name, ty) in inputs {
-            let iid = riid.filter(|(riid_name, _)| riid_name == name).map(|(_, iid)| iid);
-            args.push(self.argument(place, name, ty, scope, codecs, &mut prelude, &mut counter, iid)?);
+            // The argument the interface id names is that id.
+            match riid {
+                Some((riid_name, iid)) if riid_name == name => args.push(format!("&{iid}")),
+                _ => args.push(self.argument(place, name, ty, scope, codecs, &mut prelude, &mut counter)?),
+            }
         }
         // By the trait's path, the receiver's type inferred: the linter's conformance_untested_method reads a call of
         // `Trait::method(value)`, not one through a qualified self type (`<T as Trait>::method`).
@@ -4184,17 +4196,23 @@ mod union_failure_tests {
 
     /// A suite argument that takes no salt and holds a C union fails generation.
     ///
-    /// It makes no argument and pushes `argument_union_failure`'s message, once per argument: a fixed array, a list's
-    /// element, and a value a line of src/api.rs completes (`@KNOWN@`, here CreateGraphicsPipelineState's `desc`).
+    /// It pushes `argument_union_failure`'s message, once per argument: a fixed array, a list's element, an optional
+    /// list's element, and a value a line of src/api.rs completes (`@KNOWN@`, here CreateGraphicsPipelineState's `desc`).
+    /// It makes no argument, but the optional list, which it passes as none.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_suite_argument_holding_a_union_unsalted_fails_generation() {
         let completed = "ID3D12Device::CreateGraphicsPipelineState";
-        let cases = [("A::Fixed", "pair", "[a::structures::Either; 2]"), ("A::Listed", "list", "&[a::structures::Either]"), (completed, "desc", "&a::structures::Either")];
-        for (place, name, ty) in cases {
+        let cases = [
+            ("A::Fixed", "pair", "[a::structures::Either; 2]", None),
+            ("A::Listed", "list", "&[a::structures::Either]", None),
+            ("A::Optional", "maybe", "Option<&[a::structures::Either]>", Some("None".to_string())),
+            (completed, "desc", "&a::structures::Either", None),
+        ];
+        for (place, name, ty, made) in cases {
             with_writer_of_no_api(|writer| {
                 let (mut prelude, mut counter) = (String::new(), 0);
-                assert_eq!(writer.argument(place, name, ty, &[], &codecs(), &mut prelude, &mut counter, None), None, "{place}");
+                assert_eq!(writer.argument(place, name, ty, &[], &codecs(), &mut prelude, &mut counter), made, "{place}");
                 let message = argument_union_failure(place, name, WHY);
                 assert_eq!(*writer.failures.borrow(), vec![message.clone()], "{place}");
                 assert_eq!(generation_with(&writer.failures.borrow()), Err(format!("COMPLETE FAILED: 1 findings\n{message}\n")));
@@ -4240,7 +4258,7 @@ mod argument_guard_tests {
     fn each_further_bytes_argument_is_bound_to_its_own_name() {
         with_writer_of_no_api(|writer| {
             let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&[]));
-            let mut bytes = |name: &str| writer.argument("A::Copy", name, "&mut dyn VolatileBytesMut", &[], &codecs, &mut prelude, &mut counter, None);
+            let mut bytes = |name: &str| writer.argument("A::Copy", name, "&mut dyn VolatileBytesMut", &[], &codecs, &mut prelude, &mut counter);
             assert_eq!((bytes("into").as_deref(), bytes("from").as_deref()), (Some("&mut lying"), Some("&mut lying1")));
             assert_eq!(prelude, "        let mut lying = bytes();\n        let mut lying1 = bytes();\n");
         });
@@ -4275,7 +4293,7 @@ mod argument_guard_tests {
         with_writer_of_no_api(|writer| {
             let codecs = codecs(&["a::structures::Plain"]);
             let (mut prelude, mut counter) = (String::new(), 0);
-            let mut argument = |ty: &str| writer.argument("A::Set", "value", ty, &[], &codecs, &mut prelude, &mut counter, None);
+            let mut argument = |ty: &str| writer.argument("A::Set", "value", ty, &[], &codecs, &mut prelude, &mut counter);
             assert_eq!(argument("&a::structures::Guid").as_deref(), Some("&Default::default()"));
             assert_eq!(argument("&a::structures::Plain").as_deref(), Some("&Default::default()"));
             assert_eq!(argument("&a::structures::Undecoded"), None);

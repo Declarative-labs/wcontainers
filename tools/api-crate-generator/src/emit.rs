@@ -291,15 +291,15 @@ fn slice(apis: &[&Api], read: &mut metadata::Namespaces, interface_api: &mut BTr
     interface_api.retain(|interface_key, position| !sliced(*position) || keep.contains(interface_key));
 }
 
-/// The newest version of the chain rooted at `root`, or a failure where the chain branches.
+/// The newest version of a chain of versions, or a failure naming each newest where the chain branches.
 ///
 /// It is the one member of `members` no other member is a version of (`has_version`); two such members fail the
 /// generator, since a kind is bound by one newest interface.
-fn newest_of(root: &Key, members: &[Key], has_version: impl Fn(&Key) -> bool) -> Result<Key, String> {
+fn newest_of(members: &[Key], has_version: impl Fn(&Key) -> bool) -> Result<Key, String> {
     let newest: Vec<&Key> = members.iter().filter(|member| !has_version(member)).collect();
     match newest.as_slice() {
         [one] => Ok((*one).clone()),
-        _ => Err(format!("KIND {}: {} newest versions ({}); a kind is one chain of versions", root.1, newest.len(), newest.iter().map(|key| key.1.as_str()).collect::<Vec<_>>().join(", "))),
+        _ => Err(format!("KIND: {} newest versions ({}); a kind is one chain of versions", newest.len(), newest.iter().map(|key| key.1.as_str()).collect::<Vec<_>>().join(", "))),
     }
 }
 
@@ -314,11 +314,11 @@ mod newest_tests {
     fn a_kind_has_one_newest_version_and_a_branching_chain_fails() {
         let members = [key("N", "A"), key("N", "A1"), key("N", "A2")];
         let versioned = ["A", "A1"];
-        assert_eq!(newest_of(&members[0], &members, |member| versioned.contains(&member.1.as_str())), Ok(key("N", "A2")));
+        assert_eq!(newest_of(&members, |member| versioned.contains(&member.1.as_str())), Ok(key("N", "A2")));
         let branching = [key("N", "A"), key("N", "A1"), key("N", "A2"), key("N", "A3")];
         assert_eq!(
-            newest_of(&branching[0], &branching, |member| versioned.contains(&member.1.as_str())),
-            Err("KIND A: 2 newest versions (A2, A3); a kind is one chain of versions".to_string())
+            newest_of(&branching, |member| versioned.contains(&member.1.as_str())),
+            Err("KIND: 2 newest versions (A2, A3); a kind is one chain of versions".to_string())
         );
     }
 }
@@ -424,6 +424,12 @@ impl<'a> Generator<'a> {
         self.bases_of(interface_key).into_iter().filter(|base| self.interface_api.contains_key(base)).last().unwrap_or_else(|| interface_key.clone())
     }
 
+    /// The bound of an associated type of API `api`'s top-level trait by the interface `interface_key`: its trait, bound
+    /// to the API where its chain names one.
+    fn bound_of(&self, interface_key: &Key, api: usize) -> String {
+        format!("{}{}", self.trait_path(interface_key, api), self.api_binding(interface_key))
+    }
+
     fn api_binding(&self, interface_key: &Key) -> &'static str {
         if self.apiless.borrow().contains(&self.chain_root(interface_key)) { "" } else { "<Api = Self>" }
     }
@@ -458,7 +464,7 @@ impl<'a> Generator<'a> {
         for (root, members) in roots {
             // A member another member names as its base has a newer version: every member's base in the chain is one it
             // is a version of (`root_of` follows only versions).
-            let newest = newest_of(&root, &members, |member| members.iter().any(|other| self.read.interfaces[other].base.as_ref() == Some(member)))?;
+            let newest = newest_of(&members, |member| members.iter().any(|other| self.read.interfaces[other].base.as_ref() == Some(member)))?;
             let ancestors: BTreeSet<Key> = self.bases_of(&newest).into_iter().collect();
             let index = self.kinds.len();
             for member in &members {
@@ -1372,13 +1378,11 @@ impl<'a> Generator<'a> {
         let _ = writeln!(out, "/// {}", spec.summary);
         let _ = writeln!(out, "pub trait {top}: {bound} {{");
         for kind in self.kinds.iter().filter(|kind| kind.api == api) {
-            let mut bounds = vec![format!("{}{}", self.trait_path(&kind.newest, api).trim_start_matches("crate::"), self.api_binding(&kind.newest))];
-            {
-                for face in spec.faces_of(&kind.root.1).iter() {
-                    if let Some(face_key) = self.interface_api.keys().find(|k| k.1 == *face) {
-                        // The face itself: the object answers it, not necessarily any newer version of it.
-                        bounds.push(format!("{}{}", self.trait_path(face_key, api).trim_start_matches("crate::"), self.api_binding(face_key)));
-                    }
+            let mut bounds = vec![self.bound_of(&kind.newest, api)];
+            for face in spec.faces_of(&kind.root.1).iter() {
+                if let Some(face_key) = self.interface_api.keys().find(|k| k.1 == *face) {
+                    // The face itself: the object answers it, not necessarily any newer version of it.
+                    bounds.push(self.bound_of(face_key, api));
                 }
             }
             let _ = writeln!(out, "    type {}: {};", kind.name, bounds.join(" + "));
@@ -1389,7 +1393,7 @@ impl<'a> Generator<'a> {
             {
                 let newest = self.kind_of.get(kind_key).map_or(kind_key, |&k| &self.kinds[k].newest);
                 let _ = writeln!(out, "    /// The object an API built on this one hands out as a `{kind}` (an exception line of src/api.rs).");
-                let _ = writeln!(out, "    type {name}: {}{};", self.trait_path(newest, api).trim_start_matches("crate::"), self.api_binding(newest));
+                let _ = writeln!(out, "    type {name}: {};", self.bound_of(newest, api));
             }
         }
         if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
@@ -2377,7 +2381,7 @@ mod returned_structure_tests {
 mod failing_generation_tests {
     use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE, Exception};
 
-    /// A writer's failure fails generation itself, here the Direct3D set with no selected-union line.
+    /// Generation itself fails on a writer's failure, here the Direct3D set with no selected-union line.
     ///
     /// Without its one such line (`D3D12_RESOURCE_BARRIER`) the barrier is a C union, and the suite's known list of
     /// barriers (ResourceBarrier) and its structure of objects cannot be made without a salt: the writers push both
