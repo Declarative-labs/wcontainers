@@ -617,6 +617,54 @@ fn blend_into_every_format_answered_blendable(
     drawn
 }
 
+/// A device made with the adapter's own format features takes the adapter's sample counts.
+///
+/// wgpu checks a multisampled texture by the adapter's flags on such a device
+/// (`Device::describe_format_features`): every format held as itself (neither converted nor held
+/// decoded) is answered with the counts the adapter reports for it.
+#[test]
+fn a_device_with_the_adapters_format_features_takes_its_sample_counts() {
+    let b = pollster::block_on(draw::device(backends()))
+        .expect("a GPU adapter")
+        .0;
+    let features = b.device.features();
+    assert!(features.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES));
+    let sum = |flags: wgpu::TextureFormatFeatureFlags| -> u8 {
+        flags
+            .supported_sample_counts()
+            .into_iter()
+            .filter_map(|count| u8::try_from(count).ok())
+            .sum()
+    };
+    let (mut differ, mut beyond) = (Vec::new(), 0);
+    for i in 0..wcontainers_gpu::format::FORMAT_COUNT {
+        let format = crate::format_at(i);
+        let decoded = crate::blocks::decoded(format)
+            .filter(|_| !features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
+        if crate::packed::held(format).is_some() || decoded.is_some() {
+            continue;
+        }
+        let Some(raw) = crate::convert::texture_format(format) else {
+            continue;
+        };
+        if !features.contains(raw.required_features()) {
+            continue;
+        }
+        let stated = sum(b.adapter.get_texture_format_features(raw).flags);
+        if stated != sum(raw.guaranteed_format_features(features).flags) {
+            beyond += 1;
+        }
+        if b.caps().formats.samples[i] != stated {
+            differ.push(format!(
+                "{format:?}: {}, stated {stated}",
+                b.caps().formats.samples[i]
+            ));
+        }
+    }
+    eprintln!("formats whose adapter's counts are not WebGPU's: {beyond}");
+    assert!(differ.is_empty(), "{differ:#?}");
+}
+
 /// A downlevel device takes every use its formats are answered with.
 ///
 /// wgpu's OpenGL adapter never claims WebGPU's format support (wgpu-hal 30.0.2, gles adapter: no
