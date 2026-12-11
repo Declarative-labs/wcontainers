@@ -98,6 +98,34 @@ void gs_streams_apart(point Drawn p[1], inout PointStream<Drawn> s0, inout Point
     Apart e; e.pos = p[0].pos * 2; e.clip = 1; e.cull = 1; e.layer = 1; e.viewport = 1; s1.Append(e);
 }
 
+// A geometry program writing every built-in a stream may hold on both of its streams, and a value of
+// its own, each stream its own values: the position, a clip and a cull distance, the layer, the
+// viewport, the primitive's number and texture coordinates.
+struct Every {
+    float4 pos : SV_Position; float clip : SV_ClipDistance0; float cull : SV_CullDistance0;
+    uint layer : SV_RenderTargetArrayIndex; uint viewport : SV_ViewportArrayIndex; uint prim : SV_PrimitiveID;
+    float4 uv : TEXCOORD0;
+};
+[maxvertexcount(2)]
+void gs_both_streams(point Drawn p[1], uint id : SV_PrimitiveID, inout PointStream<Every> s0,
+    inout PointStream<Every> s1) {
+    Every a; a.pos = p[0].pos; a.clip = 1; a.cull = 2; a.layer = 3; a.viewport = 4; a.prim = id;
+    a.uv = float4(11, 12, 13, 14); s0.Append(a);
+    Every b; b.pos = p[0].pos * 2; b.clip = 5; b.cull = 6; b.layer = 7; b.viewport = 8; b.prim = id + 10;
+    b.uv = float4(21, 22, 23, 24); s1.Append(b);
+}
+
+// A geometry program writing a clip distance on its first stream, and a cull distance and the
+// primitive's number on its second.
+struct Clipped { float4 pos : SV_Position; float clip : SV_ClipDistance0; };
+struct Culled { float4 pos : SV_Position; float cull : SV_CullDistance0; uint prim : SV_PrimitiveID; };
+[maxvertexcount(2)]
+void gs_clip_cull_apart(point Drawn p[1], uint id : SV_PrimitiveID, inout PointStream<Clipped> s0,
+    inout PointStream<Culled> s1) {
+    Clipped a; a.pos = p[0].pos; a.clip = 1; s0.Append(a);
+    Culled b; b.pos = p[0].pos * 2; b.cull = 2; b.prim = id + 10; s1.Append(b);
+}
+
 // The position read at the centroid after another system value; the position read plainly beside
 // texture coordinates read at the centroid.
 float4 ps_front_then_centroid(bool front : SV_IsFrontFace, centroid float4 p : SV_Position) : SV_Target {
