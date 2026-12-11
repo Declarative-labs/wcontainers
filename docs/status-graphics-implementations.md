@@ -4130,3 +4130,56 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - cargo-mutants 27.1.0 over the run's whole diff at ae182e72b (MEASURED): shaders, whole suite, 19 mutants: 15
   caught, 4 unviable, 0 missed (the position and viewport arms are gone with the expansion, the clip and cull
   arms CAUGHT); webgl's diff is test code alone, no mutant.
+
+## The fifty-sixth run (2026-12-11): every built-in on two streams, WebGPU's blendable column, the view corners
+
+- His main: 12a735520 at the start and before the last commit, an ancestor of the branch; all 41 interface files
+  on it identical at the tip (MEASURED). No volatile-bytes call changed; the call sites are as run 55 lists them.
+- Two streams (the check's G04, G05, G08 and their siblings). New dxc programs in tests/linux: `gs_both_streams`
+  (both streams write the position, a clip and a cull distance, the layer, the viewport, the primitive's number
+  and texture coordinates, each stream its own values) and `gs_clip_cull_apart` (a clip distance on stream 0; a
+  cull distance and the primitive's number on stream 1). Tests (tests/geometry_compute.rs, the stage helper's
+  compute route on lavapipe): `each_stream_records_its_own_built_ins` states every word of each stream's vertex
+  records (stream 0 its own layer 3, viewport 4, distances, number and coordinates; stream 1 its own position and
+  coordinates, zeros where only the drawn stream is recorded), what each stream streams out, and the reflection;
+  `a_clip_and_a_cull_distance_on_two_streams_stay_their_own` states the 8-word records and that neither stream
+  1 value reaches stream 0. A distance's variable now takes the first stream whose output signature names it
+  (the drawn stream's where it has one), no longer every such stream: the others were never recorded or
+  reflected, so that code decided nothing (MEASURED: its plants G01, G02, G10 survived) and is gone.
+- Per built-in, the program writing it on two streams and the test: position (`gs_two_streams`,
+  `gs_streams_apart`, `gs_both_streams`; `each_stream_streams_the_position_it_writes`, `each_stream_records_its_
+  own_built_ins`); clip and cull distances, layer, viewport, primitive number, a value of the program's own
+  (`gs_both_streams`, and `gs_clip_cull_apart` for clip and cull on different streams; the two new tests); any
+  other output built-in is refused by name (`geometry_built_ins_are_taken_by_side`). The DXBC route has no such
+  program: vkd3d 2.1 declares every output after its last `dcl_stream` (MEASURED disassembly of a build of
+  `gs_both_streams`), which the DXBC route reads as the last stream's; an fxc build waits on Windows.
+- WebGPU blending (the Direct3D track's finding). WebGPU's format table (26.1.1, its blendable column, read from
+  the editor's draft and the recommendation, equal): r8unorm, rg8unorm, rgba8unorm, rgba8unorm-srgb, bgra8unorm,
+  bgra8unorm-srgb, r16float, rg16float, rgba16float and rgb10a2unorm always; the three 32-bit floats with
+  float32-blendable; rg11b10ufloat with rg11b10ufloat-renderable; the 8-bit signed and the six 16-bit normalised
+  formats with texture-formats-tier1 (natively the pair 16-bit-norm and adapter format features stands for it);
+  no other. The back end took blending from wgpu's guaranteed table, which marks every filterable float format
+  blendable, while wgpu checks a pipeline's blend by the adapter's flags on a device with adapter format
+  features. Now a format blends only where the table and the flags wgpu checks by both say so. Tests:
+  `the_blending_table_is_webgpus_blendable_column` (every held format under seven feature sets) and
+  `every_format_answered_blendable_takes_a_blending_draw`. On the pinned lavapipe (Mesa 26.3.1) 28 formats blend
+  and draw; on nixpkgs' lavapipe (Mesa 26.2.4, the Direct3D track's) 22, the six signed normalised formats no
+  longer answered, and every draw taken (MEASURED). The old answer planted back is caught there.
+- The AliasedView pass's corners: N06 (`views_are_grouped_by_set_and_binding_together`), N07
+  (`one_used_view_of_two_dropped_is_refused`), N10 (`a_view_with_no_set_is_no_buffers_view`) each CAUGHT. N09
+  (the merge after the register encoding) decides nothing: the encoding rewrites Location decorations alone,
+  which no storage buffer carries.
+- The plant runner (scratch) built its unplanted run in worker 0's target folder, so worker 0's test binaries
+  read data files from the unplanted copy: plants of HLSL test programs on that worker could not be caught.
+  Fixed; no Rust plant's verdict depended on it.
+- Suites at 8df764b4b, fresh clone, ARM64 (MEASURED): webgl 760 (502 library), GLES direct 18, recording 764,
+  lavapipe 476 with the known 3 failed and 4 ignored, shaders 216 and 5 ignored, converters 14; the format tests
+  on nixpkgs' lavapipe 8; clippy, clippy-shaders, both fmt checks and wasm32 exit 0; Cargo.lock e32580e63b04b66a
+  before and after; the 35 programs of tests/linux rebuilt from compile.sh byte-identical.
+- Plants at 8df764b4b, each alone (MEASURED): shaders 23 (the check's and the new rule's), 20 CAUGHT, 3 survive as
+  equivalents (N09 above; G06, a second primitive-number value in stream 0 after the drawn stream's own, which
+  the record takes first; E02, the pixel guard the last run removed); the per-stream picks of the geometry
+  lowering 9 of 9; the HLSL of the two programs 12 of 12; WebGPU blending 7 of 7.
+- cargo-mutants 27.1.0 over the run's whole diff 84c1d3f2c..8df764b4b at that tip (MEASURED): shaders, whole
+  suite, 3 mutants, 1 caught, 2 unviable; WebGPU, its library tests on nixpkgs' lavapipe, 20 mutants, 18
+  caught, 2 unviable; 0 missed.
