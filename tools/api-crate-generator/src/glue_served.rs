@@ -323,18 +323,11 @@ pub(in crate::emit) fn write_served(writer: &Writer<'_, '_>, api: usize, crate_f
     writer.current.set(api);
     let spec = g.apis[api];
     let crates = crate_folder.parent().ok_or("no crates folder")?;
-    // The structures a refusal makes from zero bytes (src/glue_hostile.rs `struct_values`), decoded by the direct crates'
-    // data modules, which the served crate includes as the recorder does.
-    let modules = super::hostile::struct_values(writer, crates);
+    // The structures a refusal makes from zero bytes (src/glue_hostile.rs `struct_values`).
+    super::hostile::struct_values(writer, crates);
     let text = writer.served(api);
     writer.struct_values.borrow_mut().clear();
-    let mut text = with_served_imports(writer, &text);
-    let included: String = modules.iter().filter(|(module, _)| text.contains(&format!("{module}::"))).map(|(module, folder)| format!("#[path = \"{}\"]\nmod {module};\n", super::hostile::data_module_path(folder, spec.folder))).collect();
-    if !included.is_empty() {
-        let lines: Vec<&str> = text.lines().collect();
-        let at = lines.iter().position(|line| !(line.starts_with("//!") || line.starts_with("#![") || line.is_empty())).unwrap_or(lines.len());
-        text = format!("{}\n{included}\n{}\n", lines[..at].join("\n"), lines[at..].join("\n"));
-    }
+    let text = with_served_imports(writer, &text);
     let folder = crate_folder.join("implementation").join("served");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     std::fs::write(folder.join("served.rs"), &text).map_err(|error| error.to_string())?;
@@ -344,18 +337,13 @@ pub(in crate::emit) fn write_served(writer: &Writer<'_, '_>, api: usize, crate_f
         spec.folder
     );
     let _ = writeln!(manifest, "{} = {{ path = \"../..\" }}", package(spec));
-    // Every API of the set and its direct crate, whose data modules the included ones name.
+    // Every other API of the set.
     for (other, other_spec) in g.apis.iter().enumerate() {
         if other != api {
             let _ = writeln!(manifest, "{} = {{ path = \"../../../{}\" }}", package(other_spec), other_spec.folder);
         }
     }
     let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
-    if !included.is_empty() {
-        for other_spec in g.apis.iter() {
-            let _ = writeln!(manifest, "{}-direct = {{ path = \"../../../{}/implementation/direct\" }}", package(other_spec), other_spec.folder);
-        }
-    }
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
     Ok(format!("SERVED {}: written\n", spec.folder))

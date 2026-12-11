@@ -1515,12 +1515,9 @@ impl Writer<'_, '_> {
         let k = &g.kinds[kind];
         let spec = g.apis[k.api];
         let mut out = Vec::new();
-        let mut traits: Vec<crate::emit::Key> = Vec::new();
-        for base in k.newest.iter().flat_map(|newest| g.bases_of(newest)).filter(|base| g.interface_api.contains_key(base)) {
-            if !traits.contains(&base) {
-                traits.push(base);
-            }
-        }
+        // Each base of the set once, in the order met.
+        let mut seen = BTreeSet::new();
+        let mut traits: Vec<crate::emit::Key> = k.newest.iter().flat_map(|newest| g.bases_of(newest)).filter(|base| g.interface_api.contains_key(base) && seen.insert(base.clone())).collect();
         let saved = self.current.replace(k.api);
         for interface_key in &traits {
             for slot in self.slots(interface_key).into_iter().filter(|slot| self.own_method(slot, interface_key)) {
@@ -1551,8 +1548,8 @@ impl Writer<'_, '_> {
 
     /// One call of the driver or a maker: the lines that bind its receiver (`this`, of kind `bind`) and arguments, and
     /// the call; none when an argument cannot be made.
-    #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
-    fn driven_call(&self, place: &str, bind: Option<usize>, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs, skip: &str, riid: Option<(&str, &str)>) -> Option<(String, String)> {
+    fn driven_call(&self, call: &DrivenCall<'_>, codecs: &Codecs) -> Option<(String, String)> {
+        let DrivenCall { place, bind, trait_path, rust_name, inputs, scope, skip, riid } = *call;
         // An interface id names one of the call's arguments: one that names none is the generator's mistake.
         if let Some((riid_name, _)) = riid
             && !inputs.iter().any(|(name, _)| name == riid_name)
@@ -1583,12 +1580,6 @@ impl Writer<'_, '_> {
         // `Trait::method(value)`, not one through a qualified self type (`<T as Trait>::method`).
         let call = format!("{trait_path}::{rust_name}({receiver}{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
         Some((with_known(prelude, &call), call))
-    }
-
-    /// One call of the driver, whose calls leave with `false` where an object they need is not held: `driven_call`'s.
-    #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
-    fn driver_call(&self, place: &str, bind: Option<usize>, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs) -> Option<(String, String)> {
-        self.driven_call(place, bind, trait_path, rust_name, inputs, scope, codecs, "false", None)
     }
 
     /// One fuzzed call: the receiver bound as `driven_call` binds it, every argument random.
@@ -1653,7 +1644,7 @@ impl Writer<'_, '_> {
         }
         let pattern = if parts.len() > 1 { format!("({})", (0..parts.len()).map(|p| format!("p{p}")).collect::<Vec<_>>().join(", ")) } else { "p0".to_string() };
         if !stores.is_empty()
-            && let Some((prelude, call)) = self.driven_call(place, bind, trait_path, rust_name, inputs, scope, codecs, "None", None)
+            && let Some((prelude, call)) = self.driven_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, skip: "None", riid: None }, codecs)
         {
             makers.push(Maker { place: place.to_string(), prelude, call, fallible, pattern, stores });
         }
@@ -1664,7 +1655,7 @@ impl Writer<'_, '_> {
         if let (Some((path, kinds)), Some(riid)) = (unknown, riid) {
             for kind in kinds {
                 let Some(iid) = g.kinds[kind].newest.first().map(|newest| self.iid(newest)) else { continue };
-                if let Some((prelude, call)) = self.driven_call(place, bind, trait_path, rust_name, inputs, scope, codecs, "None", Some((&riid, &iid))) {
+                if let Some((prelude, call)) = self.driven_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, skip: "None", riid: Some((&riid, &iid)) }, codecs) {
                     let pattern = format!("{path}::{}(p0)", g.kinds[kind].name);
                     makers.push(Maker { place: format!("{place} for {}", g.kinds[kind].name), prelude, call, fallible, pattern, stores: vec![(kind, "p0".to_string())] });
                 }
@@ -1728,7 +1719,7 @@ impl Writer<'_, '_> {
                 let (inputs, result) = self.trait_signature(method, sig_api, "Self::Api", &place);
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
-                if let Some((prelude, call)) = self.driver_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
+                if let Some((prelude, call)) = self.driven_call(&DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, skip: "false", riid: None }, codecs) {
                     calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
                 }
                 if let Some((prelude, call)) = self.fuzzed_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
@@ -1746,7 +1737,7 @@ impl Writer<'_, '_> {
                 continue;
             }
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
-            if let Some((prelude, call)) = self.driver_call(&function.name, None, &top_trait, &rust_name, &inputs, &scope, codecs) {
+            if let Some((prelude, call)) = self.driven_call(&DrivenCall { place: &function.name, bind: None, trait_path: &top_trait, rust_name: &rust_name, inputs: &inputs, scope: &scope, skip: "false", riid: None }, codecs) {
                 calls.push((function.name.clone(), prelude, call));
             }
             if let Some((prelude, call)) = self.fuzzed_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs) {
@@ -1876,6 +1867,21 @@ fn split_top(list: &str) -> Vec<String> {
         parts.push(list[start..].trim().to_string());
     }
     parts
+}
+
+/// One call the driver, a maker or the suite writes: its method's place, the kind it is called on (none for an export),
+/// its trait's path and the method's name, its arguments (name, type), the kinds in reach, what the call returns where
+/// an object it needs is not held, and the interface id it asks for (the argument's name and the id), if any.
+#[derive(Clone, Copy)]
+struct DrivenCall<'c> {
+    place: &'c str,
+    bind: Option<usize>,
+    trait_path: &'c str,
+    rust_name: &'c str,
+    inputs: &'c [(String, String)],
+    scope: &'c [usize],
+    skip: &'c str,
+    riid: Option<(&'c str, &'c str)>,
 }
 
 /// The decoders of the structures each direct crate of the set writes, by the structure's path, and the structures
@@ -2396,8 +2402,8 @@ pub(super) fn shapes_from(writer: &Writer<'_, '_>, crates: &Path) -> Shapes {
 }
 
 /// Sets the writer's structure values from the set's crates (zero bytes as literals, a decoder of zero bytes, or
-/// `Default`), and returns the data modules they name: module name and the folder of its API's crate.
-pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path) -> Vec<(String, String)> {
+/// `Default`).
+pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path) {
     let codecs = codecs(writer, crates);
     let mut values = writer.struct_values.borrow_mut();
     values.clear();
@@ -2414,12 +2420,11 @@ pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path) -> Vec<(Stri
     for (path, (module, ident, size)) in &codecs.decoders {
         values.entry(path.clone()).or_insert_with(|| format!("{module}::decode_{ident}(&[u8::MIN; {size}])"));
     }
-    *writer.shapes.borrow_mut() = codecs.shapes.clone();
-    codecs.modules
+    *writer.shapes.borrow_mut() = codecs.shapes;
 }
 
 /// The path of the data module of the API crate in `folder` from an implementation crate of the API crate in `from`.
-pub(super) fn data_module_path(folder: &str, from: &str) -> String {
+fn data_module_path(folder: &str, from: &str) -> String {
     if folder == from { "../direct/data.rs".to_string() } else { format!("../../../{folder}/implementation/direct/data.rs") }
 }
 
@@ -2491,7 +2496,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     let spec = g.apis[api];
     let crates = crate_folder.parent().ok_or("no crates folder")?;
     let codecs = codecs(writer, crates);
-    let _ = struct_values(writer, crates);
+    struct_values(writer, crates);
     writer.hostile.set(true);
     let recorder = writer.recorder(api);
     writer.hostile.set(false);
@@ -3203,8 +3208,10 @@ impl Writer<'_, '_> {
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
                 let asked = glued.as_ref().and_then(|glued| self.asked_interface(glued, &result, &scope, Some(k)));
+                // The method's call, the same in every drive of it below.
+                let drive = DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, skip: "false", riid: asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())) };
                 *self.seconds.borrow_mut() = Some(Vec::new());
-                let driven = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                let driven = self.driven_call(&drive, codecs);
                 *self.seconds.borrow_mut() = None;
                 if let Some((prelude, call)) = driven {
                     // The kind by its API's alias and its name (two APIs may name a kind alike: DXGI's `Device` and Direct3D
@@ -3220,7 +3227,7 @@ impl Writer<'_, '_> {
                     if glued.is_some() && inputs.iter().any(|(_, ty)| ty.contains("[Option<") || ty.trim().starts_with("Option<&[")) {
                         self.suite_none.set(true);
                         *self.seconds.borrow_mut() = Some(Vec::new());
-                        let nulled = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                        let nulled = self.driven_call(&drive, codecs);
                         *self.seconds.borrow_mut() = None;
                         self.suite_none.set(false);
                         // (A nulled call always differs from the call: every case driven here has an object element or an
@@ -3265,7 +3272,7 @@ impl Writer<'_, '_> {
                     }
                     *self.suite_limit.borrow_mut() = limited;
                     *self.seconds.borrow_mut() = Some(Vec::new());
-                    let driven = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                    let driven = self.driven_call(&drive, codecs);
                     *self.seconds.borrow_mut() = None;
                     self.suite_limit.borrow_mut().clear();
                     let Some((prelude, call)) = driven else {
@@ -3296,7 +3303,7 @@ impl Writer<'_, '_> {
                     limited.extend(start.map(|start| (glued.parts[start].0.clone(), super::Limited::Value("u32::MIN".to_string()))));
                     *self.suite_limit.borrow_mut() = limited;
                     *self.seconds.borrow_mut() = Some(Vec::new());
-                    let driven = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                    let driven = self.driven_call(&drive, codecs);
                     *self.seconds.borrow_mut() = None;
                     self.suite_limit.borrow_mut().clear();
                     let Some((prelude, call)) = driven else {
@@ -3325,7 +3332,7 @@ impl Writer<'_, '_> {
                     // (A structure in is always an argument of the trait.)
                     *self.suite_limit.borrow_mut() = vec![(name.clone(), super::Limited::Field(path.clone()))];
                     *self.seconds.borrow_mut() = Some(Vec::new());
-                    let driven = self.driven_call(&place, Some(k), &trait_path, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+                    let driven = self.driven_call(&drive, codecs);
                     *self.seconds.borrow_mut() = None;
                     self.suite_limit.borrow_mut().clear();
                     let Some((prelude, call)) = driven.filter(|(_, call)| call.contains(&format!("limited.{path} = "))) else {
@@ -3352,7 +3359,7 @@ impl Writer<'_, '_> {
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
             let asked = self.glue_of(function, &function.name).ok().and_then(|glued| self.asked_interface(&glued, &result, &scope, None));
             *self.seconds.borrow_mut() = Some(Vec::new());
-            let driven = self.driven_call(&function.name, None, &top, &rust_name, &inputs, &scope, codecs, "false", asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())));
+            let driven = self.driven_call(&DrivenCall { place: &function.name, bind: None, trait_path: &top, rust_name: &rust_name, inputs: &inputs, scope: &scope, skip: "false", riid: asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())) }, codecs);
             *self.seconds.borrow_mut() = None;
             if let Some((prelude, call)) = driven {
                 let logged = compared(&function.name, self.glue_of(function, &function.name).is_ok(), &result, &prelude, &every_noted(&result, &call));
@@ -4256,7 +4263,7 @@ mod argument_guard_tests {
     fn an_interface_id_naming_no_argument_fails_generation() {
         with_writer_of_no_api(|writer| {
             let inputs = [("desc".to_string(), "u32".to_string())];
-            assert_eq!(writer.driven_call("A::Query", None, "A", "query", &inputs, &[], &codecs(&[]), "false", Some(("riid", "IID_A"))), None);
+            assert_eq!(writer.driven_call(&super::DrivenCall { place: "A::Query", bind: None, trait_path: "A", rust_name: "query", inputs: &inputs, scope: &[], skip: "false", riid: Some(("riid", "IID_A")) }, &codecs(&[])), None);
             assert_eq!(*writer.failures.borrow(), vec!["DRIVEN CALL A::Query: the interface id riid names no argument".to_string()]);
         });
     }
