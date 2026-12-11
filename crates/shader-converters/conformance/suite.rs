@@ -237,7 +237,7 @@ pub fn refuses_what_is_no_shader<T: ShaderConverters>(subject: T) {
     }
     let mut changed = DXIL_TEXELS.to_vec();
     let last = changed.len() - 1;
-    changed[last] ^= 1;
+    changed[last] = !changed[last];
     for function in [Function::DxilToSpirv, Function::DxilViews] {
         assert_eq!(
             refused(function, &changed),
@@ -290,7 +290,7 @@ pub fn texels_without_bitcode_magic() -> Vec<u8> {
         .collect();
     assert!(!at.is_empty());
     for i in at {
-        changed[i] ^= 1;
+        changed[i] = !changed[i];
     }
     changed[CHECKSUM_AT..CHECKSUM_AT + CHECKSUM_BYTES].fill(UNSIGNED);
     changed

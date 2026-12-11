@@ -48,9 +48,6 @@ const WASI: &str = "wasi_snapshot_preview1";
 /// The reactor's initialiser (the C++ static constructors), run once per instance.
 const INITIALIZE: &str = "_initialize";
 
-/// The file descriptor of standard error.
-const STANDARD_ERROR: i32 = 2;
-
 /// WASI's errno values the host gives
 /// ([`errno`](https://github.com/WebAssembly/WASI/blob/main/legacy/preview1/docs.md#-errno-variant)):
 /// success, and `nosys` for any call it does not answer.
@@ -138,9 +135,9 @@ fn loaded() -> &'static Loaded {
     })
 }
 
-/// The C library's calls into WASI: what it writes to standard error is kept, the environment and
-/// arguments are empty (so the C library asks for neither), and anything else is refused as
-/// `nosys`.
+/// The C library's calls into WASI: what it writes is kept (the converters write only to standard
+/// error, their failures' text), the environment and arguments are empty (so the C library asks for
+/// neither), and anything else is refused as `nosys`.
 fn system_call(
     mut caller: Caller<'_, State>,
     name: &str,
@@ -149,7 +146,7 @@ fn system_call(
 ) -> wasmtime::Result<()> {
     let arg = |i: usize| params.get(i).and_then(Val::i32).unwrap_or_default();
     let status = match name {
-        wasi::WRITE if arg(wasi::write::DESCRIPTOR) == STANDARD_ERROR => {
+        wasi::WRITE => {
             let memory = memory_of(&caller)?;
             let mut written = 0u32;
             let data = memory.data(&caller);
@@ -198,7 +195,6 @@ mod wasi {
 
     /// `fd_write(fd, iovs, iovs_len, nwritten)`.
     pub(crate) mod write {
-        pub(crate) const DESCRIPTOR: usize = 0;
         pub(crate) const VECTORS: usize = 1;
         pub(crate) const VECTOR_COUNT: usize = 2;
         pub(crate) const WRITTEN: usize = 3;
