@@ -496,6 +496,88 @@ fn a_converted_format_refuses_a_use_it_does_not_declare() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A converted format asked for several uses at once is made only when it declares every one.
+///
+/// The same device and converted formats as `a_converted_format_refuses_a_use_it_does_not_declare`.
+/// Every converted format is sampled and copied in both directions; drawing and storage are
+/// declared only as listed there. A texture asked for any set of sampling, drawing, storage and
+/// both copies is made when each asked use is declared, and refused as `Invalid` when one of them
+/// is not, though the others are. The device stays sound after each answer.
+#[test]
+fn a_converted_format_asked_for_combined_uses_needs_each_declared() {
+    use Format::*;
+    use wcontainers_gpu::{
+        error::{DeviceStatus, GpuError},
+        resource::{TextureDesc, TextureDimension, TextureUsage as T},
+    };
+    let mut b = guaranteed();
+    let converted = [
+        A8Unorm,
+        B5g6r5Unorm,
+        Bgr5a1Unorm,
+        Bgra4Unorm,
+        Rgbg8Unorm,
+        Grgb8Unorm,
+        Bgrx8Unorm,
+        Bgrx8UnormSrgb,
+        Rgb32Float,
+        Rgb32Uint,
+        Rgb32Sint,
+    ];
+    let drawn = [A8Unorm, B5g6r5Unorm, Bgr5a1Unorm, Bgrx8Unorm, Bgrx8UnormSrgb];
+    let stored = [A8Unorm];
+    let uses = [T::SAMPLE, T::RENDER, T::STORAGE, T::COPY_SRC, T::COPY_DST];
+    let refusal = GpuError::Invalid("a use of a converted format this back end does not declare");
+    let (mut differ, mut made, mut refused) = (Vec::new(), 0, 0);
+    for format in converted {
+        for set in 1..1u32 << uses.len() {
+            let mut usage = T::empty();
+            for (bit, one) in uses.iter().enumerate() {
+                if set & 1 << bit != 0 {
+                    usage |= *one;
+                }
+            }
+            let declared = (!usage.contains(T::RENDER) || drawn.contains(&format))
+                && (!usage.contains(T::STORAGE) || stored.contains(&format));
+            let want = if declared {
+                made += 1;
+                Ok(())
+            } else {
+                refused += 1;
+                Err(refusal)
+            };
+            let got = b
+                .create_texture(&TextureDesc {
+                    dimension: TextureDimension::D2,
+                    format,
+                    width: 4,
+                    height: 4,
+                    depth_or_layers: 1,
+                    mip_levels: 1,
+                    samples: 1,
+                    usage,
+                    cube: false,
+                    reinterpret: false,
+                })
+                .map(|_| ());
+            if got != want {
+                differ.push(format!("{format:?} {usage:?}: {got:?}, stated {want:?}"));
+            }
+            assert_eq!(b.status(), DeviceStatus::Ok, "{format:?} {usage:?}");
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
+    // Per format 31 sets: 7 without drawing or storage, and 8 each with drawing alone, storage
+    // alone and both. Made: all 31 of A8, 15 of each other drawn format, 7 of the other six.
+    assert_eq!(
+        (made, refused),
+        (31 + 4 * 15 + 6 * 7, 11 * 31 - (31 + 4 * 15 + 6 * 7))
+    );
+    let fence = b.submit();
+    b.wait_fence(&fence);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// WebGPU's blendable column for `raw` on a device with `features`, written out from the
 /// specification's "Plain color formats" table (section 26.1.1, the editor's draft and the
 /// recommendation agreeing): ten formats always, the 32-bit floats with float32-blendable,
