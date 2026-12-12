@@ -866,12 +866,110 @@ pub(super) fn rule_checks(rule: &ValueRule, name: &str, newtype: bool, fail: &st
 
 #[cfg(test)]
 mod tests {
-    use super::literal;
+    use std::collections::BTreeMap;
+
+    use super::{Classified, Owed, ValueRule, check_tests, literal, rule_checks};
 
     #[test]
     fn literals_keep_the_bits() {
         assert_eq!(literal(0x8000_0000, "i32"), "-2147483648_i32");
         assert_eq!(literal(0x1, "u32"), "0x1_u32");
+    }
+
+    /// Each integer type's literal: signed in decimal, unsigned in hexadecimal, each cut to its type's width.
+    #[test]
+    fn each_integer_types_literal_is_cut_to_its_width() {
+        let cases = [("i16", "-1_i16"), ("u16", "0xffff_u16"), ("i8", "-1_i8"), ("u8", "0xff_u8"), ("i64", "4294967295_i64"), ("u64", "0xffffffff_u64"), ("usize", "4294967295_usize")];
+        for (integer, written) in cases {
+            assert_eq!(literal(0xffff_ffff, integer), written, "{integer}");
+        }
+    }
+
+    /// A flags rule clears the bits of its cleared values, refuses each refused bit, and refuses any bit no declared value
+    /// holds; each mask is the union (`|`) of its values, which overlap here.
+    #[test]
+    fn a_flags_rules_checks_are_the_unions_of_its_values() {
+        let rule = ValueRule {
+            param: "Flags".to_string(),
+            enumeration: "MADE_FLAGS".to_string(),
+            integer: "u32",
+            flags: true,
+            declared: Some(vec![0x1, 0x3, 0x8]),
+            clear: vec![0x1, 0x3],
+            refuse: vec![0x4],
+        };
+        assert_eq!(
+            rule_checks(&rule, "flags", true, "return E;"),
+            "        // MADE_FLAGS's judgment (src/api.rs, checked by src/kinds.rs).\n        let mut flags = flags;\n        flags.0 &= !0x3_u32;\n        if flags.0 & 0x4_u32 != 0 { return E; }\n        if flags.0 & !0xb_u32 != 0 { return E; }\n"
+        );
+    }
+
+    /// An enumeration rule refuses each refused value, and any value not declared: runs of consecutive values as ranges,
+    /// a value alone as itself, each once.
+    #[test]
+    fn an_enumeration_rules_declared_values_are_ranges_and_single_values() {
+        let rule = ValueRule {
+            param: "Mode".to_string(),
+            enumeration: "MADE_MODE".to_string(),
+            integer: "i32",
+            flags: false,
+            declared: Some(vec![3, 1, 2, 7, 2, 9, 10]),
+            clear: vec![0x10],
+            refuse: vec![5],
+        };
+        assert_eq!(
+            rule_checks(&rule, "mode", false, "return E;"),
+            "        // MADE_MODE's judgment (src/api.rs, checked by src/kinds.rs).\n        let mode = mode & !16_i32;\n        if mode == 5_i32 { return E; }\n        if !matches!(mode, 1_i32..=3_i32 | 7_i32 | 9_i32..=10_i32) { return E; }\n"
+        );
+    }
+
+    fn owed(what: &str, folder: &'static str, method: &str, test: &'static str, not_called: bool) -> Owed {
+        Owed { what: what.to_string(), folder, method: method.to_string(), test, not_called }
+    }
+
+    /// A test owed is found only as a function of a Rust file in a `tests` folder; a never-called row is shown instead
+    /// by a calling form with no `unsafe`, and only where one is written. Each owed test is reported once.
+    #[test]
+    fn an_owed_test_is_found_in_a_tests_folder_or_shown_by_a_calling_form_with_no_call_out() {
+        let out = std::env::temp_dir().join(format!("gac-owed-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let crates = out.join("crates");
+        for folder in ["made/tests", "made/src", "api/implementation/direct"] {
+            std::fs::create_dir_all(crates.join(folder)).expect("a made-up tree");
+        }
+        let files = [
+            ("made/tests/hostile.rs", "fn a_test() {}\n"),
+            ("made/src/lib.rs", "fn b_test() {}\n"),
+            ("made/tests/notes.txt", "fn c_test() {}\n"),
+            ("api/implementation/direct/call.rs", "    fn get_quiet(&self) -> u32 {\n        0\n    }\n    fn get_loud(&self) -> u32 {\n        unsafe { f() }\n    }\n"),
+        ];
+        for (file, text) in files {
+            std::fs::write(crates.join(file), text).expect("written");
+        }
+        let classified = Classified {
+            treatments: BTreeMap::new(),
+            rules: BTreeMap::new(),
+            report: String::new(),
+            owed: vec![
+                owed("A::Tested", "api", "A::GetLoud", "a_test", false),
+                owed("A::Tested", "api", "A::GetLoud", "a_test", false),
+                owed("A::InSource", "api", "A::GetLoud", "b_test", false),
+                owed("A::InText", "api", "A::GetLoud", "c_test", false),
+                owed("A::Quiet", "api", "A::GetQuiet", "q_test", true),
+                owed("A::Loud", "api", "A::GetLoud", "l_test", true),
+                owed("A::Unwritten", "api", "A::GetNone", "n_test", true),
+                owed("A::NoGlue", "none", "A::GetQuiet", "g_test", true),
+                owed("A::Unnamed", "api", "A::GetQuiet", "", false),
+            ],
+        };
+        let checked = check_tests(&classified, &out, true);
+        let unwritten = check_tests(&classified, &out, false);
+        let _ = std::fs::remove_dir_all(&out);
+        let missing = |what: &str, test: &str| format!("UNTESTED: {what} owes the hostile test `{test}`, which no test file written holds");
+        let report = "TESTS OWED by the rows and special values of the methods carried:\n  A::Tested: hostile test a_test\n  A::InSource: TEST MISSING\n  A::InText: TEST MISSING\n  A::Quiet: checked in the glue written: its calling form holds no call out\n  A::Loud: TEST MISSING\n  A::Unwritten: TEST MISSING\n  A::NoGlue: TEST MISSING\n  A::Unnamed: TEST MISSING\n";
+        let failures = [missing("A::InSource", "b_test"), missing("A::InText", "c_test"), missing("A::Loud", "l_test"), missing("A::Unwritten", "n_test"), missing("A::NoGlue", "g_test"), missing("A::Unnamed", "")];
+        assert_eq!(checked, Err(format!("{report}\n{}", failures.join("\n"))));
+        let owed_later = ["A::Tested", "A::InSource", "A::InText", "A::Quiet", "A::Loud", "A::Unwritten", "A::NoGlue", "A::Unnamed"].map(|what| format!("  {what}: owed where the glue is written\n"));
+        assert_eq!(unwritten, Ok(format!("TESTS OWED by the rows and special values of the methods carried:\n{}", owed_later.concat())));
     }
 }
 

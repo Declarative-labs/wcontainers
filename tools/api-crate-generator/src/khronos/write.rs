@@ -90,9 +90,7 @@ fn value_text(set: &Set, value: &str, suffix: Option<&str>) -> Option<(&'static 
     if let Some(inner) = value.strip_prefix("EGL_CAST(EGLint,").and_then(|v| v.strip_suffix(')')) {
         return Some(("i32", inner.to_string()));
     }
-    if value.starts_with("EGL_CAST") || value.starts_with('(') {
-        return None;
-    }
+    // (Any other cast, and a parenthesized value, is no number: none.)
     let number = if let Some(hex) = value.strip_prefix("0x") {
         u64::from_str_radix(hex, 16).ok()?
     } else if let Some(negative) = value.strip_prefix('-') {
@@ -1120,5 +1118,77 @@ mod argument_tests {
         let params = vec![Param::default(); parts.len()];
         let method = Method { command: Command { name: "glMadeUp".to_string(), ret: Param::default(), params }, parts, ret: Return::Unit, extensions: Vec::new(), draw: false };
         assert_eq!(super::trait_arguments(&method), 4);
+    }
+
+    /// The count of a slice is the part counting it, or the part giving its size in bytes (one value per byte).
+    #[test]
+    fn a_slices_count_is_the_part_that_names_it() {
+        let parts = vec![Part::CountOf { slice: 2, multiplier: 4 }, Part::SizeOf { data: 3 }, Part::BytesIn, Part::BytesIn];
+        let params = vec![Param::default(); parts.len()];
+        let method = Method { command: Command { name: "glMadeUp".to_string(), ret: Param::default(), params }, parts, ret: Return::Unit, extensions: Vec::new(), draw: false };
+        assert_eq!([2, 3, 5].map(|slice| super::count_of(&method, slice)), [Some((0, 4)), Some((1, 1)), None]);
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use super::super::classify::Scalar;
+    use super::super::sets::{EGL, OPENGL_ES};
+
+    /// A value's number keeps the type of its suffix and registry: `ull` is u64, EGL's i32 (u32 past i32's largest), GL's
+    /// u32; a negative or cast EGLint is i32; any other cast or parenthesized value is none.
+    #[test]
+    fn a_values_number_takes_its_registrys_type() {
+        let cases = [
+            (&EGL, "0x7FFFFFFF", None, Some(("i32", "0x7fffffff"))),
+            (&EGL, "0x80000000", None, Some(("u32", "0x80000000"))),
+            (&EGL, "0xFFFFFFFFFFFFFFFF", Some("ull"), Some(("u64", "0xffffffffffffffff"))),
+            (&EGL, "-1", None, Some(("i32", "-1"))),
+            (&EGL, "EGL_CAST(EGLint,-2)", None, Some(("i32", "-2"))),
+            (&EGL, "EGL_CAST(EGLDisplay,0)", None, None),
+            (&EGL, "((EGLint)-1)", None, None),
+            (&OPENGL_ES, "5", None, Some(("u32", "0x5"))),
+            (&OPENGL_ES, "0xFFFFFFFF", None, Some(("u32", "0xffffffff"))),
+        ];
+        for (set, value, suffix, written) in cases {
+            assert_eq!(super::value_text(set, value, suffix), written.map(|(ty, text)| (ty, text.to_string())), "{value}");
+        }
+    }
+
+    /// Each scalar's zero is written in its own type; a type not listed is an i32 (GLint, GLenum's signed kin).
+    #[test]
+    fn each_scalars_zero_is_written_in_its_type() {
+        let cases = [("bool", "false"), ("f32", "0.0_f32"), ("f64", "0.0_f64"), ("i64", "0_i64"), ("u64", "0_u64"), ("u32", "0_u32"), ("u8", "0_u8"), ("i32", "0_i32"), ("i16", "0_i32")];
+        for (rust, zero) in cases {
+            assert_eq!(super::zero(&Scalar { rust, c: "" }), zero, "{rust}");
+        }
+    }
+
+    /// C's spelling of each type (stdint.h's names, `float`, `double`, pointers to them), and `void` for any other.
+    #[test]
+    fn each_type_is_spelled_as_c_declares_it() {
+        let cases = [
+            ("u32", "uint32_t"),
+            ("i32", "int32_t"),
+            ("u8", "uint8_t"),
+            ("i8", "int8_t"),
+            ("i16", "int16_t"),
+            ("u16", "uint16_t"),
+            ("f32", "float"),
+            ("f64", "double"),
+            ("i64", "int64_t"),
+            ("u64", "uint64_t"),
+            ("isize", "intptr_t"),
+            ("bool", "void"),
+            ("*mut c_void", "void *"),
+            ("*const c_void", "const void *"),
+            ("*const *const u8", "const uint8_t *const *"),
+            ("*mut *mut c_void", "void **"),
+            ("*const f32", "const float *"),
+            ("*mut i16", "int16_t *"),
+        ];
+        for (rust, c) in cases {
+            assert_eq!(super::c_of(rust), c, "{rust}");
+        }
     }
 }
