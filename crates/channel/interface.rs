@@ -93,12 +93,18 @@ pub trait Channel<M: Message> {
     ;
 }
 
+/// A message, or the close that ends the messages of a channel.
+pub enum Written<Message> {
+    Message(Message),
+    Close,
+}
+
 /// The written and delivered messages of one channel, as far as one of its halves knows.
 pub ghost struct ChannelHistory<M> {
     /// The identity of the channel, which its writer and its reader have in common.
     pub channel_identifier: vstd::resource::Loc,
-    /// The messages that `write` has accepted, oldest first.
-    pub written: Seq<M>,
+    /// The messages that `write` has accepted, oldest first, and after them the close if the writer has closed.
+    pub written: Seq<Written<M>>,
     /// Memory inside the buffers of the write that each message in `written` came from, oldest first.
     pub written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
     /// Each message that `read` has returned, oldest first, as the position in `written` of the write it came from.
@@ -127,6 +133,7 @@ pub trait ChannelWriter<M: Message> {
     fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<usize, Self::WriteError>)
         requires
             old(self).is_writable(),
+            !is_closed(old(self).history().written),
         ensures
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().deliveries == old(self).history().deliveries,
@@ -145,15 +152,32 @@ pub trait ChannelWriter<M: Message> {
                     &&& deserializes_to(
                         view_targets(buffers@),
                         count,
-                        final(self).history().written.skip(
-                            old(self).history().written.len() as int,
+                        messages_of(
+                            final(self).history().written.skip(
+                                old(self).history().written.len() as int,
+                            ),
                         ),
                     )
+                    &&& forall|index: int|
+                        old(self).history().written.len() <= index
+                            < final(self).history().written.len()
+                            ==> #[trigger] final(self).history().written[index] is Message
                 },
                 Err(error) => final(self).history().written == old(self).history().written && old(
                     self,
                 ).write_error_is_applicable(error),
             },
+    ;
+
+    /// Ends the messages, so that the reader finds the close after them.
+    fn close(&mut self)
+        requires
+            !is_closed(old(self).history().written),
+        ensures
+            final(self).history() == (ChannelHistory {
+                written: old(self).history().written.push(Written::Close),
+                ..old(self).history()
+            }),
     ;
 
     /// Returns Ok exactly when a `write` has nothing to wait for, and otherwise the reason.
@@ -212,6 +236,14 @@ pub trait ChannelReader<M: Message> {
         ensures
             #![trigger self.readable(first), self.readable(second)]
             self.readable(first).len() > 0 <==> self.readable(second).len() > 0,
+            forall|index: int|
+                0 <= index < self.history().written.len() - 1
+                    ==> #[trigger] self.history().written[index] is Message,
+            forall|index: int|
+                0 <= index < self.readable(first).len()
+                    && self.history().written[#[trigger] self.readable(
+                    first,
+                )[index] as int] is Close ==> self.readable(first).len() == 1,
             !delivers_each(
                 Self::delivery_guarantee().count,
                 self.history().written.len(),
@@ -227,7 +259,10 @@ pub trait ChannelReader<M: Message> {
     spec fn peek_error_is_applicable(&self, error: Self::PeekError) -> bool;
 
     /// Lends the next messages, at most `limit` of them, which are counted as delivered when the borrowed bytes are dropped.
-    fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<Self::Borrowed<'_>, Self::ReadError>)
+    fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<
+        Written<Self::Borrowed<'_>>,
+        Self::ReadError,
+    >)
         requires
             old(self).readable(limit).len() > 0,
         ensures
@@ -237,18 +272,27 @@ pub trait ChannelReader<M: Message> {
                 old(self).history().deliveries + old(self).readable(limit),
             ),
             match borrowed {
-                Ok(bytes) => {
+                Ok(read) => {
                     &&& final(self).history() == (ChannelHistory {
                         deliveries: old(self).history().deliveries + old(self).readable(limit),
                         ..old(self).history()
                     })
                     &&& old(self).readable(limit).len() <= limit.get()
-                    &&& lends(
-                        bytes,
-                        old(self).history().written,
-                        old(self).history().written_from,
-                        old(self).readable(limit),
-                    )
+                    &&& match read {
+                        Written::Message(bytes) => {
+                            &&& are_messages(old(self).history().written, old(self).readable(limit))
+                            &&& lends(
+                                bytes,
+                                messages_of(old(self).history().written),
+                                old(self).history().written_from,
+                                old(self).readable(limit),
+                            )
+                        },
+                        Written::Close => !are_messages(
+                            old(self).history().written,
+                            old(self).readable(limit),
+                        ),
+                    }
                 },
                 Err(error) => final(self).history() == old(self).history() && old(
                     self,
@@ -257,7 +301,10 @@ pub trait ChannelReader<M: Message> {
     ;
 
     /// Lends the next messages, at most `limit` of them, which stay undelivered.
-    fn peek(&self, limit: NonZeroU64) -> (peeked: Result<Self::Peeked<'_>, Self::PeekError>)
+    fn peek(&self, limit: NonZeroU64) -> (peeked: Result<
+        Written<Self::Peeked<'_>>,
+        Self::PeekError,
+    >)
         requires
             self.readable(limit).len() > 0,
         ensures
@@ -267,14 +314,23 @@ pub trait ChannelReader<M: Message> {
                 self.history().deliveries + self.readable(limit),
             ),
             match peeked {
-                Ok(bytes) => {
+                Ok(peeked) => {
                     &&& self.readable(limit).len() <= limit.get()
-                    &&& lends(
-                        bytes,
-                        self.history().written,
-                        self.history().written_from,
-                        self.readable(limit),
-                    )
+                    &&& match peeked {
+                        Written::Message(bytes) => {
+                            &&& are_messages(self.history().written, self.readable(limit))
+                            &&& lends(
+                                bytes,
+                                messages_of(self.history().written),
+                                self.history().written_from,
+                                self.readable(limit),
+                            )
+                        },
+                        Written::Close => !are_messages(
+                            self.history().written,
+                            self.readable(limit),
+                        ),
+                    }
                 },
                 Err(error) => self.peek_error_is_applicable(error),
             },
@@ -302,7 +358,7 @@ pub trait ChannelReader<M: Message> {
         &mut self,
         buffer: &mut Bytes,
         limit: NonZeroU64,
-    ) -> (read: Result<usize, Self::ReadError>)
+    ) -> (read: Result<Written<usize>, Self::ReadError>)
         requires
             old(self).readable(limit).len() > 0,
             old(buffer).spec_view_target().length == M::length() * limit.get(),
@@ -314,31 +370,45 @@ pub trait ChannelReader<M: Message> {
             ),
             final(buffer).spec_view_target() == old(buffer).spec_view_target(),
             match read {
-                Ok(count) => {
+                Ok(read) => {
                     &&& final(self).history() == (ChannelHistory {
                         deliveries: old(self).history().deliveries + old(self).readable(limit),
                         ..old(self).history()
                     })
                     &&& old(self).readable(limit).len() <= limit.get()
-                    &&& count == vstd::math::min(
-                        (M::length() * old(self).readable(limit).len()) as int,
-                        usize::MAX as int,
-                    )
-                    &&& wrote_written_bytes::<M>(
-                        old(buffer).write_log_sequence(),
-                        final(buffer).write_log_sequence(),
-                        old(buffer).spec_view_target(),
-                        count,
-                        old(self).history().written_from,
-                        old(self).readable(limit),
-                    )
+                    &&& match read {
+                        Written::Message(count) => {
+                            &&& are_messages(old(self).history().written, old(self).readable(limit))
+                            &&& count == vstd::math::min(
+                                (M::length() * old(self).readable(limit).len()) as int,
+                                usize::MAX as int,
+                            )
+                            &&& wrote_written_bytes::<M>(
+                                old(buffer).write_log_sequence(),
+                                final(buffer).write_log_sequence(),
+                                old(buffer).spec_view_target(),
+                                count,
+                                old(self).history().written_from,
+                                old(self).readable(limit),
+                            )
+                        },
+                        Written::Close => !are_messages(
+                            old(self).history().written,
+                            old(self).readable(limit),
+                        ) && *final(buffer) == *old(buffer),
+                    }
                 },
                 Err(error) => final(self).history() == old(self).history() && old(
                     self,
                 ).read_error_is_applicable(error) && *final(buffer) == *old(buffer),
             },
     {
-        let borrowed = self.read(limit)?;
+        let borrowed = match self.read(limit)? {
+            Written::Message(borrowed) => borrowed,
+            Written::Close => {
+                return Ok(Written::Close);
+            },
+        };
         let ghost length = buffer.spec_view_target().length;
         let lent = borrowed.len();
         let mut count = usize::MIN;
@@ -370,7 +440,7 @@ pub trait ChannelReader<M: Message> {
             decreases lent - count as u64,
         {
             if count == usize::MAX {
-                return Ok(count);
+                return Ok(Written::Message(count));
             }
             let mut byte = [u8::MIN];
             borrowed.read_at(count as u64, &mut byte);
@@ -380,7 +450,7 @@ pub trait ChannelReader<M: Message> {
             }
             count += 1;
         }
-        Ok(count)
+        Ok(Written::Message(count))
     }
 }
 
@@ -496,6 +566,28 @@ pub open spec fn deserialize_each<M: Message>(held: Seq<Seq<u8>>) -> Option<Seq<
             _ => None,
         }
     }
+}
+
+/// Whether the last of the written entries is the close.
+pub open spec fn is_closed<M>(written: Seq<Written<M>>) -> bool {
+    written.len() > 0 && written.last() is Close
+}
+
+/// Whether the entry at each of the positions is a message.
+pub open spec fn are_messages<M>(written: Seq<Written<M>>, positions: Seq<nat>) -> bool {
+    forall|index: int|
+        0 <= index < positions.len() ==> written[#[trigger] positions[index] as int] is Message
+}
+
+/// The message at each position where the entry is a message.
+pub open spec fn messages_of<M>(written: Seq<Written<M>>) -> Seq<M> {
+    written.map_values(
+        |entry: Written<M>|
+            match entry {
+                Written::Message(message) => message,
+                Written::Close => arbitrary(),
+            },
+    )
 }
 
 /// The messages that the deliveries name, in the order they were delivered.
