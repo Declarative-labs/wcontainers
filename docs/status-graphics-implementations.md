@@ -4209,7 +4209,9 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   into `r32uint`, which every device draws into, and reads the same bytes); a converted format was served even
   where its held format cannot be drawn into, although every copy of one is a draw. Formats with an sRGB twin
   are left out of the test where the adapter lacks view formats (llvmpipe's does): their textures carry the twin
-  as a view format, which the interface promises, so the back end does not serve such a device.
+  as a view format, which the interface promises. Correction (run 58): the back end still took such a device
+  and answered those formats usable, and its first such texture lost the device; the test's filter hid it.
+  Run 58 refuses the device.
   `a_downlevel_device_takes_every_use_its_formats_are_answered_with`: 278 textures of every use and sample
   count answered, and blending draws into 6 formats, all taken. `a_device_with_the_adapters_format_features_
   takes_its_sample_counts`: on lavapipe 63 formats' counts are the adapter's, not WebGPU's. Plants W1 to W7: 5 of
@@ -4257,3 +4259,97 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   three limit mutants are caught at 047b85438 by `the_limits_are_the_contexts_less_what_the_back_end_keeps`, the
   9 others make `|` of distinct flags `^`, the same value). Not reached in this run: WebGL's other 12 files
   (3,102 mutants; one mutant costs about 18 processor-minutes), WebGPU's other files, the shaders crate's readers.
+
+## The fifty-eighth run (2026-12-11): his main merged, the check's items, a faster WebGL suite, the mutation bar on three WebGL files, the converters rebuilt
+
+- His main: 2bff7de4c at the start (already merged). Later it was dcad1a16b, which deletes the
+  old kernel, runtime, system and executor folders and the old socket, route-resolver, readiness, configurable and
+  negative-route-advisable crates; merged at ab58b83f0 with his side for all of it (only Cargo.lock conflicted).
+  The lock: the branch's, resolved again by `cargo metadata` on the rented machine (5855b95c0d0d672e): 18
+  packages added, each at his lock's version. crates/nir/mesa/build_environment.rs is his move (meson_build.rs
+  names it by `#[path]`). Every one of the 30 `crates/*/interface.rs` on his main, and every file of the 14 owner
+  crate folders, is identical at the tip (MEASURED). It moved three more times (6e229a459 merged at b33c4c16d,
+  b069a0691 at aa18fc20a, cc48bafa1 at 93b5c6f36): each only the channel and kernel-core interfaces and
+  reviewable-answers.toml, no conflict, the lock unchanged. Every claim below is from aa18fc20a; the only change
+  after it is that last merge of his channel interface and answers file, which no graphics package depends on
+  (`cargo tree`, MEASURED: webgl, webgpu, shaders and the contained converters reach no wcontainers-channel).
+- Volatile bytes: no call changed this run. Each call asks only for bytes its own length check keeps inside the
+  view (READ): gpu interface.rs:283 and :300 read into a copy of `data.len()` bytes; interface.rs:411 writes a
+  copy of `dst.len()` bytes; webgpu memory.rs:817 reads into a copy of `data.len()` bytes; memory.rs:664 and :821
+  are `read_at` closures whose callers read parts of `0..len` only (`staging_from` the whole length,
+  `write_now` parts of a view of exactly that length, `staging_rows` rows `write_texels` checked against the
+  bytes); memory.rs:2256 writes `min(run, dst.len() - at)` bytes, nothing where `at` is past the end; the linked
+  converters' implementation.rs:115 reads into a vector of the given length.
+- The check's item 1 (a downlevel device without view formats): the interface allows a view as the sRGB twin of
+  every format that has one (`TextureDesc::reinterpret`), and `Rgba8Unorm`, which every back end serves, has
+  one; wgpu takes a texture with view formats only with `VIEW_FORMATS` (wgpu-core 30.0.2), which no OpenGL
+  adapter has. So `WebGpu::new` now returns a `Result` and refuses such a device (every caller follows; the
+  Direct3D 12 example's one line is listed in its commit). The downlevel test has no filter: it states the
+  refusal, then makes a texture of every format, use and sample count answered on llvmpipe's EGL device as the
+  back end makes them (`made_as`, now one function the back end and the test share) and a blending pipeline
+  into each format answered blendable, all taken (358 textures, 15 formats). Plants R1 (the refusal gone), R2
+  (inverted) and the check's D plants (D05's line is gone) 10 of 10 CAUGHT.
+- Item 2: `*allowed = empty` and the `uses = empty` beside it decided nothing (`uses` starts empty); both gone.
+- Item 3: `gs_viewport_only` (tests/linux/dxil.hlsl, dxc 1.10.2605.37) writes viewport 5 and no layer;
+  `a_viewport_written_without_a_layer_reaches_the_draw` states each vertex record (the position, then the slot
+  (0, 5, 0, 0)). Plant C07 CAUGHT.
+- Item 7 (E03 and E04 caught only by the plant runner's time limit): a write counted short, or only its first
+  vector kept, makes the C library write again without end, so every conversion that writes to standard error
+  hangs, in every test binary of the crate (MEASURED again this run with a bounded assertion test). The write's
+  gathering is now a function of its own (`gathered`) with a test of its own stating the bytes and the count of
+  two vectors; the failed-assertion test awaits each run for its patience and ends its binary when one never
+  returns. E03 and E04 run against that test: both CAUGHT by status, no hang.
+- The WebGL suite (MEASURED, perf and timing jobs): 80% of a test's processor time is LLVM compiling
+  llvmpipe's shaders (perf: libLLVM 80%, `LLVMGetPointerToGlobal`, 55% of a test making the device's probes),
+  and the tests of one process run one at a time (1 thread 208 s, 12 threads 187 s; three processes at once 71
+  s for the same tests). With llvmpipe's LLVM optimisation passes off (`GALLIVM_PERF=nopt`) all 761 tests pass
+  and the suite takes 92 s and 114 processor-seconds against 355 s and 376: the mutation runs use it, each
+  mutant a process of its own.
+- Found by a mutant and fixed: WebGL captured a layout whose attributes GL ES cannot read as stored
+  (`VertexFormatConverted`) with the unconverted program, and with the extension off changed program while
+  transform feedback ran (GL error 0x502). The capture now runs the capture program's variant. Shared test
+  `a_capture_reads_each_attribute_as_its_format_says` (bgra8unorm): recording, WebGPU on lavapipe and WebGL pass.
+- Shader converters (cpp/): wasi-sdk 25 (arm64 Linux release, its own folder on the rented machine) rebuilds the
+  committed converters.wasm byte for byte. The DXBC logger fault is gone: the list readers and `DxilToSpirv` take
+  DXIL alone (a DXBC program is refused as no DXIL container; `DxilToSpirv` given DXBC failed the same assertion),
+  the list readers' second logger and their DXBC path are removed (run 57's L52 with them), and the failed
+  conversion's free of the SPIR-V is removed (L31: both routes free every buffer given). New tests: every
+  texture kind and a program of no resource list in the views (L74, L80), unsigned division by zero
+  (tests/division.rs, Direct3D's 0xffffffff, which lavapipe gives with and without dxbc-spirv's lowering, so
+  X20 still survives: the option decides something only where a driver's unsigned division by zero differs,
+  INFERRED). All of tests/linux built again (dxc, and vkd3d 2.1 as run 53
+  builds it): the 38 committed programs are byte-identical. Not reached: the other 33 of run 57's 38 survivors
+  (X07 needs fxc: vkd3d's shader model 5.1 constant buffer carries no dynamic-index flag, MEASURED).
+- Suites at aa18fc20a, fresh clone, ARM64, --no-fail-fast (MEASURED): webgl 783 (522 library), GLES direct
+  18, recording 770, lavapipe 480 with the known 3 failed (`bc_textures_read_back_as_written_and_bc6h_and_bc7_
+  sample_exactly`, `programs_compute_in_16_bit_floats`, the window read) and 4 ignored, shaders 218 and 5
+  ignored, converters 26; clippy, clippy-shaders, every fmt check, the converters' clippy and wasm32 exit 0;
+  Cargo.lock 5855b95c0d0d672e before and after.
+- Plants at aa18fc20a, each alone (MEASURED): C07 1 of 1; E03 and E04 2 of 2 by status; the WebGPU refusal and
+  downlevel rules 10 of 10; this run's C++ (cpp/dxil.cpp's DXBC refusals and remembered module, L74, L80, X20) 6
+  of 8. C02 survives: refusing what dxil-spirv's container reader cannot read before the parse of the blob, which
+  refuses it too, changes only the reason where that reader logs one (run 57's L92, the same class). X20
+  survives as above.
+- cargo-mutants 27.1.0 over the run's diff at aa18fc20a (MEASURED): WebGPU 29 (23 caught, 6 unviable); WebGL
+  `capture_vertices` 2 (2 caught); the contained converters 16 (12 caught, 4 time out: a write answered as
+  fewer bytes than taken makes the C library write without end, E03's class); the converters' suite 2 and the
+  shared suite 14 (7 caught; missed: 4 make `|` of distinct flags `^`, the same value, 1 makes the one-texel
+  test's `needs` ask for nothing, which every device here has anyway, and 2 empty a test function); the shaders
+  crate's and the contained tests' changes hold no mutant.
+- The mutation bar over whole WebGL files, cargo-mutants 27.1.0 at aa18fc20a, each mutant its own copy and
+  target folder, `GALLIVM_PERF=nopt` (MEASURED). Done: calls.rs 409 (400 caught, 5 time out, 4 unviable, 0
+  missed), shader.rs 346 (311 caught, 2 time out, 33 unviable, 0 missed), host.rs 238 (232 caught, 6 unviable, 0 missed). A first pass at
+  4a4c6e2ff found 13, 34 and 7 missed; each now has a test that states the outcome or its code is gone as
+  deciding nothing: calls.rs's judge of redundant sets has tests of its own (calls_tests.rs); in shader.rs the
+  indentation copied into two inserted lines, a check that main had begun, two names given to copies, a guard
+  of depth on a variable whose type is a depth texture, a guard of constant components that validation gives
+  already, two `binding.is_none()` guards, a direct location result no vertex program has, the empty emit before
+  a read's call and the `0` arm of the conversion of no attribute are removed; tests state calls in every kind
+  of block, a plain depth read's offset of each constant form and in a switch inside an `if`, a linear value's
+  carrier declaration, the features of a cull distance, point size, dual-source blend, per-sample value, binding
+  array and 64-bit float, the bytes transform feedback writes per output, the fragment shader compiled only for
+  captures that draw, and the size uniform now starts at GL's zero; in host.rs a 16-bit loaded case, a minimum
+  in a second row or layer (`a_minimum_past_the_first_row_or_layer_is_found`) and two rows of decoded blocks.
+  Not reached this run (first pass not finished): format.rs, depth.rs, state.rs, kept.rs, platform.rs,
+  outcomes.rs, restart.rs, held.rs, implementation.rs (2,088 mutants listed at 4a4c6e2ff), the rest of WebGPU
+  and the shaders crate's readers.
