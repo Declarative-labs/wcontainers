@@ -1496,8 +1496,7 @@ impl Writer<'_, '_> {
 
     /// The kinds in the driver's reach from API `api`: its own and those of the APIs it extends.
     fn driver_scope(&self, api: usize) -> Vec<usize> {
-        let spec = self.g.apis[api];
-        let apis: BTreeSet<usize> = std::iter::once(api).chain(spec.supertraits.iter().filter_map(|folder| self.g.apis.iter().position(|a| a.folder == *folder))).collect();
+        let apis: BTreeSet<usize> = std::iter::once(api).chain(self.g.supertraits[api].iter().copied()).collect();
         (0..self.g.kinds.len()).filter(|k| apis.contains(&self.g.kinds[*k].api)).collect()
     }
 

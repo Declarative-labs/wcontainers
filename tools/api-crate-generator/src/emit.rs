@@ -115,6 +115,8 @@ type NamedLengths = BTreeMap<String, (i128, String, Option<String>)>;
 
 struct Generator<'a> {
     apis: &'a [&'a Api],
+    /// Each API's supertraits (src/api.rs `Api::supertraits`), as positions in `apis`.
+    supertraits: Vec<Vec<usize>>,
     read: metadata::Namespaces,
     interface_api: BTreeMap<Key, usize>,
     record_api: RefCell<BTreeMap<Key, usize>>,
@@ -402,9 +404,9 @@ mod newest_tests {
 
 /// The metadata of the APIs `apis`, read from `index`, every structure returned by value moved to a pointer parameter.
 ///
-/// It is their namespaces, those they reference, and IUnknown's and Win32 Foundation's.
+/// It is their namespaces, those they reference, and IUnknown's.
 fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
-    let mut namespaces: Vec<&str> = vec![UNKNOWN.0, FOUNDATION];
+    let mut namespaces: Vec<&str> = vec![UNKNOWN.0];
     for api in apis {
         namespaces.extend(api.namespaces);
         namespaces.extend(api.referenced_namespaces);
@@ -413,6 +415,22 @@ fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
     let mut read = metadata::read(index, &namespaces);
     returned_structures_through_pointers(&mut read);
     read
+}
+
+/// Each API's supertraits as positions in `apis`; fails where one names an API not among them.
+fn supertraits_of(apis: &[&Api]) -> Result<Vec<Vec<usize>>, String> {
+    apis.iter()
+        .map(|api| {
+            api.supertraits
+                .iter()
+                .map(|folder| {
+                    apis.iter()
+                        .position(|other| other.folder == *folder)
+                        .ok_or_else(|| format!("SUPERTRAIT: {} extends {folder}, which is not written with it", api.folder))
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// The selected-union line of a structure (src/api.rs `Exception::Selected`): its picking field, its union field, and each
@@ -424,6 +442,7 @@ impl<'a> Generator<'a> {
     ///
     /// It fails where a chain of interface versions branches.
     fn over(mut read: metadata::Namespaces, apis: &'a [&'a Api]) -> Result<Generator<'a>, String> {
+        let supertraits = supertraits_of(apis)?;
         let mut interface_api = BTreeMap::new();
         let mut record_api = BTreeMap::new();
         for (position, api) in apis.iter().enumerate() {
@@ -447,6 +466,7 @@ impl<'a> Generator<'a> {
         }
         let mut generator = Generator {
             apis,
+            supertraits,
             read,
             interface_api,
             record_api: RefCell::new(record_api),
@@ -1454,12 +1474,7 @@ impl<'a> Generator<'a> {
             .filter(|function| spec.only.is_empty() || spec.only.contains(&function.name.as_str()))
             .collect();
         self.shared_error_allow(&functions, out);
-        let supertraits: Vec<String> = spec
-            .supertraits
-            .iter()
-            .filter_map(|folder| self.apis.iter().position(|a| a.folder == *folder))
-            .map(|other| self.top_path(other, api))
-            .collect();
+        let supertraits: Vec<String> = self.supertraits[api].iter().map(|&other| self.top_path(other, api)).collect();
         let bound = if supertraits.is_empty() { "Sized + Send + Sync + 'static".to_string() } else { format!("Sized + {}", supertraits.join(" + ")) };
         let _ = writeln!(out, "/// {}", spec.summary);
         let _ = writeln!(out, "pub trait {top}: {bound} {{");
@@ -2518,6 +2533,28 @@ mod failing_generation_tests {
         let answer = super::generate_over(read, apis, &out, false);
         let _ = std::fs::remove_dir_all(&out);
         assert_eq!(answer, Err("KIND: 2 newest versions (ID3D11Device4, ID3D11Device5); a kind is one chain of versions".to_string()));
+    }
+
+    /// Generation fails, naming both, where an API extends one not written with it.
+    ///
+    /// Made up: Direct3D 11's set without DXGI, whose top trait is a supertrait of Direct3D 11's (src/api.rs).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_api_extending_one_not_written_fails_generation() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECT3D_11];
+        let out = std::env::temp_dir().join(format!("gac-supertrait-{}", std::process::id()));
+        let answer = super::generate_over(super::read_of(&index, &apis), &apis, &out, false);
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(answer, Err("SUPERTRAIT: direct3d-11 extends directx-graphics-infrastructure, which is not written with it".to_string()));
+    }
+
+    /// Each API's supertraits are the positions of the APIs it names (src/api.rs), in its order.
+    #[test]
+    fn supertraits_are_positions_in_the_set() {
+        let apis: [&Api; 5] = [&COMPONENT_OBJECT_MODEL, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_COMMON, &DIRECT3D_11, &DIRECT3D_12];
+        assert_eq!(super::supertraits_of(&apis), Ok(vec![vec![], vec![], vec![], vec![2, 1], vec![2]]));
     }
 
     /// Generation fails, naming the argument and the union, where a C union lies beside a GPU address.

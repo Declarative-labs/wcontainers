@@ -105,7 +105,7 @@ impl Writer<'_, '_> {
     fn served_apis(&self, api: usize) -> Vec<usize> {
         // (No API names itself or one API twice among its supertraits.)
         let mut apis = vec![api];
-        apis.extend(self.g.apis[api].supertraits.iter().filter_map(|folder| self.g.apis.iter().position(|a| a.folder == *folder)));
+        apis.extend(&self.g.supertraits[api]);
         apis
     }
 
@@ -366,6 +366,23 @@ mod failure_tests {
             let method = ServedMethod { rust_name: "get".to_string(), inputs: Vec::new(), result: unknown.clone(), serve_inputs: Vec::new(), serve_result: unknown, place: "A::Get".to_string() };
             writer.served_function(&mut String::new(), &mut String::new(), &method, "get", "&self", "target", 0);
             assert_eq!(*writer.failures.borrow(), vec!["PANIC BODY served A::Get: no refusal of a::structures::Unknown".to_string()]);
+        });
+    }
+
+    /// A made-up DXGI that extends COM and binds one object of its own, `Buffer`, a surface (src/api.rs `BoundObject`).
+    const BINDING: crate::api::Api = crate::api::Api {
+        supertraits: &["component-object-model"],
+        exceptions: &[crate::api::Exception::BoundObject { method: "A::Get", name: "Buffer", kind: "IDXGISurface" }],
+        ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
+    };
+
+    /// An API's bound object is a name of its own top trait, never of the top trait of an API it extends.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_bound_object_is_named_in_its_own_apis_top_trait_only() {
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL, &BINDING], |writer| {
+            let names = |of: usize| writer.bound_names(of, 1).into_iter().map(|(name, _)| name).collect::<Vec<&str>>();
+            assert_eq!((names(1), names(0)), (vec!["Buffer"], Vec::new()));
         });
     }
 }

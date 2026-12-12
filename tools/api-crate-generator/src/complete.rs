@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 /// What a generated implementation's body may not hold: each panics when reached.
 const PANICS: [&str; 4] = ["unimplemented!(", "todo!(", "panic!(", "unreachable!("];
 
-/// The folders of an implementation that hold no body it serves: its harness, its tests and its C caller.
-const UNCHECKED_FOLDERS: [&str; 3] = ["harness", "tests", "c-caller"];
+/// The folder of an implementation that holds no body it serves: its tests.
+const TESTS_FOLDER: &str = "tests";
 
 /// A Rust file's extension.
 const RUST_FILE: &str = ".rs";
@@ -55,7 +55,7 @@ fn rust_files(folder: &Path, into: &mut Vec<PathBuf>) {
         let path = entry.path();
         let name = path.file_name().and_then(|n| n.to_str());
         if path.is_dir() {
-            if !name.is_some_and(|name| UNCHECKED_FOLDERS.contains(&name)) {
+            if name != Some(TESTS_FOLDER) {
                 rust_files(&path, into);
             }
         } else if name.is_some_and(|name| name.ends_with(RUST_FILE) && !name.ends_with(TESTS_FILE)) {
@@ -124,21 +124,25 @@ mod tests {
 
     /// The check names each finding of a written file by its path, after the generator's own failures.
     ///
-    /// It reads each direct and recorder crate's file, in its folders too, but never a test file or a test folder.
+    /// It reads each direct and recorder crate's file, in its folders too, but never a test file or a test folder, and
+    /// never another implementation (the hostile one panics on purpose).
     #[test]
     fn a_written_files_finding_fails_named_by_its_path() {
         let out = std::env::temp_dir().join(format!("gac-complete-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let direct = out.join("crates/made/implementation/direct");
-        for folder in ["inner", "tests"] {
-            std::fs::create_dir_all(direct.join(folder)).expect("a made-up crate");
+        let implementations = out.join("crates/made/implementation");
+        for folder in ["direct/inner", "direct/tests", "recorder", "hostile"] {
+            std::fs::create_dir_all(implementations.join(folder)).expect("a made-up crate");
         }
         let panics = "fn f() {\n    todo!()\n}\n";
-        for file in ["serve.rs", "serve_tests.rs", "inner/deep.rs", "tests/run.rs"] {
-            std::fs::write(direct.join(file), panics).expect("written");
+        for file in ["direct/serve.rs", "direct/serve_tests.rs", "direct/inner/deep.rs", "direct/tests/run.rs", "recorder/lib.rs", "hostile/lib.rs"] {
+            std::fs::write(implementations.join(file), panics).expect("written");
         }
         let answer = check(&out, &["MADE UP".to_string()]);
         let _ = std::fs::remove_dir_all(&out);
-        let found = |file: &str| format!("PANIC BODY crates/made/implementation/direct/{file}:2: todo!()");
-        assert_eq!(answer, Err(format!("COMPLETE FAILED: 3 findings\nMADE UP\n{}\n{}\n", found("inner/deep.rs"), found("serve.rs"))));
+        let found = |file: &str| format!("PANIC BODY crates/made/implementation/{file}:2: todo!()");
+        assert_eq!(
+            answer,
+            Err(format!("COMPLETE FAILED: 4 findings\nMADE UP\n{}\n{}\n{}\n", found("direct/inner/deep.rs"), found("direct/serve.rs"), found("recorder/lib.rs")))
+        );
     }
 }

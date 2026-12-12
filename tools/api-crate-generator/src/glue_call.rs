@@ -1326,12 +1326,7 @@ impl Writer<'_, '_> {
         if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. })) {
             bindings.push("Mapped = ForeignLent".to_string());
         }
-        let supers: Vec<String> = spec
-            .supertraits
-            .iter()
-            .filter_map(|folder| g.apis.iter().position(|a| a.folder == *folder))
-            .map(|other| format!("{}::System", direct_alias(g.apis[other].folder)))
-            .collect();
+        let supers: Vec<String> = g.supertraits[api].iter().map(|&other| format!("{}::System", direct_alias(g.apis[other].folder))).collect();
         if spec.top_trait.is_some() {
             let mut bound = format!("{top}<{}>", bindings.join(", "));
             for s in &supers {
@@ -1442,8 +1437,8 @@ impl Writer<'_, '_> {
             }
             let _ = writeln!(text, "}}\n\nimpl System for {name} {{}}\n");
             // The APIs this one extends, with their kinds from their own direct crates.
-            for folder in spec.supertraits {
-                let Some(other) = g.apis.iter().position(|a| a.folder == *folder) else { continue };
+            for &other in &g.supertraits[api] {
+                let folder = &g.apis[other].folder;
                 let other_top = g.top_path(other, usize::MAX);
                 let other_direct = direct_alias(folder);
                 let mut lines: Vec<String> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == other).map(|k| format!("    type {} = {other_direct}::System{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();

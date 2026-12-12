@@ -1367,8 +1367,8 @@ impl Writer<'_, '_> {
                 }
             }
             let _ = writeln!(text, "}}\n\nimpl Recorded for Recorder {{\n{makers}}}\n");
-            for folder in spec.supertraits {
-                let Some(other) = g.apis.iter().position(|a| a.folder == *folder) else { continue };
+            for &other in &g.supertraits[api] {
+                let folder = &g.apis[other].folder;
                 let other_top = g.top_path(other, usize::MAX);
                 let other_recorder = recorder_alias(folder);
                 let mut lines: Vec<String> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == other).map(|k| format!("    type {} = {other_recorder}::Recorded{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
