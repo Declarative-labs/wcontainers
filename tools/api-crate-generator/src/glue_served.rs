@@ -129,13 +129,11 @@ impl Writer<'_, '_> {
 
     /// The methods of one trait a kind implements, each with both signatures.
     fn served_methods(&self, interface_key: &Key, trait_api: usize) -> Vec<ServedMethod> {
-        let saved = self.current.replace(trait_api);
         let mut methods = Vec::new();
         for slot in self.slots(interface_key).iter().filter(|slot| self.own_method(slot, interface_key)) {
             let place = format!("{}::{}", interface_key.1, slot.method.name);
             methods.push(self.served_method(slot.method, &Self::method_name(slot.method), trait_api, "Self::Api", place));
         }
-        self.current.set(saved);
         methods
     }
 
@@ -264,7 +262,6 @@ impl Writer<'_, '_> {
                 bindings.push(format!("    type Mapped = S::{};", mapped_name(self, of, api)));
             }
             let _ = writeln!(tops, "impl<S: Serve> {top} for Served<S> {{\n{}\n", bindings.join("\n"));
-            let saved = self.current.replace(of);
             let of_spec = g.apis[of];
             for function in self.exported(of) {
                 let stripped = crate::names::strip_first(&function.name, of_spec.function_prefixes);
@@ -278,7 +275,6 @@ impl Writer<'_, '_> {
                 }
                 self.served_function(&mut tops, &mut serve_functions, &method, &serve_name, "&self", "&self.0", api);
             }
-            self.current.set(saved);
             let _ = writeln!(tops, "}}\n");
         }
         let _ = writeln!(text, "\n/// What an implementation serves: a type per object kind, a function per method it serves (each one left out\n/// refuses).\npub trait Serve: Sized + Send + Sync + 'static {{\n{serve_types}\n{serve_functions}}}");
@@ -308,7 +304,6 @@ impl Writer<'_, '_> {
 /// Writes API `api`'s served crate under its folder, and returns the report's line.
 pub(in crate::emit) fn write_served(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
-    writer.current.set(api);
     let spec = g.apis[api];
     let crates = crate_folder.parent().ok_or("no crates folder")?;
     // The structures a refusal makes from zero bytes (src/glue_hostile.rs `struct_values`).
