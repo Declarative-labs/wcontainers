@@ -11,6 +11,57 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-12: carriers of failures and filters planted; the check's three groups cured
+
+Branch `graphics-api-crates-direct3d-layout`; his main cc48bafa1 (the channel split into a writer and a reader half) is
+merged in (04b23201c); every interface file of his is byte-identical to it. Evidence: d3d/evidence/run-1232/.
+
+- B1 (no test showed generation failing on a branching chain): `Generator::over` and `generate_over` take the metadata
+  read (`read_of`), so a test can make it up. `a_branching_chain_of_versions_fails_generation` moves ID3D11Device5's base
+  to ID3D11Device3 and states generation's error. The check's K13 and K14 are caught.
+- The plant tool now plants every carrier (`X?`): the failure swallowed (the type's default), or a probe where the type
+  has none. A carrier no test carries a failure through is unreached. Three were on recent lines; tests now carry one
+  through each (`held_value` of an enum and of a structure, `driven_call` of an argument not made).
+- B2 (the unmade element's arm reached by nothing): `an_optional_element_of_no_object_makes_no_call`. K01 and PR01 caught.
+- B3 (a filter that decides nothing): removed. The plant tool now plants every predicate's body as true and as false.
+  Its siblings on the last four runs' lines, all removed: two more `None` and `&[]` filters, the `Foreign` filter, the
+  known-mark guard in the recorder, the served writer's settings of the current API, the namespaces' de-dup, and an
+  equivalent arm of `literal_text`. The khronos argument count is tested (`trait_arguments`).
+- K07, K08, K11, K20 (a kind's root against its newest): a made-up set where the descriptor heap, the resource and the
+  device each have two versions, and Direct3D 11's device answers IDXGIDevice2. All four caught.
+- The three unreached sites of the last run (a C union beside a GPU address): a made-up D3D12_INDEX_BUFFER_VIEW holds a
+  D3D12_CLEAR_VALUE, and generation's error names IASetIndexBuffer's view.
+- LAST_R_X3 (the recorder's bound-object answer): tested. Caught.
+- Bar (I) at 43d4553c2, on this run's lines (MEASURED, fresh clones): plants 70 sites, 52 caught, 18 unviable,
+  0 survived, 0 unreached; cargo-mutants over the run's diff 56, 54 caught, 2 unviable, 0 missed; hand plants 29 of 29
+  caught, two baselines passed, 8 plants of removed code match 0 sites. The last four runs' lines (36e129a8b on): 611
+  sites, 470 caught, 141 unviable, 0 survived, 0 unreached.
+- cargo-mutants over whole files: glue_hostile.rs 583, 0 missed; glue_record.rs 0 missed; emit.rs, complete.rs and
+  glue_served.rs 729, 37 missed, 3 timeouts; khronos/write.rs 20 missed; glue.rs 34 and kinds.rs 44 missed. None on this
+  run's lines. They are backlog.
+- The bar at a1da7c732 (crates/ unchanged since): CHECKED 68; Direct3D 11 front 148 passed, three runs; Direct3D 12 front
+  65 passed, the known 4 failed; Khronos 18; API packages 1475 passed, 2 ignored; C tests 209 and 160; the C caller
+  accepted no bad input; hostile and recorder packages at 12 threads, three runs, all passed; clippy 23 packages, 0;
+  generated twice, identical; windows-gnu 0; lock unchanged. At 43d4553c2: generator 102 tests passed, clippy 0, the
+  tree and report the same.
+- Lint (linter da55b9d7) on this track's paths: 35292 to 35284.
+- The backlog, argument and field plants over the whole src at c8f6ff37a, survivors run again as text (MEASURED). The
+  old kinds, comparable with the last run's:
+
+  | File group | Sites | Run | Caught | Survived | Timed out | Unreached |
+  |---|---|---|---|---|---|---|
+  | Direct3D and shared, before (043a24173) | 10559 | 7319 | 6602 | 689 | 28 | 441 |
+  | Direct3D and shared, after | 10530 | 7313 | 6634 | 649 | 30 | 431 |
+  | Khronos, before | 997 | 688 | 638 | 50 | 0 | 50 |
+  | Khronos, after | 997 | 688 | 638 | 50 | 0 | 50 |
+  | Gallium and Mesa compiler, before | 2416 | 172 | 120 | 52 | 0 | 1789 |
+  | Gallium and Mesa compiler, after | 2416 | 172 | 111 | 49 | 12 | 1789 |
+  | All, before | 13972 | 8179 | 7360 | 791 | 28 | 2280 |
+  | All, after | 13943 | 8173 | 7383 | 748 | 42 | 2270 |
+
+  The new kinds (carriers and predicates), first count: 1947 sites, 1257 run, 1093 caught, 158 survived, 6 timed out,
+  690 unreached. 69 survivors did not compile as text.
+
 ## Run of 2026-12-11 (third): the check's three survivors cured; struct fields planted
 
 Branch `graphics-api-crates-direct3d-layout`; his main dcad1a16b is merged in (two merges: fb4945c16 removed the old
