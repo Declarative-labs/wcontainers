@@ -188,6 +188,14 @@ pub trait ChannelReader<M: Message> {
         ensures
             #![trigger self.readable(first), self.readable(second)]
             self.readable(first).len() > 0 <==> self.readable(second).len() > 0,
+            !delivers_each(
+                Self::delivery_guarantee().count,
+                self.history().written.len(),
+                self.history().deliveries,
+            ) ==> exists|index: int|
+                0 <= index < self.readable(first).len() && !self.history().deliveries.contains(
+                    #[trigger] self.readable(first)[index],
+                ),
     ;
 
     spec fn read_error_is_applicable(&self, error: Self::ReadError) -> bool;
@@ -502,6 +510,12 @@ pub open spec fn delivers(
     &&& count_allows(guarantee.count, deliveries)
     &&& order_allows(guarantee.order, deliveries)
     &&& skips_nothing(guarantee, deliveries)
+}
+
+/// Whether each of the `written` messages has been delivered when the count says that each arrives.
+pub open spec fn delivers_each(count: DeliveryCount, written: nat, deliveries: Seq<nat>) -> bool {
+    (count is ExactlyOnce || count is AtLeastOnce) ==> forall|position: nat|
+        position < written ==> #[trigger] deliveries.contains(position)
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
