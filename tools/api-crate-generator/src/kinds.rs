@@ -991,4 +991,113 @@ mod failure_tests {
         let _ = classifier.enumeration("MADE_UP_FLAGS", "A::Set(flags)");
         assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: A::Set(flags): the enumeration MADE_UP_FLAGS is not in the metadata read".to_string()]);
     }
+
+    /// A pointer-width integer is a number where the system hands it back, and trusted where it is passed in (the system
+    /// may take it as an address), in an array too; a pointer of either constness with no size is trusted.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn pointer_width_integers_and_unsized_pointers_take_their_kinds() {
+        use windows_metadata::Type;
+
+        use super::Kind;
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let g = Generator::over(super::super::read_of(&index, &[]), &[]).expect("a generator of no API");
+        let classifier = Classifier { g: &g, structures: RefCell::new(BTreeMap::new()), enumerations: RefCell::new(BTreeMap::new()), unlinked: RefCell::new(BTreeSet::new()), failures: RefCell::new(Vec::new()) };
+        let width = Kind::Trusted("an integer of pointer width, which the system may take as an address".to_string());
+        let unsized_pointer = Kind::Trusted("a raw pointer with no size, which the system reads or writes as it likes".to_string());
+        let cases = [
+            (Type::USize, true, Kind::Number),
+            (Type::ISize, true, Kind::Number),
+            (Type::USize, false, width.clone()),
+            (Type::ISize, false, width.clone()),
+            (Type::ArrayFixed(Box::new(Type::USize), 2), false, width),
+            (Type::PtrConst(Box::new(Type::Void), 1), false, unsized_pointer.clone()),
+            (Type::PtrMut(Box::new(Type::Void), 1), true, unsized_pointer),
+        ];
+        for (ty, out, kind) in cases {
+            assert_eq!(classifier.of_value(&ty, &[], out, None, "A::Get"), kind, "{ty:?} out {out}");
+        }
+        assert_eq!(classifier.failures.into_inner(), Vec::<String>::new());
+    }
+
+    /// A made-up COM judging three enumerations: one by any value, one by any value with a special value, one by its
+    /// declared values.
+    const JUDGING: crate::api::Api = crate::api::Api {
+        judged: &[
+            crate::api::Judged { enumerations: &["MADE_ANY", "MADE_SPECIAL"], values: crate::api::Values::Any, why: "made up" },
+            crate::api::Judged { enumerations: &["MADE_DECLARED"], values: crate::api::Values::Declared, why: "made up" },
+        ],
+        specials: &[crate::api::SpecialValue { enumeration: "MADE_SPECIAL", value: "MADE_X", rule: crate::api::Special::Clear, why: "made up", test: "made_up" }],
+        ..crate::api::COMPONENT_OBJECT_MODEL
+    };
+
+    /// A structure's refusals are its fields', each named by its label and field: a trusted part always; an enumeration
+    /// only in memory passed in (not a structure whose label says `out`), and only one judged by declared or special
+    /// values. A structure already seen adds nothing.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_structures_refusals_are_its_fields_and_its_enumerations_only_passed_in() {
+        use super::Kind;
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis: [&crate::api::Api; 1] = [&JUDGING];
+        let g = Generator::over(super::super::read_of(&index, &apis), &apis).expect("a generator of the made-up API");
+        let fields: Vec<(String, Kind)> = [("any", "MADE_ANY"), ("special", "MADE_SPECIAL"), ("declared", "MADE_DECLARED"), ("unjudged", "MADE_NONE")]
+            .into_iter()
+            .map(|(field, enumeration)| (field.to_string(), Kind::Flags(enumeration.to_string())))
+            .chain([("trusted".to_string(), Kind::Trusted("t".to_string())), ("again".to_string(), Kind::Structure("S".to_string()))])
+            .collect();
+        let labels = ["S", "S out", "S out x"];
+        let structures = labels.iter().map(|label| (label.to_string(), fields.clone())).collect();
+        let classifier = Classifier { g: &g, structures: RefCell::new(structures), enumerations: RefCell::new(BTreeMap::new()), unlinked: RefCell::new(BTreeSet::new()), failures: RefCell::new(Vec::new()) };
+        let refused = |label: &str, in_memory: bool, seen: &[&str]| {
+            let mut found = Vec::new();
+            classifier.refusals(&Kind::Structure(label.to_string()), in_memory, &mut seen.iter().map(|label| (*label).to_string()).collect(), &mut found);
+            found
+        };
+        let checked = |name: &str| format!("the enumeration {name} in memory passed in, judged by declared or special values, which the glue checks only on a parameter by value");
+        assert_eq!(
+            refused("S", true, &[]),
+            vec![format!("S.special: {}", checked("MADE_SPECIAL")), format!("S.declared: {}", checked("MADE_DECLARED")), format!("S.unjudged: {}", checked("MADE_NONE")), "S.trusted: t".to_string()]
+        );
+        assert_eq!(refused("S", false, &[]), vec!["S.trusted: t".to_string()]);
+        assert_eq!(refused("S out", true, &["S"]), vec!["S out.trusted: t".to_string()]);
+        assert_eq!(refused("S out x", true, &["S"]), vec!["S out x.trusted: t".to_string()]);
+        assert_eq!(refused("S", true, &["S"]), Vec::<String>::new());
+    }
+
+    /// A made-up d3dcommon whose judgments name a type and a method the metadata does not hold, beside a real enumeration
+    /// and a real export of COM; and whose effects judge a blob twice, an interface that does not exist, and IUnknown,
+    /// which is COM's and not d3dcommon's.
+    const STALE: crate::api::Api = crate::api::Api {
+        judged: &[
+            crate::api::Judged { enumerations: &["D3D_DRIVER_TYPE", "NOT_AN_ENUMERATION"], values: crate::api::Values::Any, why: "made up" },
+            crate::api::Judged { enumerations: &["ID3DBlob::Nothing(x)", "CoCreateInstance(dwClsContext)"], values: crate::api::Values::Any, why: "made up" },
+        ],
+        effects: &[
+            crate::api::Effects { interfaces: &["ID3DBlob", "ID3DDestructionNotifier"], why: "made up" },
+            crate::api::Effects { interfaces: &["ID3DBlob", "ID3DNothing", "IUnknown"], why: "made up" },
+        ],
+        ..crate::api::DIRECT3D_COMMON
+    };
+
+    /// The classification fails on each stale judgment and each stale or twice-judged effect, and on nothing else.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn stale_judgments_and_effects_fail_the_classification() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis: [&crate::api::Api; 2] = [&crate::api::COMPONENT_OBJECT_MODEL, &STALE];
+        let g = Generator::over(super::super::read_of(&index, &apis), &apis).expect("a generator of the set");
+        let answer = super::classify(&g).err().and_then(|failed| failed.split_once("\nthe kinds are not all classified and judged ").map(|(_, list)| list.to_string()));
+        let failures = [
+            "EFFECTS JUDGED TWICE: ID3DBlob",
+            "STALE EFFECTS: direct3d-common judges ID3DNothing, which is no interface or export of its metadata",
+            "STALE EFFECTS: direct3d-common judges IUnknown, which is no interface or export of its metadata",
+            "STALE JUDGMENT: ID3DBlob::Nothing(x) names no method of the metadata read",
+            "STALE JUDGMENT: NOT_AN_ENUMERATION is no enumeration of the metadata read",
+        ];
+        assert_eq!(answer, Some(format!("({}):\n  {}", failures.len(), failures.join("\n  "))));
+    }
 }
