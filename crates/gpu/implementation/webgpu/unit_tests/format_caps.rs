@@ -524,7 +524,13 @@ fn a_converted_format_asked_for_combined_uses_needs_each_declared() {
         Rgb32Uint,
         Rgb32Sint,
     ];
-    let drawn = [A8Unorm, B5g6r5Unorm, Bgr5a1Unorm, Bgrx8Unorm, Bgrx8UnormSrgb];
+    let drawn = [
+        A8Unorm,
+        B5g6r5Unorm,
+        Bgr5a1Unorm,
+        Bgrx8Unorm,
+        Bgrx8UnormSrgb,
+    ];
     let stored = [A8Unorm];
     let uses = [T::SAMPLE, T::RENDER, T::STORAGE, T::COPY_SRC, T::COPY_DST];
     let refusal = GpuError::Invalid("a use of a converted format this back end does not declare");

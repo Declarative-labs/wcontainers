@@ -181,12 +181,13 @@ fn two_stages_binding_one_slot_as_different_kinds_fail_the_device() {
 /// A store-only storage texture is bound write-only.
 ///
 /// A storage texture a program only stores into is bound write-only, so a format WebGPU does not
-/// read and write in one program (`rgba8unorm`) takes it.
+/// read and write in one program (`rgba8unorm`) takes it, on a device with only WebGPU's format
+/// guarantees (no adapter-specific format features, which may allow it read-write).
 ///
 /// A dispatch of 2 by 2 invocations stores (x + 1, y + 1, 7, 255) / 255 at each texel.
 #[test]
 fn a_store_only_storage_texture_is_bound_write_only() {
-    let mut b = device_without(wgpu::Features::empty());
+    let mut b = device_without(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
     let usage = TextureUsage::STORAGE | TextureUsage::COPY_SRC;
     let (t, view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 2, 2, usage).unwrap();
     let source = "
@@ -394,4 +395,16 @@ fn a_sampler_paired_only_with_filterable_textures_is_filtering() {
     let got = read(&mut b, &target, 16);
     assert_eq!(got, 0.75f32.to_le_bytes().repeat(4));
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A layout key holds one bit for each texture binding from 32 (plan section 6.4) to the last its
+/// 128 bits reach: binding 32 is bit 0 and 159 bit 127; 31 and 160 have none.
+#[test]
+fn texture_bindings_32_to_159_have_a_layout_key_bit() {
+    use crate::layout::texture_bit;
+    assert_eq!(texture_bit(31), None);
+    assert_eq!(texture_bit(32), Some(0));
+    assert_eq!(texture_bit(159), Some(127));
+    assert_eq!(texture_bit(160), None);
+    assert_eq!(texture_bit(u32::MAX), None);
 }
