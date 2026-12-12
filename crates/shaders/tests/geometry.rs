@@ -1282,3 +1282,91 @@ fn a_geometry_programs_record_takes_its_position_wherever_it_is_declared() {
         ]
     );
 }
+
+/// A pixel program made with `PRIMITIVE_ID_FROM_STAGE` reads its primitive's number at the location
+/// after the line values it reads: after the coverage values with `LINE_COVERAGE`, after the line's
+/// ends with `LINE_DIAMOND`, after both with both, and at the line values' own location with
+/// neither. With 5 linked locations and no layer from the stage, the line values sit at 5.
+#[test]
+fn the_primitive_number_follows_the_line_values_of_either_line_route() {
+    for (line, want) in [
+        (VariantFlags::empty(), 5),
+        (VariantFlags::LINE_COVERAGE, 6),
+        (VariantFlags::LINE_DIAMOND, 6),
+        (VariantFlags::LINE_COVERAGE | VariantFlags::LINE_DIAMOND, 6),
+    ] {
+        let key = VariantKey {
+            flags: VariantFlags::PRIMITIVE_ID_FROM_STAGE | line,
+            linked: LinkedValues {
+                location: 5,
+                clip_distances: 0,
+            },
+            ..Default::default()
+        };
+        assert_eq!(stage::line_coverage_location(&key), 5, "{line:?}");
+        assert_eq!(stage::primitive_id_location(&key), want, "{line:?}");
+    }
+}
+
+/// Every replay route captures the vertex stage, so a back end without transform feedback (WebGPU,
+/// which captures no vertices) refuses each as absent when it is made: the geometry shader's replay
+/// (`gs_quads`'s replay form), the stream output of a vertex shader alone, antialiased lines, cull
+/// distances and the primitive's number.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn every_replay_route_is_absent_without_transform_feedback() {
+    use wcontainers_gpu::{Gpu, StandaloneGpu, caps::Features, error::GpuError};
+    use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
+    use wcontainers_shaders::stage::{GeometryReplay, STREAM_BUFFERS, StageError, StreamOutput};
+    let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
+        backends: wgpu::Backends::PRIMARY,
+        lavapipe: true,
+        software: false,
+        required: wgpu::Features::empty(),
+        without: wgpu::Features::empty(),
+    })
+    .expect("a WebGPU device (lavapipe where VK_DRIVER_FILES names it)");
+    assert!(!b.caps().features.contains(Features::TRANSFORM_FEEDBACK));
+    let absent = Some(StageError::Gpu(GpuError::Absent(
+        Features::TRANSFORM_FEEDBACK,
+    )));
+    let vs = vertex();
+    let replay = VariantKey {
+        flags: VariantFlags::GEOMETRY_REPLAY,
+        ..Default::default()
+    };
+    let gs = convert(Source::Dxbc(&own("gs_quads.dxbc")), &replay, None).unwrap();
+    let stream = StreamOutput {
+        entries: Vec::new(),
+        strides: [0; STREAM_BUFFERS],
+    };
+    let lines = VariantKey {
+        flags: VariantFlags::LINE_COVERAGE,
+        ..Default::default()
+    };
+    let numbered = VariantKey {
+        flags: VariantFlags::PRIMITIVE_ID_FROM_STAGE,
+        ..Default::default()
+    };
+    assert_eq!(
+        GeometryReplay::new(&mut b, &vs, &gs, None).err(),
+        absent,
+        "geometry"
+    );
+    assert_eq!(
+        GeometryReplay::streamed(&mut b, &vs, &stream).err(),
+        absent,
+        "streamed"
+    );
+    assert_eq!(
+        GeometryReplay::antialiased_lines(&mut b, &vs, &lines).err(),
+        absent,
+        "lines"
+    );
+    assert_eq!(GeometryReplay::culled(&mut b, &vs).err(), absent, "culled");
+    assert_eq!(
+        GeometryReplay::primitive_numbered(&mut b, &vs, &numbered).err(),
+        absent,
+        "numbered"
+    );
+}
