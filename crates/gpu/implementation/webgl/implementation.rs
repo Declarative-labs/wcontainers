@@ -3079,7 +3079,7 @@ fn upload<O: OpenGlEs>(
 }
 
 /// Calls `read` on a region of a texture GL cannot read, drawn into a colour texture it can:
-/// depth as colour ([`SlowPath::DepthReadByDraw`]), 16-bit and packed floats as the bits of
+/// depth as colour ([`SlowPath::DepthReadByDraw`]), packed floats as the bits of
 /// their unsigned integer twin ([`SlowPath::CopyThroughBuffer`]); None for other textures. Then lets the
 /// colour texture go.
 fn through_draw<R, O: OpenGlEs>(
@@ -3416,9 +3416,9 @@ fn apply_bindings<O: OpenGlEs>(
             };
             let size = [(d.width >> base).max(1), (d.height >> base).max(1), depth];
             let size = size.map(|s| s as i32);
-            if held.get() != size {
+            if held.get() != Some(size) {
                 gl.uniform3i(*location, size[0], size[1], size[2]);
-                held.set(size);
+                held.set(Some(size));
             }
         }
         if gpu.applied.units[unit].1 != ids.1 {

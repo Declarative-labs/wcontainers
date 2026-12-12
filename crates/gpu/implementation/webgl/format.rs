@@ -263,16 +263,12 @@ impl FormatExtensions {
     }
 }
 
-/// The unsigned integer twin of a float format GL does not read back (16-bit floats, and the packed
-/// R11G11B10 in one 32-bit word), whose bits a draw copies into it so they can be read back.
+/// The unsigned integer twin of a float format GL does not read back and the host keeps no copy of
+/// (the packed R11G11B10, in one 32-bit word), whose bits a draw copies into it so they can be read
+/// back. 16-bit floats have none: a single-sampled one is always kept on the host (`host::kept`),
+/// and a multisampled one is never read back (`TextureDesc::samples`).
 pub(crate) fn bits_twin(format: Format) -> Option<Format> {
-    Some(match format {
-        Format::R16Float => Format::R16Uint,
-        Format::Rg16Float => Format::Rg16Uint,
-        Format::Rgba16Float => Format::Rgba16Uint,
-        Format::Rg11b10Float => Format::R32Uint,
-        _ => return None,
-    })
+    (format == Format::Rg11b10Float).then_some(Format::R32Uint)
 }
 
 /// What `format` can be used for on a context with `ext`.
@@ -319,7 +315,7 @@ pub(crate) fn uses(format: Format, ext: FormatExtensions) -> FormatUse {
     // Formats GL cannot read back are read from the host copy, which draws into signed normalised
     // formats leave behind.
     let held = crate::host::kept(format) && !(signed_normalised(format) && ext.render_snorm);
-    // 16-bit and packed floats read back through the bits of their integer twin, drawn into it.
+    // Packed floats read back through the bits of their integer twin, drawn into it.
     let twin = bits_twin(format).is_some();
     if read_as(format, ext).is_some() || gl.class == Class::Depth || held || twin {
         uses |= FormatUse::COPY_OUT;
@@ -447,8 +443,9 @@ pub(crate) fn read_as(format: Format, ext: FormatExtensions) -> Option<ReadAs> {
     };
     let (format_read, ty, comp_read) = match gl.class {
         Class::Norm { render: true } if gl.ty == UNSIGNED_BYTE => (RGBA, UNSIGNED_BYTE, 1),
-        // 16-bit normalised textures exist only with EXT_texture_norm16 ([`uses`]).
-        Class::Norm { render: true } if gl.ty == UNSIGNED_SHORT => (RGBA, UNSIGNED_SHORT, 2),
+        // The other unsigned normalised formats are 16-bit, which exist only with
+        // EXT_texture_norm16 ([`uses`]); the packed ones are read above.
+        Class::Norm { render: true } => (RGBA, UNSIGNED_SHORT, 2),
         Class::Int { render: true } if matches!(gl.ty, BYTE | SHORT | INT) => {
             (RGBA_INTEGER, INT, 4)
         }
@@ -574,6 +571,28 @@ mod tests {
         }
     }
 
+    /// Host bytes are converted before GL takes them exactly where GL's layout differs from the
+    /// interface's (Direct3D's): BGRA and BGRX are stored red first, 8-bit alpha as RGBA, and
+    /// B5G5R5A1 and B4G4R4A4 with alpha in their lowest bits; B5G6R5 is GL's 5_6_5 as it is, and
+    /// RGBA8 and R8 are GL's own.
+    #[test]
+    fn writes_convert_only_where_gls_layout_differs() {
+        use Format as F;
+        let cases = [
+            (F::Bgra8Unorm, true),
+            (F::Bgrx8UnormSrgb, true),
+            (F::A8Unorm, true),
+            (F::Bgr5a1Unorm, true),
+            (F::Bgra4Unorm, true),
+            (F::B5g6r5Unorm, false),
+            (F::Rgba8Unorm, false),
+            (F::R8Unorm, false),
+        ];
+        for (format, converts) in cases {
+            assert_eq!(converts_writes(format), converts, "{format:?}");
+        }
+    }
+
     /// 8-bit alpha is stored as (0, 0, 0, a), and read back as its alpha alone.
     #[test]
     fn alpha_texels_widened_and_read_back() {
@@ -654,6 +673,17 @@ mod tests {
             (F::R8Snorm, with(|e| e.render_snorm = true), s | f | r | b),
             (F::Depth16Unorm, none, s | d | c),
             (F::Depth32FloatStencil8, all, s | d | c),
+            (F::Rg8Uint, none, s | r | c),
+            (F::R32Sint, none, s | r | c),
+            (F::Rg32Sint, none, s | r | c),
+            (F::Rgba16Sint, none, s | r | c),
+            (F::Rgb10a2Unorm, none, s | f | r | b | c),
+            (F::Rgb10a2Uint, none, s | r | c),
+            (F::Rg32Float, none, s),
+            (F::Rg32Float, all, s | f | r | b | c),
+            // Block-compressed formats are sampled, filtered and read back from the host copy.
+            (F::Bc1RgbaUnorm, none, s | f | c),
+            (F::Bc7RgbaUnorm, all, s | f | c),
         ];
         for (format, ext, want) in cases {
             assert_eq!(uses(format, ext), want, "{format:?} with {ext:?}");

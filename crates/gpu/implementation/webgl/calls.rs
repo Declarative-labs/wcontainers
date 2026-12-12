@@ -30,6 +30,9 @@ pub(crate) struct Recorded<O> {
     /// `get_query_objectuiv` answer in place of the wrapped context's answer (for tests of what
     /// reads GL's values, standing for a value no call of the trait can set).
     pub(crate) answers: RefCell<BTreeMap<u32, i32>>,
+    /// While set, `create_shader` makes nothing and answers 0, as GL does when it cannot make a
+    /// shader (for tests of a program GL cannot make).
+    pub(crate) no_shaders: core::cell::Cell<bool>,
 }
 
 impl<O> Recorded<O> {
@@ -40,6 +43,7 @@ impl<O> Recorded<O> {
             redundant: RefCell::new(Vec::new()),
             log: RefCell::new(None),
             answers: RefCell::new(BTreeMap::new()),
+            no_shaders: core::cell::Cell::new(false),
         }
     }
 
@@ -545,6 +549,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn create_shader(&self, type_: u32) -> u32 {
         self.note("create_shader", vec![format!("{type_:?}")]);
+        if self.no_shaders.get() {
+            return 0;
+        }
         self.inner.create_shader(type_)
     }
 

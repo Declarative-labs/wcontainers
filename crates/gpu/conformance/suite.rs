@@ -4935,7 +4935,8 @@ pub fn captures_write_location_outputs_packed_in_draw_order<B: Gpu>(mut b: B) {
 /// Where the back end captures (`TRANSFORM_FEEDBACK`), a capture reads each vertex attribute as its
 /// format says, one whose format the back end's API lacks too (`VertexFormatConverted`): two points
 /// whose `bgra8unorm` attribute (bytes 10, 20, 30, 255 and 40, 50, 60, 0) the program writes out
-/// whole capture it as (r, g, b, a), each within 2^-20.
+/// whole capture it as (r, g, b, a), each within 2^-20. The same again after a capture by another
+/// program, which writes its constant (1, 2, 3, 4) for each point.
 pub fn a_capture_reads_each_attribute_as_its_format_says<B: Gpu>(mut b: B) {
     if !b.caps().features.contains(Features::TRANSFORM_FEEDBACK) {
         return;
@@ -4999,27 +5000,63 @@ pub fn a_capture_reads_each_attribute_as_its_format_says<B: Gpu>(mut b: B) {
         immediates: &[],
         range: once(2),
     };
-    let target = buffer(&mut b, 32, BufferUsage::CAPTURE | BufferUsage::COPY_SRC);
-    let range = BufferRange {
-        buffer: &target,
-        offset: 0,
-        size: 32,
-    };
-    b.capture_vertices(&call, &[range], false)
-        .expect("capture_vertices");
-    let got: Vec<f32> = read_buffer(&mut b, &target, 0, 32)
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| f32::from_le_bytes(*c))
-        .collect();
     let want = [30.0, 20.0, 10.0, 255.0, 60.0, 50.0, 40.0, 0.0].map(|v: f32| v / 255.0);
-    assert!(
-        got.iter()
-            .zip(&want)
-            .all(|(g, w)| (g - w).abs() <= 1.0 / 1_048_576.0),
-        "{got:?} {want:?}"
-    );
+    let captured = |b: &mut B, call: &DrawCall<'_, B>, what: &str| -> Vec<f32> {
+        let target = buffer(b, 32, BufferUsage::CAPTURE | BufferUsage::COPY_SRC);
+        let range = BufferRange {
+            buffer: &target,
+            offset: 0,
+            size: 32,
+        };
+        b.capture_vertices(call, &[range], false)
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        read_buffer(b, &target, 0, 32)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes(*c))
+            .collect()
+    };
+    let near = |got: &[f32], want: &[f32]| {
+        got.len() == want.len()
+            && got
+                .iter()
+                .zip(want)
+                .all(|(g, w)| (g - w).abs() <= 1.0 / 1_048_576.0)
+    };
+    let got = captured(&mut b, &call, "the first capture");
+    assert!(near(&got, &want), "{got:?} {want:?}");
+    // Another program captured in between, with no attributes: it writes (1, 2, 3, 4) for each
+    // point; the first program's capture after it reads the attribute as its format says again.
+    const CONSTANT: &str = "
+    struct V { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }
+    @vertex fn vs() -> V { return V(vec4<f32>(0.0, 0.0, 0.5, 1.0), vec4<f32>(1.0, 2.0, 3.0, 4.0)); }
+    ";
+    let other_v = shader(&mut b, CONSTANT, "vs", ShaderStage::Vertex);
+    let other = b
+        .create_program(&Program::Render {
+            vertex: &other_v,
+            fragment: None,
+        })
+        .expect("create_program");
+    let none = b
+        .create_vertex_layout(&VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        })
+        .expect("create_vertex_layout");
+    let between = DrawCall {
+        program: &other,
+        vertex_layout: &none,
+        vertex_buffers: &[],
+        index: None,
+        range: once(2),
+        ..call
+    };
+    let got = captured(&mut b, &between, "the other program's capture");
+    assert!(near(&got, &[1.0, 2.0, 3.0, 4.0].repeat(2)), "{got:?}");
+    let got = captured(&mut b, &call, "the first program's capture again");
+    assert!(near(&got, &want), "{got:?} {want:?}");
     ok(&mut b);
 }
 

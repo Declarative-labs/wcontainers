@@ -92,8 +92,9 @@ pub struct Linked {
     /// Texture unit n samples the texture in slot `.0` through the sampler in slot `.1`, or its
     /// twin whose minimum level of detail is 0 where `.2` is set.
     pub units: Vec<(Slot, Option<Slot>, bool)>,
-    /// Unit n's hidden size uniform (see [`sizes_from_uniforms`]), with the value it holds.
-    pub sizes: Vec<Option<(i32, std::cell::Cell<[i32; 3]>)>>,
+    /// Unit n's hidden size uniform (see [`sizes_from_uniforms`]), with the value the back end last
+    /// set it to (None before the first).
+    pub sizes: Vec<Option<(i32, std::cell::Cell<Option<[i32; 3]>>)>>,
     /// Uniform block binding point n reads the uniform buffer in this slot.
     pub blocks: Vec<Slot>,
     /// naga's `naga_vs_first_instance` (added to `gl_InstanceID`) and `naga_vs_base_vertex` (added to
@@ -2076,9 +2077,8 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
         } in &s.textures
         {
             let location = platform::location(gl, raw, name);
-            // GL starts every uniform of a linked program at zero, which no size is.
             let size = platform::location(gl, raw, &format!("{name}_size"))
-                .map(|l| (l, std::cell::Cell::new([0; 3])));
+                .map(|l| (l, std::cell::Cell::new(None)));
             // A texture only sized has no sampler uniform left, but still takes a unit so its
             // size uniform follows the bound view.
             if location.is_none() && size.is_none() {
@@ -3425,5 +3425,51 @@ mod tests {
             outputs(&module),
             [(named(0), 4), (named(1), 0), (named(2), 12), (named(3), 0)]
         );
+    }
+
+    /// A converted vertex attribute declared otherwise than naga writes it is refused (`relink`): a
+    /// vertex shader declaring location 0 under another name than naga's, relinked to read that
+    /// location as `bgra8unorm` (conversion 1), is refused as Invalid with its reason, before GL is
+    /// asked for anything.
+    #[test]
+    fn a_converted_attribute_not_declared_as_naga_writes_it_is_refused() {
+        let b = crate::kept::recorded();
+        let text = ShaderText {
+            stage: ShaderStage::Vertex,
+            textures: Vec::new(),
+            blocks: Vec::new(),
+            source: "#version 300 es\nlayout(location = 0) in vec4 colour;\nvoid main() {\n    \
+                     gl_Position = colour;\n}\n"
+                .into(),
+            outputs: Vec::new(),
+            immediates: Vec::new(),
+        };
+        let vertex = Rc::new(ShaderObj {
+            id: 1,
+            raw: 0,
+            handles: std::cell::Cell::new(1),
+            text: Rc::new(text),
+        });
+        let program = ProgramObj {
+            id: 2,
+            raw: 0,
+            shaders: std::cell::RefCell::new(None),
+            stages: (vertex, None),
+            captures: Default::default(),
+            linked: std::cell::OnceCell::new(),
+            pair: (1, 0),
+            handles: std::cell::Cell::new(1),
+            capture: None,
+            variants: std::cell::RefCell::new(Vec::new()),
+        };
+        *b.gl.log.borrow_mut() = Some(Vec::new());
+        let made = relink(&b.gl, 3, &program, None, 1, b.empty_fragment);
+        assert_eq!(
+            made.err(),
+            Some(GpuError::Invalid(
+                "webgl: a converted vertex attribute the program does not read as naga writes it"
+            ))
+        );
+        assert_eq!(b.gl.log.borrow_mut().take(), Some(Vec::new()));
     }
 }

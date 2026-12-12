@@ -10,7 +10,7 @@ use crate::{
     Blend, Buffer, DepthStencil, Gl, Program, Raster, Texture, TextureView, VertexLayout, calls,
 };
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS,
+    Gpu, MAX_BINDING_SETS, MAX_VERTEX_STREAMS,
     caps::*,
     draw::*,
     error::{DeviceStatus, GpuError, LossReason},
@@ -303,6 +303,131 @@ fn a_capture_compiles_the_fragment_shader_only_where_it_draws() {
     assert_eq!(count(&calls, "compile_shader("), 2, "{calls:?}");
 }
 
+/// A program writing its `vec4<f32>` attribute at location 0 out to location 0.
+const PASSED_ON: &str = "
+struct V { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }
+@vertex fn vs(@location(0) c: vec4<f32>) -> V { return V(vec4<f32>(0.0, 0.0, 0.5, 1.0), c); }
+";
+
+/// [`PASSED_ON`]'s vertex program alone, which captures draw nothing with.
+fn passed_on_program(b: &mut Recorded) -> Program {
+    let vs = shader(b, PASSED_ON, "vs", ShaderStage::Vertex);
+    b.create_program(&wcontainers_gpu::shader::Program::Render {
+        vertex: &vs,
+        fragment: None,
+    })
+    .expect("create_program")
+}
+
+/// Captures two points of `program` (made by [`passed_on_program`]) outside a pass, its attribute
+/// read from four bytes a vertex as `format`: the capture's answer and the calls it made.
+fn passed_on(
+    b: &mut Recorded,
+    program: &Program,
+    format: VertexFormat,
+) -> (Result<(), GpuError>, Vec<String>) {
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    desc.streams[0] = Some(VertexStream {
+        stride: 4,
+        step: StepMode::Vertex,
+    });
+    desc.attributes[0] = Some(VertexAttribute {
+        location: 0,
+        stream: 0,
+        offset: 0,
+        format,
+    });
+    let layout = b.create_vertex_layout(&desc).expect("create_vertex_layout");
+    let blocks = blocks(b);
+    let vertices = buffer(b, &[10, 20, 30, 255, 40, 50, 60, 0], BufferUsage::VERTEX);
+    let out = b
+        .create_buffer(&BufferDesc {
+            size: 32,
+            usage: BufferUsage::CAPTURE | BufferUsage::COPY_SRC,
+            intent: MapIntent::Rarely,
+        })
+        .expect("create_buffer");
+    let streams = [Some(VertexBinding {
+        buffer: &vertices,
+        offset: 0,
+    })];
+    let viewports = [Viewport {
+        x: 0,
+        y: 0,
+        width: 1.0f32.to_bits(),
+        height: 1.0f32.to_bits(),
+        min_depth: 0.0f32.to_bits(),
+        max_depth: 1.0f32.to_bits(),
+    }];
+    let call = DrawCall {
+        program,
+        blend: &blocks.0,
+        depth_stencil: &blocks.1,
+        raster: &blocks.2,
+        vertex_layout: &layout,
+        bindings: [None; MAX_BINDING_SETS],
+        vertex_buffers: &streams,
+        index: None,
+        topology: Topology::PointList,
+        restart: false,
+        viewports: &viewports,
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 2,
+            first_instance: 0,
+            instances: 1,
+        },
+    };
+    let targets = [BufferRange {
+        buffer: &out,
+        offset: 0,
+        size: 32,
+    }];
+    let mut answer = Ok(());
+    let calls = calls_of(b, |b| answer = b.capture_vertices(&call, &targets, false));
+    (answer, calls)
+}
+
+/// A capture whose program variant for a layout GL ES cannot read as stored (`bgra8unorm`) cannot
+/// be made loses the device (`variant`): with GL making no shader (`create_shader` answering 0),
+/// the capture answers DeviceLost, begins no transform feedback, and the device is lost by an
+/// error. The capture program itself was made by an earlier capture of the same kind from a layout
+/// GL reads as stored (`unorm8x4`), which is taken.
+#[test]
+fn a_capture_whose_variant_cannot_be_made_loses_the_device() {
+    let mut b = recorded();
+    let p = passed_on_program(&mut b);
+    assert_eq!(passed_on(&mut b, &p, VertexFormat::Unorm8x4).0, Ok(()));
+    b.gl.no_shaders.set(true);
+    let (answer, calls) = passed_on(&mut b, &p, VertexFormat::Bgra8Unorm);
+    assert_eq!(answer, Err(GpuError::DeviceLost));
+    assert_eq!(count(&calls, "begin_transform_feedback("), 0, "{calls:?}");
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+}
+
+/// A capture whose program variant for a layout GL ES cannot read as stored does not link loses
+/// the device: with GL answering every link failed, the capture answers DeviceLost, begins no
+/// transform feedback, and the device is lost by an error. The capture program itself was linked
+/// by an earlier capture of the same kind from a layout GL reads as stored, which is taken.
+#[test]
+fn a_capture_whose_variant_does_not_link_loses_the_device() {
+    let mut b = recorded();
+    let p = passed_on_program(&mut b);
+    assert_eq!(passed_on(&mut b, &p, VertexFormat::Unorm8x4).0, Ok(()));
+    b.gl.answers.borrow_mut().insert(gles::LINK_STATUS, 0);
+    let (answer, calls) = passed_on(&mut b, &p, VertexFormat::Bgra8Unorm);
+    assert_eq!(answer, Err(GpuError::DeviceLost));
+    assert_eq!(count(&calls, "begin_transform_feedback("), 0, "{calls:?}");
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+}
+
 /// A triangle list captured while drawing is drawn once, in the capture's own run of the vertex
 /// work (`capture_vertices`' documentation): one draw call, and the target red.
 #[test]
@@ -420,6 +545,56 @@ fn a_copy_between_slices_of_one_3d_level_goes_through_a_buffer() {
     )
     .expect("read_back_now");
     assert_eq!(got, [1, 2, 3, 4]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Every face of an 8-bit alpha cube written in one write reads back as written: the six faces of
+/// a 2 by 2 cube, each texel its face's number and place (`write_texture`'s documentation: each
+/// layer `rows_per_layer` rows of `row_pitch` bytes apart), read back whole in face order. GL holds
+/// the format widened to RGBA (`format::widened`), and writes a cube face by face.
+#[test]
+fn every_face_of_an_alpha_cube_written_at_once_reads_back_as_written() {
+    let mut b = recorded();
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::A8Unorm,
+            width: 2,
+            height: 2,
+            depth_or_layers: 6,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: true,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let region = TextureRegion {
+        texture: &t,
+        mip: 0,
+        layer: 0,
+        origin: Origin { x: 0, y: 0, z: 0 },
+        stencil: false,
+    };
+    let all = Extent {
+        width: 2,
+        height: 2,
+        depth_or_layers: 6,
+    };
+    let written: Vec<u8> = (0..6u8)
+        .flat_map(|face| (0..4u8).map(move |at| 16 * face + at))
+        .collect();
+    b.write_texture(&region, all, &written, 2, 2, WriteMode::Ordered);
+    let mut got = [0; 24];
+    b.read_back_now(
+        &ReadSource::Texture {
+            region,
+            extent: all,
+        },
+        &mut got,
+    )
+    .expect("read_back_now");
+    assert_eq!(got[..], written[..]);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
