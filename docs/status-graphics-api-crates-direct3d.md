@@ -11,6 +11,44 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-12 (second): entries planted; the check's four survivors cured
+
+His main is still cc48bafa1, already merged; every interface file of his is byte-identical to it. Evidence:
+d3d/evidence/run-1233/.
+
+- B1 (`UNCHECKED_FOLDERS`, two entries deciding nothing): the harness and C caller entries went; the one folder left
+  unchecked is `tests`. The completeness test now also makes a recorder (checked) and a hostile crate (not checked).
+- B2 (`FOUNDATION` in `read_of`, deciding nothing): removed. Each API names what it references.
+- B3 (an unknown supertrait dropped silently): `Generator::over` now resolves each API's supertraits once and fails
+  naming both APIs (`SUPERTRAIT: ... is not written with it`). Its six users take the positions, so the five other
+  silent drops went too. Tests: the error through generation, the positions, and a supertrait at position 0.
+- The plant tool plants entries (new): each entry of an array, `vec!` or or-pattern dropped, and each list of three or
+  more narrowed to one entry, const items included, each built and run as text.
+- Bar (I) on this run's lines (3859d5075 on), MEASURED on fresh clones: argument, carrier and predicate plants 20 sites,
+  14 caught, 6 unviable, 0 survived, 0 unreached (7dba7e043); entry plants 80 sites on the last five runs' lines, 80
+  caught (9f1f21774); hand plants 46 caught, 2 baselines passed, 10 plants of removed code match 0 sites (9f1f21774);
+  cargo-mutants over the run's diff 25, 24 caught, 1 unviable (9f1f21774). The later commits change tests and comments.
+- cargo-mutants over every file this run changed: glue_hostile.rs 579, 0 missed; glue_call.rs and glue_record.rs 474,
+  9 missed (glue_call, older lines); emit.rs, complete.rs and glue_served.rs 727, 29 missed (emit, was 36), 2 timeouts;
+  kinds.rs and khronos/write.rs 437, 26 missed (kinds 17, was 44; khronos/write 9, was 20). None on this run's lines.
+- New backlog tests: the rule checks' text, every integer literal, the owed tests' search, stale judgments and effects,
+  a structure's refusals, pointer-width kinds, khronos values, zeros, C spellings and counts, and a bound object named
+  in its own API only. One khronos guard that decided nothing went.
+- Bar at 30f501617 (MEASURED, gacYb1): CHECKED 68; Direct3D 11 front 148 passed, three runs; Direct3D 12 front 65
+  passed, the known 4 failed; Khronos 18; API packages 1475 passed, 2 ignored; C tests 209 and 160; the C caller
+  accepted no bad input; hostile and recorder packages at 12 threads, three runs, all passed; clippy 23 packages and the
+  generator, 0; generator 113, 1 and 3 passed; generated twice, identical; windows-gnu 0; lock unchanged.
+- Lint (linter da55b9d7) on this track's paths: 35284 to 35282 at 30f501617 (gacYl2). On this run's lines: one moved
+  `"{}::System"` (magic_literal) and one test summary starting with its name, reworded after (not re-measured).
+- The backlog slice (kinds.rs, khronos/write.rs, glue_served.rs, complete.rs), survivors run again as text:
+
+  | Kinds | Sites | Run | Caught | Survived | Timed out | Unreached |
+  |---|---|---|---|---|---|---|
+  | Old, before (c8f6ff37a) | 1553 | 1023 | 929 | 87 | 7 | 118 |
+  | Old, after (30f501617) | 1550 | 1080 | 986 | 88 | 6 | 61 |
+  | New, before | 154 | 117 | 92 | 25 | 0 | 37 |
+  | New, after | 152 | 117 | 101 | 16 | 0 | 35 |
+
 ## Run of 2026-12-12: carriers of failures and filters planted; the check's three groups cured
 
 Branch `graphics-api-crates-direct3d-layout`; his main cc48bafa1 (the channel split into a writer and a reader half) is
