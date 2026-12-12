@@ -69,8 +69,101 @@ pub trait LentBytes {
 
 /// A carrier of messages from a writer to a reader.
 pub trait Channel<M: Message> {
+    type Writer: ChannelWriter<M>;
+
+    type Reader: ChannelReader<M>;
+
+    fn into_halves(self) -> (halves: (Self::Writer, Self::Reader))
+        ensures
+            halves.0.history().channel_identifier == halves.1.history().channel_identifier,
+            halves.0.history().written.len() == 0,
+            halves.0.history().written_from.len() == 0,
+            halves.1.history().deliveries.len() == 0,
+    ;
+
+    /// Relates a writer and a reader of one channel: each knows a prefix of what the other has done.
+    proof fn lemma_relate_halves(tracked writer: &Self::Writer, tracked reader: &Self::Reader)
+        requires
+            writer.history().channel_identifier == reader.history().channel_identifier,
+        ensures
+            reader.history().written.is_prefix_of(writer.history().written),
+            reader.history().written_from.is_prefix_of(writer.history().written_from),
+            writer.history().deliveries.is_prefix_of(reader.history().deliveries),
+    ;
+}
+
+/// The written and delivered messages of one channel, as far as one of its halves knows.
+pub ghost struct ChannelHistory<M> {
+    /// The identity of the channel, which its writer and its reader have in common.
+    pub channel_identifier: vstd::resource::Loc,
+    /// The messages that `write` has accepted, oldest first.
+    pub written: Seq<M>,
+    /// Memory inside the buffers of the write that each message in `written` came from, oldest first.
+    pub written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
+    /// Each message that `read` has returned, oldest first, as the position in `written` of the write it came from.
+    pub deliveries: Seq<nat>,
+}
+
+/// The operations of a channel that accept messages from a writer.
+pub trait ChannelWriter<M: Message> {
     type WriteError;
 
+    /// The bytes that a write hands over, which the channel may lend to a reader.
+    type WriteBuffer: VolatileBytes;
+
+    /// The history of the channel, as far as this writer knows.
+    spec fn history(&self) -> ChannelHistory<M>;
+
+    /// Whether the channel is in the state that this error reports.
+    spec fn write_error_is_applicable(&self, error: Self::WriteError) -> bool;
+
+    /// Writes whole messages from the buffers in order, once, and returns the number of bytes written.
+    fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<usize, Self::WriteError>)
+        ensures
+            final(self).history().channel_identifier == old(self).history().channel_identifier,
+            final(self).history().deliveries == old(self).history().deliveries,
+            old(self).history().written_from.is_prefix_of(final(self).history().written_from),
+            forall|index: int|
+                old(self).history().written.len() <= index < final(self).history().written.len()
+                    ==> lies_in(
+                    #[trigger] final(self).history().written_from[index],
+                    M::length(),
+                    view_targets(buffers@),
+                ),
+            match wrote {
+                Ok(count) => {
+                    &&& count == 0 ==> are_empty(view_targets(buffers@))
+                    &&& old(self).history().written.is_prefix_of(final(self).history().written)
+                    &&& deserializes_to(
+                        view_targets(buffers@),
+                        count,
+                        final(self).history().written.skip(
+                            old(self).history().written.len() as int,
+                        ),
+                    )
+                },
+                Err(error) => final(self).history().written == old(self).history().written && old(
+                    self,
+                ).write_error_is_applicable(error),
+            },
+    ;
+
+    /// Reports Ready exactly when every message in `history().written` has been delivered.
+    // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
+    fn poll_delivered(&mut self, context: &mut Context<'_>) -> (polled: Poll<()>)
+        ensures
+            final(self).history().channel_identifier == old(self).history().channel_identifier,
+            final(self).history().written == old(self).history().written,
+            final(self).history().written_from == old(self).history().written_from,
+            old(self).history().deliveries.is_prefix_of(final(self).history().deliveries),
+            polled is Ready <==> forall|position: nat|
+                position < final(self).history().written.len()
+                    ==> #[trigger] final(self).history().deliveries.contains(position),
+    ;
+}
+
+/// The operations of a channel that lend its messages to a reader.
+pub trait ChannelReader<M: Message> {
     #[allow(
         reviewable::explicit_shared_error,
         reason = "read_into only runs read and passes its error on unchanged"
@@ -79,80 +172,39 @@ pub trait Channel<M: Message> {
 
     type PeekError;
 
-    /// The bytes that a write hands over, which the channel may lend to a reader.
-    type WriteBuffer: VolatileBytes;
-
     type Borrowed<'channel>: LentBytes where Self: 'channel;
 
     type Peeked<'channel>: LentBytes where Self: 'channel;
 
     spec fn delivery_guarantee() -> DeliveryGuarantee;
 
-    /// The messages that `write` has accepted, oldest first.
-    spec fn written(&self) -> Seq<M>;
+    /// The history of the channel, as far as this reader knows.
+    spec fn history(&self) -> ChannelHistory<M>;
 
-    /// Memory inside the buffers of the write that each message in `written()` came from, oldest first.
-    spec fn written_from(&self) -> Seq<wcontainers_volatile_bytes::MemoryViewTarget>;
-
-    /// Each message that `read` has returned, oldest first, as the position in `written()` of the write it came from.
-    spec fn deliveries(&self) -> Seq<nat>;
-
-    /// Each message that `read` or `peek` lends next, at most `limit` of them, oldest first, as its position in `written()`.
+    /// Each message that `read` or `peek` lends next, at most `limit` of them, oldest first, as its position in `history().written`.
     spec fn readable(&self, limit: NonZeroU64) -> Seq<nat>;
 
-    /// Whether the channel is in the state that this error reports.
-    spec fn write_error_is_applicable(&self, error: Self::WriteError) -> bool;
-
-    /// Whether the channel is in the state that this error reports.
-    spec fn read_error_is_applicable(&self, error: Self::ReadError) -> bool;
-
-    /// Whether the channel is in the state that this error reports.
-    spec fn peek_error_is_applicable(&self, error: Self::PeekError) -> bool;
-
-    /// Shows that a limit is only an upper bound: messages are readable with one limit exactly when with any other.
     broadcast proof fn lemma_always_true(&self, first: NonZeroU64, second: NonZeroU64)
         ensures
             #![trigger self.readable(first), self.readable(second)]
             self.readable(first).len() > 0 <==> self.readable(second).len() > 0,
     ;
 
-    /// Writes whole messages from the buffers in order, once, and returns the number of bytes written.
-    fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<usize, Self::WriteError>)
-        ensures
-            final(self).deliveries() == old(self).deliveries(),
-            old(self).written_from().is_prefix_of(final(self).written_from()),
-            forall|index: int|
-                old(self).written().len() <= index < final(self).written().len() ==> lies_in(
-                    #[trigger] final(self).written_from()[index],
-                    M::length(),
-                    view_targets(buffers@),
-                ),
-            match wrote {
-                Ok(count) => {
-                    &&& count == 0 ==> are_empty(view_targets(buffers@))
-                    &&& old(self).written().is_prefix_of(final(self).written())
-                    &&& deserializes_to(
-                        view_targets(buffers@),
-                        count,
-                        final(self).written().skip(old(self).written().len() as int),
-                    )
-                },
-                Err(error) => final(self).written() == old(self).written() && old(
-                    self,
-                ).write_error_is_applicable(error),
-            },
-    ;
+    spec fn read_error_is_applicable(&self, error: Self::ReadError) -> bool;
+
+    spec fn peek_error_is_applicable(&self, error: Self::PeekError) -> bool;
 
     /// Lends the next messages, at most `limit` of them, which are counted as delivered when the borrowed bytes are dropped.
     fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<Self::Borrowed<'_>, Self::ReadError>)
         ensures
-            final(self).written() == old(self).written(),
-            final(self).written_from() == old(self).written_from(),
-            final(self).deliveries() == old(self).deliveries() + old(self).readable(limit),
+            final(self).history() == (ChannelHistory {
+                deliveries: old(self).history().deliveries + old(self).readable(limit),
+                ..old(self).history()
+            }),
             delivers(
                 Self::delivery_guarantee(),
-                old(self).written().len(),
-                old(self).deliveries() + old(self).readable(limit),
+                old(self).history().written.len(),
+                old(self).history().deliveries + old(self).readable(limit),
             ),
             match borrowed {
                 Ok(bytes) => {
@@ -160,8 +212,8 @@ pub trait Channel<M: Message> {
                     &&& old(self).readable(limit).len() <= limit.get()
                     &&& lends(
                         bytes,
-                        old(self).written(),
-                        old(self).written_from(),
+                        old(self).history().written,
+                        old(self).history().written_from,
                         old(self).readable(limit),
                     )
                 },
@@ -176,14 +228,19 @@ pub trait Channel<M: Message> {
         ensures
             delivers(
                 Self::delivery_guarantee(),
-                self.written().len(),
-                self.deliveries() + self.readable(limit),
+                self.history().written.len(),
+                self.history().deliveries + self.readable(limit),
             ),
             match peeked {
                 Ok(bytes) => {
                     &&& self.readable(limit).len() > 0
                     &&& self.readable(limit).len() <= limit.get()
-                    &&& lends(bytes, self.written(), self.written_from(), self.readable(limit))
+                    &&& lends(
+                        bytes,
+                        self.history().written,
+                        self.history().written_from,
+                        self.readable(limit),
+                    )
                 },
                 Err(error) => self.readable(limit).len() == 0 && self.peek_error_is_applicable(
                     error,
@@ -193,18 +250,14 @@ pub trait Channel<M: Message> {
 
     /// Reports Ready exactly when a `read` would lend messages.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
-    fn poll_readable(&self, context: &mut Context<'_>) -> (polled: Poll<()>)
+    fn poll_readable(&mut self, context: &mut Context<'_>) -> (polled: Poll<()>)
         ensures
+            final(self).history().channel_identifier == old(self).history().channel_identifier,
+            final(self).history().deliveries == old(self).history().deliveries,
+            old(self).history().written.is_prefix_of(final(self).history().written),
+            old(self).history().written_from.is_prefix_of(final(self).history().written_from),
             polled is Ready <==> exists|limit: NonZeroU64|
-                (#[trigger] self.readable(limit)).len() > 0,
-    ;
-
-    /// Reports Ready exactly when every message in `written()` has been delivered.
-    // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
-    fn poll_delivered(&self, context: &mut Context<'_>) -> (polled: Poll<()>)
-        ensures
-            polled is Ready <==> forall|position: nat|
-                position < self.written().len() ==> #[trigger] self.deliveries().contains(position),
+                (#[trigger] final(self).readable(limit)).len() > 0,
     ;
 
     /// Copies the next messages, at most `limit` of them, into the buffer, and returns the number of bytes placed.
@@ -218,13 +271,14 @@ pub trait Channel<M: Message> {
         requires
             old(buffer).spec_view_target().length == M::length() * limit.get(),
         ensures
-            final(self).written() == old(self).written(),
-            final(self).written_from() == old(self).written_from(),
-            final(self).deliveries() == old(self).deliveries() + old(self).readable(limit),
+            final(self).history() == (ChannelHistory {
+                deliveries: old(self).history().deliveries + old(self).readable(limit),
+                ..old(self).history()
+            }),
             delivers(
                 Self::delivery_guarantee(),
-                old(self).written().len(),
-                old(self).deliveries() + old(self).readable(limit),
+                old(self).history().written.len(),
+                old(self).history().deliveries + old(self).readable(limit),
             ),
             final(buffer).spec_view_target() == old(buffer).spec_view_target(),
             match read {
@@ -239,7 +293,7 @@ pub trait Channel<M: Message> {
                         final(buffer).write_log_sequence(),
                         old(buffer).spec_view_target(),
                         count,
-                        old(self).written_from(),
+                        old(self).history().written_from,
                         old(self).readable(limit),
                     )
                 },
@@ -272,7 +326,8 @@ pub trait Channel<M: Message> {
                 wcontainers_volatile_bytes::ever_holds(target, 0, placed),
                 forall|index: int|
                     0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
-                        old(self).written_from()[positions[index / M::length() as int] as int],
+                        old(self).history().written_from[positions[index
+                            / M::length() as int] as int],
                         (index % M::length() as int) as u64,
                         seq![#[trigger] placed[index]],
                     ),
@@ -451,7 +506,7 @@ pub open spec fn delivers(
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
 pub broadcast group group_channel_default {
-    Channel::lemma_always_true,
+    ChannelReader::lemma_always_true,
 }
 
 } // verus!
