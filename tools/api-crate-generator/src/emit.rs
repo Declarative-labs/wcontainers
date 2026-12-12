@@ -424,8 +424,9 @@ impl<'a> Generator<'a> {
         self.bases_of(interface_key).into_iter().filter(|base| self.interface_api.contains_key(base)).last().unwrap_or_else(|| interface_key.clone())
     }
 
-    /// The bound of an associated type of API `api`'s top-level trait by the interface `interface_key`: its trait, bound
-    /// to the API where its chain names one.
+    /// The bound by the interface `interface_key` of an associated type of API `api`'s top-level trait.
+    ///
+    /// It is the interface's trait, bound to the API where its chain names one.
     fn bound_of(&self, interface_key: &Key, api: usize) -> String {
         format!("{}{}", self.trait_path(interface_key, api), self.api_binding(interface_key))
     }

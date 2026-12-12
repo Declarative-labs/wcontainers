@@ -11,6 +11,70 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-11 (third): the check's three survivors cured; struct fields planted
+
+Branch `graphics-api-crates-direct3d-layout`; his main dcad1a16b is merged in (two merges: fb4945c16 removed the old
+kernel, runtime, system, executor and socket crates, taken as his; dcad1a16b added the proven kernel core). Cargo.lock
+is his lock with what this branch adds resolved by cargo on the rented machine: no version of his or ours changed.
+Evidence: d3d/evidence/run-1231/.
+
+- B1 (the check's D16, the de-dup of a kind's traits that decided nothing): a kind now has ONE newest version (`Kind::
+  newest: Key`), and a chain that branches fails generation (`newest_of`, tested with a made-up chain). Every writer
+  takes a kind's traits from one function (`Generator::kind_traits`), so no de-dup is left; the dead fallbacks of
+  `newest.first()` went with it. A face binds a top trait's type by itself, not by its kind's newest version (the
+  lookup decided nothing).
+- B2 (D22, S22a, S22c: `skip` reached nothing at the export drives): `skip` is gone. Every object a call needs is bound
+  one way (`bind_held`): `let Some(v) = .. else { return Default::default(); }`, so a drive leaves with `false` and a
+  maker with `None` by their return types. The generated hostile and suite files change only in that form.
+- B3 (D23, the shapes written again): the shapes are read once, after the interface crates are written and before any
+  glue (`read_shapes`); the two writes of the same value (struct_values, write_direct) went. Every file stayed
+  byte-identical, which measures that nothing read the second writes.
+- F11: a test generates the Direct3D set with Direct3D 12 made up without its one selected-union line, and states
+  generation's failure (`COMPLETE FAILED: 2 findings`, the `SUITE ARGUMENT` and `HELD VALUE` lines).
+- The argument-plant tool plants every struct literal field too (a shorthand field as `name: CONSTANT`).
+- Removed because nothing reached them: the `LargeInteger` row and its thirteen checks (MAPPING.md row gone), a refused
+  structure returned by value (every such method is rewritten to return through a pointer first), the sorted report's
+  de-dup, the version test of a newest member (implied), the `crate::` trim of a top trait's bounds, the `&'_ [` slice
+  forms, the recursion of a limited argument (a limit now wraps one plain argument) and of an optional list (it calls
+  the slice function), and the interface id threaded through every argument (the call writes it).
+- Place messages: tests over a generator in which no kind is any interface state each UNMAPPED message's place.
+- Bar (I) at 896fe11df, on the lines this run wrote or changed (MEASURED, fresh clones on the rented machine):
+  argument and struct-field plants 234 sites, 185 run and caught (42 of them struct fields), 49 unviable, 0 unreached,
+  0 survived; cargo-mutants 27.1.0 over the run's diff 137 mutants, 119 caught, 18 unviable, 0 missed; 86 hand plants,
+  86 caught, and the 15 plants of removed code (the check's D16, D22, S22, D23 among them) match 0 sites.
+- The siblings, every line of the last three runs still in the tree (81ca8ac91 to 896fe11df): 538 plant sites, 399 run
+  and caught, 136 unviable, 0 survived, 3 unreached: the failure context (place, name, why) of a field beside a GPU
+  address that holds a C union, older code no data of the set reaches.
+- At the old tip the new field planting finds exactly the check's two: glue_hostile.rs:1740 and :3362 (`skip`),
+  SURVIVED; field sites over the whole src at 63abedb88: 698, 390 caught, 73 survived (one build, before text), 125
+  unreached, 110 unviable.
+- The bar at 896fe11df: CHECKED 68; Direct3D 11 front 148 passed, three runs; Direct3D 12 front over lavapipe 65 passed,
+  the known 4 failed; Khronos 18 passed; the API packages 1475 passed, 2 ignored; C tests 209 and 160; the C caller
+  accepted no bad input; the three hostile and recorder packages at 12 threads, three runs, all passed; clippy 23 of 23
+  packages with 0 findings; generated twice, identical, the tree the same; windows-gnu check 0; lock unchanged.
+- Lint (linter da55b9d7) on this track's paths: 35356 to 35292 findings. Seven `implementation_folder` findings are
+  new on code no commit of this run touched (VolatileBytes test doubles, after his main's merge).
+- The backlog (bar II), argument and struct-field plants over the whole generator src, every one-build survivor run
+  again as text; sites, run, caught, survived, timed out, unreached (MEASURED):
+  | File group | Sites | Run | Caught | Survived | Timed out | Unreached |
+  |---|---|---|---|---|---|---|
+  | Direct3D and shared, before (63abedb88) | 10589 | 7325 | 6581 | 717 | 27 | 452 |
+  | Direct3D and shared, after (043a24173) | 10559 | 7319 | 6602 | 689 | 28 | 441 |
+  | Khronos, before | 997 | 688 | 638 | 50 | 0 | 50 |
+  | Khronos, after | 997 | 688 | 638 | 50 | 0 | 50 |
+  | Gallium and Mesa compiler, before | 2416 | 172 | 120 | 52 | 0 | 1789 |
+  | Gallium and Mesa compiler, after | 2416 | 172 | 120 | 52 | 0 | 1789 |
+  | All, before | 14002 | 8185 | 7339 | 819 | 27 | 2291 |
+  | All, after | 13972 | 8179 | 7360 | 791 | 28 | 2280 |
+
+  "Before" counts struct fields too (the last run's 748 did not: 13406 sites). 28 survivors left the count, all by a
+  cure or by their code going: the survivors that did not compile as text went from 75 to 74. The commits after
+  043a24173 cured 16 more on the last three runs' lines (13, then 3: measured there, not over the whole src).
+- The backlog parameters the check listed, each defined once (no wrong attribution): `is_large_integer` went with its
+  row; `ask`'s value, `mapped_name`'s `of`, `requires_of`'s `api`, `version_at_most`'s number, `null_answered`'s place,
+  `findings_in`'s name and text, `uint64_refusals`' list and `write_fake`'s template are each read (READ); that the
+  set's data never makes them decide is INFERRED from their survival. They stay in the backlog.
+
 ## Run of 2026-12-11 (second): failure wiring tested; parameters nothing reads removed
 
 Branch `graphics-api-crates-direct3d-layout`; his main 2bff7de4c is inside it. Evidence: d3d/evidence/run-1211b/.
