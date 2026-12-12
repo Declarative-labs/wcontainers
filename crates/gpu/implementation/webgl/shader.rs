@@ -2076,8 +2076,9 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
         } in &s.textures
         {
             let location = platform::location(gl, raw, name);
+            // GL starts every uniform of a linked program at zero, which no size is.
             let size = platform::location(gl, raw, &format!("{name}_size"))
-                .map(|l| (l, std::cell::Cell::new([-1; 3])));
+                .map(|l| (l, std::cell::Cell::new([0; 3])));
             // A texture only sized has no sampler uniform left, but still takes a unit so its
             // size uniform follows the bound view.
             if location.is_none() && size.is_none() {
@@ -3379,16 +3380,19 @@ mod tests {
         );
     }
 
-    /// A plain depth read in a switch's case is called there, where it was emitted.
+    /// A plain depth read in a switch's case is called there, where it was emitted, the switch inside
+    /// an `if`.
     #[test]
     fn a_plain_depth_read_in_a_switch_case_is_called_in_it() {
         let wgsl = "
             @group(0) @binding(1) var t: texture_depth_2d;
             @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
                 var sum = 0.0;
-                switch (i32(p.y)) {
-                    case 0: { sum += textureLoad(t, vec2<i32>(p.xy), 0); }
-                    default: { sum -= 1.0; }
+                if (p.x > 1.0) {
+                    switch (i32(p.y)) {
+                        case 0: { sum += textureLoad(t, vec2<i32>(p.xy), 0); }
+                        default: { sum -= 1.0; }
+                    }
                 }
                 return vec4<f32>(sum);
             }";
