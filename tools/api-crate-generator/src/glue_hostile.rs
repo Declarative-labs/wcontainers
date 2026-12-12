@@ -4043,8 +4043,10 @@ mod slice_argument_tests {
         });
     }
 
-    /// Made-up shapes: `Plain` of one `u32`, `Unmade` of a field of no known value; the enums `Picks` and `PicksUnmade`
-    /// (src/api.rs `Selected`) of one variant each, of `Plain` and of `Unmade`; and a structure holding each enum.
+    /// Made-up shapes: two structures, an enum of each, and a structure holding each enum.
+    ///
+    /// `Plain` holds one `u32`, `Unmade` a field of no known value. The enums `Picks` and `PicksUnmade` (src/api.rs
+    /// `Selected`) have one variant each, of `Plain` and of `Unmade`.
     fn picked_shapes() -> super::Shapes {
         let mut shapes = super::Shapes::default();
         let field = |name: &str, ty: &str| vec![(name.to_string(), ty.to_string())];
@@ -4057,8 +4059,10 @@ mod slice_argument_tests {
         shapes
     }
 
-    /// A held value is made of its parts: an enum of its first variant's member, a structure of each field's; where any
-    /// part cannot be made, none is (and no failure is pushed: a value of no known form is the driver's not making it).
+    /// A held value is made of its parts, or not at all.
+    ///
+    /// An enum is made of its first variant's member, a structure of each field's. Where any part cannot be made, none
+    /// is, and no failure is pushed: a value of no known form is the driver's not making it.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_held_value_is_made_of_its_parts_or_not_at_all() {

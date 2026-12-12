@@ -1643,15 +1643,18 @@ mod known_answer_tests {
         });
     }
 
-    /// A made-up API whose one exception line makes `A::Get`'s answer the bound object `Buffer` (src/api.rs
-    /// `BoundObject`).
+    /// A made-up API whose one exception line makes `A::Get`'s answer a bound object.
+    ///
+    /// The object is `Buffer` (src/api.rs `BoundObject`).
     const BOUND: crate::api::Api = crate::api::Api {
         exceptions: &[crate::api::Exception::BoundObject { method: "A::Get", name: "Buffer", kind: "IUnknown" }],
         ..crate::api::COMPONENT_OBJECT_MODEL
     };
 
-    /// A recorder's getter of a bound object answers the object a test asked the API value for, and notes no answer, so
-    /// that a held place of it fails generation (`bound_object_answer`).
+    /// A recorder's getter of a bound object answers the made object and notes no answer.
+    ///
+    /// The object is the one a test asked the API value for. With no answer noted, a held place of it fails generation
+    /// (`bound_object_answer`).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_bound_objects_getter_answers_the_made_object_and_notes_nothing() {

@@ -1111,8 +1111,9 @@ mod argument_tests {
     use super::super::classify::{Method, Part, Return};
     use super::super::registry::{Command, Param};
 
-    /// A method's trait form takes the receiver and each parameter the trait keeps: a count, a lengths parameter or a
-    /// single value out is left out.
+    /// A method's trait form takes the receiver and each parameter the trait keeps.
+    ///
+    /// A count, a lengths parameter or a single value out is left out.
     #[test]
     fn a_trait_form_counts_the_receiver_and_each_kept_parameter() {
         let parts = vec![Part::TextIn, Part::CountOf { slice: 0, multiplier: 1 }, Part::BytesIn, Part::LengthsOf { texts: 0 }, Part::CompressedUnpack, Part::WrittenOf];

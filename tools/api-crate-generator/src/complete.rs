@@ -7,6 +7,15 @@ use std::path::{Path, PathBuf};
 /// What a generated implementation's body may not hold: each panics when reached.
 const PANICS: [&str; 4] = ["unimplemented!(", "todo!(", "panic!(", "unreachable!("];
 
+/// The folders of an implementation that hold no body it serves: its harness, its tests and its C caller.
+const UNCHECKED_FOLDERS: [&str; 3] = ["harness", "tests", "c-caller"];
+
+/// A Rust file's extension.
+const RUST_FILE: &str = ".rs";
+
+/// The end of the name of a file of tests only.
+const TESTS_FILE: &str = "_tests.rs";
+
 /// The implementations whose bodies are checked: the glue and the recorder. The hostile implementation panics on
 /// purpose (its lies), and tests assert.
 const CHECKED: [&str; 2] = ["direct", "recorder"];
@@ -46,10 +55,10 @@ fn rust_files(folder: &Path, into: &mut Vec<PathBuf>) {
         let path = entry.path();
         let name = path.file_name().and_then(|n| n.to_str());
         if path.is_dir() {
-            if !matches!(name, Some("harness" | "tests" | "c-caller")) {
+            if !name.is_some_and(|name| UNCHECKED_FOLDERS.contains(&name)) {
                 rust_files(&path, into);
             }
-        } else if name.is_some_and(|name| name.ends_with(".rs") && !name.ends_with("_tests.rs")) {
+        } else if name.is_some_and(|name| name.ends_with(RUST_FILE) && !name.ends_with(TESTS_FILE)) {
             into.push(path);
         }
     }
@@ -100,8 +109,9 @@ mod tests {
         );
     }
 
-    /// A `None` is a null entry only in a table's constant: a public constant of another type, or a table that is no
-    /// public constant, holds none.
+    /// A `None` is a null entry only inside a table's public constant.
+    ///
+    /// A public constant of another type, or a table that is no public constant, holds none.
     #[test]
     fn refused_entries_and_none_outside_a_table_pass() {
         let text = "    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        device_get_private_data: device_get_private_data_refused,\n    };\n    let x = Foo { a: None, };\n    // unimplemented!( in a comment\n    Foo {\n        b: None,\n    }\n";
@@ -112,8 +122,9 @@ mod tests {
         assert_eq!(findings_in("serve.rs", no_constant), Vec::<String>::new());
     }
 
-    /// The check reads each direct and recorder crate's file (never a test file) and names a finding by its path under
-    /// the tree, after the generator's own failures.
+    /// The check names each finding of a written file by its path, after the generator's own failures.
+    ///
+    /// It reads each direct and recorder crate's file, never a test file.
     #[test]
     fn a_written_files_finding_fails_named_by_its_path() {
         let out = std::env::temp_dir().join(format!("gac-complete-{}-{:?}", std::process::id(), std::thread::current().id()));

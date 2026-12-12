@@ -323,8 +323,9 @@ mod newest_tests {
     }
 }
 
-/// The metadata of the APIs `apis` read from `index`: their namespaces, those they reference, IUnknown's and Win32
-/// Foundation's, with every structure returned by value moved to a pointer parameter.
+/// The metadata of the APIs `apis`, read from `index`, every structure returned by value moved to a pointer parameter.
+///
+/// It is their namespaces, those they reference, and IUnknown's and Win32 Foundation's.
 fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
     let mut namespaces: Vec<&str> = vec![UNKNOWN.0, FOUNDATION];
     for api in apis {
@@ -342,8 +343,9 @@ fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
 pub(crate) type SelectedLine = (&'static str, &'static str, &'static [(i32, &'static str)]);
 
 impl<'a> Generator<'a> {
-    /// A generator over the APIs `apis` of the metadata `read` (`read_of`); fails where a chain of interface versions
-    /// branches.
+    /// A generator over the APIs `apis` of the metadata `read` (`read_of`).
+    ///
+    /// It fails where a chain of interface versions branches.
     fn over(mut read: metadata::Namespaces, apis: &'a [&'a Api]) -> Result<Generator<'a>, String> {
         let mut interface_api = BTreeMap::new();
         let mut record_api = BTreeMap::new();
@@ -2441,8 +2443,9 @@ mod failing_generation_tests {
         assert_eq!(answer, Err("KIND: 2 newest versions (ID3D11Device4, ID3D11Device5); a kind is one chain of versions".to_string()));
     }
 
-    /// Generation fails where a structure of GPU addresses the suite passes holds a C union beside them, naming the
-    /// argument and the union.
+    /// Generation fails, naming the argument and the union, where a C union lies beside a GPU address.
+    ///
+    /// The structure is one of GPU addresses the suite passes.
     ///
     /// Made up from the Direct3D set: D3D12_INDEX_BUFFER_VIEW (IASetIndexBuffer's view) has one more field, a
     /// D3D12_CLEAR_VALUE, whose anonymous member is a C union: such a field's known value is folded from a salt, and an
@@ -2475,13 +2478,15 @@ mod version_tests {
 
     const DIRECT3D_12_NAMESPACE: &str = "Windows.Win32.Graphics.Direct3D12";
 
-    /// The made-up newer versions: each name, the interface it is a version of, and the one method of that interface
-    /// (in the set's slice) it holds a copy of, named with `Again` after it.
+    /// The made-up newer versions: each name, the interface it is a version of, and a method of it.
+    ///
+    /// The method is in the set's slice; the version holds a copy of it, named with `Again` after it.
     const VERSIONS: [(&str, &str, &str); 3] =
         [("ID3D12DescriptorHeap1", "ID3D12DescriptorHeap", "GetDesc"), ("ID3D12Resource1", "ID3D12Resource", "GetDesc"), ("ID3D12Device1", "ID3D12Device", "CreateCommandAllocator")];
 
-    /// The text of the written file `path` under `out` (none where it is not written), every white space removed (the
-    /// files are formatted).
+    /// The text of the written file `path` under `out`, every white space removed (the files are formatted).
+    ///
+    /// It is empty where the file is not written.
     fn squeezed(out: &std::path::Path, path: &str) -> String {
         std::fs::read_to_string(out.join(path)).unwrap_or_default().split_whitespace().collect()
     }
@@ -2493,8 +2498,10 @@ mod version_tests {
         &rest[..rest[start.len()..].find(end).expect("the end") + start.len()]
     }
 
-    /// A kind of two versions is named by its newest version where an object is made, asked for and tabled; a face is
-    /// bound by its own trait, even where its kind has a newer version.
+    /// A kind of two versions is named by its newest version; a face is bound by its own trait.
+    ///
+    /// The newest version names an object where it is made, asked for and tabled. A face is bound by itself even where
+    /// its kind has a newer version.
     ///
     /// Made up from the Direct3D set: ID3D12DescriptorHeap1, ID3D12Resource1 and ID3D12Device1 each a version of the
     /// interface before it, with one method; Direct3D 11's device answers IDXGIDevice2 (IDXGIDevice4 is its kind's newest).
