@@ -888,7 +888,7 @@ mod failure_tests {
     fn an_enumeration_not_read_fails_the_classification() {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
-        let g = Generator::new(&index, &[]).expect("a generator of no API");
+        let g = Generator::over(super::super::read_of(&index, &[]), &[]).expect("a generator of no API");
         let classifier = Classifier { g: &g, structures: RefCell::new(BTreeMap::new()), enumerations: RefCell::new(BTreeMap::new()), unlinked: RefCell::new(BTreeSet::new()), failures: RefCell::new(Vec::new()) };
         let _ = classifier.enumeration("MADE_UP_FLAGS", "A::Set(flags)");
         assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: A::Set(flags): the enumeration MADE_UP_FLAGS is not in the metadata read".to_string()]);

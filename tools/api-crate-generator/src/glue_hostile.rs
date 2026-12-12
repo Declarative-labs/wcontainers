@@ -1111,7 +1111,8 @@ impl Writer<'_, '_> {
                 _ => None,
             });
         }
-        if let Some(value) = codecs.shapes.known_argument_without_union(element).unwrap_or_else(|why| self.fail_argument(place, name, &why)).filter(|value| value != "None") {
+        // (An optional element is the case above: no known value here is "None".)
+        if let Some(value) = codecs.shapes.known_argument_without_union(element).unwrap_or_else(|why| self.fail_argument(place, name, &why)) {
             return Some(Some(format!("&[{value}]")));
         }
         // (Every other list the suite passes is of structures of objects: none made is the driver's not making it.)
@@ -4019,6 +4020,26 @@ mod limit_drive_tests {
                 "HELD ANSWER A::Unnoted: the recorder's answer has no one text (None)".to_string(),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod slice_argument_tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// A list of an optional element that is no object makes no call; a list of numbers is one known number.
+    ///
+    /// The element's other shapes are the suite's objects (`Shape::Object`, `Shape::Ref`), which a writer of no API has
+    /// none of; a number is the call's next known value (`KNOWN_SOURCE`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_optional_element_of_no_object_makes_no_call() {
+        super::super::with_writer_of_no_api(|writer| {
+            let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: super::Shapes::default() };
+            assert_eq!(writer.slice_argument("A::Set", "values", "&[Option<u32>]", &[], &codecs), Some(None));
+            assert_eq!(writer.slice_argument("A::Set", "values", "&[u32]", &[], &codecs), Some(Some("&[drawn.draw::<u32>()]".to_string())));
+            assert!(writer.failures.borrow().is_empty());
+        });
     }
 }
 

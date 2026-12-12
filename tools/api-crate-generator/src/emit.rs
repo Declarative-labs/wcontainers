@@ -323,22 +323,29 @@ mod newest_tests {
     }
 }
 
+/// The metadata of the APIs `apis` read from `index`: their namespaces, those they reference, IUnknown's and Win32
+/// Foundation's, with every structure returned by value moved to a pointer parameter.
+fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
+    let mut namespaces: Vec<&str> = vec![UNKNOWN.0, FOUNDATION];
+    for api in apis {
+        namespaces.extend(api.namespaces);
+        namespaces.extend(api.referenced_namespaces);
+    }
+    namespaces.sort_unstable();
+    namespaces.dedup();
+    let mut read = metadata::read(index, &namespaces);
+    returned_structures_through_pointers(&mut read);
+    read
+}
+
 /// The selected-union line of a structure (src/api.rs `Exception::Selected`): its picking field, its union field, and each
 /// value with the member it picks.
 pub(crate) type SelectedLine = (&'static str, &'static str, &'static [(i32, &'static str)]);
 
 impl<'a> Generator<'a> {
-    /// A generator over the APIs `apis` read from `index`; fails where a chain of interface versions branches.
-    fn new(index: &TypeIndex, apis: &'a [&'a Api]) -> Result<Generator<'a>, String> {
-        let mut namespaces: Vec<&str> = vec![UNKNOWN.0, FOUNDATION];
-        for api in apis {
-            namespaces.extend(api.namespaces);
-            namespaces.extend(api.referenced_namespaces);
-        }
-        namespaces.sort_unstable();
-        namespaces.dedup();
-        let mut read = metadata::read(index, &namespaces);
-        returned_structures_through_pointers(&mut read);
+    /// A generator over the APIs `apis` of the metadata `read` (`read_of`); fails where a chain of interface versions
+    /// branches.
+    fn over(mut read: metadata::Namespaces, apis: &'a [&'a Api]) -> Result<Generator<'a>, String> {
         let mut interface_api = BTreeMap::new();
         let mut record_api = BTreeMap::new();
         for (position, api) in apis.iter().enumerate() {
@@ -1942,7 +1949,12 @@ fn with_imports(apis: &[&Api], own: usize, header: &str, body: &str) -> String {
 }
 
 pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool) -> Result<String, String> {
-    let generator = Generator::new(index, apis)?;
+    generate_over(read_of(index, apis), apis, out, writes_glue)
+}
+
+/// `generate` over the metadata `read` of the APIs `apis` (`read_of`).
+fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_glue: bool) -> Result<String, String> {
+    let generator = Generator::over(read, apis)?;
     let mut report = String::new();
     // Traits first: they decide which enums and which records of other namespaces the data files hold.
     let mut trait_texts: BTreeMap<Key, String> = BTreeMap::new();
@@ -2410,6 +2422,93 @@ mod failing_generation_tests {
             ]
         );
     }
+
+    /// Generation fails on a chain of interface versions that branches, naming both newest versions.
+    ///
+    /// Made up from the Direct3D 11 set: ID3D11Device5's base is moved from ID3D11Device4 to ID3D11Device3, so that both
+    /// are versions of ID3D11Device3 and neither is a version of the other.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_branching_chain_of_versions_fails_generation() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let mut read = super::read_of(&index, apis);
+        let device = |name: &str| ("Windows.Win32.Graphics.Direct3D11".to_string(), name.to_string());
+        read.interfaces.get_mut(&device("ID3D11Device5")).expect("ID3D11Device5").base = Some(device("ID3D11Device3"));
+        let out = std::env::temp_dir().join(format!("gac-branching-{}", std::process::id()));
+        let answer = super::generate_over(read, apis, &out, false);
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(answer, Err("KIND: 2 newest versions (ID3D11Device4, ID3D11Device5); a kind is one chain of versions".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE, Effects};
+
+    const DIRECT3D_12_NAMESPACE: &str = "Windows.Win32.Graphics.Direct3D12";
+
+    /// The made-up newer versions: each name, the interface it is a version of, and the one method of that interface
+    /// (in the set's slice) it holds a copy of, named with `Again` after it.
+    const VERSIONS: [(&str, &str, &str); 3] =
+        [("ID3D12DescriptorHeap1", "ID3D12DescriptorHeap", "GetDesc"), ("ID3D12Resource1", "ID3D12Resource", "GetDesc"), ("ID3D12Device1", "ID3D12Device", "CreateCommandAllocator")];
+
+    /// The text of the written file `path` under `out` (none where it is not written), every white space removed (the
+    /// files are formatted).
+    fn squeezed(out: &std::path::Path, path: &str) -> String {
+        std::fs::read_to_string(out.join(path)).unwrap_or_default().split_whitespace().collect()
+    }
+
+    /// The part of `text` from `start` to the first `end` after it.
+    fn between<'t>(text: &'t str, start: &str, end: &str) -> &'t str {
+        let from = text.find(start).expect("the start");
+        let rest = &text[from..];
+        &rest[..rest[start.len()..].find(end).expect("the end") + start.len()]
+    }
+
+    /// A kind of two versions is named by its newest version where an object is made, asked for and tabled; a face is
+    /// bound by its own trait, even where its kind has a newer version.
+    ///
+    /// Made up from the Direct3D set: ID3D12DescriptorHeap1, ID3D12Resource1 and ID3D12Device1 each a version of the
+    /// interface before it, with one method; Direct3D 11's device answers IDXGIDevice2 (IDXGIDevice4 is its kind's newest).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_kind_is_named_by_its_newest_version_and_a_face_by_itself() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let faces: Vec<(&str, &[&str])> =
+            DIRECT3D_11.faces.iter().map(|&(root, faces)| if root == "ID3D11Device" { (root, &["IDXGIDevice2", "ID3D11Multithread"][..]) } else { (root, faces) }).collect();
+        let direct3d_11 = Api { faces: Box::leak(faces.into_boxed_slice()), ..DIRECT3D_11 };
+        let only: Vec<&str> = DIRECT3D_12.only.iter().copied().chain(VERSIONS.map(|(name, _, method)| &*Box::leak(format!("{name}::{method}Again").into_boxed_str()))).collect();
+        let effects: Vec<Effects> = DIRECT3D_12.effects.iter().copied().chain([Effects { interfaces: &["ID3D12DescriptorHeap1", "ID3D12Resource1", "ID3D12Device1"], why: "made up" }]).collect();
+        let direct3d_12 = Api { only: Box::leak(only.into_boxed_slice()), effects: Box::leak(effects.into_boxed_slice()), ..DIRECT3D_12 };
+        let apis = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &direct3d_11, &direct3d_12];
+        let mut read = super::read_of(&index, &apis);
+        let key = |name: &str| (DIRECT3D_12_NAMESPACE.to_string(), name.to_string());
+        for (name, of, method) in VERSIONS {
+            let base = read.interfaces[&key(of)].clone();
+            let mut copied = base.methods.iter().find(|m| m.name == method).expect("the method").clone();
+            copied.name = format!("{method}Again");
+            let guid = read.interfaces.get(&key(name)).map_or(base.guid, |own| own.guid);
+            read.interfaces.insert(key(name), crate::metadata::Interface { name: name.to_string(), guid, base: Some(key(of)), methods: vec![copied], ..base });
+        }
+        let out = std::env::temp_dir().join(format!("gac-versions-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        let answer = super::generate_over(read, &apis, &out, true).map(|_| ());
+        let hostile = squeezed(&out, "crates/direct3d-12/implementation/hostile/hostile.rs");
+        let call = squeezed(&out, "crates/direct3d-12/implementation/direct/call.rs");
+        let interface = squeezed(&out, "crates/direct3d-11/interface.rs");
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(answer, Ok(()));
+        let heaps = between(&hostile, "//Thedescriptorline'sheaps", "//TheGPUaddressline'sbuffer");
+        assert!(heaps.contains("&direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP1,"), "{heaps}");
+        let buffer = between(&hostile, "//TheGPUaddressline'sbuffer", "o.b0=match");
+        assert!(buffer.contains("&direct3d_12::constants::IID_ID3D12_RESOURCE1,"), "{buffer}");
+        assert!(call.contains("device:Option<std::sync::Arc<ForeignObject<Device1Table>>>"));
+        let device = between(&interface, "typeDevice:", ";");
+        assert_eq!(device, "typeDevice:Device5<Api=Self>+directx_graphics_infrastructure::Device2<Api=Self>+Multithread+direct3d_common::DestructionNotifier");
+    }
 }
 
 #[cfg(test)]
@@ -2424,7 +2523,10 @@ mod place_tests {
     fn with_no_kind(test: impl FnOnce(&Generator<'_>)) {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
-        let mut generator = Generator::new(&index, crate::api::by_name("direct3d-11").expect("the set")).expect("a generator of the set");
+        let mut generator = {
+            let apis = crate::api::by_name("direct3d-11").expect("the set");
+            Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set")
+        };
         for kind in &mut generator.kinds {
             kind.ancestors.clear();
         }

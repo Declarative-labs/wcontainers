@@ -1733,7 +1733,7 @@ fn with_writer_of_no_api(test: impl FnOnce(&Writer<'_, '_>)) {
 fn with_writer_of(apis: &[&crate::api::Api], test: impl FnOnce(&Writer<'_, '_>)) {
     let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
     let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
-    let generator = Generator::new(&index, apis).expect("a generator of the APIs");
+    let generator = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the APIs");
     test(&Writer::new(&generator));
 }
 
