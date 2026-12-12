@@ -810,6 +810,88 @@ fn a_pass_discards_only_whole_targets_it_does_not_keep() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A timestamp set and a mirror-once sampler are refused as absent exactly where the caps lack
+/// their feature (`GpuError::Absent`), and made where they have it.
+#[test]
+fn timestamps_and_mirror_once_are_refused_only_without_their_features() {
+    let sampler = SamplerDesc {
+        min: Filter::Nearest,
+        mag: Filter::Nearest,
+        mip: Filter::Nearest,
+        address: [AddressMode::MirrorOnce; 3],
+        lod_range: [0, 0],
+        anisotropy: 1,
+        compare: None,
+        border: BorderColor::TransparentBlack,
+    };
+    for feature in [Features::TIMESTAMPS, Features::MIRROR_ONCE] {
+        for has in [true, false] {
+            let mut b = recorded();
+            assert!(b.caps().features.contains(feature), "{feature:?}");
+            if !has {
+                b.caps.features -= feature;
+            }
+            let made = if feature == Features::TIMESTAMPS {
+                b.create_query_set(QueryKind::Timestamp, 1).map(|_| ())
+            } else {
+                b.create_sampler(&sampler).map(|_| ())
+            };
+            let want = if has {
+                Ok(())
+            } else {
+                Err(GpuError::Absent(feature))
+            };
+            assert_eq!(made, want, "{feature:?}, with it {has}");
+        }
+    }
+}
+
+/// A pass clears an integer target to the integers its clear value's words hold (`LoadOp::Clear`:
+/// the bits of the target's channel type): an `rgba8uint` target cleared to 1, 2, 3, 200 and an
+/// `rgba8sint` one to -1, -2, 3, 100 read back as those bytes, and the device stays well. Each is
+/// cleared by the call of its channel type, `clearBufferuiv` or `clearBufferiv`, never
+/// `clearBufferfv`, which WebGL 2 refuses with INVALID_OPERATION for an integer buffer (its rule
+/// that a `clearBuffer` call's type match the draw buffer's); Mesa takes either.
+#[test]
+fn a_pass_clears_integer_targets_to_their_integers() {
+    let mut b = recorded();
+    for (format, value, want, call) in [
+        (
+            Format::Rgba8Uint,
+            [1u32, 2, 3, 200],
+            [1u8, 2, 3, 200],
+            "clear_bufferuiv(",
+        ),
+        (
+            Format::Rgba8Sint,
+            [-1i32 as u32, -2i32 as u32, 3, 100],
+            [0xff, 0xfe, 3, 100],
+            "clear_bufferiv(",
+        ),
+    ] {
+        let (t, v) = layer_target(&mut b, format, 1);
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &v,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear(value),
+            store: StoreOp::Store,
+        });
+        let calls = calls_of(&mut b, |b| b.begin_pass(&pass));
+        b.end_pass();
+        assert_eq!(count(&calls, call), 1, "{format:?}: {calls:?}");
+        assert_eq!(count(&calls, "clear_bufferfv("), 0, "{format:?}: {calls:?}");
+        assert_eq!(texel(&mut b, &t, 0, false, 4), want, "{format:?}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// A pass that clears the stencil alone clears it whatever stencil write mask the last draw left:
 /// clears obey the write masks, so the back end opens them first. A draw with a stencil write mask
 /// of zero, then a pass clearing only the stencil to 0x5a (keeping the depth), leaves 0x5a.
