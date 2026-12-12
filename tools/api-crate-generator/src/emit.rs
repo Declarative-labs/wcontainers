@@ -203,6 +203,84 @@ fn primitive(ty: &Type) -> Option<&'static str> {
     })
 }
 
+#[cfg(test)]
+mod helper_tests {
+    use windows_metadata::Type;
+
+    use super::{integer_argument, literal_text, pointee, primitive, text_argument};
+    use crate::metadata::{Attribute, Literal};
+
+    /// Each primitive of the metadata is the Rust type of its size and sign, and nothing else is one.
+    ///
+    /// The reference is ECMA-335 II.23.1.16, the element types: a `char` is a UTF-16 code unit.
+    #[test]
+    fn each_primitive_is_the_rust_type_of_its_size_and_sign() {
+        let table = [
+            (Type::Bool, "bool"),
+            (Type::Char, "u16"),
+            (Type::I8, "i8"),
+            (Type::U8, "u8"),
+            (Type::I16, "i16"),
+            (Type::U16, "u16"),
+            (Type::I32, "i32"),
+            (Type::U32, "u32"),
+            (Type::I64, "i64"),
+            (Type::U64, "u64"),
+            (Type::F32, "f32"),
+            (Type::F64, "f64"),
+            (Type::ISize, "isize"),
+            (Type::USize, "usize"),
+        ];
+        for (ty, rust) in table {
+            assert_eq!(primitive(&ty), Some(rust), "{ty:?}");
+        }
+        assert_eq!(primitive(&Type::Void), None);
+    }
+
+    /// A pointer's pointee, its depth and whether it is const; no other type has one.
+    #[test]
+    fn a_pointer_has_its_pointee_depth_and_constness() {
+        let constant = Type::PtrConst(Box::new(Type::U32), 1);
+        let mutable = Type::PtrMut(Box::new(Type::U8), 2);
+        assert_eq!(pointee(&constant), Some((&Type::U32, 1, true)));
+        assert_eq!(pointee(&mutable), Some((&Type::U8, 2, false)));
+        assert_eq!(pointee(&Type::U32), None);
+    }
+
+    /// An attribute's argument is the one of its name and its kind, not the first.
+    #[test]
+    fn an_attribute_argument_is_found_by_its_name() {
+        let attribute = Attribute {
+            name: "Made".to_string(),
+            arguments: vec![
+                ("First".to_string(), Literal::Text("one".to_string())),
+                ("Second".to_string(), Literal::Text("two".to_string())),
+                ("Count".to_string(), Literal::Integer(1)),
+                ("Length".to_string(), Literal::Integer(2)),
+            ],
+        };
+        assert_eq!(text_argument(&attribute, "Second").as_deref(), Some("two"));
+        assert_eq!(text_argument(&attribute, "Length"), None);
+        assert_eq!(integer_argument(&attribute, "Length"), Some(2));
+        assert_eq!(integer_argument(&attribute, "Second"), None);
+    }
+
+    /// A literal is written as Rust writes it.
+    ///
+    /// An integer above 255 is in hexadecimal, any other in decimal (a negative one with its sign); a float of an `f32`
+    /// has its suffix; a text is quoted.
+    #[test]
+    fn a_literal_is_written_as_rust_writes_it() {
+        assert_eq!(literal_text(&Literal::Integer(-5), "i32"), "-5");
+        assert_eq!(literal_text(&Literal::Integer(255), "u32"), "255");
+        assert_eq!(literal_text(&Literal::Integer(256), "u32"), "0x100");
+        assert_eq!(literal_text(&Literal::Float(1.5), "f32"), "1.5_f32");
+        assert_eq!(literal_text(&Literal::Float(1.5), "f64"), "1.5");
+        assert_eq!(literal_text(&Literal::Text("a".to_string()), "&str"), "\"a\"");
+        assert_eq!(literal_text(&Literal::Bool(true), "bool"), "true");
+    }
+}
+
 /// The lifetime a structure holding an object borrows it for: its own (`'a`) inside a structure, which is written over the
 /// API as `A`; the call's (`'_`) in a signature.
 fn lifetime(at: At<'_>) -> &'static str {
@@ -226,7 +304,6 @@ fn pointee(ty: &Type) -> Option<(&Type, usize, bool)> {
 
 fn literal_text(value: &Literal, rust_type: &str) -> String {
     match value {
-        Literal::Integer(value) if *value < 0 => format!("{value}"),
         Literal::Integer(value) if *value > 0xff => format!("{value:#x}"),
         Literal::Integer(value) => format!("{value}"),
         Literal::Float(value) if rust_type == "f32" => format!("{:?}_f32", *value as f32),
