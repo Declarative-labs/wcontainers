@@ -1135,8 +1135,10 @@ mod value_tests {
     use super::super::classify::Scalar;
     use super::super::sets::{EGL, OPENGL_ES};
 
-    /// A value's number keeps the type of its suffix and registry: `ull` is u64, EGL's i32 (u32 past i32's largest), GL's
-    /// u32; a negative or cast EGLint is i32; any other cast or parenthesized value is none.
+    /// A value's number keeps the type of its suffix and registry.
+    ///
+    /// `ull` is u64, EGL's i32 (u32 past i32's largest), GL's u32; a negative or cast EGLint is i32; any other cast or
+    /// parenthesized value is none.
     #[test]
     fn a_values_number_takes_its_registrys_type() {
         let cases = [

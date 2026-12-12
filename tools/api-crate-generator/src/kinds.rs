@@ -885,8 +885,10 @@ mod tests {
         }
     }
 
-    /// A flags rule clears the bits of its cleared values, refuses each refused bit, and refuses any bit no declared value
-    /// holds; each mask is the union (`|`) of its values, which overlap here.
+    /// A flags rule's masks are the unions of its values.
+    ///
+    /// It clears the bits of its cleared values, refuses each refused bit, and refuses any bit no declared value holds;
+    /// each mask is the union (`|`) of its values, which overlap here.
     #[test]
     fn a_flags_rules_checks_are_the_unions_of_its_values() {
         let rule = ValueRule {
@@ -904,8 +906,9 @@ mod tests {
         );
     }
 
-    /// An enumeration rule refuses each refused value, and any value not declared: runs of consecutive values as ranges,
-    /// a value alone as itself, each once.
+    /// An enumeration rule refuses each refused value, and any value not declared.
+    ///
+    /// The declared values are written as runs of consecutive values as ranges, a value alone as itself, each once.
     #[test]
     fn an_enumeration_rules_declared_values_are_ranges_and_single_values() {
         let rule = ValueRule {
@@ -927,8 +930,10 @@ mod tests {
         Owed { what: what.to_string(), folder, method: method.to_string(), test, not_called }
     }
 
-    /// A test owed is found only as a function of a Rust file in a `tests` folder; a never-called row is shown instead
-    /// by a calling form with no `unsafe`, and only where one is written. Each owed test is reported once.
+    /// A test owed is found in a tests folder, or shown by a calling form with no call out.
+    ///
+    /// The test is a function of a Rust file in a `tests` folder; a never-called row is shown instead by a calling form
+    /// with no `unsafe`, and only where one is written. Each owed test is reported once.
     #[test]
     fn an_owed_test_is_found_in_a_tests_folder_or_shown_by_a_calling_form_with_no_call_out() {
         let out = std::env::temp_dir().join(format!("gac-owed-{}-{:?}", std::process::id(), std::thread::current().id()));
@@ -992,6 +997,8 @@ mod failure_tests {
         assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: A::Set(flags): the enumeration MADE_UP_FLAGS is not in the metadata read".to_string()]);
     }
 
+    /// Pointer-width integers and unsized pointers take their kinds.
+    ///
     /// A pointer-width integer is a number where the system hands it back, and trusted where it is passed in (the system
     /// may take it as an address), in an array too; a pointer of either constness with no size is trusted.
     #[test]
@@ -1021,8 +1028,9 @@ mod failure_tests {
         assert_eq!(classifier.failures.into_inner(), Vec::<String>::new());
     }
 
-    /// A made-up COM judging three enumerations: one by any value, one by any value with a special value, one by its
-    /// declared values.
+    /// A made-up COM judging three enumerations.
+    ///
+    /// One is judged by any value, one by any value with a special value, one by its declared values.
     const JUDGING: crate::api::Api = crate::api::Api {
         judged: &[
             crate::api::Judged { enumerations: &["MADE_ANY", "MADE_SPECIAL"], values: crate::api::Values::Any, why: "made up" },
@@ -1032,9 +1040,10 @@ mod failure_tests {
         ..crate::api::COMPONENT_OBJECT_MODEL
     };
 
-    /// A structure's refusals are its fields', each named by its label and field: a trusted part always; an enumeration
-    /// only in memory passed in (not a structure whose label says `out`), and only one judged by declared or special
-    /// values. A structure already seen adds nothing.
+    /// A structure's refusals are its fields', each named by its label and field.
+    ///
+    /// A trusted part is refused always; an enumeration only in memory passed in (not a structure whose label says
+    /// `out`), and only one judged by declared or special values. A structure already seen adds nothing.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_structures_refusals_are_its_fields_and_its_enumerations_only_passed_in() {
@@ -1067,9 +1076,10 @@ mod failure_tests {
         assert_eq!(refused("S", true, &["S"]), Vec::<String>::new());
     }
 
-    /// A made-up d3dcommon whose judgments name a type and a method the metadata does not hold, beside a real enumeration
-    /// and a real export of COM; and whose effects judge a blob twice, an interface that does not exist, and IUnknown,
-    /// which is COM's and not d3dcommon's.
+    /// A made-up d3dcommon with stale judgments and effects.
+    ///
+    /// Its judgments name a type and a method the metadata does not hold, beside a real enumeration and a real export of
+    /// COM; its effects judge a blob twice, an interface that does not exist, and IUnknown, which is COM's.
     const STALE: crate::api::Api = crate::api::Api {
         judged: &[
             crate::api::Judged { enumerations: &["D3D_DRIVER_TYPE", "NOT_AN_ENUMERATION"], values: crate::api::Values::Any, why: "made up" },
