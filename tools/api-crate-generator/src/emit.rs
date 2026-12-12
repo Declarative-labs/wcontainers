@@ -2550,6 +2550,22 @@ mod failing_generation_tests {
         assert_eq!(answer, Err("SUPERTRAIT: direct3d-11 extends directx-graphics-infrastructure, which is not written with it".to_string()));
     }
 
+    /// A top-level trait's supertrait is named by the path of the other API's crate, wherever that API sits in the set.
+    ///
+    /// Made up: d3dcommon first, then DXGI extending it.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_supertrait_is_named_by_its_own_crates_path() {
+        const EXTENDING: Api = Api { supertraits: &["direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis: [&Api; 3] = [&DIRECT3D_COMMON, &COMPONENT_OBJECT_MODEL, &EXTENDING];
+        let g = super::Generator::over(super::read_of(&index, &apis), &apis).expect("a generator of the set");
+        let mut out = String::new();
+        g.top_trait(2, &mut out);
+        assert_eq!(out.lines().find(|line| line.starts_with("pub trait ")), Some("pub trait DirectXGraphicsInfrastructure: Sized + direct3d_common::Direct3DCommon {"));
+    }
+
     /// Each API's supertraits are the positions of the APIs it names (src/api.rs), in its order.
     #[test]
     fn supertraits_are_positions_in_the_set() {
