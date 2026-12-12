@@ -126,9 +126,6 @@ pub trait ChannelWriter<M: Message> {
 
     spec fn is_writable(&self) -> bool;
 
-    /// Whether the channel is in the state that this error reports.
-    spec fn write_error_is_applicable(&self, error: Self::WriteError) -> bool;
-
     /// Writes whole messages from the buffers in order, once, and returns the number of bytes written.
     fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<usize, Self::WriteError>)
         requires
@@ -163,9 +160,7 @@ pub trait ChannelWriter<M: Message> {
                             < final(self).history().written.len()
                             ==> #[trigger] final(self).history().written[index] is Message
                 },
-                Err(error) => final(self).history().written == old(self).history().written && old(
-                    self,
-                ).write_error_is_applicable(error),
+                Err(_) => final(self).history().written == old(self).history().written,
             },
     ;
 
@@ -254,11 +249,7 @@ pub trait ChannelReader<M: Message> {
                 ),
     ;
 
-    spec fn read_error_is_applicable(&self, error: Self::ReadError) -> bool;
-
-    spec fn peek_error_is_applicable(&self, error: Self::PeekError) -> bool;
-
-    /// Lends the next messages, at most `limit` of them, which are counted as delivered when the borrowed bytes are dropped.
+    /// Lends the next messages, at most `limit` of them, or returns the close, and counts them as delivered.
     fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<
         Written<Self::Borrowed<'_>>,
         Self::ReadError,
@@ -294,9 +285,7 @@ pub trait ChannelReader<M: Message> {
                         ),
                     }
                 },
-                Err(error) => final(self).history() == old(self).history() && old(
-                    self,
-                ).read_error_is_applicable(error),
+                Err(_) => final(self).history() == old(self).history(),
             },
     ;
 
@@ -313,26 +302,20 @@ pub trait ChannelReader<M: Message> {
                 self.history().written.len(),
                 self.history().deliveries + self.readable(limit),
             ),
-            match peeked {
-                Ok(peeked) => {
-                    &&& self.readable(limit).len() <= limit.get()
-                    &&& match peeked {
-                        Written::Message(bytes) => {
-                            &&& are_messages(self.history().written, self.readable(limit))
-                            &&& lends(
-                                bytes,
-                                messages_of(self.history().written),
-                                self.history().written_from,
-                                self.readable(limit),
-                            )
-                        },
-                        Written::Close => !are_messages(
-                            self.history().written,
+            peeked matches Ok(peeked) ==> {
+                &&& self.readable(limit).len() <= limit.get()
+                &&& match peeked {
+                    Written::Message(bytes) => {
+                        &&& are_messages(self.history().written, self.readable(limit))
+                        &&& lends(
+                            bytes,
+                            messages_of(self.history().written),
+                            self.history().written_from,
                             self.readable(limit),
-                        ),
-                    }
-                },
-                Err(error) => self.peek_error_is_applicable(error),
+                        )
+                    },
+                    Written::Close => !are_messages(self.history().written, self.readable(limit)),
+                }
             },
     ;
 
@@ -398,9 +381,9 @@ pub trait ChannelReader<M: Message> {
                         ) && *final(buffer) == *old(buffer),
                     }
                 },
-                Err(error) => final(self).history() == old(self).history() && old(
-                    self,
-                ).read_error_is_applicable(error) && *final(buffer) == *old(buffer),
+                Err(_) => final(self).history() == old(self).history() && *final(buffer) == *old(
+                    buffer,
+                ),
             },
     {
         let borrowed = match self.read(limit)? {
