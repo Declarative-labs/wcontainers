@@ -345,6 +345,83 @@ pub fn takes_dxil_alone<T: ShaderConverters>(subject: T) {
     }
 }
 
+/// `DXIL_TEXELS` with byte `at` changed by `change`, marked unsigned so that the converters read it.
+fn texels_changed(at: usize, change: impl Fn(u8) -> u8) -> Vec<u8> {
+    let mut changed = DXIL_TEXELS.to_vec();
+    changed[at] = change(changed[at]);
+    changed[CHECKSUM_AT..CHECKSUM_AT + CHECKSUM_BYTES].fill(UNSIGNED);
+    changed
+}
+
+/// Checks that a container a converter cannot read is refused with the first error its converter
+/// logs, word for word: dxbc-spirv's container reader for the container itself
+/// (`dxbc/dxbc_container.cpp`, its file size and its chunks), and dxil-spirv's bitcode reader and
+/// converter for the module (`bc/module.cpp`'s proxies, blocks and types, `dxil_converter.cpp`'s
+/// functions). Each container is `DXIL_TEXELS` with one byte changed.
+pub fn gives_the_first_reason_its_converter_logs<T: ShaderConverters>(subject: T) {
+    let set = |v: u8| move |_| v;
+    let flip = |bit: u8| move |b: u8| b ^ bit;
+    let cases: [(&str, Vec<u8>, &[Function], &str); 7] = [
+        (
+            "the file size one more",
+            texels_changed(24, flip(1)),
+            &[Function::DxilToSpirv, Function::DxilViews],
+            "DXBC file size invalid: Got 5477, expected 5476.",
+        ),
+        (
+            "the chunk count zeroed",
+            texels_changed(32, set(0)),
+            &[Function::DxilToSpirv],
+            "Chunk at offset 0, size 16843009 out of range.",
+        ),
+        (
+            "a value of the bitcode past the values",
+            texels_changed(4768, set(0xff)),
+            &[
+                Function::DxilToSpirv,
+                Function::DxilViews,
+                Function::DxilDeclaredRegisters,
+                Function::DxilConstantSizes,
+                Function::DxilComparedGatherChannels,
+            ],
+            "Value proxy is out of range.\n",
+        ),
+        (
+            "a branch to a block past the blocks",
+            texels_changed(4642, flip(1)),
+            &[Function::DxilToSpirv],
+            "Basic block index is out of bounds!\n",
+        ),
+        (
+            "a type of the bitcode changed",
+            texels_changed(2881, set(0)),
+            &[Function::DxilToSpirv, Function::DxilViews],
+            "Type mismatch.\n",
+        ),
+        (
+            "the entry point's name changed",
+            texels_changed(2708, flip(0x80)),
+            &[Function::DxilToSpirv],
+            "Function '' is declared but has no definition.\n",
+        ),
+        (
+            "an intrinsic's name changed",
+            texels_changed(4513, flip(0x80)),
+            &[Function::DxilToSpirv],
+            "Function 'Jx.op.bufferLoad.f32' is declared but has no definition.\n",
+        ),
+    ];
+    for (what, bytes, functions, reason) in cases {
+        for &function in functions {
+            assert_eq!(
+                subject.call(function, &bytes, NO_FLAGS),
+                Err(Failure::Refused(reason.into())),
+                "{what}, {function:?}"
+            );
+        }
+    }
+}
+
 /// Checks that calls on two shaders, one after the other on one value, each give their own shader's
 /// lists.
 pub fn calls_on_two_shaders_each_read_their_own<T: ShaderConverters>(subject: T) {
@@ -486,6 +563,11 @@ macro_rules! tests {
         #[test]
         fn takes_dxil_alone() {
             $crate::takes_dxil_alone($value);
+        }
+
+        #[test]
+        fn gives_the_first_reason_its_converter_logs() {
+            $crate::gives_the_first_reason_its_converter_logs($value);
         }
 
         #[test]
