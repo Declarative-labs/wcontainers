@@ -36,6 +36,9 @@ pub(crate) struct Recorded<O> {
     /// While set, every shader source GL is given ends in a `#error` line, so its compile fails (for
     /// tests of a program GL cannot build).
     pub(crate) failing_sources: core::cell::Cell<bool>,
+    /// Errors `get_error` answers, first to last, before the wrapped context's own (for tests of
+    /// what an error GL records does, which no call of the trait can make on purpose).
+    pub(crate) errors: RefCell<Vec<u32>>,
 }
 
 impl<O> Recorded<O> {
@@ -48,6 +51,7 @@ impl<O> Recorded<O> {
             answers: RefCell::new(BTreeMap::new()),
             no_shaders: core::cell::Cell::new(false),
             failing_sources: core::cell::Cell::new(false),
+            errors: RefCell::new(Vec::new()),
         }
     }
 
@@ -854,6 +858,10 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn get_error(&self) -> u32 {
         self.note("get_error", vec![]);
+        let mut errors = self.errors.borrow_mut();
+        if !errors.is_empty() {
+            return errors.remove(0);
+        }
         self.inner.get_error()
     }
 

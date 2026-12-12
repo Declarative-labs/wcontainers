@@ -1097,6 +1097,34 @@ fn the_back_end_reports_its_context_extensions_and_frames() {
     );
 }
 
+/// An error GL records loses the device at the next wait for the GPU, for the error's reason: GL's
+/// out of memory as out of memory, a lost context as a reset, any other error as an error of the
+/// back end's (`LossReason`), each named in `last_log` by its number. Without one the device stays.
+#[test]
+fn an_error_gl_records_loses_the_device_for_its_reason() {
+    for (error, status) in [
+        (
+            gles::OUT_OF_MEMORY,
+            DeviceStatus::Lost(LossReason::OutOfMemory),
+        ),
+        (gles::CONTEXT_LOST, DeviceStatus::Lost(LossReason::Reset)),
+        (
+            gles::INVALID_OPERATION,
+            DeviceStatus::Lost(LossReason::Error),
+        ),
+        (gles::NO_ERROR, DeviceStatus::Ok),
+    ] {
+        let mut b = recorded();
+        b.gl.errors.borrow_mut().push(error);
+        let fence = b.submit();
+        b.wait_fence(&fence);
+        assert_eq!(b.status(), status, "{error:#x}");
+        if status != DeviceStatus::Ok {
+            assert_eq!(b.last_log(), format!("GL error {error:#x}"));
+        }
+    }
+}
+
 /// The adapter is named by GL's renderer string (`AdapterInfo::name`: WebGL's unmasked renderer),
 /// read here from the context itself: Mesa's llvmpipe, which draws on the CPU, so the adapter is
 /// software.
@@ -1700,7 +1728,14 @@ fn a_depth_read_without_colliding_words_builds_no_equal_pass() {
 
 /// A 1 by 1 (or one block) texture of `format` that copies read and write, holding `bytes`.
 fn holding(b: &mut Recorded, format: Format, bytes: &[u8]) -> Texture {
-    let (w, h, _) = FORMAT_FACTS[format as usize].block;
+    holding_blocks(b, format, bytes, (1, 1))
+}
+
+/// A texture of `format` `blocks` blocks wide and high that copies read and write, holding `bytes`
+/// (tightly packed rows of blocks).
+fn holding_blocks(b: &mut Recorded, format: Format, bytes: &[u8], blocks: (u32, u32)) -> Texture {
+    let (bw, bh, size) = FORMAT_FACTS[format as usize].block;
+    let (w, h) = (bw * blocks.0, bh * blocks.1);
     let t = b
         .create_texture(&TextureDesc {
             dimension: TextureDimension::D2,
@@ -1724,8 +1759,8 @@ fn holding(b: &mut Recorded, format: Format, bytes: &[u8]) -> Texture {
                 depth_or_layers: 1,
             },
             bytes,
-            bytes.len() as u32,
-            1,
+            size * blocks.0,
+            blocks.1,
             WriteMode::Ordered,
         );
     }
@@ -1742,8 +1777,10 @@ fn whole(t: &Texture) -> TextureRegion<'_, Recorded> {
     }
 }
 
-/// Copies `bytes` of `from` (one block) into a texture of `to` and reads it back: the bytes read,
-/// the calls the copy made and the slow paths it took, as (path, times).
+/// Copies a region of `from` three blocks wide and two high into a texture of `to` of as many
+/// blocks, block k (in row order) `bytes` with its first byte changed by 2k, and reads it back,
+/// checking each block holds its bytes: the bytes of the first block (`bytes`), the calls the copy
+/// made and the slow paths it took, as (path, times). `len` is a block's bytes in `to`.
 fn copied(
     b: &mut Recorded,
     from: Format,
@@ -1756,12 +1793,20 @@ fn copied(
     Vec<(wcontainers_gpu::slow::SlowPath, u64)>,
 ) {
     use wcontainers_gpu::slow::{SLOW_PATHS, SlowPath};
-    let src = holding(b, from, bytes);
-    let dst = holding(b, to, &[]);
+    const BLOCKS: (u32, u32) = (3, 2);
+    let pattern: Vec<u8> = (0..BLOCKS.0 * BLOCKS.1)
+        .flat_map(|k| {
+            let mut block = bytes.to_vec();
+            block[0] ^= 2 * k as u8;
+            block
+        })
+        .collect();
+    let src = holding_blocks(b, from, &pattern, BLOCKS);
+    let dst = holding_blocks(b, to, &[], BLOCKS);
     let (w, h, _) = FORMAT_FACTS[from as usize].block;
     let extent = Extent {
-        width: w,
-        height: h,
+        width: w * BLOCKS.0,
+        height: h * BLOCKS.1,
         depth_or_layers: 1,
     };
     let before = b.slow_paths().counts;
@@ -1773,19 +1818,21 @@ fn copied(
         .map(|p| (*p, after[*p as usize] - before[*p as usize]))
         .collect();
     let (tw, th, _) = FORMAT_FACTS[to as usize].block;
-    let mut got = vec![0; len];
+    let mut got = vec![0; len * (BLOCKS.0 * BLOCKS.1) as usize];
     b.read_back_now(
         &ReadSource::Texture {
             region: whole(&dst),
             extent: Extent {
-                width: tw,
-                height: th,
+                width: tw * BLOCKS.0,
+                height: th * BLOCKS.1,
                 depth_or_layers: 1,
             },
         },
         &mut got,
     )
     .expect("read_back_now");
+    assert_eq!(got, pattern, "{from:?} into {to:?}");
+    got.truncate(len);
     (got, calls, taken)
 }
 
