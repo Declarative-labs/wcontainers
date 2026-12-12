@@ -4338,7 +4338,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   crate's and the contained tests' changes hold no mutant.
 - The mutation bar over whole WebGL files, cargo-mutants 27.1.0 at aa18fc20a, each mutant its own copy and
   target folder, `GALLIVM_PERF=nopt` (MEASURED). Done: calls.rs 409 (400 caught, 5 time out, 4 unviable, 0
-  missed), shader.rs 346 (311 caught, 2 time out, 33 unviable, 0 missed), host.rs 238 (232 caught, 6 unviable, 0 missed). A first pass at
+  missed), shader.rs 346 (311 caught, 2 time out, 33 unviable, 0 missed),
+  host.rs 238 (232 caught, 6 unviable, 0 missed). A first pass at
   4a4c6e2ff found 13, 34 and 7 missed; each now has a test that states the outcome or its code is gone as
   deciding nothing: calls.rs's judge of redundant sets has tests of its own (calls_tests.rs); in shader.rs the
   indentation copied into two inserted lines, a check that main had begun, two names given to copies, a guard
