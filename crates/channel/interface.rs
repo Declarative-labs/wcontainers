@@ -105,13 +105,6 @@ pub ghost struct ChannelHistory<M> {
     pub deliveries: Seq<nat>,
 }
 
-/// The reason that a write accepted nothing.
-pub enum WriteFailure<NotWritable, Error> {
-    /// The channel was not writable, so the writer may wait in `poll_writable`.
-    NotWritable(NotWritable),
-    Other(Error),
-}
-
 /// The operations of a channel that accept messages from a writer.
 pub trait ChannelWriter<M: Message> {
     /// The reason that the channel is not writable.
@@ -131,10 +124,9 @@ pub trait ChannelWriter<M: Message> {
     spec fn write_error_is_applicable(&self, error: Self::WriteError) -> bool;
 
     /// Writes whole messages from the buffers in order, once, and returns the number of bytes written.
-    fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<
-        usize,
-        WriteFailure<Self::NotWritableError, Self::WriteError>,
-    >)
+    fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<usize, Self::WriteError>)
+        requires
+            old(self).is_writable(),
         ensures
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().deliveries == old(self).history().deliveries,
@@ -146,8 +138,6 @@ pub trait ChannelWriter<M: Message> {
                     M::length(),
                     view_targets(buffers@),
                 ),
-            !are_empty(view_targets(buffers@)) ==> (wrote matches Err(WriteFailure::NotWritable(_))
-                <==> !old(self).is_writable()),
             match wrote {
                 Ok(count) => {
                     &&& count == 0 ==> are_empty(view_targets(buffers@))
@@ -160,24 +150,24 @@ pub trait ChannelWriter<M: Message> {
                         ),
                     )
                 },
-                Err(failure) => {
-                    &&& final(self).history().written == old(self).history().written
-                    &&& failure matches WriteFailure::Other(error) ==> old(
-                        self,
-                    ).write_error_is_applicable(error)
-                },
+                Err(error) => final(self).history().written == old(self).history().written && old(
+                    self,
+                ).write_error_is_applicable(error),
             },
     ;
 
-    /// Reports Ready exactly when a `write` has nothing to wait for.
+    /// Returns Ok exactly when a `write` has nothing to wait for, and otherwise the reason.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
-    fn poll_writable(&mut self, context: &mut Context<'_>) -> (polled: Poll<()>)
+    fn poll_writable(&mut self, context: &mut Context<'_>) -> (polled: Result<
+        (),
+        Self::NotWritableError,
+    >)
         ensures
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().written == old(self).history().written,
             final(self).history().written_from == old(self).history().written_from,
             old(self).history().deliveries.is_prefix_of(final(self).history().deliveries),
-            polled is Ready <==> final(self).is_writable(),
+            polled is Ok <==> final(self).is_writable(),
     ;
 
     /// Reports Ready exactly when every message in `history().written` has been delivered.
@@ -203,6 +193,8 @@ pub trait ChannelReader<M: Message> {
     type ReadError;
 
     type PeekError;
+
+    type NotReadableError;
 
     type Borrowed<'channel>: LentBytes where Self: 'channel;
 
@@ -236,11 +228,9 @@ pub trait ChannelReader<M: Message> {
 
     /// Lends the next messages, at most `limit` of them, which are counted as delivered when the borrowed bytes are dropped.
     fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<Self::Borrowed<'_>, Self::ReadError>)
+        requires
+            old(self).readable(limit).len() > 0,
         ensures
-            final(self).history() == (ChannelHistory {
-                deliveries: old(self).history().deliveries + old(self).readable(limit),
-                ..old(self).history()
-            }),
             delivers(
                 Self::delivery_guarantee(),
                 old(self).history().written.len(),
@@ -248,7 +238,10 @@ pub trait ChannelReader<M: Message> {
             ),
             match borrowed {
                 Ok(bytes) => {
-                    &&& old(self).readable(limit).len() > 0
+                    &&& final(self).history() == (ChannelHistory {
+                        deliveries: old(self).history().deliveries + old(self).readable(limit),
+                        ..old(self).history()
+                    })
                     &&& old(self).readable(limit).len() <= limit.get()
                     &&& lends(
                         bytes,
@@ -257,7 +250,7 @@ pub trait ChannelReader<M: Message> {
                         old(self).readable(limit),
                     )
                 },
-                Err(error) => old(self).readable(limit).len() == 0 && old(
+                Err(error) => final(self).history() == old(self).history() && old(
                     self,
                 ).read_error_is_applicable(error),
             },
@@ -265,6 +258,8 @@ pub trait ChannelReader<M: Message> {
 
     /// Lends the next messages, at most `limit` of them, which stay undelivered.
     fn peek(&self, limit: NonZeroU64) -> (peeked: Result<Self::Peeked<'_>, Self::PeekError>)
+        requires
+            self.readable(limit).len() > 0,
         ensures
             delivers(
                 Self::delivery_guarantee(),
@@ -273,7 +268,6 @@ pub trait ChannelReader<M: Message> {
             ),
             match peeked {
                 Ok(bytes) => {
-                    &&& self.readable(limit).len() > 0
                     &&& self.readable(limit).len() <= limit.get()
                     &&& lends(
                         bytes,
@@ -282,21 +276,22 @@ pub trait ChannelReader<M: Message> {
                         self.readable(limit),
                     )
                 },
-                Err(error) => self.readable(limit).len() == 0 && self.peek_error_is_applicable(
-                    error,
-                ),
+                Err(error) => self.peek_error_is_applicable(error),
             },
     ;
 
-    /// Reports Ready exactly when a `read` would lend messages.
+    /// Returns Ok exactly when a `read` would lend messages, and otherwise the reason.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
-    fn poll_readable(&mut self, context: &mut Context<'_>) -> (polled: Poll<()>)
+    fn poll_readable(&mut self, context: &mut Context<'_>) -> (polled: Result<
+        (),
+        Self::NotReadableError,
+    >)
         ensures
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().deliveries == old(self).history().deliveries,
             old(self).history().written.is_prefix_of(final(self).history().written),
             old(self).history().written_from.is_prefix_of(final(self).history().written_from),
-            polled is Ready <==> exists|limit: NonZeroU64|
+            polled is Ok <==> exists|limit: NonZeroU64|
                 (#[trigger] final(self).readable(limit)).len() > 0,
     ;
 
@@ -309,12 +304,9 @@ pub trait ChannelReader<M: Message> {
         limit: NonZeroU64,
     ) -> (read: Result<usize, Self::ReadError>)
         requires
+            old(self).readable(limit).len() > 0,
             old(buffer).spec_view_target().length == M::length() * limit.get(),
         ensures
-            final(self).history() == (ChannelHistory {
-                deliveries: old(self).history().deliveries + old(self).readable(limit),
-                ..old(self).history()
-            }),
             delivers(
                 Self::delivery_guarantee(),
                 old(self).history().written.len(),
@@ -323,7 +315,11 @@ pub trait ChannelReader<M: Message> {
             final(buffer).spec_view_target() == old(buffer).spec_view_target(),
             match read {
                 Ok(count) => {
-                    &&& 0 < old(self).readable(limit).len() <= limit.get()
+                    &&& final(self).history() == (ChannelHistory {
+                        deliveries: old(self).history().deliveries + old(self).readable(limit),
+                        ..old(self).history()
+                    })
+                    &&& old(self).readable(limit).len() <= limit.get()
                     &&& count == vstd::math::min(
                         (M::length() * old(self).readable(limit).len()) as int,
                         usize::MAX as int,
@@ -337,7 +333,7 @@ pub trait ChannelReader<M: Message> {
                         old(self).readable(limit),
                     )
                 },
-                Err(error) => old(self).readable(limit).len() == 0 && old(
+                Err(error) => final(self).history() == old(self).history() && old(
                     self,
                 ).read_error_is_applicable(error) && *final(buffer) == *old(buffer),
             },
