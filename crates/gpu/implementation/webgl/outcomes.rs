@@ -598,11 +598,11 @@ fn every_face_of_an_alpha_cube_written_at_once_reads_back_as_written() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Faces of a block-compressed cube written in one write each reach GL as their own face: a BC1
-/// cube (natively compressed with its S3TC extension) written at faces 1 to 4 at once is four
-/// `compressedTexSubImage2D` calls, at the targets of faces 1, 2, 3 and 4 in turn (GL ES 3.0
-/// section 3.8.3: a cube's faces are the targets `TEXTURE_CUBE_MAP_POSITIVE_X` plus 0 to 5), and
-/// the blocks read back as written.
+/// Faces of a block-compressed cube written in one write each reach GL as their own face: an 8 by 8
+/// BC1 cube (natively compressed with its S3TC extension, 2 by 2 blocks a face) written at faces 1
+/// to 4 at once is four `compressedTexSubImage2D` calls of 8 by 8 texels, at the targets of faces
+/// 1, 2, 3 and 4 in turn (GL ES 3.0 section 3.8.3: a cube's faces are the targets
+/// `TEXTURE_CUBE_MAP_POSITIVE_X` plus 0 to 5), and the blocks read back as written.
 #[test]
 fn faces_of_a_compressed_cube_written_at_once_reach_their_own_faces() {
     let mut b = recorded();
@@ -610,8 +610,8 @@ fn faces_of_a_compressed_cube_written_at_once_reach_their_own_faces() {
         .create_texture(&TextureDesc {
             dimension: TextureDimension::D2,
             format: Format::Bc1RgbaUnorm,
-            width: 4,
-            height: 4,
+            width: 8,
+            height: 8,
             depth_or_layers: 6,
             mip_levels: 1,
             samples: 1,
@@ -628,24 +628,29 @@ fn faces_of_a_compressed_cube_written_at_once_reach_their_own_faces() {
         stencil: false,
     };
     let four = Extent {
-        width: 4,
-        height: 4,
+        width: 8,
+        height: 8,
         depth_or_layers: 4,
     };
-    let written: Vec<u8> = (1..=32).collect();
+    let written: Vec<u8> = (1..=128).collect();
     let calls = calls_of(&mut b, |b| {
-        b.write_texture(&region, four, &written, 8, 1, WriteMode::Ordered)
+        b.write_texture(&region, four, &written, 16, 2, WriteMode::Ordered)
     });
-    let targets: Vec<&str> = calls
+    let targets: Vec<String> = calls
         .iter()
         .filter_map(|c| c.strip_prefix("compressed_tex_sub_image_2d("))
-        .map(|args| args.split(", ").next().expect("a target"))
+        .map(|args| args.split(", ").take(6).collect::<Vec<_>>().join(", "))
         .collect();
     let faces: Vec<String> = (1..=4)
-        .map(|face| (gles::TEXTURE_CUBE_MAP_POSITIVE_X + face).to_string())
+        .map(|face| {
+            format!(
+                "{}, 0, 0, 0, 8, 8",
+                gles::TEXTURE_CUBE_MAP_POSITIVE_X + face
+            )
+        })
         .collect();
     assert_eq!(targets, faces, "{calls:?}");
-    let mut got = [0; 32];
+    let mut got = [0; 128];
     b.read_back_now(
         &ReadSource::Texture {
             region,
@@ -656,6 +661,75 @@ fn faces_of_a_compressed_cube_written_at_once_reach_their_own_faces() {
     .expect("read_back_now");
     assert_eq!(got[..], written[..]);
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A block of a level smaller than a block reaches past the level's edge, and GL is given only the
+/// texels inside it: one BC1 block (4 by 4 texels) written into level 2 of an 8 by 8 texture (2 by 2
+/// texels) is one call of 2 by 2 texels at level 2, `compressedTexSubImage2D` with the S3TC
+/// extension and `texSubImage2D` of the decoded texels without it (GL ES 3.0 section 3.8.3: a
+/// sub-image reaching past its level is an error), the device stays well, and the block reads back
+/// as written.
+#[test]
+fn a_block_past_a_small_levels_edge_reaches_gl_as_the_level() {
+    let (_, s3tc, _) = crate::host::compressed(Format::Bc1RgbaUnorm).expect("BC1 is compressed");
+    for (off, call) in [
+        (&[][..], "compressed_tex_sub_image_2d("),
+        (&[s3tc][..], "tex_sub_image_2d("),
+    ] {
+        let mut b = recorded_with(off, &[]);
+        let t = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Bc1RgbaUnorm,
+                width: 8,
+                height: 8,
+                depth_or_layers: 1,
+                mip_levels: 3,
+                samples: 1,
+                usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let region = TextureRegion {
+            texture: &t,
+            mip: 2,
+            layer: 0,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil: false,
+        };
+        let block = Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+        };
+        let written: Vec<u8> = (1..=8).collect();
+        let calls = calls_of(&mut b, |b| {
+            b.write_texture(&region, block, &written, 8, 1, WriteMode::Ordered)
+        });
+        let sizes: Vec<String> = calls
+            .iter()
+            .filter_map(|c| c.strip_prefix(call))
+            .map(|args| args.split(", ").take(6).collect::<Vec<_>>().join(", "))
+            .collect();
+        assert_eq!(
+            sizes,
+            [format!("{}, 2, 0, 0, 2, 2", gles::TEXTURE_2D)],
+            "{call} {calls:?}"
+        );
+        assert_eq!(b.status(), DeviceStatus::Ok, "{call}");
+        let mut got = [0; 8];
+        b.read_back_now(
+            &ReadSource::Texture {
+                region,
+                extent: block,
+            },
+            &mut got,
+        )
+        .expect("read_back_now");
+        assert_eq!(got[..], written[..], "{call}");
+        assert_eq!(b.status(), DeviceStatus::Ok, "{call}");
+    }
 }
 
 /// A copy of no rows, or of no layers, from a buffer into a texture whose bytes the back end keeps
