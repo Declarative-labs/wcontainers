@@ -195,6 +195,7 @@ pub trait TaskRunner<
                     (execution, core, &old(task).memory_capabilities, processor_state),
                 ),
         ensures
+            !final(self).last_stop_is_accounted_for(),
             final(task).memory_capabilities == old(task).memory_capabilities,
             exists|core: &mut Core, processor_state: &mut ProcessorState|
                 #![trigger call_ensures(Run::run::<MemoryCapabilities, Core>, (execution, core, &old(task).memory_capabilities, processor_state), ran)]
