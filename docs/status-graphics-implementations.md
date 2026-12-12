@@ -4354,3 +4354,47 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   Not reached this run (first pass not finished): format.rs, depth.rs, state.rs, kept.rs, platform.rs,
   outcomes.rs, restart.rs, held.rs, implementation.rs (2,088 mutants listed at 4a4c6e2ff), the rest of WebGPU
   and the shaders crate's readers.
+
+## The fifty-ninth run (2026-12-12): the check's two blocking items and their siblings, the mutation bar on every WebGL file
+
+- His main: cc48bafa1 at the start and before the last commit, already merged; all 29 `crates/*/interface.rs` on
+  it and the owner crate folders are identical at the tip (MEASURED). Volatile bytes: no call changed; each keeps
+  inside its view by its own length, as the fifty-eighth run lists. Every claim below is from fresh clones of
+  a03785e70, the last code commit.
+- P03 (an undeclared use of a converted format): `a_converted_format_refuses_a_use_it_does_not_declare` states
+  the Invalid refusal of all 16 undeclared drawing and storage uses on a device with WebGPU's guarantees, the
+  device still sound and a sampled texture of each format still made. P01 to P09 of the check: 8 of 8 CAUGHT
+  (P04's line is gone).
+- G02 (the capture's own `use_program`): the shared capture test captures again after a capture by another
+  program. G01, G02 and five more plants of the capture fix (S02 to S06), with G04 to G06: CAUGHT. The refusals
+  of runs 56 to 58 in WebGL (the variant that cannot be made or linked, the converted attribute naga did not
+  write) have tests. G03 survives and is equivalent: GL starts a size uniform at 0, the 2D and 3D size helpers
+  clamp it to 1, and WebGL makes no one-layer array view (no texture views), so no first set of a size of ones
+  changes an answer. The cells now start at None.
+- The check's other items: `copies & allowed` is gone (wgpu 30 gives every format both copies) and the comment
+  says so.
+- One defect found and fixed: a new WebGL device counted its own probes' routes as the guest's slow paths and
+  queued warnings for them; `the_back_end_reports_its_context_extensions_and_frames` fails without the fix.
+- The mutation bar (cargo-mutants 27.1.0, whole files, at a03785e70, `GALLIVM_PERF=nopt`):
+
+  | File | Mutants | Caught | Missed | Unviable | Timeouts |
+  |---|---|---|---|---|---|
+  | format.rs | 204 | 190 | 8 | 6 | 0 |
+  | depth.rs | 113 | 100 | 1 | 4 | 8 |
+  | state.rs | 88 | 85 | 1 | 2 | 0 |
+  | kept.rs | 83 | 27 | 17 | 39 | 0 |
+  | platform.rs | 68 | 60 | 5 | 2 | 1 |
+  | outcomes.rs | 108 | 65 | 11 | 32 | 0 |
+  | restart.rs | 44 | 43 | 0 | 1 | 0 |
+  | held.rs | 32 | 20 | 7 | 5 | 0 |
+  | implementation.rs | 1383 | 1042 | 196 | 132 | 13 |
+
+  The misses outside implementation.rs are flags of distinct bits joined by `^` in place of `|`, test helpers'
+  usage flags this back end does not check, test helpers emptied, a failure message's example count, the
+  `WEBGL_polygon_mode` call (ANGLE only), diagnostics (standard error, `Debug`), the library cache's lookup and
+  the uniform block index GL never drops here. implementation.rs's 196 are open: copies within one texture,
+  block uploads, the creation probes whose answer on llvmpipe equals the mutant's, depth and stencil copies and
+  resolves, the destruction of held objects.
+- C++: L02 and L92 are CAUGHT by `gives_the_first_reason_its_converter_logs` (inputs found by changing each byte
+  of two shaders through the contained converters). 32 of the 34 survive; C02 is equivalent (dxil-spirv's
+  container reader logs nothing, READ dxil_parser.cpp), L49 and L53 change only what the cache holds.
