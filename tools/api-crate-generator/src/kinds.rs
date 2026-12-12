@@ -997,7 +997,7 @@ mod failure_tests {
         assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: A::Set(flags): the enumeration MADE_UP_FLAGS is not in the metadata read".to_string()]);
     }
 
-    /// Pointer-width integers and unsized pointers take their kinds.
+    /// The kinds of pointer-width integers and of unsized pointers.
     ///
     /// A pointer-width integer is a number where the system hands it back, and trusted where it is passed in (the system
     /// may take it as an address), in an array too; a pointer of either constness with no size is trusted.
