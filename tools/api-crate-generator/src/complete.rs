@@ -124,16 +124,21 @@ mod tests {
 
     /// The check names each finding of a written file by its path, after the generator's own failures.
     ///
-    /// It reads each direct and recorder crate's file, never a test file.
+    /// It reads each direct and recorder crate's file, in its folders too, but never a test file or a test folder.
     #[test]
     fn a_written_files_finding_fails_named_by_its_path() {
         let out = std::env::temp_dir().join(format!("gac-complete-{}-{:?}", std::process::id(), std::thread::current().id()));
         let direct = out.join("crates/made/implementation/direct");
-        std::fs::create_dir_all(&direct).expect("a made-up crate");
-        std::fs::write(direct.join("serve.rs"), "fn f() {\n    todo!()\n}\n").expect("written");
-        std::fs::write(direct.join("serve_tests.rs"), "fn g() {\n    todo!()\n}\n").expect("written");
+        for folder in ["inner", "tests"] {
+            std::fs::create_dir_all(direct.join(folder)).expect("a made-up crate");
+        }
+        let panics = "fn f() {\n    todo!()\n}\n";
+        for file in ["serve.rs", "serve_tests.rs", "inner/deep.rs", "tests/run.rs"] {
+            std::fs::write(direct.join(file), panics).expect("written");
+        }
         let answer = check(&out, &["MADE UP".to_string()]);
         let _ = std::fs::remove_dir_all(&out);
-        assert_eq!(answer, Err("COMPLETE FAILED: 2 findings\nMADE UP\nPANIC BODY crates/made/implementation/direct/serve.rs:2: todo!()\n".to_string()));
+        let found = |file: &str| format!("PANIC BODY crates/made/implementation/direct/{file}:2: todo!()");
+        assert_eq!(answer, Err(format!("COMPLETE FAILED: 3 findings\nMADE UP\n{}\n{}\n", found("inner/deep.rs"), found("serve.rs"))));
     }
 }
