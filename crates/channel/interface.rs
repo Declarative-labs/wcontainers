@@ -79,6 +79,7 @@ pub trait Channel<M: Message> {
             halves.0.history().written.len() == 0,
             halves.0.history().written_from.len() == 0,
             halves.1.history().deliveries.len() == 0,
+            halves.0.is_writable(),
     ;
 
     /// Relates a writer and a reader of one channel: each knows a prefix of what the other has done.
@@ -104,8 +105,18 @@ pub ghost struct ChannelHistory<M> {
     pub deliveries: Seq<nat>,
 }
 
+/// The reason that a write accepted nothing.
+pub enum WriteFailure<NotWritable, Error> {
+    /// The channel was not writable, so the writer may wait in `poll_writable`.
+    NotWritable(NotWritable),
+    Other(Error),
+}
+
 /// The operations of a channel that accept messages from a writer.
 pub trait ChannelWriter<M: Message> {
+    /// The reason that the channel is not writable.
+    type NotWritableError;
+
     type WriteError;
 
     /// The bytes that a write hands over, which the channel may lend to a reader.
@@ -114,11 +125,16 @@ pub trait ChannelWriter<M: Message> {
     /// The history of the channel, as far as this writer knows.
     spec fn history(&self) -> ChannelHistory<M>;
 
+    spec fn is_writable(&self) -> bool;
+
     /// Whether the channel is in the state that this error reports.
     spec fn write_error_is_applicable(&self, error: Self::WriteError) -> bool;
 
     /// Writes whole messages from the buffers in order, once, and returns the number of bytes written.
-    fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<usize, Self::WriteError>)
+    fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<
+        usize,
+        WriteFailure<Self::NotWritableError, Self::WriteError>,
+    >)
         ensures
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().deliveries == old(self).history().deliveries,
@@ -130,6 +146,8 @@ pub trait ChannelWriter<M: Message> {
                     M::length(),
                     view_targets(buffers@),
                 ),
+            !are_empty(view_targets(buffers@)) ==> (wrote matches Err(WriteFailure::NotWritable(_))
+                <==> !old(self).is_writable()),
             match wrote {
                 Ok(count) => {
                     &&& count == 0 ==> are_empty(view_targets(buffers@))
@@ -142,10 +160,24 @@ pub trait ChannelWriter<M: Message> {
                         ),
                     )
                 },
-                Err(error) => final(self).history().written == old(self).history().written && old(
-                    self,
-                ).write_error_is_applicable(error),
+                Err(failure) => {
+                    &&& final(self).history().written == old(self).history().written
+                    &&& failure matches WriteFailure::Other(error) ==> old(
+                        self,
+                    ).write_error_is_applicable(error)
+                },
             },
+    ;
+
+    /// Reports Ready exactly when a `write` has nothing to wait for.
+    // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
+    fn poll_writable(&mut self, context: &mut Context<'_>) -> (polled: Poll<()>)
+        ensures
+            final(self).history().channel_identifier == old(self).history().channel_identifier,
+            final(self).history().written == old(self).history().written,
+            final(self).history().written_from == old(self).history().written_from,
+            old(self).history().deliveries.is_prefix_of(final(self).history().deliveries),
+            polled is Ready <==> final(self).is_writable(),
     ;
 
     /// Reports Ready exactly when every message in `history().written` has been delivered.
@@ -188,6 +220,14 @@ pub trait ChannelReader<M: Message> {
         ensures
             #![trigger self.readable(first), self.readable(second)]
             self.readable(first).len() > 0 <==> self.readable(second).len() > 0,
+            !delivers_each(
+                Self::delivery_guarantee().count,
+                self.history().written.len(),
+                self.history().deliveries,
+            ) ==> exists|index: int|
+                0 <= index < self.readable(first).len() && !self.history().deliveries.contains(
+                    #[trigger] self.readable(first)[index],
+                ),
     ;
 
     spec fn read_error_is_applicable(&self, error: Self::ReadError) -> bool;
@@ -502,6 +542,12 @@ pub open spec fn delivers(
     &&& count_allows(guarantee.count, deliveries)
     &&& order_allows(guarantee.order, deliveries)
     &&& skips_nothing(guarantee, deliveries)
+}
+
+/// Whether each of the `written` messages has been delivered when the count says that each arrives.
+pub open spec fn delivers_each(count: DeliveryCount, written: nat, deliveries: Seq<nat>) -> bool {
+    (count is ExactlyOnce || count is AtLeastOnce) ==> forall|position: nat|
+        position < written ==> #[trigger] deliveries.contains(position)
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
