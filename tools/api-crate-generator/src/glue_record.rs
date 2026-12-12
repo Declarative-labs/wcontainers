@@ -1645,6 +1645,26 @@ mod known_answer_tests {
         });
     }
 
+    /// A made-up API whose one exception line makes `A::Get`'s answer the bound object `Buffer` (src/api.rs
+    /// `BoundObject`).
+    const BOUND: crate::api::Api = crate::api::Api {
+        exceptions: &[crate::api::Exception::BoundObject { method: "A::Get", name: "Buffer", kind: "IUnknown" }],
+        ..crate::api::COMPONENT_OBJECT_MODEL
+    };
+
+    /// A recorder's getter of a bound object answers the object a test asked the API value for, and notes no answer, so
+    /// that a held place of it fails generation (`bound_object_answer`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_bound_objects_getter_answers_the_made_object_and_notes_nothing() {
+        super::super::with_writer_of(&[&BOUND], |writer| {
+            let (method, glued) = made_up(vec![("buffer", Part::BoundOut { name: "Buffer".to_string() })]);
+            let text = writer.recorded_method_text(&method, Some(&glued), "get", &[], "Result<<Self::Api as A>::Buffer, HResult>", "A::Get", 0);
+            assert!(text.contains("\n        A::made_buffer().ok_or(E_NOTIMPL)\n    }"), "{text}");
+            assert_eq!(writer.recorded_answers.borrow().get("A::Get"), None);
+        });
+    }
+
     /// A recorder's known list whose element holds a C union fails generation.
     ///
     /// The failure is `known_element_failure`'s message, as a list of the recorder's own length and as one of the

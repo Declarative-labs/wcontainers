@@ -331,8 +331,7 @@ fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
         namespaces.extend(api.namespaces);
         namespaces.extend(api.referenced_namespaces);
     }
-    namespaces.sort_unstable();
-    namespaces.dedup();
+    // (A namespace named twice is read once: `metadata::read` asks only whether a type's namespace is among them.)
     let mut read = metadata::read(index, &namespaces);
     returned_structures_through_pointers(&mut read);
     read
@@ -2440,6 +2439,33 @@ mod failing_generation_tests {
         let answer = super::generate_over(read, apis, &out, false);
         let _ = std::fs::remove_dir_all(&out);
         assert_eq!(answer, Err("KIND: 2 newest versions (ID3D11Device4, ID3D11Device5); a kind is one chain of versions".to_string()));
+    }
+
+    /// Generation fails where a structure of GPU addresses the suite passes holds a C union beside them, naming the
+    /// argument and the union.
+    ///
+    /// Made up from the Direct3D set: D3D12_INDEX_BUFFER_VIEW (IASetIndexBuffer's view) has one more field, a
+    /// D3D12_CLEAR_VALUE, whose anonymous member is a C union: such a field's known value is folded from a salt, and an
+    /// argument's other fields take none (src/glue_hostile.rs `address_value`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_union_beside_a_gpu_address_fails_generation_at_its_argument() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12];
+        let mut read = super::read_of(&index, &apis);
+        let direct3d_12 = |name: &str| ("Windows.Win32.Graphics.Direct3D12".to_string(), name.to_string());
+        let create = read.interfaces[&direct3d_12("ID3D12Device")].methods.iter().find(|method| method.name == "CreateCommittedResource").expect("the method");
+        let clear_value = create.params.iter().find(|param| param.name == "pOptimizedClearValue").and_then(|param| super::pointee(&param.ty)).expect("a pointer").0.clone();
+        let view = read.records.get_mut(&direct3d_12("D3D12_INDEX_BUFFER_VIEW")).expect("the structure");
+        view.fields.push(crate::metadata::Field { name: "ClearValue".to_string(), ty: clear_value, constant: None, attributes: Vec::new() });
+        let out = std::env::temp_dir().join(format!("gac-address-union-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        let answer = super::generate_over(read, &apis, &out, true);
+        let _ = std::fs::remove_dir_all(&out);
+        let failure = answer.expect_err("generation fails");
+        let expected = "SUITE ARGUMENT ID3D12GraphicsCommandList::IASetIndexBuffer(view): direct3d_12::structures::ClearValueAnonymous is a C union, whose known bytes are folded from a salt, and this form of argument takes no salt";
+        assert!(failure.lines().any(|line| line == expected), "{failure}");
     }
 }
 

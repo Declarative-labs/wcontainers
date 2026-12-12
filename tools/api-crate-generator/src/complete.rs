@@ -44,12 +44,12 @@ fn rust_files(folder: &Path, into: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let name = path.file_name().and_then(|n| n.to_str());
         if path.is_dir() {
-            if !matches!(name, "harness" | "tests" | "c-caller") {
+            if !matches!(name, Some("harness" | "tests" | "c-caller")) {
                 rust_files(&path, into);
             }
-        } else if name.ends_with(".rs") && !name.ends_with("_tests.rs") {
+        } else if name.is_some_and(|name| name.ends_with(".rs") && !name.ends_with("_tests.rs")) {
             into.push(path);
         }
     }
@@ -81,25 +81,48 @@ pub fn check(out: &Path, failures: &[String]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::findings_in;
+    use super::{check, findings_in};
 
     #[test]
     fn a_null_entry_fails() {
         let table = "impl<V: Device> Tables<V> {\n    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        unknown: unknown_table::<V>(),\n        device_get_private_data: None,\n    };\n}\n";
-        assert_eq!(findings_in("serve.rs", table).len(), 1);
-        assert_eq!(findings_in("abi.rs", "pub struct DeviceTable {\n    pub device_get_private_data: Absent,\n}\n").len(), 1);
+        assert_eq!(findings_in("serve.rs", table), ["NULL ENTRY serve.rs:4: device_get_private_data: None,"]);
+        assert_eq!(findings_in("abi.rs", "pub struct DeviceTable {\n    pub device_get_private_data: Absent,\n}\n"), ["NULL ENTRY abi.rs:2: pub device_get_private_data: Absent,"]);
     }
 
     #[test]
     fn a_panicking_body_fails() {
         let body = "    fn get_crypto_type(&self) -> Guid {\n        unimplemented!(\"not glued\")\n    }\n";
-        assert_eq!(findings_in("call.rs", body).len(), 1);
-        assert_eq!(findings_in("call.rs", "        todo!()\n        panic!(\"x\")\n        unreachable!()\n").len(), 3);
+        assert_eq!(findings_in("call.rs", body), ["PANIC BODY call.rs:2: unimplemented!(\"not glued\")"]);
+        assert_eq!(
+            findings_in("call.rs", "        todo!()\n        panic!(\"x\")\n        unreachable!()\n"),
+            ["PANIC BODY call.rs:1: todo!()", "PANIC BODY call.rs:2: panic!(\"x\")", "PANIC BODY call.rs:3: unreachable!()"]
+        );
     }
 
+    /// A `None` is a null entry only in a table's constant: a public constant of another type, or a table that is no
+    /// public constant, holds none.
     #[test]
     fn refused_entries_and_none_outside_a_table_pass() {
         let text = "    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        device_get_private_data: device_get_private_data_refused,\n    };\n    let x = Foo { a: None, };\n    // unimplemented!( in a comment\n    Foo {\n        b: None,\n    }\n";
-        assert!(findings_in("serve.rs", text).is_empty());
+        assert_eq!(findings_in("serve.rs", text), Vec::<String>::new());
+        let other_constant = "    pub const COUNT: usize = 1;\n    let y = Foo {\n        c: None,\n    };\n";
+        assert_eq!(findings_in("serve.rs", other_constant), Vec::<String>::new());
+        let no_constant = "    let table: &'static DeviceTable = &DeviceTable {\n        d: None,\n    };\n";
+        assert_eq!(findings_in("serve.rs", no_constant), Vec::<String>::new());
+    }
+
+    /// The check reads each direct and recorder crate's file (never a test file) and names a finding by its path under
+    /// the tree, after the generator's own failures.
+    #[test]
+    fn a_written_files_finding_fails_named_by_its_path() {
+        let out = std::env::temp_dir().join(format!("gac-complete-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let direct = out.join("crates/made/implementation/direct");
+        std::fs::create_dir_all(&direct).expect("a made-up crate");
+        std::fs::write(direct.join("serve.rs"), "fn f() {\n    todo!()\n}\n").expect("written");
+        std::fs::write(direct.join("serve_tests.rs"), "fn g() {\n    todo!()\n}\n").expect("written");
+        let answer = check(&out, &["MADE UP".to_string()]);
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(answer, Err("COMPLETE FAILED: 2 findings\nMADE UP\nPANIC BODY crates/made/implementation/direct/serve.rs:2: todo!()\n".to_string()));
     }
 }

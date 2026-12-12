@@ -103,14 +103,9 @@ struct ServedMethod {
 impl Writer<'_, '_> {
     /// The APIs a served crate of API `api` implements: its own, then each it extends.
     fn served_apis(&self, api: usize) -> Vec<usize> {
+        // (No API names itself or one API twice among its supertraits.)
         let mut apis = vec![api];
-        for folder in self.g.apis[api].supertraits {
-            if let Some(other) = self.g.apis.iter().position(|a| a.folder == *folder)
-                && !apis.contains(&other)
-            {
-                apis.push(other);
-            }
-        }
+        apis.extend(self.g.apis[api].supertraits.iter().filter_map(|folder| self.g.apis.iter().position(|a| a.folder == *folder)));
         apis
     }
 
