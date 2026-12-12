@@ -33,6 +33,9 @@ pub(crate) struct Recorded<O> {
     /// While set, `create_shader` makes nothing and answers 0, as GL does when it cannot make a
     /// shader (for tests of a program GL cannot make).
     pub(crate) no_shaders: core::cell::Cell<bool>,
+    /// While set, every shader source GL is given ends in a `#error` line, so its compile fails (for
+    /// tests of a program GL cannot build).
+    pub(crate) failing_sources: core::cell::Cell<bool>,
 }
 
 impl<O> Recorded<O> {
@@ -44,6 +47,7 @@ impl<O> Recorded<O> {
             log: RefCell::new(None),
             answers: RefCell::new(BTreeMap::new()),
             no_shaders: core::cell::Cell::new(false),
+            failing_sources: core::cell::Cell::new(false),
         }
     }
 
@@ -1096,6 +1100,11 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn shader_source(&self, shader: u32, string: &[&[u8]]) {
         self.note("shader_source", vec![format!("{shader:?}")]);
+        if self.failing_sources.get() {
+            let mut failing = string.to_vec();
+            failing.push(b"\n#error a planted failure\n");
+            return self.inner.shader_source(shader, &failing);
+        }
         self.inner.shader_source(shader, string)
     }
 

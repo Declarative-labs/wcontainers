@@ -609,4 +609,29 @@ out highp uvec4 o;
             );
         }
     }
+
+    /// A helper program whose vertex shader GL cannot compile is refused with that shader's
+    /// compile log, as GL gives it (read here from the context): GL is made to fail every compile
+    /// (`calls::Recorded::failing_sources`), and no program is linked.
+    #[test]
+    fn a_helper_shader_gl_cannot_compile_is_refused_with_its_log() {
+        let b = crate::kept::recorded();
+        b.gl.failing_sources.set(true);
+        *b.gl.log.borrow_mut() = Some(Vec::new());
+        let refused = link(&b.gl, super::ONE);
+        let calls = b.gl.log.borrow_mut().take().expect("the log");
+        let sources: Vec<u32> = calls
+            .iter()
+            .filter_map(|c| c.strip_prefix("shader_source(")?.strip_suffix(')'))
+            .map(|id| id.parse().expect("a shader name"))
+            .collect();
+        assert_eq!(sources.len(), 1, "{calls:?}");
+        let log = crate::kept::info_log(&b.gl.inner, sources[0], false);
+        assert!(log.contains("a planted failure"), "{log}");
+        assert_eq!(refused, Err(log));
+        assert!(
+            !calls.iter().any(|c| c.starts_with("link_program(")),
+            "{calls:?}"
+        );
+    }
 }

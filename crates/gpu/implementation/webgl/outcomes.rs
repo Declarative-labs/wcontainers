@@ -886,6 +886,157 @@ fn targets_lacking_other_channels_need_independent_blending() {
     }
 }
 
+/// Without OES_draw_buffers_indexed, a blend whose targets are alike once the channels they lack
+/// are masked is set for the whole context (`create_blend` asks for the extension only where they
+/// differ): a draw into two BGRX targets makes no indexed call (`..i_oes`), and draws both red,
+/// read back as BGRX's bytes (0, 0, 255, 255).
+#[test]
+fn targets_blended_alike_take_no_indexed_call() {
+    const TWO: &str = "
+struct Out { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> Out {
+    return Out(vec4<f32>(1.0, 0.0, 0.0, 1.0), vec4<f32>(1.0, 0.0, 0.0, 1.0));
+}
+";
+    let mut b = recorded_with(&["OES_draw_buffers_indexed"], &[]);
+    assert!(!b.caps().features.contains(Features::INDEPENDENT_BLEND));
+    let (ta, a) = layer_target(&mut b, Format::Bgrx8Unorm, 1);
+    let (tc, c) = layer_target(&mut b, Format::Bgrx8Unorm, 1);
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    for (i, v) in [&a, &c].into_iter().enumerate() {
+        pass.colors[i] = Some(ColorAttachment {
+            view: v,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear([0; 4]),
+            store: StoreOp::Store,
+        });
+    }
+    let vs = shader(&mut b, TWO, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, TWO, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let calls = calls_of(&mut b, |b| {
+        b.begin_pass(&pass);
+        crate::kept::draw(
+            b,
+            &crate::kept::Draw {
+                program: &p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: None,
+                size: 2,
+            },
+        );
+        b.end_pass();
+    });
+    let indexed: Vec<_> = calls.iter().filter(|c| c.contains("i_oes(")).collect();
+    assert!(indexed.is_empty(), "{indexed:?}");
+    for t in [&ta, &tc] {
+        assert_eq!(texel(&mut b, t, 0, false, 4), [0, 0, 255, 255]);
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A program whose shaders GL cannot compile loses the device at its first draw, by an error, and
+/// nothing is drawn; `last_log` holds GL's own logs (`shader::finish`): the program's link log, then
+/// each shader's compile log followed by its source, vertex first. The logs are read here from the
+/// context itself. GL is made to fail every compile (`calls::Recorded::failing_sources`).
+#[test]
+fn a_program_gl_cannot_build_loses_the_device_with_gls_logs() {
+    let mut b = recorded();
+    b.gl.failing_sources.set(true);
+    let vs = shader(&mut b, CAPTURED, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, CAPTURED, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    b.gl.failing_sources.set(false);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let (_t, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let calls = calls_of(&mut b, |b| {
+        b.begin_pass(&colour_pass(&tv, None));
+        crate::kept::draw(
+            b,
+            &crate::kept::Draw {
+                program: &p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: None,
+                size: 2,
+            },
+        );
+        b.end_pass();
+    });
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    assert!(draw_modes(&calls).is_empty(), "{calls:?}");
+    let named = |call: &str| -> Vec<u32> {
+        calls
+            .iter()
+            .filter_map(|c| c.strip_prefix(call)?.strip_suffix(')'))
+            .map(|id| id.parse().expect("a name"))
+            .collect()
+    };
+    let (programs, shaders) = (
+        named("get_program_info_log("),
+        named("get_shader_info_log("),
+    );
+    assert_eq!((programs.len(), shaders.len()), (1, 2), "{calls:?}");
+    let gl = &b.gl.inner;
+    let program_log = crate::kept::info_log(gl, programs[0], true);
+    let [vertex_log, fragment_log] =
+        [shaders[0], shaders[1]].map(|s| crate::kept::info_log(gl, s, false));
+    for log in [&program_log, &vertex_log, &fragment_log] {
+        assert!(!log.is_empty());
+    }
+    assert!(vertex_log.contains("a planted failure"), "{vertex_log}");
+    let last = b.last_log();
+    assert!(
+        last.starts_with(&format!("{program_log}{vertex_log}")),
+        "{last}"
+    );
+    let after_vertex = &last[program_log.len() + vertex_log.len()..];
+    let fragment_at = after_vertex.find(&fragment_log).expect("the fragment log");
+    assert!(
+        after_vertex[..fragment_at].contains("void main()"),
+        "{last}"
+    );
+    assert!(
+        after_vertex[fragment_at + fragment_log.len()..].contains("void main()"),
+        "{last}"
+    );
+}
+
+/// The adapter is named by GL's renderer string (`AdapterInfo::name`: WebGL's unmasked renderer),
+/// read here from the context itself: Mesa's llvmpipe, which draws on the CPU, so the adapter is
+/// software.
+#[test]
+fn the_adapter_is_named_by_gls_renderer() {
+    use wcontainers_opengl_es::OpenGlEs;
+    let b = recorded();
+    let renderer =
+        b.gl.inner
+            .get_string(gles::RENDERER)
+            .map(|text| String::from_utf8_lossy(&text).into_owned())
+            .expect("GL names its renderer");
+    assert!(renderer.starts_with("llvmpipe"), "{renderer}");
+    assert_eq!(b.renderer(), renderer);
+    assert_eq!(b.caps().adapter.name, renderer);
+    assert!(b.caps().adapter.software);
+}
+
 /// A vertex program writing a 16-bit float output needs SHADER_F16, which the back end lacks, so it
 /// is refused as absent: no program the back end makes has an output transform feedback cannot
 /// write.

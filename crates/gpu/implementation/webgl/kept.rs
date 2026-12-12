@@ -562,9 +562,8 @@ fn depth_then_stencil_then_depth_reads_each_aspect() {
     depth(&mut b);
 }
 
-/// After `generate_mips` fills levels 1 and 2 of a 4 by 4 texture whose level 0 is a red and black
-/// checkerboard, a draw loading texel (0, 0) of a view of levels 1 and 2 reads level 1: the average
-/// of four texels, half red (127.5 of 255, so 127 or 128).
+/// After `generate_mips` fills levels 1 and 2 of a 4 by 4 texture whose level 0 is [`red_corner`], a
+/// draw loading texel (0, 0) of a view of levels 1 and 2 reads level 1 ([`red_of_level`]).
 #[test]
 fn a_view_from_level_one_after_generated_levels_reads_level_one() {
     const LOADS: &str = "
@@ -592,12 +591,7 @@ fn a_view_from_level_one_after_generated_levels_reads_level_one() {
         reinterpret: false,
     };
     let source = b.create_texture(&desc).expect("create_texture");
-    let checkerboard: Vec<u8> = (0..16)
-        .flat_map(|i| {
-            let red = if (i % 4 + i / 4) % 2 == 0 { 255 } else { 0 };
-            [red, 0, 0, 255]
-        })
-        .collect();
+    let corner = red_corner();
     b.write_texture(
         &TextureRegion {
             texture: &source,
@@ -611,7 +605,7 @@ fn a_view_from_level_one_after_generated_levels_reads_level_one() {
             height: 4,
             depth_or_layers: 1,
         },
-        &checkerboard,
+        &corner,
         16,
         4,
         WriteMode::Discard,
@@ -654,9 +648,43 @@ fn a_view_from_level_one_after_generated_levels_reads_level_one() {
         },
     );
     b.end_pass();
-    let got = texel(&mut b, &target, 0, false, 4);
-    assert!(got[0] == 127 || got[0] == 128, "{got:?}");
-    assert_eq!(got[1..], [0, 0, 255], "{got:?}");
+    red_of_level(&texel(&mut b, &target, 0, false, 4), 1);
+}
+
+/// GL's own info log of the shader `object` (of the program where `program`), read from `gl` itself.
+pub(crate) fn info_log(gl: &impl OpenGlEs, object: u32, program: bool) -> String {
+    let mut length = [0];
+    if program {
+        gl.get_programiv(object, gles::INFO_LOG_LENGTH, &mut length);
+    } else {
+        gl.get_shaderiv(object, gles::INFO_LOG_LENGTH, &mut length);
+    }
+    let mut bytes = vec![0; usize::try_from(length[0]).unwrap_or(0).max(1)];
+    let written = if program {
+        gl.get_program_info_log(object, &mut bytes)
+    } else {
+        gl.get_shader_info_log(object, &mut bytes)
+    };
+    bytes.truncate(usize::try_from(written).unwrap_or(0));
+    String::from_utf8(bytes).expect("GL's log is text")
+}
+
+/// A 4 by 4 `rgba8unorm` level 0, opaque black but for red texel (0, 0): each generated level's
+/// texel (0, 0) averages the four texels of the level below it that it covers, so levels 0, 1 and 2
+/// read different reds there (see [`red_of_level`]).
+fn red_corner() -> Vec<u8> {
+    (0..16)
+        .flat_map(|i| [if i == 0 { 255 } else { 0 }, 0, 0, 255])
+        .collect()
+}
+
+/// Checks that `got` is texel (0, 0) of `level` of a texture whose level 0 is [`red_corner`] and
+/// whose other levels were generated: red 255 at level 0, a quarter of it at level 1 (63.75, so 63
+/// or 64), and a quarter of level 1's at level 2 (15 or 16); no green or blue, alpha one.
+fn red_of_level(got: &[u8], level: usize) {
+    let reds: [&[u8]; 3] = [&[255], &[63, 64], &[15, 16]];
+    assert!(reds[level].contains(&got[0]), "level {level}: {got:?}");
+    assert_eq!(got[1..], [0, 0, 255], "level {level}: {got:?}");
 }
 
 /// A uniform block bound for one draw stays bound for the next draw binding the same buffer range:
@@ -872,9 +900,8 @@ fn a_draw_after_a_depth_read_of_the_same_level_sets_no_level_range() {
     assert!(got[0] == 127 || got[0] == 128, "{got:?}");
 }
 
-/// A 4 by 4 `rgba8unorm` texture of three levels whose level 0 is a red and black checkerboard, its
-/// levels 1 and 2 generated, and a program loading texel (0, 0) at `level` of the view bound at set 0,
-/// binding 32. Each generated level averages: half red (127.5 of 255, so 127 or 128).
+/// A 4 by 4 `rgba8unorm` texture of three levels whose level 0 is [`red_corner`], its levels 1 and 2
+/// generated, and a program loading texel (0, 0) at `level` of the view bound at set 0, binding 32.
 struct Levels {
     texture: Texture,
     desc: TextureDesc,
@@ -912,9 +939,7 @@ fn levels(b: &mut Gl<Direct>, level: u32) -> Levels {
         reinterpret: false,
     };
     let texture = b.create_texture(&desc).expect("create_texture");
-    let checkerboard: Vec<u8> = (0..16)
-        .flat_map(|i| [if (i % 4 + i / 4) % 2 == 0 { 255 } else { 0 }, 0, 0, 255])
-        .collect();
+    let corner = red_corner();
     b.write_texture(
         &TextureRegion {
             texture: &texture,
@@ -928,7 +953,7 @@ fn levels(b: &mut Gl<Direct>, level: u32) -> Levels {
             height: 4,
             depth_or_layers: 1,
         },
-        &checkerboard,
+        &corner,
         16,
         4,
         WriteMode::Discard,
@@ -982,11 +1007,6 @@ fn set_of(b: &mut Gl<Direct>, view: &TextureView) -> BindingSet {
     .expect("create_binding_set")
 }
 
-fn half_red(got: &[u8]) {
-    assert!(got[0] == 127 || got[0] == 128, "{got:?}");
-    assert_eq!(got[1..], [0, 0, 255], "{got:?}");
-}
-
 /// A view of levels 1 and 2, drawn, then its texture's levels generated again (which sets their own
 /// level range on it), then drawn again: the second draw sets the view's base level back, so both
 /// load level 1.
@@ -996,10 +1016,10 @@ fn a_view_drawn_again_after_its_levels_are_generated_takes_its_own_base_level() 
     let l = levels(&mut b, 0);
     let upper = view(&mut b, &l.texture, Format::Rgba8Unorm, (1, 2));
     let set = set_of(&mut b, &upper);
-    half_red(&load(&mut b, &l, &set));
+    red_of_level(&load(&mut b, &l, &set), 1);
     b.generate_mips(&l.texture, &l.desc, Format::Rgba8Unorm, 0..3, 0..1)
         .expect("generate_mips");
-    half_red(&load(&mut b, &l, &set));
+    red_of_level(&load(&mut b, &l, &set), 1);
 }
 
 /// A view of all three levels loading level 2, drawn, then levels 1 alone generated again (which
@@ -1011,10 +1031,10 @@ fn a_view_drawn_again_after_fewer_levels_are_generated_takes_its_own_last_level(
     let l = levels(&mut b, 2);
     let whole = view(&mut b, &l.texture, Format::Rgba8Unorm, (0, 3));
     let set = set_of(&mut b, &whole);
-    half_red(&load(&mut b, &l, &set));
+    red_of_level(&load(&mut b, &l, &set), 2);
     b.generate_mips(&l.texture, &l.desc, Format::Rgba8Unorm, 0..2, 0..1)
         .expect("generate_mips");
-    half_red(&load(&mut b, &l, &set));
+    red_of_level(&load(&mut b, &l, &set), 2);
 }
 
 /// Every format the device takes more than one sample of has blocks of one texel (so a copy between
