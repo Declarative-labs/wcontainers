@@ -1002,11 +1002,9 @@ impl<O: OpenGlEs> Gl<O> {
         self.extensions.iter().copied()
     }
 
-    /// Every extension the context reports.
+    /// Every extension the context reports, in order of name.
     pub fn context_extensions(&self) -> Vec<String> {
-        let mut all: Vec<String> = platform::supported(&self.gl).into_iter().collect();
-        all.sort();
-        all
+        platform::supported(&self.gl).into_iter().collect()
     }
 
     /// GL's log of the last shader or program that failed to build.

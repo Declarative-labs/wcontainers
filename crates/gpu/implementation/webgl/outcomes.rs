@@ -598,6 +598,66 @@ fn every_face_of_an_alpha_cube_written_at_once_reads_back_as_written() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Faces of a block-compressed cube written in one write each reach GL as their own face: a BC1
+/// cube (natively compressed with its S3TC extension) written at faces 1 to 4 at once is four
+/// `compressedTexSubImage2D` calls, at the targets of faces 1, 2, 3 and 4 in turn (GL ES 3.0
+/// section 3.8.3: a cube's faces are the targets `TEXTURE_CUBE_MAP_POSITIVE_X` plus 0 to 5), and
+/// the blocks read back as written.
+#[test]
+fn faces_of_a_compressed_cube_written_at_once_reach_their_own_faces() {
+    let mut b = recorded();
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Bc1RgbaUnorm,
+            width: 4,
+            height: 4,
+            depth_or_layers: 6,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: true,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let region = TextureRegion {
+        texture: &t,
+        mip: 0,
+        layer: 1,
+        origin: Origin { x: 0, y: 0, z: 0 },
+        stencil: false,
+    };
+    let four = Extent {
+        width: 4,
+        height: 4,
+        depth_or_layers: 4,
+    };
+    let written: Vec<u8> = (1..=32).collect();
+    let calls = calls_of(&mut b, |b| {
+        b.write_texture(&region, four, &written, 8, 1, WriteMode::Ordered)
+    });
+    let targets: Vec<&str> = calls
+        .iter()
+        .filter_map(|c| c.strip_prefix("compressed_tex_sub_image_2d("))
+        .map(|args| args.split(", ").next().expect("a target"))
+        .collect();
+    let faces: Vec<String> = (1..=4)
+        .map(|face| (gles::TEXTURE_CUBE_MAP_POSITIVE_X + face).to_string())
+        .collect();
+    assert_eq!(targets, faces, "{calls:?}");
+    let mut got = [0; 32];
+    b.read_back_now(
+        &ReadSource::Texture {
+            region,
+            extent: four,
+        },
+        &mut got,
+    )
+    .expect("read_back_now");
+    assert_eq!(got[..], written[..]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// A copy of no rows, or of no layers, from a buffer into a texture whose bytes the back end keeps
 /// on the host (`rgba16float`) copies nothing: the texture keeps its texel, nothing is read back
 /// (`HostCopyReadBack`), and the device stays well.
@@ -843,6 +903,26 @@ fn timestamps_and_mirror_once_are_refused_only_without_their_features() {
             };
             assert_eq!(made, want, "{feature:?}, with it {has}");
         }
+    }
+    // A timestamp written into a set made while the feature was there, and the disjoint flag,
+    // are refused as absent once it is gone, and answered while it is there.
+    for has in [true, false] {
+        let mut b = recorded();
+        let set = b.create_query_set(QueryKind::Timestamp, 1).unwrap();
+        if !has {
+            b.caps.features -= Features::TIMESTAMPS;
+        }
+        let want = if has {
+            Ok(())
+        } else {
+            Err(GpuError::Absent(Features::TIMESTAMPS))
+        };
+        assert_eq!(b.write_timestamp(&set, 0), want, "write, with it {has}");
+        assert_eq!(
+            b.timestamps_disjoint().map(|_| ()),
+            want,
+            "disjoint, with it {has}"
+        );
     }
 }
 
