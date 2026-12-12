@@ -4041,6 +4041,51 @@ mod slice_argument_tests {
             assert!(writer.failures.borrow().is_empty());
         });
     }
+
+    /// Made-up shapes: `Plain` of one `u32`, `Unmade` of a field of no known value; the enums `Picks` and `PicksUnmade`
+    /// (src/api.rs `Selected`) of one variant each, of `Plain` and of `Unmade`; and a structure holding each enum.
+    fn picked_shapes() -> super::Shapes {
+        let mut shapes = super::Shapes::default();
+        let field = |name: &str, ty: &str| vec![(name.to_string(), ty.to_string())];
+        shapes.structs.insert("a::structures::Plain".to_string(), (field("x", "u32"), false));
+        shapes.structs.insert("a::structures::Unmade".to_string(), (field("y", "a::structures::Unknown"), false));
+        shapes.enums.insert("a::structures::Picks".to_string(), field("Plain", "a::structures::Plain"));
+        shapes.enums.insert("a::structures::PicksUnmade".to_string(), field("Unmade", "a::structures::Unmade"));
+        shapes.structs.insert("a::structures::Holder".to_string(), (field("pick", "a::structures::Picks"), false));
+        shapes.structs.insert("a::structures::HolderUnmade".to_string(), (field("pick", "a::structures::PicksUnmade"), false));
+        shapes
+    }
+
+    /// A held value is made of its parts: an enum of its first variant's member, a structure of each field's; where any
+    /// part cannot be made, none is (and no failure is pushed: a value of no known form is the driver's not making it).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_held_value_is_made_of_its_parts_or_not_at_all() {
+        super::super::with_writer_of_no_api(|writer| {
+            let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: picked_shapes() };
+            let plain = "a::structures::Plain { x: drawn.draw::<u32>() }";
+            assert_eq!(writer.held_value("a::structures::Picks", &[], &codecs), Some(format!("a::structures::Picks::Plain({plain})")));
+            assert_eq!(writer.held_value("a::structures::Holder", &[], &codecs), Some(format!("a::structures::Holder {{ pick: a::structures::Picks::Plain({plain}) }}")));
+            assert_eq!(writer.held_value("a::structures::PicksUnmade", &[], &codecs), None);
+            assert_eq!(writer.held_value("a::structures::HolderUnmade", &[], &codecs), None);
+            assert!(writer.failures.borrow().is_empty());
+        });
+    }
+
+    /// A driven call is made only when every argument is: one that cannot be made (here a sink, `impl`) makes none.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_driven_call_of_an_argument_not_made_is_not_made() {
+        super::super::with_writer_of_no_api(|writer| {
+            let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: super::Shapes::default() };
+            let made = [("count".to_string(), "u32".to_string())];
+            let unmade = [("count".to_string(), "u32".to_string()), ("sink".to_string(), "impl FnMut(&[u8])".to_string())];
+            let call = |inputs| super::DrivenCall { place: "A::Get", bind: None, trait_path: "a::A", rust_name: "get", inputs, scope: &[], riid: None };
+            assert_eq!(writer.driven_call(&call(&made), &codecs).map(|(_, call)| call), Some("a::A::get(&o.api, drawn.draw::<u32>())".to_string()));
+            assert_eq!(writer.driven_call(&call(&unmade), &codecs), None);
+            assert!(writer.failures.borrow().is_empty());
+        });
+    }
 }
 
 #[cfg(test)]
