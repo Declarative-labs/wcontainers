@@ -1157,35 +1157,33 @@ impl Writer<'_, '_> {
         // The answer's values are its source's first (the caller's bytes take their salts from `FILL_SOURCE`).
         let mut drawn = 0;
         // Each known answer's type: the result's, or its tuple's part.
-        if answers.iter().any(|answer| answer == KNOWN_MARK || answer == KNOWN_LIST_MARK) {
-            let types = if answers.len() == 1 { vec![inner.clone()] } else { tuple_types.clone() };
-            for (at, answer) in answers.iter_mut().enumerate() {
-                let listed = answer == KNOWN_LIST_MARK;
-                if !listed && answer != KNOWN_MARK {
-                    continue;
-                }
-                let ty = types.get(at).cloned().unwrap_or_default();
-                let part_salt = salt + KNOWN_STEP * (at + 1);
-                // Drawn in order, as the answer's parts are: a list's elements each.
-                let made = if listed {
-                    let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
-                    texts[at] = list_text(LIST_LENGTH, || self.shapes.borrow().known_text(element, &mut drawn));
-                    self.known_list(element, &format!("{LIST_LENGTH}_u32")).unwrap_or_else(|why| self.fail_known_list(place, &why))
-                } else {
-                    // A known answer, never the type's default where the type has another value, so that a glue dropping,
-                    // zeroing or mixing up what the implementation gave is seen: the suite compares every answer through both
-                    // glues with the recorder's own. Made of the recorder file's own source of known values and the interface
-                    // crates' constants (src/glue_hostile.rs `Shapes`, `KNOWN_VALUES`), never of the glue's own decoders, so
-                    // that it shares no code with them; the salt folds the known bytes of a C union it holds.
-                    // (None known fails generation, below.)
-                    texts[at] = self.shapes.borrow().known_text(&ty, &mut drawn);
-                    self.shapes.borrow().known_answer(&ty, part_salt)
-                };
-                *answer = made.unwrap_or_else(|| {
-                    self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
-                    "Default::default()".to_string()
-                });
+        let types = if answers.len() == 1 { vec![inner.clone()] } else { tuple_types.clone() };
+        for (at, answer) in answers.iter_mut().enumerate() {
+            let listed = answer == KNOWN_LIST_MARK;
+            if !listed && answer != KNOWN_MARK {
+                continue;
             }
+            let ty = types.get(at).cloned().unwrap_or_default();
+            let part_salt = salt + KNOWN_STEP * (at + 1);
+            // Drawn in order, as the answer's parts are: a list's elements each.
+            let made = if listed {
+                let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
+                texts[at] = list_text(LIST_LENGTH, || self.shapes.borrow().known_text(element, &mut drawn));
+                self.known_list(element, &format!("{LIST_LENGTH}_u32")).unwrap_or_else(|why| self.fail_known_list(place, &why))
+            } else {
+                // A known answer, never the type's default where the type has another value, so that a glue dropping,
+                // zeroing or mixing up what the implementation gave is seen: the suite compares every answer through both
+                // glues with the recorder's own. Made of the recorder file's own source of known values and the interface
+                // crates' constants (src/glue_hostile.rs `Shapes`, `KNOWN_VALUES`), never of the glue's own decoders, so
+                // that it shares no code with them; the salt folds the known bytes of a C union it holds.
+                // (None known fails generation, below.)
+                texts[at] = self.shapes.borrow().known_text(&ty, &mut drawn);
+                self.shapes.borrow().known_answer(&ty, part_salt)
+            };
+            *answer = made.unwrap_or_else(|| {
+                self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
+                "Default::default()".to_string()
+            });
         }
         let value = match answers.len() {
             // A not-yet exception line: the recorder's data is always ready, the hostile implementation's never (it has

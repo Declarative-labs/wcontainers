@@ -1212,12 +1212,12 @@ impl Writer<'_, '_> {
                 _ => {}
             }
             if let Some(data) = inner.strip_prefix('&')
-                && let Some(value) = codecs.shapes.known_argument(data, super::record::salt_of(name)).filter(|value| value != "None")
+                && let Some(value) = codecs.shapes.known_argument(data, super::record::salt_of(name))
             {
                 return Some(format!("Some(&{value})"));
             }
             // An array given or not: one element, as every array the suite passes.
-            if let Some(value) = self.slice_argument(place, name, inner, scope, codecs).flatten().filter(|value| value != "&[]") {
+            if let Some(value) = self.slice_argument(place, name, inner, scope, codecs).flatten() {
                 return Some(format!("Some({value})"));
             }
             return Some("None".to_string());
@@ -1251,7 +1251,8 @@ impl Writer<'_, '_> {
         }
         let bare = t.trim_start_matches('&').trim();
         let reference = if t.starts_with('&') { "&" } else { "" };
-        if let Some(value) = codecs.shapes.known_argument(bare, super::record::salt_of(name)).filter(|_| !bare.contains("Foreign")) {
+        // (A foreign object has no known value: `Shapes` holds no structure of its private fields.)
+        if let Some(value) = codecs.shapes.known_argument(bare, super::record::salt_of(name)) {
             return Some(format!("{reference}{value}"));
         }
         if bare.contains("::structures::") {

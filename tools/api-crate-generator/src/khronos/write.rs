@@ -155,6 +155,11 @@ fn trait_type(part: &Part) -> Option<String> {
     })
 }
 
+/// The arguments of the method's trait form: the receiver, then each parameter of a trait type.
+fn trait_arguments(method: &Method) -> usize {
+    1 + method.parts.iter().zip(&method.command.params).filter(|(part, _)| trait_type(part).is_some()).count()
+}
+
 /// What the method returns, in the trait's terms, before an extension's `Option`.
 fn return_parts(method: &Method) -> (Option<String>, Vec<String>) {
     let base = match &method.ret {
@@ -292,8 +297,7 @@ fn write_interface(set: &Set, classified: &Classified) -> String {
     }
     for method in &classified.methods {
         text.push_str(&doc(set, method));
-        let arguments = 1 + method.parts.iter().zip(&method.command.params).filter(|(part, _)| trait_type(part).is_some()).count();
-        if arguments > MOST_ARGUMENTS {
+        if trait_arguments(method) > MOST_ARGUMENTS {
             let _ = writeln!(text, "    #[expect(clippy::too_many_arguments, reason = \"the command's parameters, as the registry declares them\")]");
         }
         let _ = writeln!(text, "    {};\n", signature(set, method, true));
@@ -1100,4 +1104,20 @@ fn write_fake(set: &Set, classified: &Classified, template: &str) -> String {
         entries.join("\n")
     );
     text
+}
+
+#[cfg(test)]
+mod argument_tests {
+    use super::super::classify::{Method, Part, Return};
+    use super::super::registry::{Command, Param};
+
+    /// A method's trait form takes the receiver and each parameter the trait keeps: a count, a lengths parameter or a
+    /// single value out is left out.
+    #[test]
+    fn a_trait_form_counts_the_receiver_and_each_kept_parameter() {
+        let parts = vec![Part::TextIn, Part::CountOf { slice: 0, multiplier: 1 }, Part::BytesIn, Part::LengthsOf { texts: 0 }, Part::CompressedUnpack, Part::WrittenOf];
+        let params = vec![Param::default(); parts.len()];
+        let method = Method { command: Command { name: "glMadeUp".to_string(), ret: Param::default(), params }, parts, ret: Return::Unit, extensions: Vec::new(), draw: false };
+        assert_eq!(super::trait_arguments(&method), 4);
+    }
 }
