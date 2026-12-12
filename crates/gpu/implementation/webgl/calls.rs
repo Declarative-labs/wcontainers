@@ -975,7 +975,11 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
     }
 
     fn invalidate_framebuffer(&self, target: u32, attachments: &[u32]) {
-        self.note("invalidate_framebuffer", vec![format!("{target:?}")]);
+        // The attachments too, which tests of a pass's discards read.
+        self.note(
+            "invalidate_framebuffer",
+            vec![format!("{target:?}"), format!("{attachments:?}")],
+        );
         self.inner.invalidate_framebuffer(target, attachments)
     }
 
@@ -4460,7 +4464,7 @@ mod each_call {
             let passed = format!("invalidate_framebuffer({:?}, {:?})", target, attachments);
             let noted = format!(
                 "invalidate_framebuffer({})",
-                [format!("{target:?}")].join(", ")
+                [format!("{target:?}"), format!("{attachments:?}")].join(", ")
             );
             recording.invalidate_framebuffer(target, attachments);
             assert_eq!(

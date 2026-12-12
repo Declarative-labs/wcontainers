@@ -964,6 +964,8 @@ impl<O: OpenGlEs> Gl<O> {
         }
         withdraw_lossy_float_targets(&mut b);
         b.float_blits = !off.contains(&FLOAT_BLITS) && probe_float_blits(&mut b);
+        // The counters and warnings are the guest's: the probes' own routes are not counted.
+        b.slow = wcontainers_gpu::slow::NO_SLOW_PATHS;
         b
     }
 

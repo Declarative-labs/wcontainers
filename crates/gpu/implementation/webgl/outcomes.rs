@@ -696,15 +696,32 @@ fn layer_target(b: &mut Recorded, format: Format, layers: u32) -> (Texture, Text
     (t, v)
 }
 
-/// The `invalidate_framebuffer` and `bind_framebuffer` calls of beginning and of ending `pass`.
-fn pass_calls(b: &mut Recorded, pass: &PassDesc<'_, Recorded>) -> [usize; 3] {
+/// The attachment points each `invalidate_framebuffer` call of beginning and of ending `pass`
+/// discards, and how many `bind_framebuffer` calls ending it makes.
+fn pass_calls(
+    b: &mut Recorded,
+    pass: &PassDesc<'_, Recorded>,
+) -> (Vec<String>, Vec<String>, usize) {
     let begun = calls_of(b, |b| b.begin_pass(pass));
     let ended = calls_of(b, |b| b.end_pass());
-    [
-        count(&begun, "invalidate_framebuffer("),
-        count(&ended, "invalidate_framebuffer("),
+    let discards = |calls: &[String]| -> Vec<String> {
+        let prefix = format!("invalidate_framebuffer({}, ", gles::DRAW_FRAMEBUFFER);
+        calls
+            .iter()
+            .filter(|c| c.starts_with("invalidate_framebuffer("))
+            .map(|c| {
+                c.strip_prefix(&prefix)
+                    .and_then(|points| points.strip_suffix(')'))
+                    .unwrap_or_else(|| panic!("a discard of the draw framebuffer: {c}"))
+                    .to_owned()
+            })
+            .collect()
+    };
+    (
+        discards(&begun),
+        discards(&ended),
         count(&ended, "bind_framebuffer("),
-    ]
+    )
 }
 
 /// A pass discards (`invalidateFramebuffer`) a target it neither loads nor keeps only where that
@@ -715,11 +732,29 @@ fn pass_calls(b: &mut Recorded, pass: &PassDesc<'_, Recorded>) -> [usize; 3] {
 #[test]
 fn a_pass_discards_only_whole_targets_it_does_not_keep() {
     let mut b = recorded();
+    let colour = format!("[{}]", gles::COLOR_ATTACHMENT0);
+    let both = format!("[{}, {}]", gles::DEPTH_ATTACHMENT, gles::STENCIL_ATTACHMENT);
+    let (none, once) = (Vec::<String>::new(), |points: &str| vec![points.to_owned()]);
     for (format, layers, keep, want) in [
-        (Format::Rgba8Unorm, 1, true, [0, 0, 0]),
-        (Format::Rgba8Unorm, 1, false, [1, 1, 0]),
-        (Format::Rgba8Unorm, 2, false, [0, 0, 0]),
-        (Format::Bgrx8Unorm, 1, false, [0, 0, 0]),
+        (Format::Rgba8Unorm, 1, true, (none.clone(), none.clone(), 0)),
+        (
+            Format::Rgba8Unorm,
+            1,
+            false,
+            (once(&colour), once(&colour), 0),
+        ),
+        (
+            Format::Rgba8Unorm,
+            2,
+            false,
+            (none.clone(), none.clone(), 0),
+        ),
+        (
+            Format::Bgrx8Unorm,
+            1,
+            false,
+            (none.clone(), none.clone(), 0),
+        ),
     ] {
         let (_t, v) = layer_target(&mut b, format, layers);
         let mut pass = PassDesc {
@@ -746,7 +781,10 @@ fn a_pass_discards_only_whole_targets_it_does_not_keep() {
         let got = pass_calls(&mut b, &pass);
         assert_eq!(got, want, "{format:?}, {layers} layers, kept {keep}");
     }
-    for (layers, want) in [(1, [1, 1, 0]), (2, [0, 0, 0])] {
+    for (layers, want) in [
+        (1, (once(&both), once(&both), 0)),
+        (2, (none.clone(), none, 0)),
+    ] {
         let (_t, v) = layer_target(&mut b, Format::Depth24PlusStencil8, layers);
         let pass = PassDesc {
             colors: Default::default(),
@@ -1016,6 +1054,46 @@ fn a_program_gl_cannot_build_loses_the_device_with_gls_logs() {
     assert!(
         after_vertex[fragment_at + fragment_log.len()..].contains("void main()"),
         "{last}"
+    );
+}
+
+/// What the back end reports of its context: every extension the context names
+/// (`context_extensions`, sorted), read here from the context itself; the WebGL extensions it uses
+/// (`extensions`), without one a test turns off; and the frame report (`FRAME_REPORT`, the frames
+/// presented, then each slow path taken as `name=count`, in the slow paths' order). A new device
+/// has taken no slow path and has no warning for the host: its probes' own routes are not counted.
+#[test]
+fn the_back_end_reports_its_context_extensions_and_frames() {
+    use wcontainers_gpu::slow::SlowPath;
+    use wcontainers_opengl_es::OpenGlEs;
+    let b = recorded();
+    let gl = &b.gl.inner;
+    let mut count = [0];
+    gl.get_integerv(gles::NUM_EXTENSIONS, &mut count);
+    let mut named: Vec<String> = (0..u32::try_from(count[0]).expect("a count"))
+        .map(|i| {
+            String::from_utf8(gl.get_stringi(gles::EXTENSIONS, i).expect("a name"))
+                .expect("a name of text")
+        })
+        .collect();
+    named.sort();
+    assert!(named.contains(&"GL_OES_draw_buffers_indexed".to_owned()));
+    assert_eq!(b.context_extensions(), named);
+    assert!(b.extensions().any(|e| e == "OES_draw_buffers_indexed"));
+    let mut without = recorded_with(&["OES_draw_buffers_indexed"], &[]);
+    assert!(
+        !without
+            .extensions()
+            .any(|e| e == "OES_draw_buffers_indexed")
+    );
+    assert_eq!(without.take_slow_path_warnings(), []);
+    assert_eq!(without.frame_report(), format!("{}0", crate::FRAME_REPORT));
+    without.record_slow_path(SlowPath::LoopConverted);
+    without.record_slow_path(SlowPath::FanConverted);
+    without.record_slow_path(SlowPath::LoopConverted);
+    assert_eq!(
+        without.frame_report(),
+        format!("{}0 FanConverted=1 LoopConverted=2", crate::FRAME_REPORT)
     );
 }
 
