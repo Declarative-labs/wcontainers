@@ -421,6 +421,81 @@ fn textures_are_made_with_the_usages_their_uses_need() {
     assert_eq!(b.status(), wcontainers_gpu::error::DeviceStatus::Ok);
 }
 
+/// A converted format refuses a use it does not declare, and the device stays sound.
+///
+/// On a device with only WebGPU's guarantees, a converted format (packed.rs) is drawn into only
+/// where its draws write it whole (8-bit alpha, the 5-6-5, 5-5-5-1 and both BGRX formats) and
+/// stored into only as 8-bit alpha (rgba8unorm's storage). A texture of a converted format asked
+/// for any other drawing or storage use breaks a rule of the interface: it is refused as
+/// `Invalid` (error.rs) and never made. The device stays sound after each refusal, and a sampled
+/// texture of the same format is still made.
+#[test]
+fn a_converted_format_refuses_a_use_it_does_not_declare() {
+    use Format::*;
+    use wcontainers_gpu::{
+        error::{DeviceStatus, GpuError},
+        resource::{TextureDesc, TextureDimension, TextureUsage as T},
+    };
+    let mut b = guaranteed();
+    let converted = [
+        A8Unorm,
+        B5g6r5Unorm,
+        Bgr5a1Unorm,
+        Bgra4Unorm,
+        Rgbg8Unorm,
+        Grgb8Unorm,
+        Bgrx8Unorm,
+        Bgrx8UnormSrgb,
+        Rgb32Float,
+        Rgb32Uint,
+        Rgb32Sint,
+    ];
+    let taken = [
+        (A8Unorm, T::RENDER),
+        (A8Unorm, T::STORAGE),
+        (B5g6r5Unorm, T::RENDER),
+        (Bgr5a1Unorm, T::RENDER),
+        (Bgrx8Unorm, T::RENDER),
+        (Bgrx8UnormSrgb, T::RENDER),
+    ];
+    let desc = |format, usage| TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples: 1,
+        usage,
+        cube: false,
+        reinterpret: false,
+    };
+    let refusal = GpuError::Invalid("a use of a converted format this back end does not declare");
+    let (mut differ, mut refused) = (Vec::new(), 0);
+    for format in converted {
+        for usage in [T::RENDER, T::STORAGE] {
+            let got = b.create_texture(&desc(format, usage)).map(|_| ());
+            let want = if taken.contains(&(format, usage)) {
+                Ok(())
+            } else {
+                refused += 1;
+                Err(refusal)
+            };
+            if got != want {
+                differ.push(format!("{format:?} {usage:?}: {got:?}, stated {want:?}"));
+            }
+            assert_eq!(b.status(), DeviceStatus::Ok, "{format:?} {usage:?}");
+            b.create_texture(&desc(format, T::SAMPLE))
+                .unwrap_or_else(|e| panic!("{format:?} sampled after {usage:?}: {e:?}"));
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
+    assert_eq!(refused, 16);
+    let fence = b.submit();
+    b.wait_fence(&fence);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// WebGPU's blendable column for `raw` on a device with `features`, written out from the
 /// specification's "Plain color formats" table (section 26.1.1, the editor's draft and the
 /// recommendation agreeing): ten formats always, the 32-bit floats with float32-blendable,

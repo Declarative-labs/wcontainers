@@ -1243,7 +1243,8 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         } else {
             guaranteed
         };
-        // Copies follow WebGPU's rules whatever the adapter has: `depth24plus` is never copied.
+        // Copies follow WebGPU's table for the device's features whatever the adapter has; wgpu
+        // 30's table gives every format both copies (`guaranteed_format_features`).
         let copies = wgpu::TextureUsages::COPY_SRC.union(wgpu::TextureUsages::COPY_DST);
         let mut u = (ff.allowed_usages.difference(copies))
             .union(guaranteed.allowed_usages.intersection(copies));
@@ -2647,8 +2648,8 @@ fn made_as(
             usage.insert(theirs);
         }
     }
-    // Read backs and the staging route of ordered writes copy in and out of every texture whose
-    // format allows it.
+    // Read backs and the staging route of ordered writes copy in and out of every texture; wgpu
+    // 30 lets every format copy.
     let copies = wgpu::TextureUsages::COPY_SRC.union(wgpu::TextureUsages::COPY_DST);
     let allowed = usages[desc.format as usize];
     if packed::held(desc.format).is_some() && !allowed.contains(usage) {
@@ -2656,7 +2657,7 @@ fn made_as(
             "a use of a converted format this back end does not declare",
         ));
     }
-    usage.insert(copies & allowed);
+    usage.insert(copies);
     // Copies between a buffer and a converted format are draws, into the texture or from it.
     if packed::held(desc.format).is_some() && desc.samples == 1 {
         usage.insert(
