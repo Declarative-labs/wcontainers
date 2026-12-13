@@ -4523,3 +4523,69 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - Suites at e827fdca7 (fresh clone, --no-fail-fast): WebGL 817, GLES direct 18, recording 776, lavapipe 493
   passed and the 3 known failures, shaders 225 and 5 ignored, converters 28; clippy, fmt, wasm32 exit 0;
   Cargo.lock unchanged. No hostile-guest suite exists; none was run. The linter did not run (x86 only).
+
+## The sixty-second run (2026-12-13): his no-unwind buffer methods, the token fields' boundary bits, every bit-field reader planted
+
+- His main: 60c38d78a merged first (a6bbf6d56: `no_unwind` on every executable buffer method, `Message::length`
+  taking the message), then b2c3450ba before the last code commit (842989b8b: the old internet-protocol crate
+  removed; the lock lost its three entries by cargo's own resolution, 327594502). Every `crates/*/interface.rs`
+  and data file on his main is byte-identical at the tip; the branch's only other interface files are ones his
+  main lacks (MEASURED). The test bytes in the shared suite (`Drifting`), the one implementation of the buffer
+  traits in graphics, no longer panic: a request past the end changes nothing and is counted, and every test
+  that hands them to a back end states that none was made. The buffer calls of graphics are unchanged and
+  each still asks only for bytes inside its own length check (gpu interface.rs:283, :300, :411; webgpu
+  memory.rs:664, :817, :821, :2256; the linked converters' implementation.rs:115).
+- The check's blocking item: `an_instructions_words_give_their_fields_where_direct3d_puts_them` now reads each
+  token field from words that set exactly its lowest bit, its highest bit, all of it, and the bits just below
+  and above, with the stated maxima (opcode 0x7ff, length 127, dimension 31, 63 points, 3 indices, return type
+  15), and bit 30 alone answers no extended word. The check's Z05, Z09 and Z10 to Z16, and container.rs's two
+  other open misses (an operand with no extended words, the register a placed value takes), are CAUGHT, 11 of
+  11 at the tip.
+- The siblings: every bit-field or mask reader of the track's code got width one less and one more and shift
+  one less and one more (evidence/r62/tools/bitplants.py: 263 plants, each alone under its whole suite).
+  Survivors got tests: the shaders crate's program version (`a_programs_shader_model_is_its_version_tokens_low_two_nibbles`),
+  dxbc-spirv's IR tokens and type bytes (`an_instructions_tokens_give_their_fields_where_dxbc_spirv_puts_them`,
+  `loads_and_stores_take_their_references_before_their_literals`, `the_longest_tokens_hold_56_and_64_bits`),
+  small floats (`small_floats_decode_by_their_fields`), stream output entries
+  (`a_stream_entrys_packed_word_gives_buffer_first_and_count`), slots through buffers
+  (`only_the_named_slots_storage_textures_go_through_buffers`), the recording device's packed vertex fields
+  (`ten_ten_ten_two_words_give_their_four_fields`, `eleven_eleven_ten_words_give_their_three_floats`), the
+  24-bit depth word, a second 10-10-10-2 element in the shared suite, and WebGL's attribute conversion text and
+  its neighbour case. WebGL's read back now stages every buffer but an index buffer on the pixel pack target
+  (the other-data type, WebGL 2.0 section 5.1), so the open read-back swap is gone with the choice it made.
+- Results: shaders 85 plants, 58 caught first, 14 more by the new tests; recording 68, 46 first, 9 more;
+  WebGPU 46, all 46 (one rewritten to build); WebGL 64, 59 (5 caught by their device loss when the generated
+  GLSL stops compiling, which the runner's heuristic first called unbuilt). Equivalent, each READ: the
+  recording sequence generator's option bits (11; random bits, any bit choice is valid), a 2-bit field read 3
+  wide at bit 30 (2), a mantissa or sign mask one bit wide where the extra bit always equals the bit it is
+  ORed into (B-mantissa-b, W-half-sign-c, W-f32-0-f, W-f32-1-f), the R11G11B10 decode's sign bit (W-f32-1-d:
+  sampled unsigned floats are never negative), green's bit 11 in WebGL's small-float probe (only masked bits
+  are read). Not reached (open): 12 shaders plants in generated shader code (the gather offset width, DXIL
+  16-bit constants, pulled vertex masks and shifts, narrow texels through buffers), reached only by the
+  Windows draw suites; 7 in nir (its SPIR-V reader and 16-bit shift mask), whose test targets do not build
+  under `forbid` until GI8 part B.
+- The mutation bar (cargo-mutants 27.1.0, each mutant in its own copy and target folder, at 703edec92, the last
+  code commit):
+
+  | File | Mutants | Caught | Missed | Unviable | Timeouts |
+  |---|---|---|---|---|---|
+  | shaders container.rs | 172 | 160 | 1 | 10 | 1 |
+  | shaders ir.rs | 84 | 74 | 2 | 3 | 5 |
+  | shaders builtin.rs | 93 | 89 | 2 | 2 | 0 |
+  | gpu format_methods.rs | 8 | 7 | 0 | 1 | 0 |
+  | recording draw.rs, `decode_vertex` and `small_float` | 85 | 84 | 1 | 0 | 0 |
+  | conformance suite.rs, `Drifting` | 23 | 13 | 2 | 8 | 0 |
+  | webgl implementation.rs, the run's diff | 4 | 0 | 0 | 4 | 0 |
+
+  Every miss is equivalent: `|` made `^` of disjoint bits (container.rs's checksum, ir.rs's token assembly
+  twice, builtin.rs's float assembly twice, recording's byte assembly), and `Drifting`'s two assertion helpers
+  emptied (they are the check itself). ir.rs had 5 misses at 1a4d151f4; its literal starts and its longest
+  tokens now have tests. The timeouts are hangs (a token reader that never advances). The same file's run
+  also mutated 120 field deletions in the suite's test bodies; they are test code and are not counted.
+- Open misses, one number: 166 on last run's measure (was 170: container.rs's 3 and the read-back swap are
+  gone), and 19 newly measured places not reached (the 12 shaders and 7 nir plants above): 185. C++: 30,
+  not reached this run (each still needs a hand-made container, fxc, or a converters.wasm rebuild).
+- Suites at 703edec92 (fresh clone, --no-fail-fast): WebGL 818, GLES direct 18, recording 779, lavapipe 493
+  passed and the 3 known failures, shaders 234 and 5 ignored, converters 28; clippy, fmt, wasm32 exit 0;
+  Cargo.lock db9ef7992ea7c8a8 before and after. `unsafe` lines per crate identical to bb665ba6c (MEASURED).
+  No hostile-guest suite exists; none was run. The linter did not run (x86 only).
