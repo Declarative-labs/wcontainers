@@ -915,6 +915,8 @@ impl<'a> Generator<'a> {
         name
     }
 
+    /// A typedef's form, by its name: the text, truth and status forms are Foundation's typedefs alone, so a record of
+    /// another kind is never of one.
     fn typedef_form(&self, record_key: &Key) -> Typedef {
         match (record_key.0.as_str(), record_key.1.as_str()) {
             (FOUNDATION, "BOOL") => Typedef::Bool,
@@ -1071,7 +1073,8 @@ impl<'a> Generator<'a> {
         }
         let deriving = self.kinds_deriving(interface_key);
         match (deriving.as_slice(), self.kind_of.get(interface_key)) {
-            ([only], Some(own)) if only == own => self.kind_type(*only, at),
+            // (A kind is an object of each of its own interfaces: its one deriving kind is its own.)
+            ([only], Some(_)) => self.kind_type(*only, at),
             ([], _) => {
                 self.unmapped(Row::Unmapped, format!("{place}: no object kind is an {}", interface_key.1));
                 "()".to_string()
@@ -1090,7 +1093,7 @@ impl<'a> Generator<'a> {
         }
         let deriving = self.kinds_deriving(interface_key);
         match (deriving.as_slice(), self.kind_of.get(interface_key)) {
-            ([only], Some(own)) if only == own => (format!("&{}", self.kind_type(*only, at)), Row::ObjectIn),
+            ([only], Some(_)) => (format!("&{}", self.kind_type(*only, at)), Row::ObjectIn),
             ([], _) => {
                 self.unmapped(Row::Unmapped, format!("{place}: no object kind is an {}", interface_key.1));
                 ("()".to_string(), Row::Unmapped)
@@ -1223,7 +1226,6 @@ impl<'a> Generator<'a> {
         }
         returned.extend(outputs);
         let value = match returned.len() {
-            0 => "()".to_string(),
             1 => returned.remove(0),
             _ => format!("({})", returned.join(", ")),
         };
@@ -1300,7 +1302,7 @@ impl<'a> Generator<'a> {
                     return Passed::In(optional(borrowed));
                 }
                 if let Some(named_key) = named(&param.ty)
-                    && self.read.records.get(&named_key).is_some_and(|r| r.kind == RecordKind::Typedef)
+                    && self.read.records.contains_key(&named_key)
                 {
                     match self.typedef_form(&named_key) {
                         Typedef::String => {
@@ -1404,8 +1406,7 @@ impl<'a> Generator<'a> {
                         }
                         return Passed::In(optional(format!("&{}", self.guid_path(at.api))));
                     }
-                    if self.read.records.get(&named_key).is_some_and(|r| r.kind == RecordKind::Typedef)
-                        && matches!(self.typedef_form(&named_key), Typedef::String | Typedef::WideString)
+                    if self.read.records.contains_key(&named_key) && matches!(self.typedef_form(&named_key), Typedef::String | Typedef::WideString)
                     {
                         self.unmapped(Row::Unmapped, format!("{place}: pointer to a string pointer"));
                         return Passed::In("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string());
@@ -1470,7 +1471,8 @@ impl<'a> Generator<'a> {
             out.push_str(&doc_line("", &interface.name, Some(&link)));
         }
         let base = interface.base.clone().unwrap_or_else(|| key(UNKNOWN.0, UNKNOWN.1));
-        let is_root = base == key(UNKNOWN.0, UNKNOWN.1) || !self.interface_api.contains_key(&base);
+        // (IUnknown, COM's, is no interface of the set: COM's crate holds no namespace.)
+        let is_root = !self.interface_api.contains_key(&base);
         if is_root {
             let _ = writeln!(out, "pub trait {name}: Clone + Eq + core::hash::Hash + Send + Sync + 'static {{");
             let _ = writeln!(out, "    type Api: {};", self.top_name(api));

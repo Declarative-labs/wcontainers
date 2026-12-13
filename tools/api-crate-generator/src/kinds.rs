@@ -228,7 +228,7 @@ impl Classifier<'_, '_> {
                 if named_key == key(UNKNOWN.0, UNKNOWN.1) {
                     return Kind::Object("IUnknown".to_string());
                 }
-                if self.g.read.interfaces.contains_key(&named_key) || self.g.all_methods.contains_key(&named_key) {
+                if self.g.read.interfaces.contains_key(&named_key) {
                     if self.g.interface_api.contains_key(&named_key) && !self.g.kinds_deriving(&named_key).is_empty() {
                         return Kind::Object(named_key.1);
                     }
@@ -293,7 +293,7 @@ impl Classifier<'_, '_> {
         }
         let inner_key = named(inner);
         if let Some(inner_key) = &inner_key
-            && self.g.read.records.get(inner_key).is_some_and(|r| r.kind == RecordKind::Typedef)
+            && self.g.read.records.contains_key(inner_key)
             && matches!(self.g.typedef_form(inner_key), Typedef::String | Typedef::WideString)
         {
             if out {
@@ -559,10 +559,9 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
             refused.extend(found.into_iter().map(|why| format!("return: {why}")));
         }
         let mut checks = Vec::new();
-        for (name, kind) in &kinds {
+        for (param, (name, kind)) in method.params.iter().zip(&kinds) {
             if let Kind::Flags(enumeration) = kind {
-                let param = method.params.iter().find(|p| p.name == *name);
-                let integer = param.and_then(|p| primitive(&p.ty)).or_else(|| {
+                let integer = primitive(&param.ty).or_else(|| {
                     let record_key = classifier.enumerations.borrow().get(enumeration).cloned()?;
                     g.read.records.get(&record_key)?.underlying.as_ref().and_then(primitive)
                 });
@@ -1122,5 +1121,252 @@ mod failure_tests {
             "STALE JUDGMENT: NOT_AN_ENUMERATION is no enumeration of the metadata read",
         ];
         assert_eq!(answer, Some(format!("({}):\n  {}", failures.len(), failures.join("\n  "))));
+    }
+
+    /// The `direct3d-11` set's generator over the pinned metadata.
+    fn direct3d_11() -> Generator<'static> {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        Generator::over(super::super::read_of(&index, apis), apis).expect("a generator of the set")
+    }
+
+    fn classifier<'g, 'a>(g: &'g Generator<'a>) -> Classifier<'g, 'a> {
+        Classifier { g, structures: RefCell::new(BTreeMap::new()), enumerations: RefCell::new(BTreeMap::new()), unlinked: RefCell::new(BTreeSet::new()), failures: RefCell::new(Vec::new()) }
+    }
+
+    /// The metadata type of `record`'s field `field`.
+    fn field_type(g: &Generator<'_>, record: &str, field: &str) -> windows_metadata::Type {
+        let record = g.read.records.values().find(|r| r.name == record).expect("the record");
+        record.fields.iter().find(|f| f.name == field).expect("the field").ty.clone()
+    }
+
+    /// An interface of the set is an object only where a kind of the set is it; else the system would call its code.
+    ///
+    /// Made up from the `direct3d-11` set: every kind's interfaces cleared, so that no kind is an ID3D11Device.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_interface_of_no_kind_is_trusted() {
+        use super::Kind;
+        let mut g = direct3d_11();
+        let get_device = g.read.interfaces.values().find(|i| i.name == "ID3D11DeviceChild").and_then(|i| i.methods.iter().find(|m| m.name == "GetDevice")).expect("GetDevice");
+        let device = super::pointee(&get_device.params[0].ty).expect("a pointer").0.clone();
+        assert_eq!(classifier(&g).of_value(&device, &[], false, None, "A::M(p)"), Kind::Object("ID3D11Device".to_string()));
+        for kind in &mut g.kinds {
+            kind.ancestors.clear();
+        }
+        assert_eq!(
+            classifier(&g).of_value(&device, &[], false, None, "A::M(p)"),
+            Kind::Trusted("a COM object of no kind of the set (ID3D11Device), whose code the system would call".to_string())
+        );
+    }
+
+    /// Memory a pointer lends is written by the system where the pointer is out, or neither const nor in a structure.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_pointers_memory_is_written_where_out_or_neither_const_nor_in_a_structure() {
+        use windows_metadata::Type;
+
+        use super::{Kind, Override};
+        let g = direct3d_11();
+        let classifier = classifier(&g);
+        let constant = Type::PtrConst(Box::new(Type::U32), 1);
+        let mutable = Type::PtrMut(Box::new(Type::U32), 1);
+        let cases = [(&constant, false, false, false), (&constant, true, false, true), (&mutable, false, false, true), (&mutable, false, true, false), (&constant, false, true, false)];
+        for (ty, out, in_field, written) in cases {
+            assert_eq!(classifier.of_pointer(ty, &[], out, None, "A::M(p)", &Override::None, in_field), Kind::Lends { what: Box::new(Kind::Number), out: written }, "{ty:?} out {out} in a field {in_field}");
+        }
+    }
+
+    /// A pointer to a text pointer is trusted where passed in (the system follows the inner pointer), and memory lent until
+    /// a later call where the system writes it.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_pointer_to_a_text_pointer_is_trusted_or_lent_until_later() {
+        use windows_metadata::Type;
+
+        use super::{Kind, Override};
+        let g = direct3d_11();
+        let classifier = classifier(&g);
+        let text = field_type(&g, "D3D11_INPUT_ELEMENT_DESC", "SemanticName");
+        let pointer = Type::PtrConst(Box::new(text), 1);
+        assert_eq!(classifier.of_pointer(&pointer, &[], false, None, "A::M(p)", &Override::None, false), Kind::Trusted("a pointer to a text pointer, which the system follows".to_string()));
+        assert_eq!(
+            classifier.of_pointer(&pointer, &[], true, None, "A::M(p)", &Override::None, false),
+            Kind::LentUntil { what: "a text pointer the system writes, valid until a later call the metadata does not name".to_string(), line: false }
+        );
+    }
+
+    /// An exception line's field takes the line's kind, and only that field: every other field keeps its own.
+    ///
+    /// Made up from the `direct3d-11` set's lines: D3D11_SUBRESOURCE_DATA's pSysMem (initial bytes) and
+    /// D3D11_MAPPED_SUBRESOURCE's pData (lent until Unmap); their pitches are UINTs.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn only_an_exception_lines_field_takes_the_lines_kind() {
+        use super::{Kind, Override};
+        let g = direct3d_11();
+        let classifier = classifier(&g);
+        let record = |name: &str| g.read.records.values().find(|r| r.name == name).expect("the record");
+        let data = classifier.structure(record("D3D11_SUBRESOURCE_DATA"), "D3D11_SUBRESOURCE_DATA", false, &Override::InitialBytes("pSysMem".to_string()), "A::M(p)");
+        let mapped = classifier.structure(record("D3D11_MAPPED_SUBRESOURCE"), "D3D11_MAPPED_SUBRESOURCE", true, &Override::Lent("pData".to_string(), "Unmap".to_string()), "A::M(p)");
+        let data_label = "D3D11_SUBRESOURCE_DATA (its pSysMem: read-only bytes by its exception line)";
+        let mapped_label = "D3D11_MAPPED_SUBRESOURCE out (its pData: lent until Unmap by its exception line)";
+        assert_eq!((data, mapped), (Kind::Structure(data_label.to_string()), Kind::Structure(mapped_label.to_string())));
+        let structures = classifier.structures.borrow();
+        let fields = |label: &str, first: (&str, Kind), pitches: [&str; 2]| {
+            assert_eq!(structures[label], vec![(first.0.to_string(), first.1), (pitches[0].to_string(), Kind::Number), (pitches[1].to_string(), Kind::Number)], "{label}");
+        };
+        fields(data_label, ("pSysMem", Kind::Lends { what: Box::new(Kind::Number), out: false }), ["SysMemPitch", "SysMemSlicePitch"]);
+        fields(mapped_label, ("pData", Kind::LentUntil { what: "memory the system lends until Unmap".to_string(), line: true }), ["RowPitch", "DepthPitch"]);
+    }
+
+    /// A field of pointer width is a number only where src/api.rs `UINT64_JUDGED` judges that structure's field a number;
+    /// every other is trusted (the system may take it as an address).
+    ///
+    /// Made up: D3D12_RANGE's judged Begin beside an unjudged field, D3D12_CPU_DESCRIPTOR_HANDLE's ptr (judged a descriptor
+    /// address, not a number), and a structure of no line with a field named Begin.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_pointer_width_field_is_a_number_only_where_judged_one() {
+        use windows_metadata::Type;
+
+        use super::{Kind, Override};
+        use crate::metadata::{Field, Record, RecordKind};
+        let g = direct3d_11();
+        let classifier = classifier(&g);
+        let made = |name: &str, fields: &[&str]| Record {
+            namespace: "Made".to_string(),
+            name: name.to_string(),
+            kind: RecordKind::Struct,
+            fields: fields.iter().map(|field| Field { name: (*field).to_string(), ty: Type::USize, constant: None, attributes: Vec::new() }).collect(),
+            nested: Vec::new(),
+            attributes: Vec::new(),
+            underlying: None,
+            packing: None,
+        };
+        let width = Kind::Trusted("an integer of pointer width, which the system may take as an address".to_string());
+        let cases = [
+            (made("D3D12_RANGE", &["Begin", "Extra"]), vec![Kind::Number, width.clone()]),
+            (made("D3D12_CPU_DESCRIPTOR_HANDLE", &["ptr"]), vec![width.clone()]),
+            (made("MADE_RANGE", &["Begin"]), vec![width]),
+        ];
+        for (record, kinds) in cases {
+            let _ = classifier.structure(&record, &record.name, false, &Override::None, "A::M(p)");
+            let found: Vec<Kind> = classifier.structures.borrow()[&record.name].iter().map(|(_, kind)| kind.clone()).collect();
+            assert_eq!(found, kinds, "{}", record.name);
+        }
+    }
+
+    /// A parameter both in and out is not out: what it points at is classified as memory passed in.
+    ///
+    /// Made up: a `SIZE_T*` the caller passes in and the system writes, which may hold an address the system acts on.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_parameter_in_and_out_is_classified_as_passed_in() {
+        use windows_metadata::Type;
+
+        use super::Kind;
+        use crate::metadata::{Method, Param};
+        let g = direct3d_11();
+        let param = Param { name: "p".to_string(), ty: Type::PtrMut(Box::new(Type::USize), 1), is_in: true, is_out: true, is_optional: false, attributes: Vec::new() };
+        let method = Method { name: "M".to_string(), return_type: Type::Void, params: vec![param], library: None, attributes: Vec::new() };
+        let width = Kind::Trusted("an integer of pointer width, which the system may take as an address".to_string());
+        assert_eq!(classifier(&g).parameter("A::M", &method, 0, &BTreeSet::new()), Kind::Lends { what: Box::new(width), out: true });
+    }
+
+    /// A made-up COM reading Direct3D 11's records, judging D3D11_MAP_FLAG by any value with one special value: cleared.
+    const CLEARING: crate::api::Api = crate::api::Api {
+        referenced_namespaces: &["Windows.Win32.Graphics.Direct3D11"],
+        judged: &[crate::api::Judged { enumerations: &["D3D11_MAP_FLAG"], values: crate::api::Values::Any, why: "made up" }],
+        specials: &[crate::api::SpecialValue { enumeration: "D3D11_MAP_FLAG", value: "D3D11_MAP_FLAG_DO_NOT_WAIT", rule: crate::api::Special::Clear, why: "made up", test: "made_up" }],
+        ..crate::api::COMPONENT_OBJECT_MODEL
+    };
+
+    /// The same, the special value refused.
+    const REFUSING: crate::api::Api = crate::api::Api {
+        specials: &[crate::api::SpecialValue { enumeration: "D3D11_MAP_FLAG", value: "D3D11_MAP_FLAG_DO_NOT_WAIT", rule: crate::api::Special::Refuse, why: "made up", test: "made_up" }],
+        ..CLEARING
+    };
+
+    /// An enumeration judged by any value has a value rule where it has one special value, cleared or refused.
+    ///
+    /// D3D11_MAP_FLAG_DO_NOT_WAIT is 0x100000 (d3d11.h).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn one_special_value_makes_a_value_rule() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        for (api, cleared, refused) in [(&CLEARING, vec![0x10_0000], vec![]), (&REFUSING, vec![], vec![0x10_0000])] {
+            let apis: [&crate::api::Api; 1] = [api];
+            let g = Generator::over(super::super::read_of(&index, &apis), &apis).expect("a generator of the made-up API");
+            let classifier = classifier(&g);
+            let _ = classifier.enumeration("D3D11_MAP_FLAG", "A::M(f)");
+            let rule = classifier.value_rule("f", "u32", "D3D11_MAP_FLAG").map(|rule| (rule.declared, rule.clear, rule.refuse));
+            assert_eq!(rule, Some((None, cleared, refused)));
+        }
+    }
+
+    /// The failures the classification of COM, d3dcommon and a DXGI changed by `change` reports.
+    fn dxgi_failures(change: impl FnOnce(crate::api::Api) -> crate::api::Api) -> Vec<String> {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let dxgi: &'static crate::api::Api = Box::leak(Box::new(change(crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE)));
+        let apis: [&crate::api::Api; 3] = [&crate::api::COMPONENT_OBJECT_MODEL, &crate::api::DIRECT3D_COMMON, dxgi];
+        let g = Generator::over(super::super::read_of(&index, &apis), &apis).expect("a generator of the set");
+        match super::classify(&g) {
+            Ok(_) => Vec::new(),
+            Err(failed) => failed.split_once("\nthe kinds are not all classified and judged ").map(|(_, list)| list.lines().skip(1).map(|line| line.trim().to_string()).collect()).unwrap_or_default(),
+        }
+    }
+
+    /// DXGI's judgments, the one named `name` given `values`, or dropped where none.
+    fn judged_but(name: &str, values: Option<crate::api::Values>) -> &'static [crate::api::Judged] {
+        let judged: Vec<crate::api::Judged> = crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
+            .judged
+            .iter()
+            .filter_map(|judged| if judged.enumerations == [name] { values.map(|values| crate::api::Judged { values, ..*judged }) } else { Some(*judged) })
+            .collect();
+        Box::leak(judged.into_boxed_slice())
+    }
+
+    /// An enumeration a parameter carried passes that no line of src/api.rs judges fails the classification, named.
+    ///
+    /// Made up: DXGI without its judgment of DXGI_MWA_FLAGS, IDXGIFactory::MakeWindowAssociation's flags, a flag set of
+    /// four values (dxgi.h: NO_WINDOW_CHANGES, NO_ALT_ENTER, NO_PRINT_SCREEN, VALID).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_unjudged_enumeration_fails_the_classification() {
+        let failures = dxgi_failures(|dxgi| crate::api::Api { judged: judged_but("DXGI_MWA_FLAGS", None), ..dxgi });
+        assert_eq!(failures, vec!["UNJUDGED ENUMERATION: DXGI_MWA_FLAGS (4 values, flag set): no line of src/api.rs judges its values".to_string()]);
+    }
+
+    /// A number named as flags that the metadata links to no enumeration is judged only by any value: unjudged, or
+    /// judged by its declared values (it has none), it fails the classification, named.
+    ///
+    /// Made up: DXGI with IDXGIOutput5::DuplicateOutput1's Flags (reserved, zero) unjudged, then judged by declared values.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn unlinked_flags_are_judged_by_any_value_only() {
+        let place = "IDXGIOutput5::DuplicateOutput1(Flags)";
+        let unjudged = dxgi_failures(|dxgi| crate::api::Api { judged: judged_but(place, None), ..dxgi });
+        let declared = dxgi_failures(|dxgi| crate::api::Api { judged: judged_but(place, Some(crate::api::Values::Declared)), ..dxgi });
+        assert_eq!(unjudged, vec![format!("UNJUDGED FLAGS: {place}: a number named as flags, a mask or options, which the metadata links to no enumeration; no line of src/api.rs judges its values")]);
+        assert_eq!(declared, vec![format!("UNLINKED FLAGS JUDGED BY DECLARED VALUES: {place}: with no enumeration only Any (and a row) can judge it")]);
+    }
+
+    /// A row clearing bits of a parameter its method does not have fails the classification, named.
+    ///
+    /// Made up: DXGI with one more row, clearing a bit of IDXGIFactory::MakeWindowAssociation's (WindowHandle, Flags)
+    /// parameter `Nothing`.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_clearing_row_of_no_parameter_fails_the_classification() {
+        let failures = dxgi_failures(|dxgi| {
+            let mut pins = dxgi.pins.to_vec();
+            pins.push(crate::api::Pin { method: "IDXGIFactory::MakeWindowAssociation", relies: &[], hold: crate::api::Hold::Clears { param: "Nothing", mask: 0x1, why: "made up" }, test: "made_up" });
+            crate::api::Api { pins: Box::leak(pins.into_boxed_slice()), ..dxgi }
+        });
+        assert_eq!(failures, vec!["STALE ROW: IDXGIFactory::MakeWindowAssociation has no parameter Nothing".to_string()]);
     }
 }

@@ -1052,7 +1052,6 @@ impl Writer<'_, '_> {
         }
         values.extend(outs);
         let value = match values.len() {
-            0 => "()".to_string(),
             1 => values.remove(0),
             _ => format!("({})", values.join(", ")),
         };
