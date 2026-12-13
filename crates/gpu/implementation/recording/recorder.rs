@@ -2696,7 +2696,8 @@ impl Gpu for Recorder {
                 depth_or_layers: 1,
                 mip_levels: 1,
                 samples: 1,
-                usage: TextureUsage::RENDER | TextureUsage::COPY_DST | TextureUsage::PRESENT,
+                // Drawn into (`Gpu::current_texture`) and shown: no copy into it is promised.
+                usage: TextureUsage::RENDER | TextureUsage::PRESENT,
                 cube: false,
                 reinterpret: false,
             };
@@ -2841,7 +2842,7 @@ pub(crate) fn as_kind(v: f64, kind: naga::ScalarKind) -> Value {
     match kind {
         naga::ScalarKind::Sint => Value::I32(v as i32),
         naga::ScalarKind::Uint => Value::U32(v as u32),
-        naga::ScalarKind::Bool => Value::Bool(v != 0.0),
+        // No stage input or output is a boolean (WGSL), so the rest are floats.
         _ => Value::F32(v as f32),
     }
 }

@@ -1459,3 +1459,52 @@ fn a_depth_aspect_write_needs_four_bytes_a_texel_in_each_row() {
         );
     }
 }
+
+/// Waiting for a read back finishes the work submitted with it and no later work: after a draw, a
+/// read back and the wait for it, the draw's vertices may be written without overwriting; a draw
+/// recorded after that stays unfinished through a second wait for the same read back.
+#[test]
+fn waiting_for_a_read_back_finishes_the_work_submitted_with_it_alone() {
+    let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let p = s.program("direct", "white");
+    s.draw(&p, None);
+    let read = buffer(&mut s.r, 4, BufferUsage::COPY_SRC | BufferUsage::READ_BACK);
+    let readback =
+        s.r.read_back(&ReadSource::Buffer {
+            buffer: &read,
+            offset: 0,
+            size: 4,
+        })
+        .unwrap();
+    s.r.wait_read(&readback);
+    let bytes: Vec<u8> = OVER_ALL
+        .iter()
+        .flatten()
+        .flat_map(|f| f.to_le_bytes())
+        .collect();
+    let later = buffer(
+        &mut s.r,
+        bytes.len() as u64,
+        BufferUsage::VERTEX | BufferUsage::COPY_DST,
+    );
+    s.r.write_buffer(&later, 0, &bytes, WriteMode::Discard);
+    let streams = [Some(VertexBinding {
+        buffer: &later,
+        offset: 0,
+    })];
+    s.draw_with(
+        &p,
+        None,
+        With {
+            streams: Some(&streams),
+            ..With::default()
+        },
+    );
+    s.r.wait_read(&readback);
+    s.healthy();
+    let vertices = s.vertices;
+    s.r.write_buffer(&vertices, 0, &[0; 4], WriteMode::NoOverwrite);
+    assert_eq!(s.r.violations, Vec::<String>::new());
+    s.r.write_buffer(&later, 0, &[0; 4], WriteMode::NoOverwrite);
+    assert_eq!(s.r.violations.len(), 1, "{:?}", s.r.violations);
+}

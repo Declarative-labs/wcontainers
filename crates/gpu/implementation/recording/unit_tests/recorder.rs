@@ -459,3 +459,92 @@ fn a_copy_from_a_buffer_reads_the_rows_of_every_layer() {
         assert_eq!(!r.violations.is_empty(), refused, "byte {start}");
     }
 }
+
+/// A copy from a texture into a buffer writes, from its offset, every layer's rows but the last
+/// layer's last one at the row pitch, then that row's texels: 2 by 2 texels of 4 bytes on 3
+/// layers, rows 16 bytes apart and layers 3 rows apart, write bytes 0 to (2 * 3 + 1) * 16 + 8 =
+/// 120. A no-overwrite write may touch byte 120 and not byte 119 until the copy is waited for.
+#[test]
+fn a_copy_into_a_buffer_writes_the_rows_of_every_layer() {
+    for (start, refused) in [(119, true), (120, false)] {
+        let mut r = full();
+        let target = r
+            .create_buffer(&BufferDesc {
+                size: 256,
+                usage: BufferUsage::COPY_DST,
+                intent: MapIntent::Rarely,
+            })
+            .unwrap();
+        let texture = r
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Rgba8Unorm,
+                width: 2,
+                height: 2,
+                depth_or_layers: 3,
+                mip_levels: 1,
+                samples: 1,
+                usage: TextureUsage::COPY_SRC,
+                cube: false,
+                reinterpret: false,
+            })
+            .unwrap();
+        r.copy_texture_to_buffer(
+            &TextureRegion {
+                texture: &texture,
+                mip: 0,
+                layer: 0,
+                origin: Origin { x: 0, y: 0, z: 0 },
+                stencil: false,
+            },
+            &CopyBufferTexture {
+                buffer: &target,
+                offset: 0,
+                row_pitch: 16,
+                rows_per_layer: 3,
+            },
+            Extent {
+                width: 2,
+                height: 2,
+                depth_or_layers: 3,
+            },
+        );
+        assert_eq!(r.violations, Vec::<String>::new());
+        r.write_buffer(&target, start, &[0; 4], WriteMode::NoOverwrite);
+        assert_eq!(!r.violations.is_empty(), refused, "byte {start}");
+    }
+}
+
+/// The call stream holds each base call once, in order: the calls a surface call makes of its own
+/// (making the frame's texture, presenting's submit) stay out of it.
+#[test]
+fn surface_calls_keep_their_own_calls_out_of_the_stream() {
+    let mut r = full();
+    let surface = r.create_surface(1).unwrap();
+    r.configure_surface(&surface, Format::Rgba8Unorm, 2, 2, true)
+        .unwrap();
+    r.current_texture(&surface).unwrap();
+    r.present(&surface).unwrap();
+    r.submit();
+    let names: Vec<&str> = r.calls.iter().map(|c| c.name()).collect();
+    assert_eq!(
+        names,
+        [
+            "create_surface",
+            "configure_surface",
+            "current_texture",
+            "present",
+            "submit"
+        ]
+    );
+}
+
+/// Resource tables are absent on the recording back end: writing one is refused as absent too.
+#[test]
+fn writing_a_resource_table_is_absent() {
+    let mut r = full();
+    assert_eq!(
+        r.write_resource_table(&crate::Id(0), 0, &[]),
+        Err(GpuError::Absent(Features::RESOURCE_TABLES))
+    );
+}
