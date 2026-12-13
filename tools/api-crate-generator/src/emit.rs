@@ -2874,3 +2874,31 @@ mod direction_tests {
         assert_eq!(*g.unmapped.borrow(), vec!["A::M(p): pointer to a string pointer".to_string()]);
     }
 }
+
+/// The type a bound object's line gives the top-level trait.
+#[cfg(test)]
+mod bound_tests {
+    use super::Generator;
+
+    /// A bound object's type is bound by its kind's newest version, or by the interface itself where no kind is it.
+    ///
+    /// Made up from the `direct3d-11` set: DXGI's GetBuffer line (src/api.rs) hands out an IDXGISurface, whose kind's
+    /// newest version is IDXGISurface2; then no kind is an IDXGISurface.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_bound_object_is_bound_by_its_kinds_newest_version_or_by_itself() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let mut g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let dxgi = apis.iter().position(|api| api.folder == "directx-graphics-infrastructure").expect("DXGI in the set");
+        let line = |g: &Generator<'_>| {
+            let mut out = String::new();
+            g.top_trait(dxgi, &mut out);
+            out.lines().find(|line| line.starts_with("    type Buffer:")).map(str::to_string)
+        };
+        assert_eq!(line(&g), Some("    type Buffer: crate::Surface2<Api = Self>;".to_string()));
+        g.kind_of.retain(|interface, _| interface.1 != "IDXGISurface");
+        assert_eq!(line(&g), Some("    type Buffer: crate::Surface<Api = Self>;".to_string()));
+    }
+}
