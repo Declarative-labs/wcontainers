@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+thiserror = { version = "2.0.21", default-features = false }
 # The host's clock unit, which timestamps count in.
 wcontainers-abi.workspace = true
 wcontainers-gpu = { path = "../../../gpu" }

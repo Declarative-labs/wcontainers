@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+thiserror = { version = "2.0.21", default-features = false }
 wcontainers-gpu = { path = "../../../gpu" }
 wcontainers-directx-graphics-infrastructure = { path = "../../../directx-graphics-infrastructure/implementation/translated", package = "wcontainers-directx-graphics-infrastructure-translated" }
 wcontainers-shaders = { path = "../../../shaders" }

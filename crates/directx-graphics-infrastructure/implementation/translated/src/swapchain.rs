@@ -103,10 +103,12 @@ impl SwapChainDesc {
 }
 
 /// Why a swap chain call failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SwapChainError {
     /// DXGI refuses the call (`DXGI_ERROR_INVALID_CALL`), for this reason.
+    #[error("DXGI refuses the call: {0}")]
     InvalidCall(&'static str),
+    #[error("the GPU call failed: {0}")]
     Gpu(GpuError),
 }
 

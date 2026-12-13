@@ -40,17 +40,22 @@ pub enum InputTopology {
 }
 
 /// Why the stage helper cannot run a pair of shaders or a draw.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum StageError {
+    #[error("the shader did not convert: {0}")]
     Convert(ConvertError),
+    #[error("the GPU call failed: {0}")]
     Gpu(GpuError),
     /// Something the helper does not provide yet, named.
+    #[error("the stage helper does not provide this yet: {0}")]
     Unsupported(&'static str),
     /// The draw's topology does not give the geometry shader's input primitive (or a patch the hull
     /// shader's input control points), which Direct3D does not draw either.
+    #[error("the draw's topology does not give the input the geometry or hull shader takes")]
     TopologyMismatch,
     /// A stream output declaration names an output the shader does not write, or does not fit its
     /// stride, which Direct3D refuses when the shader is made.
+    #[error("a stream output declaration names an output the shader does not write, or does not fit its stride")]
     Declaration,
 }
 

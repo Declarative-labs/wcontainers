@@ -3603,6 +3603,7 @@ dependencies = [
  "blake3",
  "naga",
  "serde",
+ "thiserror",
  "wcontainers-abi",
  "wcontainers-component-object-model",
  "wcontainers-direct3d-11",
@@ -3718,6 +3719,7 @@ dependencies = [
  "png",
  "pollster",
  "slab",
+ "thiserror",
  "wcontainers-directx-graphics-infrastructure-translated",
  "wcontainers-gpu",
  "wcontainers-gpu-webgpu",
@@ -3900,6 +3902,7 @@ dependencies = [
  "blake3",
  "bytemuck",
  "naga",
+ "thiserror",
  "wcontainers-gpu",
 ]
 
@@ -4003,6 +4006,7 @@ dependencies = [
  "half",
  "naga",
  "serde",
+ "thiserror",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4410,6 +4414,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spirv",
+ "thiserror",
  "wcontainers-gpu",
  "wcontainers-mesa-compiler",
  "wcontainers-mesa-compiler-direct",
@@ -4713,6 +4718,7 @@ dependencies = [
  "rspirv",
  "serde",
  "spirv",
+ "thiserror",
  "wcontainers-gpu",
  "wcontainers-gpu-webgl",
  "wcontainers-gpu-webgpu",

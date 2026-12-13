@@ -75,11 +75,13 @@ pub enum Kind {
 }
 
 /// Why a file was not read as a cache.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
     /// It does not start with the header.
+    #[error("not a cache file")]
     NotACache,
     /// It is a cache of another format version.
+    #[error("cache format version {0}, not {VERSION}")]
     Version(u16),
 }
 
@@ -414,11 +416,3 @@ pub fn combinations<'a, T: Deserialize<'a>>(cache: &'a Cache) -> impl Iterator<I
         .filter_map(|(_, _, record)| postcard::from_bytes(record).ok())
 }
 
-impl core::fmt::Display for LoadError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            LoadError::NotACache => f.write_str("not a cache file"),
-            LoadError::Version(v) => write!(f, "cache format version {v}, not {VERSION}"),
-        }
-    }
-}

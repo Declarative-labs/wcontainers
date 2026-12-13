@@ -51,30 +51,23 @@ pub struct Converted {
 }
 
 /// Why a shader did not convert.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConvertError {
     /// The converter refused the bytecode, with its reason.
+    #[error("rejected: {0}")]
     Rejected(String),
     /// The shader uses something this conversion does not provide yet, named.
+    #[error("unsupported: {0}")]
     Unsupported(&'static str),
     /// naga's SPIR-V reader cannot read what dxil-spirv wrote: one of the reader's gaps (plan 6.2).
+    #[error("spirv-reader: {0}")]
     Reader(String),
     /// The converter's output is not what this crate understands.
+    #[error("malformed: {0}")]
     Malformed(String),
     /// The converted module failed naga's validation.
+    #[error("invalid: {0}")]
     Invalid(String),
-}
-
-impl core::fmt::Display for ConvertError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            ConvertError::Rejected(s) => write!(f, "rejected: {s}"),
-            ConvertError::Unsupported(s) => write!(f, "unsupported: {s}"),
-            ConvertError::Reader(s) => write!(f, "spirv-reader: {s}"),
-            ConvertError::Malformed(s) => write!(f, "malformed: {s}"),
-            ConvertError::Invalid(s) => write!(f, "invalid: {s}"),
-        }
-    }
 }
 
 /// The optional abilities of naga's validation that WebGPU's core language has.

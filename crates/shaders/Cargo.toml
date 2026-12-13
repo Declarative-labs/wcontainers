@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+thiserror = { version = "2.0.21", default-features = false }
 wcontainers-gpu = { path = "../gpu" }
 naga = { workspace = true, features = ["spv-in", "wgsl-in", "serialize", "deserialize"] }
 blake3 = { version = "1", default-features = false }

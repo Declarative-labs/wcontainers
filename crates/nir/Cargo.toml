@@ -15,6 +15,7 @@ default = ["standalone"]
 standalone = []
 
 [dependencies]
+thiserror = { version = "2.0.21", default-features = false }
 blake3 = { version = "1", default-features = false }
 naga = { workspace = true }
 spirv = "0.4"
