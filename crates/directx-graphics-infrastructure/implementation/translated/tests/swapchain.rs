@@ -382,3 +382,152 @@ fn outputs_present_sdr_only() {
     assert!(presents_in(10, COLOR_SPACE_LINEAR) && !presents_in(28, COLOR_SPACE_LINEAR));
     assert!(!presents_in(24, 12) && !presents_in(10, 12));
 }
+
+/// `DXGI_SWAP_EFFECT`'s values: 0 discard, 1 sequential, 3 flip sequential, 4 flip discard; 2 and
+/// 5 are none of them.
+#[test]
+fn swap_effects_are_dxgis_values() {
+    let models = [0, 1, 2, 3, 4, 5].map(Model::from_dxgi);
+    assert_eq!(
+        models,
+        [
+            Some(Model::Discard),
+            Some(Model::Sequential),
+            None,
+            Some(Model::FlipSequential),
+            Some(Model::FlipDiscard),
+            None,
+        ]
+    );
+}
+
+/// A back buffer needs both a width and a height: either one zero is refused.
+#[test]
+fn a_back_buffer_of_no_width_or_no_height_is_refused() {
+    for (width, height) in [(0, 32), (64, 0)] {
+        let d = SwapChainDesc {
+            width,
+            height,
+            ..desc(28, 2, Model::FlipDiscard)
+        };
+        assert_eq!(
+            d.check(),
+            Err("a back buffer has no size"),
+            "{width} by {height}"
+        );
+    }
+}
+
+/// The kinds of object the calls from `start` on destroy, in order.
+fn destroyed(b: &Recorder, start: usize) -> Vec<String> {
+    b.calls[start..]
+        .iter()
+        .filter_map(|c| c.strip_prefix("destroy "))
+        .map(|c| c[..c.find('(').unwrap()].to_string())
+        .collect()
+}
+
+/// Destroying a swap chain releases each buffer's binding set, view and texture, then the copy
+/// program's blocks and the surface; a resize releases the buffers it remakes.
+#[test]
+fn destroy_and_resize_release_what_the_chain_made() {
+    let mut b = Recorder::new();
+    let mut chain = SwapChain::new(&mut b, 1, &desc(28, 2, Model::FlipDiscard)).unwrap();
+    let start = b.calls.len();
+    chain.resize(&mut b, 0, 128, 0, 28).unwrap();
+    let buffers = ["BindingSet", "TextureView", "Texture"].repeat(2);
+    assert_eq!(destroyed(&b, start), buffers);
+    let start = b.calls.len();
+    chain.destroy(&mut b);
+    let mut all = buffers.clone();
+    all.extend([
+        "Program",
+        "Blend",
+        "DepthStencil",
+        "Raster",
+        "VertexLayout",
+        "Surface",
+    ]);
+    assert_eq!(destroyed(&b, start), all);
+}
+
+/// A back buffer may be drawn into, sampled, copied from and copied into, besides what the program
+/// asked for: storage here, with sampling asked for too.
+#[test]
+fn back_buffers_take_drawing_sampling_and_copies_besides_what_was_asked() {
+    let mut b = Recorder::new();
+    let chain = SwapChain::new(
+        &mut b,
+        1,
+        &SwapChainDesc {
+            usage: TextureUsage::SAMPLE | TextureUsage::STORAGE,
+            ..desc(28, 2, Model::FlipDiscard)
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        chain.buffer_desc().usage,
+        TextureUsage::STORAGE
+            .union(TextureUsage::RENDER)
+            .union(TextureUsage::SAMPLE)
+            .union(TextureUsage::COPY_SRC)
+            .union(TextureUsage::COPY_DST)
+    );
+}
+
+/// A swap chain starts at DXGI's default frame latency of 3 and keeps what it is set to.
+#[test]
+fn the_frame_latency_starts_at_three() {
+    let mut b = Recorder::new();
+    let mut chain = SwapChain::new(&mut b, 1, &desc(28, 2, Model::FlipDiscard)).unwrap();
+    assert_eq!(chain.max_latency(), 3);
+    chain.set_max_latency(2).unwrap();
+    assert_eq!(chain.max_latency(), 2);
+}
+
+/// Frames are in flight from their present until their work is found finished, and each finished
+/// one is counted once, whether `frames_queued` finds it or a present waits for it.
+#[test]
+fn finished_frames_are_counted_once_each() {
+    let mut b = Recorder::new();
+    let mut chain = SwapChain::new(&mut b, 1, &desc(28, 2, Model::FlipDiscard)).unwrap();
+    assert!(!chain.frames_in_flight());
+    chain.set_max_latency(2).unwrap();
+    for _ in 0..3 {
+        chain.present(&mut b, 1).unwrap();
+    }
+    // The third present waited for the first frame.
+    assert!(chain.frames_in_flight());
+    assert_eq!(chain.frames_retired(&mut b), 1);
+    b.finish();
+    assert_eq!(chain.frames_retired(&mut b), 3);
+    assert!(!chain.frames_in_flight());
+}
+
+/// A sync interval is 0 to 4: 4 is taken and 5 refused. Zero shows at once and 1 to 4 wait for the
+/// display, so going from 0 to 2 configures the surface to wait.
+#[test]
+fn sync_intervals_are_zero_to_four_and_above_zero_wait() {
+    let mut b = Recorder::new();
+    let mut chain = SwapChain::new(&mut b, 1, &desc(28, 2, Model::FlipDiscard)).unwrap();
+    assert_eq!(
+        chain.present(&mut b, 5),
+        Err(SwapChainError::InvalidCall("sync interval is 0 to 4"))
+    );
+    chain.present(&mut b, 0).unwrap();
+    assert!(
+        b.named("configure_surface")
+            .last()
+            .unwrap()
+            .ends_with("false")
+    );
+    chain.present(&mut b, 2).unwrap();
+    assert!(
+        b.named("configure_surface")
+            .last()
+            .unwrap()
+            .ends_with("true")
+    );
+    chain.present(&mut b, 4).unwrap();
+    assert_eq!(chain.present_count(), 3);
+}
