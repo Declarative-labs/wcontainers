@@ -455,9 +455,10 @@ fn supertraits_of(apis: &[&Api]) -> Result<Vec<Vec<usize>>, String> {
 
 /// The name of each API's top-level trait, by position in `apis`, for every API with one.
 ///
-/// It fails where an API with none (COM's) holds an interface of the set, or is named as a supertrait: an interface's
-/// trait names its API's top-level trait (`type Api`), as does each object kind of the API (a kind is a chain of its
-/// interfaces) and each API extending it. So every path to a top-level trait the generator writes has its name.
+/// It fails where an API with none (COM's) holds an interface of the set, or is named as a supertrait.
+///
+/// An interface's trait names its API's top-level trait (`type Api`), as do the API's object kinds (chains of its
+/// interfaces) and each API extending it, so every path to a top-level trait the generator writes has its name.
 fn top_names_of(apis: &[&Api], supertraits: &[Vec<usize>], interface_api: &BTreeMap<Key, usize>) -> Result<BTreeMap<usize, &'static str>, String> {
     let mut names = BTreeMap::new();
     for (position, api) in apis.iter().enumerate() {
@@ -645,8 +646,9 @@ impl<'a> Generator<'a> {
         self.unmapped.borrow_mut().push(what);
     }
 
-    /// The name of API `api`'s top-level trait: asked only for an API that holds an interface or is a supertrait, which
-    /// has one (`top_names_of`).
+    /// The name of API `api`'s top-level trait.
+    ///
+    /// It is asked only for an API that holds an interface or is a supertrait, which has one (`top_names_of`).
     fn top_name(&self, api: usize) -> &'static str {
         self.top_names[&api]
     }
@@ -1934,8 +1936,9 @@ impl<'a> Generator<'a> {
         self.unmapped(Row::Unmapped, format!("constant {}: of type {:?}", field.name, field.ty));
     }
 
-    /// A newtype of the typedef's one field (`newtype_inner`); a typedef of any other field, or of none, is listed
-    /// unmapped and written as nothing.
+    /// Writes a typedef as a newtype of its one field (`newtype_inner`).
+    ///
+    /// A typedef of any other field, or of none, is listed unmapped and written as nothing.
     fn typedef_text(&self, record: &Record, name: &str, out: &mut String) {
         let Some(inner) = record.fields.first().and_then(newtype_inner) else {
             self.unmapped(Row::Unmapped, format!("typedef {}: of no pointer or primitive", record.name));
@@ -2631,8 +2634,9 @@ mod failing_generation_tests {
         assert_eq!(out.lines().find(|line| line.starts_with("pub trait ")), Some("pub trait DirectXGraphicsInfrastructure: Sized + direct3d_common::Direct3DCommon {"));
     }
 
-    /// A generator of a set fails, named, where an API with no top-level trait (COM's) is named as a supertrait, or
-    /// holds an interface.
+    /// A set fails where an API with no top-level trait is named as a supertrait or holds an interface.
+    ///
+    /// The API is COM's; the failure names it.
     ///
     /// Made up: DXGI extending COM, then COM holding DXGI's namespace.
     #[test]
@@ -2761,7 +2765,8 @@ mod version_tests {
 mod place_tests {
     use super::{At, Generator, Key, key, pointee};
 
-    const DIRECT3D_11: &str = "Windows.Win32.Graphics.Direct3D11";
+    /// Direct3D 11's namespace.
+    pub(super) const DIRECT3D_11: &str = "Windows.Win32.Graphics.Direct3D11";
     /// Direct3D 11's place in the `direct3d-11` set.
     const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
 
@@ -2963,8 +2968,7 @@ mod set_rule_tests {
         if other < at { other } else { other + 1 }
     }
 
-    /// An API naming itself fails, named, wherever its own name stands among the others it names, and wherever the API
-    /// stands in the set.
+    /// An API naming itself fails, named, at every position among its names and every place in the set.
     #[test]
     fn an_api_extending_itself_is_refused_at_every_position() {
         for at in 0..=OTHERS.len() {
@@ -2979,8 +2983,7 @@ mod set_rule_tests {
         }
     }
 
-    /// An API naming one API twice fails, naming both, for every pair of positions the two names stand at, and wherever
-    /// the API stands in the set.
+    /// An API naming one API twice fails, naming both, at every pair of positions and every place in the set.
     #[test]
     fn an_api_extending_one_api_twice_is_refused_at_every_pair_of_positions() {
         for at in 0..=OTHERS.len() {
@@ -3055,8 +3058,7 @@ mod set_rule_tests {
         }
     }
 
-    /// An API with no top-level trait that holds an interface fails, naming its first interface, wherever it stands in
-    /// the set and wherever its interfaces sort among the others'.
+    /// An API with no top-level trait holding an interface fails, naming its first, at every place and every order.
     #[test]
     fn an_api_with_no_top_trait_holding_an_interface_is_refused_everywhere() {
         for at in 0..=2 {
@@ -3076,8 +3078,9 @@ mod set_rule_tests {
         }
     }
 
-    /// An API with no top-level trait named as a supertrait fails, naming the first API extending it, wherever each
-    /// stands in the set and among the names.
+    /// An API with no top-level trait named as a supertrait fails, naming the first API extending it, at every place.
+    ///
+    /// Each API stands at every place in the set and among the names.
     #[test]
     fn an_api_with_no_top_trait_named_as_a_supertrait_is_refused_everywhere() {
         for at in 0..=2 {
@@ -3104,10 +3107,10 @@ mod set_rule_tests {
 /// How an interface's objects are typed and how its trait begins, by its kinds and its base.
 #[cfg(test)]
 mod object_type_tests {
+    use super::place_tests::DIRECT3D_11;
     use super::{At, Generator, Key, key};
     use crate::mapping::Row;
 
-    const DIRECT3D_11: &str = "Windows.Win32.Graphics.Direct3D11";
     /// Direct3D 11's place in the `direct3d-11` set.
     const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
 
@@ -3116,8 +3119,9 @@ mod object_type_tests {
         Generator::over(super::read_of(index, apis), apis).expect("a generator of the set")
     }
 
-    /// An object of an interface is its kind's type where the interface has one kind deriving it and is itself of a kind;
-    /// otherwise, with one or more kinds deriving it, the interface's enum of them, owned or borrowed.
+    /// An object is its kind's type only where the interface's one deriving kind is its own; otherwise the enum of them.
+    ///
+    /// That holds owned and borrowed alike.
     ///
     /// Made up from the `direct3d-11` set: ID3D11Device is the Device kind's and only it derives it; ID3D11Resource is no
     /// kind's and several derive it. Each is taken as it is, with its own kind dropped (ID3D11Device), and with a kind
@@ -3158,8 +3162,10 @@ mod object_type_tests {
         }
     }
 
-    /// An interface's trait is a root, bound by its API's top-level trait, where its base is no interface of the set:
-    /// none, IUnknown, or one of an API not in the set; otherwise it extends its base's trait, by its crate's path.
+    /// An interface's trait is a root, bound by its API's top-level trait, where its base is no interface of the set.
+    ///
+    /// The base is then none, IUnknown, or one of an API not in the set; otherwise the trait extends its base's trait, by
+    /// its crate's path.
     ///
     /// Made up from the `direct3d-11` set: ID3D11Multithread's base set to each.
     #[test]
@@ -3199,8 +3205,10 @@ mod written_text_tests {
     const PACKAGE: &str = "[package]\nname = \"x\"\n\n[dependencies]\nfoo = { workspace = true }\nbar = \"1\"\n";
     const BOUNDARY: &str = "\n# A C boundary\n[lints]\n";
 
-    /// Each new package's first line is added: under an existing `[dev-dependencies]`, else in a new one before the C
-    /// boundary's tables, else at the end; a package the manifest names in either form (`= {` or `= "`) is left out.
+    /// Each new package's first line is added once, where the manifest keeps its development dependencies.
+    ///
+    /// That is under an existing `[dev-dependencies]`, else in a new one before the C boundary's tables, else at the end;
+    /// a package the manifest names in either form (`= {` or `= "`) is left out.
     #[test]
     fn a_dev_dependency_is_added_once_where_the_manifest_keeps_them() {
         let dev = ["foo = { path = \"y\" }", "baz = \"2\"", "bar = \"3\"", "baz = \"4\"", "qux = { path = \"z\" }"].map(str::to_string);
@@ -3218,8 +3226,9 @@ mod written_text_tests {
         assert_eq!(with_dev_dependencies(PACKAGE, &present), PACKAGE);
     }
 
-    /// A typedef is a newtype of `usize` where its one field is a pointer, of the field's primitive where it is one; a
-    /// typedef of any other field, or of none, is listed unmapped and written as nothing.
+    /// A typedef is a newtype of `usize` for a pointer field, of the field's primitive for a primitive one.
+    ///
+    /// A typedef of any other field, or of none, is listed unmapped and written as nothing.
     ///
     /// Made up from the `direct3d-11` set: HWND (a pointer) as it is, its field made a UINT, made a structure
     /// (DXGI_SAMPLE_DESC), and gone.
@@ -3258,9 +3267,10 @@ mod written_text_tests {
         }
     }
 
-    /// A constant of an enumeration's type is the enumeration's value, one of a newtype's the newtype's, each by its
-    /// crate's path; one of a typedef written as no newtype (BOOL, or one of no pointer or primitive) or of a structure
-    /// is listed unmapped.
+    /// A constant of an enumeration's or a newtype's type is that type's value, by its crate's path.
+    ///
+    /// One of a typedef written as no newtype (BOOL, or one of no pointer or primitive) or of a structure is listed
+    /// unmapped.
     ///
     /// Made up from the `direct3d-11` set: a constant typed as D3D11_BUFFER_DESC's Usage (D3D11_USAGE, an enumeration
     /// of Direct3D 11), as DXGI_SWAP_CHAIN_DESC's OutputWindow (HWND, a newtype of the COM crate holding a pointer), as

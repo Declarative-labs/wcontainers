@@ -1081,8 +1081,9 @@ impl Writer<'_, '_> {
         None
     }
 
-    /// A fixed array's (`&[T; N]`: C passes an array only through a pointer) or a list's (`&[T]`) argument (`Some`);
-    /// none where `t` is neither.
+    /// A fixed array's (`&[T; N]`) or a list's (`&[T]`) argument (`Some`); none where `t` is neither.
+    ///
+    /// C passes an array only through a pointer, so a fixed array only by reference.
     ///
     /// A list is one element, as every array the suite passes. Neither binds anything in the call's prelude.
     fn slice_argument(&self, place: &str, name: &str, t: &str, scope: &[usize], codecs: &Codecs) -> Option<Option<String>> {

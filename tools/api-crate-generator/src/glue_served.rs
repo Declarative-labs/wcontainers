@@ -370,8 +370,7 @@ mod failure_tests {
         });
     }
 
-    /// A made-up DXGI that extends d3dcommon and binds one object of its own, `Buffer`, a surface (src/api.rs
-    /// `BoundObject`).
+    /// A made-up DXGI that extends d3dcommon and binds one object of its own, `Buffer`, a surface (`BoundObject`).
     const BINDING: crate::api::Api = crate::api::Api {
         supertraits: &["direct3d-common"],
         exceptions: &[crate::api::Exception::BoundObject { method: "A::Get", name: "Buffer", kind: "IDXGISurface" }],
