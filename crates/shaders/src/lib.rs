@@ -522,6 +522,31 @@ fn validate(module: &naga::Module) -> Result<naga::valid::ModuleInfo, ConvertErr
 mod tests {
     use super::*;
 
+    /// A program writes storage through a writable storage buffer, a writable storage texture, or an
+    /// array of writable storage textures; read-only ones and other bindings write none.
+    #[test]
+    fn storage_writes_are_found_through_arrays_of_textures() {
+        let cases = [
+            ("var<storage, read_write> b: array<u32>;", true),
+            ("var<storage, read> b: array<u32>;", false),
+            ("var t: texture_storage_2d<rgba8unorm, write>;", true),
+            (
+                "var t: binding_array<texture_storage_2d<rgba8unorm, write>, 2>;",
+                true,
+            ),
+            (
+                "var t: binding_array<texture_storage_2d<rgba8unorm, read>, 2>;",
+                false,
+            ),
+            ("var<uniform> u: vec4<f32>;", false),
+        ];
+        for (global, writes) in cases {
+            let wgsl = format!("enable wgpu_binding_array;\n@group(0) @binding(0) {global}");
+            let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+            assert_eq!(writes_storage(&module), writes, "{global}");
+        }
+    }
+
     /// A function is found by its name wherever it stands among the module's functions, and a name
     /// no function has finds none.
     #[test]

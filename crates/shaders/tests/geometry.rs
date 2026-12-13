@@ -1370,3 +1370,61 @@ fn every_replay_route_is_absent_without_transform_feedback() {
         "numbered"
     );
 }
+
+/// Each last-vertex-stage rewrite the stage helper's pass-through does not make is refused for a
+/// geometry shader by name: each such flag alone, pulled inputs, and draw bases read in the program.
+#[test]
+fn geometry_shaders_refuse_each_rewrite_the_pass_through_lacks() {
+    use wcontainers_gpu::reflect::DrawBaseSource;
+    let refused = Some(ConvertError::Unsupported(
+        wcontainers_shaders::refusal::GEOMETRY_VARIANT,
+    ));
+    let code = own("gs_quads.dxbc");
+    let mut keys: Vec<VariantKey> = [
+        VariantFlags::VIEWPORT_ADJUST,
+        VariantFlags::VIEWPORT_DEPTH_FLIP,
+        VariantFlags::CLIP_DEPTH_REWRITE,
+        VariantFlags::CULL_DISTANCE_LINKED,
+    ]
+    .into_iter()
+    .map(|flags| VariantKey {
+        flags,
+        ..Default::default()
+    })
+    .collect();
+    keys.push(VariantKey {
+        pulled: vec![(0, VertexFormat::Float32x3)],
+        ..Default::default()
+    });
+    keys.push(VariantKey {
+        draw_base: DrawBaseSource::Helpers,
+        ..Default::default()
+    });
+    for key in keys {
+        assert_eq!(
+            convert(Source::Dxbc(&code), &key, None).err(),
+            refused,
+            "{key:?}"
+        );
+    }
+}
+
+/// `rewrite` takes a module of one entry point named `main`: one named otherwise is refused.
+#[test]
+fn a_rewrite_takes_one_entry_point_named_main() {
+    let converted = vertex();
+    let mut module = converted.modules[0].module.clone();
+    module.entry_points[0].name = "other".into();
+    assert_eq!(
+        wcontainers_shaders::rewrite(
+            module,
+            converted.reflection.clone(),
+            &VariantKey::default(),
+            &[0; 32]
+        )
+        .err(),
+        Some(ConvertError::Malformed(
+            "a module of one entry point named by ENTRY_POINT".into()
+        ))
+    );
+}

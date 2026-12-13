@@ -328,3 +328,18 @@ fn state_combinations_are_recorded_once_and_read_back() {
     let read: Vec<Tuple> = cache::combinations(&loaded).collect();
     assert_eq!(read, [tuple(CompareFn::Less), tuple(CompareFn::Always)]);
 }
+
+/// A file shorter than the header is an empty cache only where it is the start of one, and the
+/// header alone is an empty cache with nothing dropped; an entry makes a cache not empty.
+#[test]
+fn a_short_file_is_empty_only_where_it_starts_a_cache() {
+    assert_eq!(
+        Cache::load(vec![0xff, 0xfe, 0xfd]).unwrap_err(),
+        LoadError::NotACache
+    );
+    let header = Cache::default().bytes().to_vec();
+    let (mut c, dropped) = Cache::load(header.clone()).unwrap();
+    assert_eq!((c.bytes(), dropped, c.is_empty()), (&header[..], 0, true));
+    c.insert(Kind::Shader, [1; 32], b"payload");
+    assert!(!c.is_empty());
+}

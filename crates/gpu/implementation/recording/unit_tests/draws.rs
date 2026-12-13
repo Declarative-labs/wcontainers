@@ -736,45 +736,51 @@ fn positions_are_divided_by_w() {
 
 /// Direct3D's slope-scaled depth bias adds the slope scale times the larger of |dz/dx| and |dz/dy|
 /// on the screen, capped by a positive clamp and floored by a negative one. Depth 0.25 + 0.01 x +
-/// 0.03 y over a 4 by 4 target, on a triangle over all of it whose corners share no coordinate
-/// (screen positions (-0.5, 4.5), (9, 3.75) and (0.25, -4.5)), slope scale 1 and no constant: 0.03
-/// more at each pixel centre; 0.02 more with a clamp of 0.02; still 0.03 more with a clamp of -0.01.
+/// 0.03 y, and depth 0.25 + 0.03 x + 0.01 y, over a 4 by 4 target, on a triangle over all of it
+/// whose corners share no coordinate (screen positions (-0.5, 4.5), (9, 3.75) and (0.25, -4.5)),
+/// slope scale 1 and no constant: 0.03 more at each pixel centre; 0.02 more with a clamp of 0.02;
+/// still 0.03 more with a clamp of -0.01.
 #[test]
 fn a_slope_scaled_depth_bias_adds_the_steeper_slope() {
-    let plane = |x: f64, y: f64| 0.25 + 0.01 * x + 0.03 * y;
-    let at = |x: f32, y: f32, (sx, sy): (f64, f64)| {
-        [x, y, plane(sx, sy) as f32, 1.0, 0.0, 0.0, 0.0, 0.0]
-    };
-    let vertices = [
-        at(-1.25, -1.25, (-0.5, 4.5)),
-        at(3.5, -0.875, (9.0, 3.75)),
-        at(-0.875, 3.25, (0.25, -4.5)),
+    let planes: [fn(f64, f64) -> f64; 2] = [
+        |x, y| 0.25 + 0.01 * x + 0.03 * y,
+        |x, y| 0.25 + 0.03 * x + 0.01 * y,
     ];
-    for (clamp, more) in [(0.0f32, 0.03), (0.02, 0.02), (-0.01, 0.03)] {
-        let mut s = Scene::new(
-            (4, 4),
-            Format::Rgba32Float,
-            1,
-            Some(Format::Depth32Float),
-            &vertices,
-        );
-        s.with_raster(RasterDesc {
-            depth_bias_slope: 1.0f32.to_bits(),
-            depth_bias_clamp: clamp.to_bits(),
-            ..raster()
-        });
-        let p = s.program("direct", "white");
-        s.draw(&p, None);
-        s.healthy();
-        let depths = s.depths();
-        for (x, y, cx, cy) in centres(4, 4) {
-            let at = ((y * 4 + x) * 4) as usize;
-            let got = f64::from(f32::from_le_bytes(depths[at..at + 4].try_into().unwrap()));
-            let want = plane(cx, cy) + more;
-            assert!(
-                (got - want).abs() < CLOSE,
-                "clamp {clamp}, ({x}, {y}): {got} for {want}"
+    for (k, plane) in planes.iter().enumerate() {
+        let at = |x: f32, y: f32, (sx, sy): (f64, f64)| {
+            [x, y, plane(sx, sy) as f32, 1.0, 0.0, 0.0, 0.0, 0.0]
+        };
+        let vertices = [
+            at(-1.25, -1.25, (-0.5, 4.5)),
+            at(3.5, -0.875, (9.0, 3.75)),
+            at(-0.875, 3.25, (0.25, -4.5)),
+        ];
+        for (clamp, more) in [(0.0f32, 0.03), (0.02, 0.02), (-0.01, 0.03)] {
+            let mut s = Scene::new(
+                (4, 4),
+                Format::Rgba32Float,
+                1,
+                Some(Format::Depth32Float),
+                &vertices,
             );
+            s.with_raster(RasterDesc {
+                depth_bias_slope: 1.0f32.to_bits(),
+                depth_bias_clamp: clamp.to_bits(),
+                ..raster()
+            });
+            let p = s.program("direct", "white");
+            s.draw(&p, None);
+            s.healthy();
+            let depths = s.depths();
+            for (x, y, cx, cy) in centres(4, 4) {
+                let at = ((y * 4 + x) * 4) as usize;
+                let got = f64::from(f32::from_le_bytes(depths[at..at + 4].try_into().unwrap()));
+                let want = plane(cx, cy) + more;
+                assert!(
+                    (got - want).abs() < CLOSE,
+                    "plane {k}, clamp {clamp}, ({x}, {y}): {got} for {want}"
+                );
+            }
         }
     }
 }
