@@ -317,6 +317,14 @@ fn literal_text(value: &Literal, rust_type: &str) -> String {
     }
 }
 
+/// The type a newtype holds its typedef's one field as: `usize` for a pointer, else its primitive; none for any other.
+fn newtype_inner(field: &Field) -> Option<&'static str> {
+    match pointee(&field.ty) {
+        Some(_) => Some("usize"),
+        None => primitive(&field.ty),
+    }
+}
+
 /// The Rust name of a record nested in another: the outer record's Rust name and the member's name.
 fn nested_name(outer: &str, nested: &str) -> String {
     let cleaned = nested.trim_start_matches('_').trim_end_matches("_e__Union").trim_end_matches("_e__Struct");
@@ -1914,9 +1922,11 @@ impl<'a> Generator<'a> {
                 let _ = writeln!(out, "pub const {name}: {path} = {path}({});", literal_text(value, underlying));
                 return;
             }
+            // A newtype's constant is the newtype of its value, as `typedef_text` writes the newtype.
             if let Some(record) = self.read.records.get(&named_key)
                 && record.kind == RecordKind::Typedef
-                && let Some(inner) = record.fields.first().and_then(|f| primitive(&f.ty))
+                && matches!(self.typedef_form(&named_key), Typedef::Newtype)
+                && let Some(inner) = record.fields.first().and_then(newtype_inner)
             {
                 let path = self.data_path(self.record_owner(&named_key), Module::Structures, &self.record_name(&named_key), api);
                 let _ = writeln!(out, "pub const {name}: {path} = {path}({});", literal_text(value, inner));
@@ -1926,16 +1936,18 @@ impl<'a> Generator<'a> {
         self.unmapped(Row::Unmapped, format!("constant {}: of type {:?}", field.name, field.ty));
     }
 
+    /// A newtype of the typedef's one field (`newtype_inner`); a typedef of any other field, or of none, is listed
+    /// unmapped and written as nothing.
     fn typedef_text(&self, record: &Record, name: &str, out: &mut String) {
-        let inner = record.fields.first().map(|field| match pointee(&field.ty) {
-            Some(_) => "usize",
-            None => primitive(&field.ty).unwrap_or("usize"),
-        });
+        let Some(inner) = record.fields.first().and_then(newtype_inner) else {
+            self.unmapped(Row::Unmapped, format!("typedef {}: of no pointer or primitive", record.name));
+            return;
+        };
         if let Some(link) = documentation(&record.attributes) {
             out.push_str(&doc_line("", &record.name, Some(&link)));
         }
         let _ = writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]");
-        let _ = writeln!(out, "pub struct {name}(pub {});\n", inner.unwrap_or("usize"));
+        let _ = writeln!(out, "pub struct {name}(pub {inner});\n");
     }
 }
 
@@ -2229,8 +2241,9 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         interface.push_str(&enums);
         let interface = interface.replace("crate::structures::", "structures::").replace("crate::enumerations::", "enumerations::").replace("crate::constants::", "constants::");
         let interface = rewrite_root_paths(&interface);
-        // The status is named as `HResult`, so that each trait's reasoned exclusion of the shared error names it.
-        let interface = if api != 0 && interface.contains("component_object_model::structures::HResult") {
+        // The status is named as `HResult`, so that each trait's reasoned exclusion of the shared error names it. (COM's own
+        // crate names it as `crate::`, never by this path.)
+        let interface = if interface.contains("component_object_model::structures::HResult") {
             format!(
                 "use wcontainers_component_object_model::structures::HResult;\n\n{}",
                 interface.replace("component_object_model::structures::HResult", "HResult")
@@ -2618,6 +2631,24 @@ mod failing_generation_tests {
         let mut out = String::new();
         g.top_trait(2, &mut out);
         assert_eq!(out.lines().find(|line| line.starts_with("pub trait ")), Some("pub trait DirectXGraphicsInfrastructure: Sized + direct3d_common::Direct3DCommon {"));
+    }
+
+    /// A generator of a set fails, named, where an API with no top-level trait (COM's) is named as a supertrait, or
+    /// holds an interface.
+    ///
+    /// Made up: DXGI extending COM, then COM holding DXGI's namespace.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_set_naming_or_filling_an_api_with_no_top_trait_fails() {
+        const EXTENDING_COM: Api = Api { supertraits: &["component-object-model"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
+        const HOLDING: Api = Api { namespaces: DIRECTX_GRAPHICS_INFRASTRUCTURE.namespaces, ..COMPONENT_OBJECT_MODEL };
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let extending: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &EXTENDING_COM];
+        let holding: [&Api; 2] = [&HOLDING, &DIRECT3D_COMMON];
+        let failure = |apis: &[&'static Api]| super::Generator::over(super::read_of(&index, apis), apis).err();
+        assert_eq!(failure(&extending), Some("TOP: directx-graphics-infrastructure extends component-object-model, which has no top-level trait".to_string()));
+        assert_eq!(failure(&holding), Some("TOP: component-object-model holds IDXGIAdapter but has no top-level trait".to_string()));
     }
 
     /// Each API's supertraits are the positions of the APIs it names (src/api.rs), in its order.
@@ -3157,6 +3188,127 @@ mod object_type_tests {
             let api_line = out.lines().filter(|line| line.starts_with("    type Api")).collect::<Vec<_>>();
             let expected_api_line = if names_api { vec!["    type Api: Direct3D11;"] } else { Vec::new() };
             assert_eq!((head, api_line), (Some(first), expected_api_line), "{base:?}");
+        }
+    }
+}
+
+/// A manifest's development dependencies, and constants of a named type.
+#[cfg(test)]
+mod written_text_tests {
+    use super::{Generator, with_dev_dependencies};
+    use crate::metadata::{Field, Literal};
+
+    const PACKAGE: &str = "[package]\nname = \"x\"\n\n[dependencies]\nfoo = { workspace = true }\nbar = \"1\"\n";
+    const BOUNDARY: &str = "\n# A C boundary\n[lints]\n";
+
+    /// Each new package's first line is added: under an existing `[dev-dependencies]`, else in a new one before the C
+    /// boundary's tables, else at the end; a package the manifest names in either form (`= {` or `= "`) is left out.
+    #[test]
+    fn a_dev_dependency_is_added_once_where_the_manifest_keeps_them() {
+        let dev = ["foo = { path = \"y\" }", "baz = \"2\"", "bar = \"3\"", "baz = \"4\"", "qux = { path = \"z\" }"].map(str::to_string);
+        let added = "baz = \"2\"\nqux = { path = \"z\" }\n";
+        let kept = "[dev-dependencies]\nold = \"1\"\n";
+        let cases = [
+            (format!("{PACKAGE}{BOUNDARY}"), format!("{PACKAGE}\n[dev-dependencies]\n{added}{BOUNDARY}")),
+            (PACKAGE.to_string(), format!("{PACKAGE}\n[dev-dependencies]\n{added}")),
+            (format!("{PACKAGE}\n{kept}{BOUNDARY}"), format!("{PACKAGE}\n[dev-dependencies]\n{added}old = \"1\"\n{BOUNDARY}")),
+        ];
+        for (manifest, expected) in cases {
+            assert_eq!(with_dev_dependencies(&manifest, &dev), expected, "{manifest}");
+        }
+        let present = ["foo = { path = \"y\" }", "bar = \"3\""].map(str::to_string);
+        assert_eq!(with_dev_dependencies(PACKAGE, &present), PACKAGE);
+    }
+
+    /// A typedef is a newtype of `usize` where its one field is a pointer, of the field's primitive where it is one; a
+    /// typedef of any other field, or of none, is listed unmapped and written as nothing.
+    ///
+    /// Made up from the `direct3d-11` set: HWND (a pointer) as it is, its field made a UINT, made a structure
+    /// (DXGI_SAMPLE_DESC), and gone.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_typedef_is_a_newtype_of_a_pointer_or_a_primitive_only() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let window = g.read.records.values().find(|r| r.name == "HWND").expect("HWND").clone();
+        let sample = g.read.records.values().find(|r| r.name == "DXGI_SWAP_CHAIN_DESC").expect("the record").fields.iter().find(|f| f.name == "SampleDesc").expect("the field").ty.clone();
+        let written = |inner: &str| format!("#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]\npub struct Hwnd(pub {inner});\n\n");
+        let with_field = |ty: Option<windows_metadata::Type>| {
+            let mut record = window.clone();
+            match ty {
+                Some(ty) => record.fields[0].ty = ty,
+                None => record.fields.clear(),
+            }
+            record
+        };
+        let cases = [
+            (window.clone(), written("usize"), 0),
+            (with_field(Some(windows_metadata::Type::U32)), written("u32"), 0),
+            (with_field(Some(sample)), String::new(), 1),
+            (with_field(None), String::new(), 1),
+        ];
+        for (record, expected, unmapped) in cases {
+            let what = format!("{:?}", record.fields.first().map(|field| &field.ty));
+            g.unmapped.borrow_mut().clear();
+            let mut out = String::new();
+            g.typedef_text(&record, "Hwnd", &mut out);
+            let out = out.lines().filter(|line| !line.starts_with("///")).map(|line| format!("{line}\n")).collect::<String>();
+            assert_eq!((out, g.unmapped.borrow().len()), (expected, unmapped), "{what}");
+        }
+    }
+
+    /// A constant of an enumeration's type is the enumeration's value, one of a newtype's the newtype's, each by its
+    /// crate's path; one of a typedef written as no newtype (BOOL, or one of no pointer or primitive) or of a structure
+    /// is listed unmapped.
+    ///
+    /// Made up from the `direct3d-11` set: a constant typed as D3D11_BUFFER_DESC's Usage (D3D11_USAGE, an enumeration
+    /// of Direct3D 11), as DXGI_SWAP_CHAIN_DESC's OutputWindow (HWND, a newtype of the COM crate holding a pointer), as
+    /// D3D11_RASTERIZER_DESC's FrontCounterClockwise (BOOL) and as D3D11_TEXTURE2D_DESC's SampleDesc (a structure); then
+    /// as HWND again, its field made a structure, and gone.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_constant_of_an_enumeration_or_a_newtype_is_its_value() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let mut g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let type_of = |record: &str, field: &str| {
+            let record = g.read.records.values().find(|r| r.name == record).expect("the record");
+            record.fields.iter().find(|f| f.name == field).expect("the field").ty.clone()
+        };
+        // (type, the text written, how many places are listed unmapped)
+        let cases = [
+            (type_of("D3D11_BUFFER_DESC", "Usage"), "pub const MADE_UP: crate::enumerations::Usage = crate::enumerations::Usage(5);\n", 0),
+            (type_of("DXGI_SWAP_CHAIN_DESC", "OutputWindow"), "pub const MADE_UP: component_object_model::structures::Hwnd = component_object_model::structures::Hwnd(5);\n", 0),
+            (type_of("D3D11_RASTERIZER_DESC", "FrontCounterClockwise"), "", 1),
+            (type_of("D3D11_TEXTURE2D_DESC", "SampleDesc"), "", 1),
+        ];
+        for (ty, expected, unmapped) in cases {
+            let what = format!("{ty:?}");
+            g.unmapped.borrow_mut().clear();
+            let field = Field { name: "MADE_UP".to_string(), ty, constant: Some(Literal::Integer(5)), attributes: Vec::new() };
+            let mut out = String::new();
+            g.constant_body(&field, 3, &mut out);
+            assert_eq!((out.as_str(), g.unmapped.borrow().len()), (expected, unmapped), "{what}");
+        }
+        // A newtype written as nothing (`typedef_text`): HWND's field made a structure, then gone.
+        let window = type_of("DXGI_SWAP_CHAIN_DESC", "OutputWindow");
+        let sample = type_of("D3D11_TEXTURE2D_DESC", "SampleDesc");
+        let hwnd = g.read.records.iter().find(|(_, record)| record.name == "HWND").map(|(key, _)| key.clone()).expect("HWND");
+        for inner in [Some(sample), None] {
+            let what = format!("{inner:?}");
+            let record = g.read.records.get_mut(&hwnd).expect("HWND");
+            match inner {
+                Some(ty) => record.fields[0].ty = ty,
+                None => record.fields.clear(),
+            }
+            g.unmapped.borrow_mut().clear();
+            let field = Field { name: "MADE_UP".to_string(), ty: window.clone(), constant: Some(Literal::Integer(5)), attributes: Vec::new() };
+            let mut out = String::new();
+            g.constant_body(&field, 3, &mut out);
+            assert_eq!((out.as_str(), g.unmapped.borrow().len()), ("", 1), "{what}");
         }
     }
 }
