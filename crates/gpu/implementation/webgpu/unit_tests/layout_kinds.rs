@@ -1,6 +1,6 @@
 //! The bind group layout a program's reads make.
 //!
-//! The bind group layout a program's reads make: one kind a slot, write-only storage textures,
+//! The bind group layout a program's reads make: one kind a slot, write-only and read-only storage textures,
 //! and samplers paired with unfilterable textures in any texture slot.
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
@@ -222,6 +222,89 @@ fn a_store_only_storage_texture_is_bound_write_only() {
         got,
         [1, 1, 7, 255, 2, 1, 7, 255, 1, 2, 7, 255, 2, 2, 7, 255]
     );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A load-only storage texture is bound read-only.
+///
+/// A storage texture a program only loads from is bound read-only, as WGSL's `read` access
+/// declares it, on a device with only WebGPU's format guarantees (`r32float` is read-only,
+/// write-only and read-write storage there).
+///
+/// An `r32float` texture holding 1, 2, 3 and 4 is read through `texture_storage_2d<r32float,
+/// read>`; a dispatch of 2 by 2 invocations stores twice each value into a second, write-only
+/// texture: 2, 4, 6 and 8, and the device stays usable.
+#[test]
+fn a_load_only_storage_texture_is_bound_read_only() {
+    let mut b = device_without(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    let usage = TextureUsage::STORAGE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let (src, src_view) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
+    let (dst, dst_view) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
+    let data: Vec<u8> = [1.0f32, 2.0, 3.0, 4.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    b.write_texture(
+        &TextureRegion {
+            texture: &src,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        Extent {
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+        },
+        &data,
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let source = "
+@group(0) @binding(32) var s: texture_storage_2d<r32float, read>;
+@group(0) @binding(33) var d: texture_storage_2d<r32float, write>;
+@compute @workgroup_size(2, 2) fn go(@builtin(local_invocation_id) id: vec3u) {
+    textureStore(d, id.xy, textureLoad(s, id.xy) * 2.0);
+}
+";
+    let s = draw::shader(&mut b, source, "go", ShaderStage::Compute).unwrap();
+    let p = b.create_program(&Program::Compute(&s)).unwrap();
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 32,
+                stages: StageSet::COMPUTE,
+                resource: BindingResource::StorageTexture {
+                    view: &src_view,
+                    writable: false,
+                },
+            },
+            BindingEntry {
+                binding: 33,
+                stages: StageSet::COMPUTE,
+                resource: BindingResource::StorageTexture {
+                    view: &dst_view,
+                    writable: true,
+                },
+            },
+        ])
+        .unwrap();
+    let mut bindings = [None; MAX_BINDING_SETS];
+    bindings[0] = Some(&set);
+    b.dispatch(&DispatchCall {
+        program: &p,
+        bindings,
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    })
+    .unwrap();
+    let got: Vec<f32> = read(&mut b, &dst, 16)
+        .chunks(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    assert_eq!(got, [2.0, 4.0, 6.0, 8.0]);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

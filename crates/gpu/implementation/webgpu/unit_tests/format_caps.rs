@@ -584,6 +584,57 @@ fn a_converted_format_asked_for_combined_uses_needs_each_declared() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A converted format asked to be presented is made only where it is drawn into.
+///
+/// A surface's texture is the target frames are drawn into, so `PRESENT` asks what `RENDER` asks.
+/// The same device and converted formats as `a_converted_format_refuses_a_use_it_does_not_declare`:
+/// a texture asked to be presented and sampled is made for the five drawn formats (8-bit alpha,
+/// B5G6R5, B5G5R5A1 and the two BGRX) and refused as `Invalid` for the other six; the device stays
+/// sound after each answer.
+#[test]
+fn a_converted_format_asked_to_be_presented_needs_drawing_declared() {
+    use Format::*;
+    use wcontainers_gpu::{
+        error::{DeviceStatus, GpuError},
+        resource::{TextureDesc, TextureDimension, TextureUsage as T},
+    };
+    let mut b = guaranteed();
+    let refusal = GpuError::Invalid("a use of a converted format this back end does not declare");
+    for (format, drawn) in [
+        (A8Unorm, true),
+        (B5g6r5Unorm, true),
+        (Bgr5a1Unorm, true),
+        (Bgrx8Unorm, true),
+        (Bgrx8UnormSrgb, true),
+        (Bgra4Unorm, false),
+        (Rgbg8Unorm, false),
+        (Grgb8Unorm, false),
+        (Rgb32Float, false),
+        (Rgb32Uint, false),
+        (Rgb32Sint, false),
+    ] {
+        let got = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width: 4,
+                height: 4,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples: 1,
+                usage: T::PRESENT | T::SAMPLE,
+                cube: false,
+                reinterpret: false,
+            })
+            .map(|_| ());
+        assert_eq!(got, if drawn { Ok(()) } else { Err(refusal) }, "{format:?}");
+        assert_eq!(b.status(), DeviceStatus::Ok, "{format:?}");
+    }
+    let fence = b.submit();
+    b.wait_fence(&fence);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// WebGPU's blendable column for `raw` on a device with `features`, written out from the
 /// specification's "Plain color formats" table (section 26.1.1, the editor's draft and the
 /// recommendation agreeing): ten formats always, the 32-bit floats with float32-blendable,
