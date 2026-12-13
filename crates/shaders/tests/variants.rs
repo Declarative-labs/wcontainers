@@ -1067,6 +1067,58 @@ fn cull_distances_a_pixel_program_reads_come_from_the_linked_values() {
     }
 }
 
+/// Cull distances linked beside a primitive's number from the stage helper sit after that number:
+/// with `PRIMITIVE_ID_FROM_STAGE` as well as `CULL_DISTANCE_LINKED`, the clip distances' slot at 2
+/// and the primitive's number after it at 3, the pixel program reads the four cull distances at 4
+/// and the vertex program writes them there, on both routes (its linked values from 2: the clip
+/// distances' slot and the cull distances); neither uses 3 for them.
+#[test]
+fn cull_distances_beside_the_primitive_number_sit_after_it() {
+    let (vs, ps) = (own_pair("vs_cull_read"), own_pair("ps_cull_read"));
+    let location = 2;
+    let key = VariantKey {
+        flags: VariantFlags::CULL_DISTANCE_LINKED
+            | VariantFlags::CLIP_DISTANCE
+            | VariantFlags::PRIMITIVE_ID_FROM_STAGE,
+        linked: LinkedValues {
+            location,
+            clip_distances: 2,
+        },
+        samples: 1,
+        ..Default::default()
+    };
+    for route in 0..2 {
+        let on = |code: &[Vec<u8>; 2]| match route {
+            0 => convert(Source::Dxbc(&code[0]), &key, None).unwrap(),
+            _ => convert(Source::Dxil(&code[1]), &key, None).unwrap(),
+        };
+        let text = wgsl(&on(&ps));
+        assert!(
+            text.contains(&format!("@location({})", location + 2)),
+            "{text}"
+        );
+        assert!(
+            !text.contains(&format!("@location({})", location + 1)),
+            "{text}"
+        );
+        let v = on(&vs);
+        let m = &v.modules[0].module;
+        let result = m.entry_points[0].function.result.as_ref().unwrap();
+        let naga::TypeInner::Struct { members, .. } = &m.types[result.ty].inner else {
+            panic!("{result:?}")
+        };
+        let mut locations: Vec<u32> = members
+            .iter()
+            .filter_map(|m| match m.binding {
+                Some(naga::Binding::Location { location: l, .. }) if l >= location => Some(l),
+                _ => None,
+            })
+            .collect();
+        locations.sort_unstable();
+        assert_eq!(locations, [location, location + 2], "route {route}");
+    }
+}
+
 /// Mirror-once addressing in the program: the sampler's state from the helper block picks the axes to
 /// fold, and the implicit level becomes the unfolded coordinate's gradients; gathers, comparisons and
 /// texel offsets are refused by name.
