@@ -877,15 +877,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f1f0d310082fd5de539d4f41601182241147498444a7695c520288a0cdbead6"
 
 [[package]]
-name = "etherparse"
-version = "0.21.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17304d06addb3283cdc4bd528e42dd95e73c8ee2d6492ffce415e93660885449"
-dependencies = [
- "arrayvec",
-]
-
-[[package]]
 name = "exr"
 version = "1.74.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1559,12 +1550,6 @@ dependencies = [
  "adler2",
  "simd-adler32",
 ]
-
-[[package]]
-name = "mitsein"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e6ea27e703e92d0ecb83fd2213cc41a7ab59234e45bd1dfd54c924d19f783b9"
 
 [[package]]
 name = "mmap-fixed-fixed"
@@ -4167,15 +4152,6 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-instruction-input-domain",
  "wcontainers-processor-architecture",
-]
-
-[[package]]
-name = "wcontainers-internet-protocol"
-version = "0.1.0"
-dependencies = [
- "etherparse",
- "mitsein",
- "wcontainers-abi",
 ]
 
 [[package]]
