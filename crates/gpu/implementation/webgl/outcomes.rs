@@ -2739,3 +2739,84 @@ fn a_texture_is_gl_storage_of_its_own_targets_levels() {
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A read back stages a buffer's bytes in a GL buffer of the source's WebGL type, which its first
+/// target gives (WebGL 2.0 section 5.1), since WebGL copies only between buffers of one type: an
+/// index buffer's on `ELEMENT_ARRAY_BUFFER`; a vertex buffer's, and texels, on a target of the other
+/// data type (any but `ELEMENT_ARRAY_BUFFER`), the copy writing where the staging buffer was made;
+/// and each gives back the bytes it read.
+#[test]
+fn a_read_back_stages_in_a_gl_buffer_of_its_sources_webgl_type() {
+    let mut b = recorded();
+    let bytes = [9u8, 8, 7, 6, 5, 4, 3, 2];
+    for (usage, element) in [(BufferUsage::INDEX, true), (BufferUsage::VERTEX, false)] {
+        let source = buffer(&mut b, &bytes, usage | BufferUsage::COPY_SRC);
+        let mut rb = None;
+        let calls = calls_of(&mut b, |b| {
+            rb = Some(
+                b.read_back(&ReadSource::Buffer {
+                    buffer: &source,
+                    offset: 2,
+                    size: 4,
+                })
+                .expect("read_back"),
+            );
+        });
+        let made: Vec<&String> = calls
+            .iter()
+            .filter(|c| c.starts_with("buffer_data("))
+            .collect();
+        assert_eq!(made.len(), 1, "{usage:?}: {calls:?}");
+        let target: u32 = made[0]["buffer_data(".len()..]
+            .split(',')
+            .next()
+            .and_then(|t| t.trim().parse().ok())
+            .expect("a target");
+        assert_eq!(target == gles::ELEMENT_ARRAY_BUFFER, element, "{usage:?}: {calls:?}");
+        let copy = calls
+            .iter()
+            .find(|c| c.starts_with("copy_buffer_sub_data("))
+            .expect("a copy");
+        assert_eq!(
+            *copy,
+            format!(
+                "copy_buffer_sub_data({}, {target}, 2, 0, 4)",
+                gles::COPY_READ_BUFFER
+            ),
+            "{usage:?}"
+        );
+        let rb = rb.expect("a read back");
+        b.wait_read(&rb);
+        let mut got = [0; 4];
+        b.finish_read(rb, &mut got);
+        assert_eq!(got, [7, 6, 5, 4], "{usage:?}");
+    }
+    let t = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, TextureUsage::COPY_SRC);
+    let calls = calls_of(&mut b, |b| {
+        b.read_back(&ReadSource::Texture {
+            region: TextureRegion {
+                texture: &t,
+                mip: 0,
+                layer: 0,
+                origin: Origin { x: 0, y: 0, z: 0 },
+                stencil: false,
+            },
+            extent: Extent {
+                width: 1,
+                height: 1,
+                depth_or_layers: 1,
+            },
+        })
+        .expect("read_back");
+    });
+    let made: Vec<&String> = calls
+        .iter()
+        .filter(|c| c.starts_with("buffer_data("))
+        .collect();
+    assert_eq!(made.len(), 1, "texels: {calls:?}");
+    assert!(
+        made[0].starts_with(&format!("buffer_data({}, ", gles::PIXEL_PACK_BUFFER)),
+        "texels are read into a pixel pack buffer: {calls:?}"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

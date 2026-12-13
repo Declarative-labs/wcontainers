@@ -6420,29 +6420,22 @@ fn read_back_held<O: OpenGlEs>(
             (extent.width * extent.height * extent.depth_or_layers) as usize * read.texel_read()
         }
     };
-    // The staging buffer takes its WebGL type from its first target: a pixel pack buffer for
-    // texels, and for a buffer the type of the GL buffer it copies from, since WebGL copies only
-    // between buffers of one type.
+    // The staging buffer takes its WebGL type from its first target (WebGL 2.0 section 5.1), and
+    // WebGL copies only between buffers of one type: an index buffer's is the element array type,
+    // every other buffer's and texels' the other data type, which the pixel pack target gives.
     let target = match src {
         Source::Buffer { buffer, .. } if buffer.data.is_none() => {
             // The vertex array's index binding changes; the next indexed draw rebinds it.
             gpu.applied.index = 0;
             gles::ELEMENT_ARRAY_BUFFER
         }
-        Source::Buffer { .. } => gles::COPY_WRITE_BUFFER,
-        Source::Texture { .. } => gles::PIXEL_PACK_BUFFER,
+        Source::Buffer { .. } | Source::Texture { .. } => gles::PIXEL_PACK_BUFFER,
     };
     let pbo = {
         let pbo = platform::one(|n| gpu.gl.gen_buffers(n)).ok_or(GpuError::OutOfMemory)?;
-        let first = if target == gles::COPY_WRITE_BUFFER {
-            gles::ARRAY_BUFFER
-        } else {
-            target
-        };
-        gpu.gl.bind_buffer(first, pbo);
-        gpu.gl
-            .buffer_data(first, size as i64, None, gles::STREAM_READ);
         gpu.gl.bind_buffer(target, pbo);
+        gpu.gl
+            .buffer_data(target, size as i64, None, gles::STREAM_READ);
         pbo
     };
     match src {
