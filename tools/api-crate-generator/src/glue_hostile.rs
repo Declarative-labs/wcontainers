@@ -1089,7 +1089,7 @@ impl Writer<'_, '_> {
         // of an enumeration a value the glue passes, so that a glue dropping or mixing up an argument is seen.
         let bare_type = t.trim_start_matches('&').trim();
         if t.contains(';') {
-            let reference = if t.starts_with('&') { "&" } else { "" };
+            let reference = &t[..t.len() - t.trim_start_matches('&').len()];
             let known = codecs.shapes.known_argument_without_union(bare_type).unwrap_or_else(|why| self.fail_argument(place, name, &why));
             // (Every fixed array the suite passes has a known value: none is the driver's not making it.)
             return Some(known.map(|value| format!("{reference}{value}")));

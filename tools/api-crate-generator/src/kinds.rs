@@ -293,7 +293,6 @@ impl Classifier<'_, '_> {
         }
         let inner_key = named(inner);
         if let Some(inner_key) = &inner_key
-            && self.g.read.records.contains_key(inner_key)
             && matches!(self.g.typedef_form(inner_key), Typedef::String | Typedef::WideString)
         {
             if out {

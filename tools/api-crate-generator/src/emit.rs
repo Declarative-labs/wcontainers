@@ -1337,9 +1337,8 @@ impl<'a> Generator<'a> {
                     self.count(row);
                     return Passed::In(optional(borrowed));
                 }
-                if let Some(named_key) = named(&param.ty)
-                    && self.read.records.contains_key(&named_key)
-                {
+                // (A text's form is its key's, read or not: `typedef_form`.)
+                if let Some(named_key) = named(&param.ty) {
                     match self.typedef_form(&named_key) {
                         Typedef::String => {
                             self.count(Row::StringIn);
@@ -1442,8 +1441,7 @@ impl<'a> Generator<'a> {
                         }
                         return Passed::In(optional(format!("&{}", self.guid_path(at.api))));
                     }
-                    if self.read.records.contains_key(&named_key) && matches!(self.typedef_form(&named_key), Typedef::String | Typedef::WideString)
-                    {
+                    if matches!(self.typedef_form(&named_key), Typedef::String | Typedef::WideString) {
                         self.unmapped(Row::Unmapped, format!("{place}: pointer to a string pointer"));
                         return Passed::In("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string());
                     }
