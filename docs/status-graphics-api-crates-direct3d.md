@@ -11,6 +11,38 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-13: two values per argument; the check's survivor cured
+
+His main is still cc48bafa1, already merged; every interface file of his is byte-identical to it. Evidence:
+d3d/evidence/run-1234/.
+
+- B1 (`from` in `top_trait` caught only for the value 0): `supertraits_of` now refuses an API naming itself and one
+  naming an API twice, each with a test stating the error, so no API is its own supertrait. The argument that decided
+  nothing went: `top_path` is now `own_top_path` (`crate::`) and `outside_top_path` (through the crate's name), and
+  every call that passed a value naming no API (`NOWHERE`, `usize::MAX`) or the same API twice takes the right one.
+  The comment in glue_served that only assumed it went. The C caller reads the resolved positions too.
+- The plant tool plants each argument with two values (new): the near value as before, and a far one (the type's
+  maximum, a non-empty text or list) through `crate::plant::far()`; a site is caught only when both are.
+- Nonblocking items: the integer width test takes a value whose every cut differs, and one past 64 bits; the owed-test
+  test reaches the unnamed-test guard; the two tests that returned silently without the metadata are `#[ignore]` and
+  `expect` it.
+- Whole-file cargo-mutants misses, before and after (b6697cd95): kinds.rs 17 to 0 (1 timeout: an endless loop);
+  glue_call.rs 9 to 4; emit.rs 29 to 19; khronos/write.rs 9 (not changed). Removed as deciding nothing: a clause equal
+  to another, a parameter found again by name, two guards no kind can fail, three empty arms the general arm writes
+  the same, a root test implied by another, three typedef kind checks the form already decides, an optional-union arm
+  nothing reaches, a status check `nothing_of` makes. The rest got tests.
+- Bar (I) on this run's lines, MEASURED on fresh clones: argument plants near and far over the last five runs' lines
+  (36e129a8b on), 691 sites: 457 caught with both values, 10 far only, 18 near only (no far value of the type), 60 with
+  one value (predicates, carriers, bool literals), 142 with none; 2 survive far, both older bool arguments whose far
+  value equals the value passed (`writes_glue`, `valid`); 2 timeouts (1a6bb3a0c). Hand plants 48 caught, 11 removed
+  sites at 0 (b6697cd95). Entry plants 80 of 80 caught (68d5fd646). cargo-mutants over the run's diff: 77, 67 caught,
+  10 unviable, 0 missed (68d5fd646). Later commits change tests and comments only.
+- Bar at b6697cd95 (gacZb2): CHECKED 68; Direct3D 11 front 148 passed, three runs; Direct3D 12 front 65 passed, the
+  known 4 failed; Khronos 18; API packages 1475 passed, 2 ignored; C tests 209 and 160; the C caller accepted no bad
+  input; hostile and recorder packages at 12 threads, three runs, all passed; clippy 0; generator 130, 1 and 3 passed;
+  generated twice, identical; windows-gnu 0; lock unchanged.
+- Lint (linter da55b9d7) on this track's paths: 35282 to 35268 at 056740dba (gacZl3).
+
 ## Run of 2026-12-12 (second): entries planted; the check's four survivors cured
 
 His main is still cc48bafa1, already merged; every interface file of his is byte-identical to it. Evidence:
