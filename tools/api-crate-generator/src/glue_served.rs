@@ -370,9 +370,10 @@ mod failure_tests {
         });
     }
 
-    /// A made-up DXGI that extends COM and binds one object of its own, `Buffer`, a surface (src/api.rs `BoundObject`).
+    /// A made-up DXGI that extends d3dcommon and binds one object of its own, `Buffer`, a surface (src/api.rs
+    /// `BoundObject`).
     const BINDING: crate::api::Api = crate::api::Api {
-        supertraits: &["component-object-model"],
+        supertraits: &["direct3d-common"],
         exceptions: &[crate::api::Exception::BoundObject { method: "A::Get", name: "Buffer", kind: "IDXGISurface" }],
         ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
     };
@@ -381,9 +382,9 @@ mod failure_tests {
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_bound_object_is_named_in_its_own_apis_top_trait_only() {
-        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL, &BINDING], |writer| {
-            let names = |of: usize| writer.bound_names(of, 1).into_iter().map(|(name, _)| name).collect::<Vec<&str>>();
-            assert_eq!((names(1), names(0)), (vec!["Buffer"], Vec::new()));
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL, &crate::api::DIRECT3D_COMMON, &BINDING], |writer| {
+            let names = |of: usize| writer.bound_names(of, 2).into_iter().map(|(name, _)| name).collect::<Vec<&str>>();
+            assert_eq!((names(2), names(1)), (vec!["Buffer"], Vec::new()));
         });
     }
 }

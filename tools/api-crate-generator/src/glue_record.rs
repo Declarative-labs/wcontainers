@@ -1215,7 +1215,7 @@ impl Writer<'_, '_> {
     pub(super) fn recorder(&self, api: usize) -> String {
         let g = self.g;
         let spec = g.apis[api];
-        let top = g.outside_top_path(api);
+        let top = crate::emit::LazyPath::new(|| g.outside_top_path(api));
         let mut text = String::new();
         let _ = writeln!(text, "//! {HEADER}\n//!\n//! A recording implementation of {}'s traits, for tests only: every call is logged by its place, with the values", spec.folder);
         let _ = writeln!(text, "//! passed by value; an object asked for is made; a structure, a bound object or a list asked for is not (E_NOTIMPL).\n");

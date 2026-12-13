@@ -117,6 +117,8 @@ struct Generator<'a> {
     apis: &'a [&'a Api],
     /// Each API's supertraits (src/api.rs `Api::supertraits`), as positions in `apis`.
     supertraits: Vec<Vec<usize>>,
+    /// The name of each API's top-level trait, by position in `apis`, for every API with one (`top_names_of`).
+    top_names: BTreeMap<usize, &'static str>,
     read: metadata::Namespaces,
     interface_api: BTreeMap<Key, usize>,
     record_api: RefCell<BTreeMap<Key, usize>>,
@@ -443,6 +445,28 @@ fn supertraits_of(apis: &[&Api]) -> Result<Vec<Vec<usize>>, String> {
         .collect()
 }
 
+/// The name of each API's top-level trait, by position in `apis`, for every API with one.
+///
+/// It fails where an API with none (COM's) holds an interface of the set, or is named as a supertrait: an interface's
+/// trait names its API's top-level trait (`type Api`), as does each object kind of the API (a kind is a chain of its
+/// interfaces) and each API extending it. So every path to a top-level trait the generator writes has its name.
+fn top_names_of(apis: &[&Api], supertraits: &[Vec<usize>], interface_api: &BTreeMap<Key, usize>) -> Result<BTreeMap<usize, &'static str>, String> {
+    let mut names = BTreeMap::new();
+    for (position, api) in apis.iter().enumerate() {
+        if let Some(name) = api.top_trait {
+            names.insert(position, name);
+            continue;
+        }
+        if let Some((interface_key, _)) = interface_api.iter().find(|(_, held)| **held == position) {
+            return Err(format!("TOP: {} holds {} but has no top-level trait", api.folder, interface_key.1));
+        }
+        if let Some(extending) = supertraits.iter().position(|named| named.contains(&position)) {
+            return Err(format!("TOP: {} extends {}, which has no top-level trait", apis[extending].folder, api.folder));
+        }
+    }
+    Ok(names)
+}
+
 /// The selected-union line of a structure (src/api.rs `Exception::Selected`): its picking field, its union field, and each
 /// value with the member it picks.
 pub(crate) type SelectedLine = (&'static str, &'static str, &'static [(i32, &'static str)]);
@@ -469,6 +493,7 @@ impl<'a> Generator<'a> {
         }
         let all_methods: BTreeMap<Key, Vec<Method>> = read.interfaces.iter().map(|(k, i)| (k.clone(), i.methods.clone())).collect();
         slice(apis, &mut read, &mut interface_api);
+        let top_names = top_names_of(apis, &supertraits, &interface_api)?;
         let mut trait_names = HashMap::new();
         for (interface_key, &position) in &interface_api {
             let api = apis[position];
@@ -477,6 +502,7 @@ impl<'a> Generator<'a> {
         let mut generator = Generator {
             apis,
             supertraits,
+            top_names,
             read,
             interface_api,
             record_api: RefCell::new(record_api),
@@ -611,11 +637,10 @@ impl<'a> Generator<'a> {
         self.unmapped.borrow_mut().push(what);
     }
 
-    /// The name of API `api`'s top-level trait.
-    ///
-    /// It is empty for an API with none (COM's): such an API has no interface, so no path names it.
+    /// The name of API `api`'s top-level trait: asked only for an API that holds an interface or is a supertrait, which
+    /// has one (`top_names_of`).
     fn top_name(&self, api: usize) -> &'static str {
-        self.apis[api].top_trait.unwrap_or_default()
+        self.top_names[&api]
     }
 
     /// The path of API `api`'s top-level trait inside its own interface crate.
@@ -1547,7 +1572,8 @@ impl<'a> Generator<'a> {
     }
 
     fn object_enums(&self, api: usize, out: &mut String) {
-        let top = self.top_name(api);
+        // An API with no top-level trait holds no interface (`top_names_of`), so no object enum and no line's type.
+        let Some(&top) = self.top_names.get(&api) else { return };
         // The (heap, index) descriptor line's descriptor, in the crate of its heap's interface.
         if let Some(Exception::Descriptors { handle, gpu_handle, heap, .. }) = self.descriptors_line()
             && self.descriptor_api() == Some(api)
@@ -1702,7 +1728,6 @@ impl<'a> Generator<'a> {
             }
             fields.push((field_name, rust));
         }
-        let top = self.own_top_path(api);
         if lent.is_some() {
             let _ = writeln!(out, "#[derive(Clone, Debug, PartialEq)]");
             let _ = writeln!(out, "pub struct {name}<Bytes> {{");
@@ -1713,7 +1738,7 @@ impl<'a> Generator<'a> {
             let _ = writeln!(out, "#[derive(Clone, Copy, Debug, PartialEq)]");
             let _ = writeln!(out, "pub struct {name}<Address> {{");
         } else if generic {
-            let _ = writeln!(out, "pub struct {name}<'a, A: {top}> {{");
+            let _ = writeln!(out, "pub struct {name}<'a, A: {}> {{", self.own_top_path(api));
         } else {
             let copy = self.fields_copy(record) && !record.fields.iter().any(|field| self.initial_bytes_field(&record.name, &field.name));
             let _ = writeln!(out, "#[derive(Clone, {}Debug, PartialEq)]", if copy { "Copy, " } else { "" });
@@ -1751,9 +1776,8 @@ impl<'a> Generator<'a> {
             && let Some((selector, _, members)) = self.selected(&outer.name)
         {
             let _ = writeln!(out, "/// The member of `{}`'s union that its `{selector}` picks, one variant per value (src/api.rs `Selected`).", outer.name);
-            let top = self.own_top_path(api);
             if generic {
-                let _ = writeln!(out, "pub enum {name}<'a, A: {top}> {{");
+                let _ = writeln!(out, "pub enum {name}<'a, A: {}> {{", self.own_top_path(api));
             } else {
                 let copy = self.fields_copy(nested);
                 let _ = writeln!(out, "#[derive(Clone, {}Debug, PartialEq)]", if copy { "Copy, " } else { "" });
@@ -1774,9 +1798,8 @@ impl<'a> Generator<'a> {
         } else {
             let _ = writeln!(out, "/// A nested struct of `{}`.", outer.name);
         }
-        let top = self.own_top_path(api);
         if generic {
-            let _ = writeln!(out, "pub struct {name}<'a, A: {top}> {{");
+            let _ = writeln!(out, "pub struct {name}<'a, A: {}> {{", self.own_top_path(api));
         } else {
             let copy = self.fields_copy(nested);
             let _ = writeln!(out, "#[derive(Clone, {}Debug, PartialEq)]", if copy { "Copy, " } else { "" });
@@ -2604,33 +2627,6 @@ mod failing_generation_tests {
         assert_eq!(super::supertraits_of(&apis), Ok(vec![vec![], vec![], vec![], vec![2, 1], vec![2]]));
     }
 
-    /// An API naming itself among its supertraits fails, named.
-    ///
-    /// Made up: d3dcommon extending itself (a trait cannot be its own supertrait).
-    #[test]
-    fn an_api_extending_itself_is_refused() {
-        const ITSELF: Api = Api { supertraits: &["direct3d-common"], ..DIRECT3D_COMMON };
-        let apis: [&Api; 2] = [&COMPONENT_OBJECT_MODEL, &ITSELF];
-        assert_eq!(super::supertraits_of(&apis), Err("SUPERTRAIT: direct3d-common extends itself".to_string()));
-    }
-
-    /// An API naming one API twice among its supertraits fails, naming both; two APIs once each pass.
-    ///
-    /// Made up: DXGI extending d3dcommon twice, then COM and d3dcommon twice, then COM (first in the set) and d3dcommon
-    /// once each.
-    #[test]
-    fn an_api_extending_one_api_twice_is_refused() {
-        const TWICE: Api = Api { supertraits: &["direct3d-common", "direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
-        const AFTER: Api = Api { supertraits: &["component-object-model", "direct3d-common", "direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
-        const BOTH: Api = Api { supertraits: &["component-object-model", "direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
-        let twice: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &TWICE];
-        let both: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &BOTH];
-        let after: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &AFTER];
-        assert_eq!(super::supertraits_of(&twice), Err("SUPERTRAIT: directx-graphics-infrastructure extends direct3d-common twice".to_string()));
-        assert_eq!(super::supertraits_of(&after), Err("SUPERTRAIT: directx-graphics-infrastructure extends direct3d-common twice".to_string()));
-        assert_eq!(super::supertraits_of(&both), Ok(vec![vec![], vec![], vec![0, 1]]));
-    }
-
     /// Generation fails, naming the argument and the union, where a C union lies beside a GPU address.
     ///
     /// The structure is one of GPU addresses the suite passes.
@@ -2904,5 +2900,263 @@ mod bound_tests {
         assert_eq!(line(&g), Some("    type Buffer: crate::Surface2<Api = Self>;".to_string()));
         g.kind_of.retain(|interface, _| interface.1 != "IDXGISurface");
         assert_eq!(line(&g), Some("    type Buffer: crate::Surface<Api = Self>;".to_string()));
+    }
+}
+
+/// The refusals of a set's supertraits and top-level traits, each over every position of its input.
+#[cfg(test)]
+mod set_rule_tests {
+    use std::collections::BTreeMap;
+
+    use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE};
+
+    use super::{Key, key, supertraits_of, top_names_of};
+
+    const SUBJECT_FOLDER: &str = "directx-graphics-infrastructure";
+    /// The APIs besides the subject, each naming no supertrait, in this order.
+    const OTHERS: [Api; 4] = [
+        COMPONENT_OBJECT_MODEL,
+        Api { supertraits: &[], ..DIRECT3D_COMMON },
+        Api { supertraits: &[], ..DIRECT3D_11 },
+        Api { supertraits: &[], ..DIRECT3D_12 },
+    ];
+
+    /// The set of `OTHERS` with the subject, DXGI naming `names`, at `at`; each made for the test's life.
+    fn set_with(names: Vec<&'static str>, at: usize) -> Vec<&'static Api> {
+        let subject: &'static Api = Box::leak(Box::new(Api { supertraits: Box::leak(names.into_boxed_slice()), ..DIRECTX_GRAPHICS_INFRASTRUCTURE }));
+        let mut set: Vec<&'static Api> = OTHERS.iter().collect();
+        set.insert(at, subject);
+        set
+    }
+
+    /// The position in `set_with`'s set of `OTHERS[other]` when the subject is at `at`.
+    fn place_of(other: usize, at: usize) -> usize {
+        if other < at { other } else { other + 1 }
+    }
+
+    /// An API naming itself fails, named, wherever its own name stands among the others it names, and wherever the API
+    /// stands in the set.
+    #[test]
+    fn an_api_extending_itself_is_refused_at_every_position() {
+        for at in 0..=OTHERS.len() {
+            for count in 0..=OTHERS.len() {
+                for own in 0..=count {
+                    let mut names: Vec<&'static str> = OTHERS[..count].iter().map(|api| api.folder).collect();
+                    names.insert(own, SUBJECT_FOLDER);
+                    let what = format!("{names:?} at {at}");
+                    assert_eq!(supertraits_of(&set_with(names, at)), Err(format!("SUPERTRAIT: {SUBJECT_FOLDER} extends itself")), "{what}");
+                }
+            }
+        }
+    }
+
+    /// An API naming one API twice fails, naming both, for every pair of positions the two names stand at, and wherever
+    /// the API stands in the set.
+    #[test]
+    fn an_api_extending_one_api_twice_is_refused_at_every_pair_of_positions() {
+        for at in 0..=OTHERS.len() {
+            for count in 1..=OTHERS.len() {
+                for (repeated, twice) in OTHERS.iter().enumerate().take(count) {
+                    for first in 0..=count {
+                        for second in first + 1..=count {
+                            let mut rest = OTHERS[..count].iter().enumerate().filter(|(other, _)| *other != repeated).map(|(_, api)| api.folder);
+                            let names: Vec<&'static str> =
+                                (0..=count).map(|place| if place == first || place == second { twice.folder } else { rest.next().unwrap_or_default() }).collect();
+                            let what = format!("{names:?} at {at}");
+                            let refused = format!("SUPERTRAIT: {SUBJECT_FOLDER} extends {} twice", twice.folder);
+                            assert_eq!(supertraits_of(&set_with(names, at)), Err(refused), "{what}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// An API naming one not in the set fails, naming both, wherever that name stands.
+    #[test]
+    fn an_api_extending_one_not_in_the_set_is_refused_at_every_position() {
+        for at in 0..=OTHERS.len() {
+            for count in 0..=OTHERS.len() {
+                for missing in 0..=count {
+                    let mut names: Vec<&'static str> = OTHERS[..count].iter().map(|api| api.folder).collect();
+                    names.insert(missing, "direct3d-10");
+                    let what = format!("{names:?} at {at}");
+                    let refused = format!("SUPERTRAIT: {SUBJECT_FOLDER} extends direct3d-10, which is not written with it");
+                    assert_eq!(supertraits_of(&set_with(names, at)), Err(refused), "{what}");
+                }
+            }
+        }
+    }
+
+    /// Distinct other APIs, in any order, pass as their positions in the set, in the order named.
+    #[test]
+    fn distinct_supertraits_are_their_positions_in_any_order() {
+        for at in 0..=OTHERS.len() {
+            for count in 0..=OTHERS.len() {
+                for turn in 0..count.max(1) {
+                    let order: Vec<usize> = (0..count).map(|step| (step + turn) % count).collect();
+                    let names = order.iter().map(|&other| OTHERS[other].folder).collect();
+                    let mut expected = vec![Vec::new(); OTHERS.len() + 1];
+                    expected[at] = order.iter().map(|&other| place_of(other, at)).collect();
+                    let what = format!("{order:?} at {at}");
+                    assert_eq!(supertraits_of(&set_with(names, at)), Ok(expected), "{what}");
+                }
+            }
+        }
+    }
+
+    /// The made-up key of an interface named `name`.
+    fn interface(name: &str) -> Key {
+        key("Made.Up", name)
+    }
+
+    /// A set's top-level trait names are those of each API with one, by position, wherever COM (with none) stands.
+    #[test]
+    fn top_names_are_those_of_each_api_with_one() {
+        for at in 0..=2 {
+            let mut set: Vec<&Api> = vec![&DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE];
+            set.insert(at, &COMPONENT_OBJECT_MODEL);
+            let held: BTreeMap<Key, usize> = (0..=2).filter(|&api| api != at).map(|api| (interface(&format!("I{api}")), api)).collect();
+            let named = vec![Vec::new(); 3];
+            let mut expected = BTreeMap::new();
+            for (place, name) in (0..=2).filter(|&api| api != at).zip(["Direct3DCommon", "DirectXGraphicsInfrastructure"]) {
+                expected.insert(place, name);
+            }
+            assert_eq!(top_names_of(&set, &named, &held), Ok(expected), "COM at {at}");
+        }
+    }
+
+    /// An API with no top-level trait that holds an interface fails, naming its first interface, wherever it stands in
+    /// the set and wherever its interfaces sort among the others'.
+    #[test]
+    fn an_api_with_no_top_trait_holding_an_interface_is_refused_everywhere() {
+        for at in 0..=2 {
+            let mut set: Vec<&Api> = vec![&DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE];
+            set.insert(at, &COMPONENT_OBJECT_MODEL);
+            let others: Vec<usize> = (0..=2).filter(|&api| api != at).collect();
+            for (own, other) in [("IB", "IA"), ("IA", "IB"), ("IB", "IC")] {
+                let mut held: BTreeMap<Key, usize> = BTreeMap::new();
+                held.insert(interface(other), others[0]);
+                held.insert(interface("IZ"), others[1]);
+                held.insert(interface(own), at);
+                held.insert(interface(&format!("{own}2")), at);
+                let named = vec![Vec::new(); 3];
+                let refused = format!("TOP: component-object-model holds {own} but has no top-level trait");
+                assert_eq!(top_names_of(&set, &named, &held), Err(refused), "COM at {at}, {own} beside {other}");
+            }
+        }
+    }
+
+    /// An API with no top-level trait named as a supertrait fails, naming the first API extending it, wherever each
+    /// stands in the set and among the names.
+    #[test]
+    fn an_api_with_no_top_trait_named_as_a_supertrait_is_refused_everywhere() {
+        for at in 0..=2 {
+            let mut set: Vec<&Api> = vec![&DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE];
+            set.insert(at, &COMPONENT_OBJECT_MODEL);
+            let others: Vec<usize> = (0..=2).filter(|&api| api != at).collect();
+            let held: BTreeMap<Key, usize> = others.iter().map(|&api| (interface(&format!("I{api}")), api)).collect();
+            for extending in [vec![others[0]], vec![others[1]], vec![others[0], others[1]]] {
+                for own in 0..=1 {
+                    let mut named = vec![Vec::new(); 3];
+                    for &api in &extending {
+                        let mut names = vec![others[1 - others.iter().position(|&o| o == api).unwrap_or_default()]];
+                        names.insert(own, at);
+                        named[api] = names;
+                    }
+                    let refused = format!("TOP: {} extends component-object-model, which has no top-level trait", set[extending[0]].folder);
+                    assert_eq!(top_names_of(&set, &named, &held), Err(refused), "COM at {at}, named by {extending:?} at {own}");
+                }
+            }
+        }
+    }
+}
+
+/// How an interface's objects are typed and how its trait begins, by its kinds and its base.
+#[cfg(test)]
+mod object_type_tests {
+    use super::{At, Generator, Key, key};
+    use crate::mapping::Row;
+
+    const DIRECT3D_11: &str = "Windows.Win32.Graphics.Direct3D11";
+    /// Direct3D 11's place in the `direct3d-11` set.
+    const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
+
+    fn generator(index: &windows_metadata::reader::TypeIndex) -> Generator<'static> {
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        Generator::over(super::read_of(index, apis), apis).expect("a generator of the set")
+    }
+
+    /// An object of an interface is its kind's type where the interface has one kind deriving it and is itself of a kind;
+    /// otherwise, with one or more kinds deriving it, the interface's enum of them, owned or borrowed.
+    ///
+    /// Made up from the `direct3d-11` set: ID3D11Device is the Device kind's and only it derives it; ID3D11Resource is no
+    /// kind's and several derive it. Each is taken as it is, with its own kind dropped (ID3D11Device), and with a kind
+    /// made its own (ID3D11Resource, the Buffer kind).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_is_its_kinds_type_only_for_an_interface_of_one_kind_deriving_it_that_is_its_own() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let device: Key = key(DIRECT3D_11, "ID3D11Device");
+        let resource: Key = key(DIRECT3D_11, "ID3D11Resource");
+        let kind = "<Self::Api as crate::Direct3D11>::Device";
+        let device_enums = ("crate::DeviceObject<Self::Api>", "crate::DeviceRef<'_, Self::Api>");
+        let resource_enums = ("crate::ResourceObject<Self::Api>", "crate::ResourceRef<'_, Self::Api>");
+        // (interface, whose own kind: kept, dropped or the Buffer kind's, owned, borrowed, borrowed row)
+        let cases = [
+            (&device, "kept", kind.to_string(), format!("&{kind}"), Row::ObjectIn),
+            (&device, "dropped", device_enums.0.to_string(), device_enums.1.to_string(), Row::BaseObjectIn),
+            (&resource, "kept", resource_enums.0.to_string(), resource_enums.1.to_string(), Row::BaseObjectIn),
+            (&resource, "buffer", resource_enums.0.to_string(), resource_enums.1.to_string(), Row::BaseObjectIn),
+        ];
+        for (interface, own, owned, borrowed, row) in cases {
+            let mut g = generator(&index);
+            match own {
+                "dropped" => {
+                    g.kind_of.remove(interface);
+                }
+                "buffer" => {
+                    let buffer = g.kinds.iter().position(|kind| kind.name == "Buffer").expect("the Buffer kind");
+                    g.kind_of.insert(interface.clone(), buffer);
+                }
+                _ => {}
+            }
+            let what = format!("{} {own}", interface.1);
+            assert_eq!(g.object_owned(interface, AT, "A::Out(p)"), owned, "{what}");
+            assert_eq!(g.object_borrowed(interface, AT, "A::In(p)"), (borrowed, row), "{what}");
+            assert_eq!(*g.unmapped.borrow(), Vec::<String>::new(), "{what}");
+        }
+    }
+
+    /// An interface's trait is a root, bound by its API's top-level trait, where its base is no interface of the set:
+    /// none, IUnknown, or one of an API not in the set; otherwise it extends its base's trait, by its crate's path.
+    ///
+    /// Made up from the `direct3d-11` set: ID3D11Multithread's base set to each.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_interface_is_a_root_where_its_base_is_no_interface_of_the_set() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let multithread: Key = key(DIRECT3D_11, "ID3D11Multithread");
+        let root = "pub trait Multithread: Clone + Eq + core::hash::Hash + Send + Sync + 'static {";
+        // (base, the trait's first line, whether it names `type Api`)
+        let cases: [(Option<Key>, &str, bool); 5] = [
+            (None, root, true),
+            (Some(key("Windows.Win32.System.Com", "IUnknown")), root, true),
+            (Some(key("Windows.Win32.Graphics.Direct3D12", "ID3D12Object")), root, true),
+            (Some(key(DIRECT3D_11, "ID3D11DeviceChild")), "pub trait Multithread: DeviceChild {", false),
+            (Some(key("Windows.Win32.Graphics.Dxgi", "IDXGIObject")), "pub trait Multithread: directx_graphics_infrastructure::Object {", false),
+        ];
+        for (base, first, names_api) in cases {
+            let mut g = generator(&index);
+            g.read.interfaces.get_mut(&multithread).expect("ID3D11Multithread").base = base.clone();
+            let mut out = String::new();
+            g.interface_trait(&multithread, &mut out);
+            let head = out.lines().find(|line| line.starts_with("pub trait "));
+            let api_line = out.lines().filter(|line| line.starts_with("    type Api")).collect::<Vec<_>>();
+            let expected_api_line = if names_api { vec!["    type Api: Direct3D11;"] } else { Vec::new() };
+            assert_eq!((head, api_line), (Some(first), expected_api_line), "{base:?}");
+        }
     }
 }
