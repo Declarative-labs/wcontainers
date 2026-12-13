@@ -1250,7 +1250,7 @@ impl Writer<'_, '_> {
             Shape::Other => {}
         }
         let bare = t.trim_start_matches('&').trim();
-        let reference = if t.starts_with('&') { "&" } else { "" };
+        let reference = &t[..t.len() - t.trim_start_matches('&').len()];
         // (A foreign object has no known value: `Shapes` holds no structure of its private fields.)
         if let Some(value) = codecs.shapes.known_argument(bare, super::record::salt_of(name)) {
             return Some(format!("{reference}{value}"));
@@ -1359,7 +1359,7 @@ impl Writer<'_, '_> {
             return Some(var);
         }
         if t.contains(';') && (t.starts_with("&[") || t.starts_with('[')) {
-            return Some(if t.starts_with('&') { "&Default::default()" } else { "Default::default()" }.to_string());
+            return Some(format!("{}Default::default()", &t[..t.len() - t.trim_start_matches('&').len()]));
         }
         if let Some(element) = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
             let element = element.trim();
@@ -1412,7 +1412,7 @@ impl Writer<'_, '_> {
             Shape::Other => {}
         }
         let bare = t.trim_start_matches('&').trim();
-        let reference = if t.starts_with('&') { "&" } else { "" };
+        let reference = &t[..t.len() - t.trim_start_matches('&').len()];
         // A structure pointing at memory of its own or holding an object (src/glue.rs `Indirect`): field by field, each list a
         // few random elements, each text one of two, each object the one held or none.
         // The enum of a union whose member a field picks (src/api.rs `Selected`): one variant at random, its member random.
