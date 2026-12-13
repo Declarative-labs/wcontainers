@@ -274,4 +274,38 @@ mod tests {
         );
         assert!(op.ty.dims.is_empty() && op.refs.is_empty() && op.lits.is_empty());
     }
+
+    /// A non-negative token in the fewest bytes of the variable-length form.
+    fn token(v: u64) -> Vec<u8> {
+        match v {
+            0..0x40 => alloc::vec![v as u8],
+            0x40..0x2000 => alloc::vec![0x80 | (v >> 8) as u8, v as u8],
+            _ => alloc::vec![0xc0 | (v >> 16) as u8, (v >> 8) as u8, v as u8],
+        }
+    }
+
+    /// A load's operands are the buffer or pointer and the address, then its literals; a store's the
+    /// buffer or pointer, the address and the value, then its literals (dxbc-spirv's
+    /// `Op::getFirstLiteralOperandIndex`): each of the four with null references and the literal 4.
+    #[test]
+    fn loads_and_stores_take_their_references_before_their_literals() {
+        for (op_code, references) in [
+            (code::BUFFER_LOAD, 2),
+            (code::MEMORY_LOAD, 2),
+            (code::BUFFER_STORE, 3),
+            (code::MEMORY_STORE, 3),
+        ] {
+            let mut bytes = token(1);
+            bytes.extend(token(u64::from(op_code)));
+            bytes.extend(token(references + 1));
+            bytes.extend(token(0));
+            bytes.extend((0..references).flat_map(|_| token(0)));
+            bytes.extend(token(4));
+            let ir = Ir::decode(&bytes).expect("one instruction");
+            let op = &ir.ops[0];
+            assert_eq!(op.code, op_code);
+            assert_eq!(op.refs, alloc::vec![0; references as usize], "{op_code}");
+            assert_eq!(op.lits, [4], "{op_code}");
+        }
+    }
 }
