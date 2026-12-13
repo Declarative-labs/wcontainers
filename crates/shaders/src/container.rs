@@ -1060,6 +1060,22 @@ mod tests {
         );
     }
 
+    /// A program's shader model is its version token's major number in bits 4 to 7 and minor in
+    /// bits 0 to 3 (d3d11TokenizedProgramFormat.hpp), the program type above them read by neither:
+    /// 9.8, 5.0, 0.15 and 15.0, of words setting each field's top and bottom bit and the bits around it.
+    #[test]
+    fn a_programs_shader_model_is_its_version_tokens_low_two_nibbles() {
+        let model = |version: u32| {
+            let code: Vec<u8> = [version, 2].iter().flat_map(|w| w.to_le_bytes()).collect();
+            shader_model(&container(SHEX, &code))
+        };
+        assert_eq!(model(0x0001_0098), Some((9, 8)));
+        assert_eq!(model(0x0005_0150), Some((5, 0)));
+        assert_eq!(model(0x0000_000f), Some((0, 15)));
+        assert_eq!(model(0x0000_00f0), Some((15, 0)));
+        assert_eq!(model(0xffff_ff00), Some((0, 0)));
+    }
+
     /// An instruction whose opcode and operand words have no extended word has its first operand's
     /// indices from word 2: `dcl_constantbuffer` (89) of 3 words, an operand of two indices, then
     /// the first index.

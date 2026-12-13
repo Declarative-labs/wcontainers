@@ -254,4 +254,24 @@ mod tests {
         assert_eq!(r.vle(), Some(u64::MAX));
         assert_eq!(r.vle(), Some(0x100));
     }
+
+    /// An instruction's opcode token holds the opcode in its low 10 bits and the flags in the 8
+    /// above, and a type's member byte the scalar type in its low 5 bits and the vector size less
+    /// one in the 2 above (dxbc-spirv's ir/ir.md, "Serialization"): one instruction of opcode 0x3ff
+    /// with flags 0x81 (a three-byte token, 0x207ff) returning a 4-vector of scalar type 18.
+    #[test]
+    fn an_instructions_tokens_give_their_fields_where_dxbc_spirv_puts_them() {
+        let ir = Ir::decode(&[0x01, 0xc2, 0x07, 0xff, 0x00, 0x04, 0x72]).expect("one instruction");
+        assert_eq!(ir.ops.len(), 1);
+        let op = &ir.ops[0];
+        assert_eq!((op.code, op.flags), (0x3ff, 0x81));
+        assert_eq!(
+            op.ty.members,
+            [Basic {
+                scalar: 18,
+                size: 4
+            }]
+        );
+        assert!(op.ty.dims.is_empty() && op.refs.is_empty() && op.lits.is_empty());
+    }
 }

@@ -440,3 +440,42 @@ fn storage_textures_convert_through_buffers() {
         ))
     ));
 }
+
+/// Only the storage textures whose slots `texels_through_buffer` names go through buffers: of
+/// cs_images' four (u0 to u3), u1 alone, then u2 alone, gives the texel layout of that slot alone
+/// on both routes, its neighbours' bits clear.
+#[test]
+fn only_the_named_slots_storage_textures_go_through_buffers() {
+    let formats = vec![
+        (0, Format::A8Unorm),
+        (1, Format::R32Float),
+        (2, Format::Rgba16Uint),
+        (3, Format::Rg32Sint),
+    ];
+    for dxil in [false, true] {
+        let file = format!("cs_images.{}", if dxil { "dxil" } else { "dxbc" });
+        let bytes = own(&file);
+        for slot in [1, 2] {
+            let key = VariantKey {
+                storage_formats: formats.clone(),
+                texels_through_buffer: 1 << slot,
+                ..Default::default()
+            };
+            let source = match dxil {
+                true => Source::Dxil(&bytes),
+                false => Source::Dxbc(&bytes),
+            };
+            let c = convert(source, &key, None).unwrap_or_else(|e| panic!("{file} {slot}: {e}"));
+            let layouts: Vec<u32> = c
+                .reflection
+                .helpers
+                .iter()
+                .filter_map(|h| match h.value {
+                    HelperValue::TexelLayout { slot } => Some(slot),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(layouts, [slot], "{file}");
+        }
+    }
+}

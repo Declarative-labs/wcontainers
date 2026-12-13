@@ -260,3 +260,33 @@ fn small_float(raw: u32, bits: u32) -> f32 {
         magnitude
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::small_float;
+
+    /// Small floats decode as their layouts say (OpenGL ES 3.0 sections 2.1.3 and 2.1.4, IEEE 754
+    /// binary16): five exponent bits biased by 15 above six mantissa bits (11-bit), five (10-bit),
+    /// or ten and a sign bit (16-bit). Each value sets an exponent whose lowest bit is the bit above
+    /// the mantissa, and a mantissa whose highest bit is set, so a field a bit off reads another value.
+    #[test]
+    fn small_floats_decode_by_their_fields() {
+        // 11-bit: exponent 15, mantissa 0 is 1; mantissa 0b100000 adds a half; exponent 16 is 2.
+        assert_eq!(small_float(15 << 6, 11), 1.0);
+        assert_eq!(small_float(15 << 6 | 0b10_0000, 11), 1.5);
+        assert_eq!(small_float(16 << 6 | 0b10_0000, 11), 3.0);
+        assert_eq!(small_float(1, 11), 2f32.powi(-20));
+        assert_eq!(small_float(31 << 6, 11), f32::INFINITY);
+        // 10-bit: exponent 17, mantissa 0b10000 is 4 and a half of it.
+        assert_eq!(small_float(17 << 5 | 0b1_0000, 10), 6.0);
+        assert_eq!(small_float(15 << 5, 10), 1.0);
+        // 16-bit: 1, -1, 1.5, -2 and the least subnormal.
+        assert_eq!(small_float(0x3c00, 16), 1.0);
+        assert_eq!(small_float(0xbc00, 16), -1.0);
+        assert_eq!(small_float(0x3e00, 16), 1.5);
+        assert_eq!(small_float(0xc000, 16), -2.0);
+        assert_eq!(small_float(0x0001, 16), 2f32.powi(-24));
+        // No sign below bit 15: bit 14 is the exponent's top.
+        assert_eq!(small_float(0x4000, 16), 2.0);
+    }
+}

@@ -225,3 +225,29 @@ fn only_geometry_programs_reading_primitive_numbers_take_them() {
         assert_eq!(parts.numbered, numbered, "{source:?}");
     }
 }
+
+/// A stream output entry's first word packs its buffer in bits 0 to 7, its first component in bits 8
+/// to 15 and its component count in bits 16 to 23 ([`PACKED_FIRST_SHIFT`],
+/// [`PACKED_COUNT_SHIFT`]): each field read alone, from words setting its highest and lowest bits
+/// and the bit above the count, of the stream asked for only.
+#[test]
+fn a_stream_entrys_packed_word_gives_buffer_first_and_count() {
+    let declaration = StreamDeclaration {
+        entries: alloc::vec![
+            (1, [0x0185_8381, 12, 2]),
+            (0, [0x0001_0100, 0, 1]),
+            (1, [0x0000_0000, 4, 0]),
+        ],
+        strides: [0; STREAM_BUFFERS],
+        buffer_streams: [0; STREAM_BUFFERS],
+    };
+    let read = |stream| {
+        declaration
+            .elements(stream)
+            .map(|e| (e.buffer, e.word, e.count, e.offset))
+            .collect::<Vec<_>>()
+    };
+    let vec4 = crate::build::VEC4;
+    assert_eq!(read(1), [(0x81, 2 * vec4 + 0x83, 0x85, 12), (0, 0, 0, 4)]);
+    assert_eq!(read(0), [(0, vec4 + 1, 1, 0)]);
+}
