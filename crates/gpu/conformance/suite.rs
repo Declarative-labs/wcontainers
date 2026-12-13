@@ -18572,7 +18572,11 @@ mod drifting {
         let mut held = Drifting::new(vec![0; 4]);
         held.write_at(5, &[]);
         held.write_at(3, &[9, 9]);
-        assert_eq!(held.broken.get(), 2, "a write at 5 of 4, and of bytes 3 and 4");
+        assert_eq!(
+            held.broken.get(),
+            2,
+            "a write at 5 of 4, and of bytes 3 and 4"
+        );
         assert_eq!(*held.bytes.borrow(), [0; 4]);
         held.write_at(4, &[]);
         held.write_at(2, &[9, 9]);
@@ -18582,7 +18586,11 @@ mod drifting {
         held.copy_from(0, &source, 3, 2);
         held.copy_from(3, &source, 0, 2);
         held.copy_from(0, &source, 0, usize::MAX);
-        assert_eq!(held.broken.get(), 5, "copies past the source's end, this one's, and both");
+        assert_eq!(
+            held.broken.get(),
+            5,
+            "copies past the source's end, this one's, and both"
+        );
         assert_eq!(source.drifts.get(), 0);
         assert_eq!(*held.bytes.borrow(), [2, 2, 9, 9]);
     }

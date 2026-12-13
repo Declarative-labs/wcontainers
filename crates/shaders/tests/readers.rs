@@ -60,9 +60,17 @@ fn an_instructions_words_give_their_fields_where_direct3d_puts_them() {
     ];
     for (name, read, low, high) in fields {
         assert_eq!(read(1 << low), 1, "{name}: its lowest bit alone");
-        assert_eq!(read(1 << high), 1 << (high - low), "{name}: its highest bit alone");
+        assert_eq!(
+            read(1 << high),
+            1 << (high - low),
+            "{name}: its highest bit alone"
+        );
         let all = (u32::MAX >> (31 - high)) & (u32::MAX << low);
-        assert_eq!(read(all), (1 << (high - low + 1)) - 1, "{name}: all its bits");
+        assert_eq!(
+            read(all),
+            (1 << (high - low + 1)) - 1,
+            "{name}: all its bits"
+        );
         assert_eq!(read(!all), 0, "{name}: every other bit");
         if low > 0 {
             assert_eq!(read(1 << (low - 1)), 0, "{name}: the bit below");
