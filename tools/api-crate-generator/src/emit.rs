@@ -363,7 +363,7 @@ fn slice(apis: &[&Api], read: &mut metadata::Namespaces, interface_api: &mut BTr
     }
     for ((namespace, _), function) in &read.functions {
         let owner = apis.iter().position(|api| api.namespaces.contains(&namespace.as_str()));
-        if owner.is_some_and(|position| sliced(position) && apis[position].only.contains(&function.name.as_str())) {
+        if owner.is_some_and(|position| apis[position].only.contains(&function.name.as_str())) {
             pending.extend(function.params.iter().filter_map(|param| named_interface(&param.ty, read)));
         }
     }
@@ -1580,14 +1580,15 @@ impl<'a> Generator<'a> {
     }
 
     fn object_enums(&self, api: usize, out: &mut String) {
-        // An API with no top-level trait holds no interface (`top_names_of`), so no object enum and no line's type.
-        let Some(&top) = self.top_names.get(&api) else { return };
+        // Each part asks for the top-level trait's name only where it writes it: an API with none (COM's) holds no
+        // interface, so it reaches none of them (`top_names_of`).
         // The (heap, index) descriptor line's descriptor, in the crate of its heap's interface.
         if let Some(Exception::Descriptors { handle, gpu_handle, heap, .. }) = self.descriptors_line()
             && self.descriptor_api() == Some(api)
             && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *heap).and_then(|k| self.kind_of.get(k))
         {
             let heap_type = self.kind_type(kind, At { api, api_type: "A" });
+            let top = self.top_name(api);
             let _ = writeln!(out, "/// The header's `{handle}` or `{gpu_handle}`: the descriptor `heap` holds at `index`, a heap the call holds.");
             let _ = writeln!(out, "///\n/// A glue refuses a heap it did not record, of another device or type, or an index past its count; a GPU descriptor,\n/// a heap not shader visible.");
             let _ = writeln!(out, "pub struct Descriptor<'a, A: {top}> {{\n    pub heap: &'a {heap_type},\n    pub index: u32,\n}}\n");
@@ -1598,6 +1599,7 @@ impl<'a> Generator<'a> {
             && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *resource).and_then(|k| self.kind_of.get(k))
         {
             let resource_type = self.kind_type(kind, At { api, api_type: "A" });
+            let top = self.top_name(api);
             let _ = writeln!(out, "/// The header's `D3D12_GPU_VIRTUAL_ADDRESS`: the byte `offset` into `resource`, a buffer the call holds.");
             let _ = writeln!(out, "///\n/// A glue refuses a resource it did not record, not a buffer, of another device, or an offset from which the system\n/// would read past its width.");
             let _ = writeln!(out, "pub struct GpuAddress<'a, A: {top}> {{\n    pub resource: &'a {resource_type},\n    pub offset: u64,\n}}\n");
@@ -1613,6 +1615,7 @@ impl<'a> Generator<'a> {
                 continue;
             }
             let name = format!("{}{suffix}", self.trait_names[&interface_key]);
+            let top = self.top_name(api);
             let at = At { api, api_type: "A" };
             let borrowed = suffix == "Ref";
             let _ = writeln!(out, "/// An `{}*`: one of the kinds of object that are one.", interface_key.1);
@@ -1633,6 +1636,7 @@ impl<'a> Generator<'a> {
         }
         if self.needs_unknown.borrow().contains(&api) {
             let at = At { api, api_type: "A" };
+            let top = self.top_name(api);
             for (name, borrowed) in [("UnknownRef", true), ("UnknownObject", false)] {
                 let _ = writeln!(out, "/// An `IUnknown*`: an object of one of this API's kinds, or of none.");
                 if borrowed {
@@ -2634,16 +2638,17 @@ mod failing_generation_tests {
         assert_eq!(out.lines().find(|line| line.starts_with("pub trait ")), Some("pub trait DirectXGraphicsInfrastructure: Sized + direct3d_common::Direct3DCommon {"));
     }
 
-    /// A set fails where an API with no top-level trait is named as a supertrait or holds an interface.
+    /// A set fails where an API with no top-level trait is named as a supertrait or holds an interface once sliced.
     ///
     /// The API is COM's; the failure names it.
     ///
-    /// Made up: DXGI extending COM, then COM holding DXGI's namespace.
+    /// Made up: DXGI extending COM, then COM holding DXGI's namespace, whole and sliced to no method.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_set_naming_or_filling_an_api_with_no_top_trait_fails() {
         const EXTENDING_COM: Api = Api { supertraits: &["component-object-model"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
         const HOLDING: Api = Api { namespaces: DIRECTX_GRAPHICS_INFRASTRUCTURE.namespaces, ..COMPONENT_OBJECT_MODEL };
+        const HOLDING_NONE_SLICED: Api = Api { only: &["IDXGIAdapter::NoSuchMethod"], ..HOLDING };
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
         let extending: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &EXTENDING_COM];
@@ -2651,6 +2656,8 @@ mod failing_generation_tests {
         let failure = |apis: &[&'static Api]| super::Generator::over(super::read_of(&index, apis), apis).err();
         assert_eq!(failure(&extending), Some("TOP: directx-graphics-infrastructure extends component-object-model, which has no top-level trait".to_string()));
         assert_eq!(failure(&holding), Some("TOP: component-object-model holds IDXGIAdapter but has no top-level trait".to_string()));
+        let sliced: [&Api; 2] = [&HOLDING_NONE_SLICED, &DIRECT3D_COMMON];
+        assert_eq!(failure(&sliced), None, "the slice leaves COM no interface: it holds none");
     }
 
     /// Each API's supertraits are the positions of the APIs it names (src/api.rs), in its order.
@@ -3101,6 +3108,158 @@ mod set_rule_tests {
                 }
             }
         }
+    }
+}
+
+/// Which interfaces are versions of their base, and which a slice keeps.
+#[cfg(test)]
+mod version_and_slice_tests {
+    use super::place_tests::DIRECT3D_11;
+    use super::{Generator, Key, key};
+    use crate::api::Api;
+
+    fn index() -> windows_metadata::reader::TypeIndex {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata")
+    }
+
+    /// The `direct3d-11` set with Direct3D 11 cut to `only`.
+    fn sliced_set(only: &'static [&'static str]) -> Vec<&'static Api> {
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        apis.iter().map(|&api| if api.folder == "direct3d-11" { &*Box::leak(Box::new(Api { only, ..*api })) } else { api }).collect()
+    }
+
+    /// An interface is a version of its base only where its name is the base's with digits added, the base in the set.
+    ///
+    /// Made up: interfaces of Direct3D 11's namespace, each named and based as its row says.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_interface_is_a_version_where_its_name_is_its_bases_with_digits_added() {
+        let index = index();
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let device: Key = key(DIRECT3D_11, "ID3D11Device");
+        let outside: Key = key("Windows.Win32.Made.Up", "ID3D11Device");
+        let rows: [(&str, Option<&Key>, bool); 7] = [
+            ("ID3D11Device7", Some(&device), true),
+            ("ID3D11Device12", Some(&device), true),
+            ("ID3D11Device", Some(&device), false),
+            ("ID3D11Other2", Some(&device), false),
+            ("ID3D11Devices2", Some(&device), false),
+            ("ID3D11Device7", Some(&outside), false),
+            ("ID3D11Device7", None, false),
+        ];
+        let template = g.read.interfaces[&device].clone();
+        for (name, base, version) in rows {
+            let interface = crate::metadata::Interface { name: name.to_string(), base: base.cloned(), ..template.clone() };
+            assert_eq!(g.is_version(&interface), version, "{name} based on {base:?}");
+        }
+    }
+
+    /// The interfaces of Direct3D 11 a slice keeps: those holding a method it names, those an export it names takes, and
+    /// every base of those; an export it does not name keeps nothing.
+    ///
+    /// Made up: Direct3D 11 cut to one method of ID3D11Buffer, then to D3D11CreateDevice alone.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_slice_keeps_what_its_named_methods_and_exports_need_and_nothing_else() {
+        let index = index();
+        let kept = |only: &'static [&'static str]| -> Vec<String> {
+            let apis = sliced_set(only);
+            let position = apis.iter().position(|api| api.folder == "direct3d-11").expect("Direct3D 11 in the set");
+            let g = Generator::over(super::read_of(&index, &apis), &apis).expect("a generator of the set");
+            g.interface_api.iter().filter(|&(_, &api)| api == position).map(|(interface_key, _)| interface_key.1.clone()).collect()
+        };
+        assert_eq!(kept(&["ID3D11Buffer::GetDesc"]), ["ID3D11Buffer", "ID3D11DeviceChild", "ID3D11Resource"]);
+        assert_eq!(kept(&["D3D11CreateDevice"]), ["ID3D11Device", "ID3D11DeviceChild", "ID3D11DeviceContext"]);
+    }
+
+    /// A record's name clashing with a trait of its crate, its crate's top-level trait, another record of its crate or a
+    /// name every crate takes (`Guid`, `HResult`, `Foreign`) takes `Data` after it; a name clashing with none, or with a
+    /// record of another crate, is kept.
+    ///
+    /// Made up: records of Direct3D 11 (and one of DXGI), each named in its row's order.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_record_name_clashing_with_a_name_of_its_crate_takes_data_after_it() {
+        const DXGI: &str = "Windows.Win32.Graphics.Dxgi";
+        let index = index();
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let position = |folder: &str| apis.iter().position(|api| api.folder == folder).expect("the API in the set");
+        let rows: [(&str, &str, &str, &str); 9] = [
+            (DIRECT3D_11, "direct3d-11", "D3D11_DEVICE", "DeviceData"),
+            (DIRECT3D_11, "direct3d-11", "Direct3D11", "Direct3D11Data"),
+            (DIRECT3D_11, "direct3d-11", "Guid", "GuidData"),
+            (DIRECT3D_11, "direct3d-11", "HResult", "HResultData"),
+            (DIRECT3D_11, "direct3d-11", "Foreign", "ForeignData"),
+            (DIRECT3D_11, "direct3d-11", "D3D11_MADE_UP_ONE", "MadeUpOne"),
+            (DIRECT3D_11, "direct3d-11", "MadeUpOne", "MadeUpOneData"),
+            (DXGI, "directx-graphics-infrastructure", "MadeUpTwo", "MadeUpTwo"),
+            (DIRECT3D_11, "direct3d-11", "MadeUpTwo", "MadeUpTwo"),
+        ];
+        for (namespace, folder, name, expected) in rows {
+            let record: Key = key(namespace, name);
+            g.record_api.borrow_mut().insert(record.clone(), position(folder));
+            assert_eq!(g.record_name(&record), expected, "{name} of {folder}");
+            assert_eq!(g.record_name(&record), expected, "{name} of {folder}, asked again");
+        }
+    }
+
+    /// A field holds an object, making its record generic over the API, where its type is an object's pointer, a fixed
+    /// array of them, a nested record of its own holding one, or a structure or union holding one; never otherwise.
+    ///
+    /// Made up from Direct3D 11's records: an object pointer (`CopyResource`'s destination) added to the nested union of
+    /// D3D11_SHADER_RESOURCE_VIEW_DESC and to the union D3D11_AUTHENTICATED_PROTECTION_FLAGS.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_field_is_generic_where_it_holds_an_object_through_any_form_of_type() {
+        let index = index();
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let mut g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let copy = g.read.interfaces[&key(DIRECT3D_11, "ID3D11DeviceContext")].methods.iter().find(|method| method.name == "CopyResource").expect("CopyResource");
+        let object = copy.params[0].ty.clone();
+        let field = |name: &str, ty: &windows_metadata::Type| crate::metadata::Field { name: name.to_string(), ty: ty.clone(), constant: None, attributes: Vec::new() };
+        // A nested union of the record's own, by its empty namespace.
+        let view: Key = key(DIRECT3D_11, "D3D11_SHADER_RESOURCE_VIEW_DESC");
+        let mut outer = g.read.records[&view].clone();
+        let nested_type = outer.fields.iter().map(|field| field.ty.clone()).find(|ty| matches!(ty, windows_metadata::Type::Name(name) if name.namespace.is_empty())).expect("a nested field");
+        assert!(!g.type_generic(&nested_type, &outer), "a nested union of no object");
+        for nested in &mut outer.nested {
+            nested.fields.push(field("object", &object));
+        }
+        assert!(g.type_generic(&nested_type, &outer), "a nested union holding an object");
+        // An object pointer, and a fixed array of them; plain data is not.
+        assert!(g.type_generic(&object, &outer));
+        assert!(g.type_generic(&windows_metadata::Type::ArrayFixed(Box::new(object.clone()), 2), &outer));
+        assert!(!g.type_generic(&windows_metadata::Type::ArrayFixed(Box::new(windows_metadata::Type::U32), 2), &outer));
+        // A union of the namespace, named by a field.
+        let query: Key = key(DIRECT3D_11, "D3D11_AUTHENTICATED_QUERY_PROTECTION_OUTPUT");
+        let protection: Key = key(DIRECT3D_11, "D3D11_AUTHENTICATED_PROTECTION_FLAGS");
+        let holder = g.read.records[&query].clone();
+        let union_type = holder.fields.iter().map(|field| field.ty.clone()).find(|ty| super::named(ty) == Some(protection.clone())).expect("the union's field");
+        assert_eq!(g.read.records[&protection].kind, crate::metadata::RecordKind::Union);
+        assert!(!g.type_generic(&union_type, &holder), "a union of no object");
+        g.read.records.get_mut(&protection).expect("the union").fields.push(field("object", &object));
+        g.generic_memo.borrow_mut().clear();
+        assert!(g.type_generic(&union_type, &holder), "a union holding an object");
+    }
+
+    /// The slice's pass-through test and harness go with Direct3D 11's direct crate alone.
+    ///
+    /// They are written before the completeness check, which the slice set fails today (its report names 17 methods of
+    /// no named text), so only where they go is stated.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn the_slices_round_trip_goes_with_direct3d_11_alone() {
+        let index = index();
+        let apis = crate::api::by_name("direct3d-11-slice").expect("the slice");
+        let out = std::env::temp_dir().join(format!("gac-slice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        let _ = super::generate_over(super::read_of(&index, apis), apis, &out, true);
+        let written: Vec<bool> = apis.iter().map(|api| out.join("crates").join(api.folder).join("implementation/direct/tests/round_trip.rs").exists()).collect();
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(written, [false, false, false, true], "the round trip goes with Direct3D 11's glue alone");
     }
 }
 
