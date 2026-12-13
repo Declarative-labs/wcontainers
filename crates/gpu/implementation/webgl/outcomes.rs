@@ -2772,7 +2772,11 @@ fn a_read_back_stages_in_a_gl_buffer_of_its_sources_webgl_type() {
             .next()
             .and_then(|t| t.trim().parse().ok())
             .expect("a target");
-        assert_eq!(target == gles::ELEMENT_ARRAY_BUFFER, element, "{usage:?}: {calls:?}");
+        assert_eq!(
+            target == gles::ELEMENT_ARRAY_BUFFER,
+            element,
+            "{usage:?}: {calls:?}"
+        );
         let copy = calls
             .iter()
             .find(|c| c.starts_with("copy_buffer_sub_data("))

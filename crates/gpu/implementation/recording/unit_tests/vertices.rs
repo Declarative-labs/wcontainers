@@ -19,7 +19,12 @@ fn ten_ten_ten_two_words_give_their_four_fields() {
         );
         assert_eq!(
             decode_vertex(VertexFormat::Unorm10_10_10_2, &bytes),
-            Ok(vec![513.0 / 1023.0, 513.0 / 1023.0, 513.0 / 1023.0, alpha / 3.0]),
+            Ok(vec![
+                513.0 / 1023.0,
+                513.0 / 1023.0,
+                513.0 / 1023.0,
+                alpha / 3.0
+            ]),
             "{word:#x}"
         );
     }
