@@ -736,9 +736,9 @@ fn positions_are_divided_by_w() {
 
 /// Direct3D's slope-scaled depth bias adds the slope scale times the larger of |dz/dx| and |dz/dy|
 /// on the screen, capped by a positive clamp and floored by a negative one. Depth 0.25 + 0.01 x +
-/// 0.03 y over a 4 by 4 target (screen positions (0, 4), (8, 4) and (0, -4)), slope scale 1 and no
-/// constant: 0.03 more at each pixel centre; 0.02 more with a clamp of 0.02; still 0.03 more with a
-/// clamp of -0.01.
+/// 0.03 y over a 4 by 4 target, on a triangle over all of it whose corners share no coordinate
+/// (screen positions (-0.5, 4.5), (9, 3.75) and (0.25, -4.5)), slope scale 1 and no constant: 0.03
+/// more at each pixel centre; 0.02 more with a clamp of 0.02; still 0.03 more with a clamp of -0.01.
 #[test]
 fn a_slope_scaled_depth_bias_adds_the_steeper_slope() {
     let plane = |x: f64, y: f64| 0.25 + 0.01 * x + 0.03 * y;
@@ -746,9 +746,9 @@ fn a_slope_scaled_depth_bias_adds_the_steeper_slope() {
         [x, y, plane(sx, sy) as f32, 1.0, 0.0, 0.0, 0.0, 0.0]
     };
     let vertices = [
-        at(-1.0, -1.0, (0.0, 4.0)),
-        at(3.0, -1.0, (8.0, 4.0)),
-        at(-1.0, 3.0, (0.0, -4.0)),
+        at(-1.25, -1.25, (-0.5, 4.5)),
+        at(3.5, -0.875, (9.0, 3.75)),
+        at(-0.875, 3.25, (0.25, -4.5)),
     ];
     for (clamp, more) in [(0.0f32, 0.03), (0.02, 0.02), (-0.01, 0.03)] {
         let mut s = Scene::new(

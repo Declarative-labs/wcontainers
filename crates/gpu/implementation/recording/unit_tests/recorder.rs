@@ -260,3 +260,202 @@ fn blocks_needing_absent_features_are_refused_at_creation() {
     assert!(r.violations.is_empty());
     assert_eq!(r.status(), DeviceStatus::Ok);
 }
+
+/// A sampler mode the recording back end lacks is refused by its feature on two axes as on one:
+/// border colour, or mirror once, on x and y.
+#[test]
+fn a_sampler_mode_on_two_axes_still_needs_its_feature() {
+    for (mode, feature) in [
+        (AddressMode::Border, Features::BORDER_COLOR),
+        (AddressMode::MirrorOnce, Features::MIRROR_ONCE),
+    ] {
+        let mut r = full();
+        let made = r.create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [mode, mode, AddressMode::Clamp],
+            lod_range: [0, 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        });
+        assert_eq!(made, Err(GpuError::Absent(feature)), "{mode:?}");
+    }
+}
+
+/// Textures and samplers count against their own limits a stage, not storage buffers' (8): nine
+/// of each bound for the compute stage are within 128 textures and 16 samplers.
+#[test]
+fn textures_and_samplers_count_against_their_own_limits() {
+    let mut r = full();
+    let texture = r
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap();
+    let view = r
+        .create_view(
+            &texture,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .unwrap();
+    let sampler = r
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0, 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .unwrap();
+    let mut entries = Vec::new();
+    for k in 0..9 {
+        for (binding, resource) in [
+            (32 + k, BindingResource::Texture(&view)),
+            (16 + k, BindingResource::Sampler(&sampler)),
+        ] {
+            entries.push(BindingEntry {
+                binding,
+                stages: StageSet::COMPUTE,
+                resource,
+            });
+        }
+    }
+    let set = r.create_binding_set(&entries).unwrap();
+    let module =
+        naga::front::wgsl::parse_str("@compute @workgroup_size(1) fn nothing() {}").unwrap();
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .unwrap();
+    let shader = r
+        .create_shader(&ShaderModule {
+            module,
+            info,
+            entry_point: "nothing".into(),
+            stage: ShaderStage::Compute,
+            key: [9; 32],
+        })
+        .unwrap();
+    let program = r.create_program(&Program::Compute(&shader)).unwrap();
+    assert_eq!(
+        r.dispatch(&DispatchCall {
+            program: &program,
+            bindings: [Some(&set), None, None, None],
+            immediates: &[],
+            groups: DispatchGroups::Direct([1, 1, 1]),
+        }),
+        Ok(())
+    );
+    assert_eq!(r.violations, Vec::<String>::new());
+}
+
+/// A uniform binding may be exactly `max_uniform_buffer_size` (65536 bytes) and no larger.
+#[test]
+fn a_uniform_binding_may_be_exactly_the_limit() {
+    let mut r = full();
+    let buffer = r
+        .create_buffer(&BufferDesc {
+            size: 65536 + 256,
+            usage: BufferUsage::UNIFORM,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    for (size, want) in [
+        (65536, Ok(())),
+        (
+            65537,
+            Err(GpuError::Invalid("a buffer binding larger than the limit")),
+        ),
+    ] {
+        let made = r.create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &buffer,
+                offset: 0,
+                size,
+            }),
+        }]);
+        assert_eq!(made.map(|_| ()), want, "{size}");
+    }
+}
+
+/// A copy from a buffer into a texture reads, from its offset, every layer's rows but the last
+/// layer's last one at the row pitch, then that row's texels: 2 by 2 texels of 4 bytes on 2
+/// layers, rows 16 bytes apart and layers 3 rows apart, read bytes 0 to (1 * 3 + 1) * 16 + 8 = 72.
+/// A no-overwrite write may touch byte 72 and not byte 71 until the copy is waited for.
+#[test]
+fn a_copy_from_a_buffer_reads_the_rows_of_every_layer() {
+    for (start, refused) in [(71, true), (72, false)] {
+        let mut r = full();
+        let source = r
+            .create_buffer(&BufferDesc {
+                size: 256,
+                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+                intent: MapIntent::Rarely,
+            })
+            .unwrap();
+        r.write_buffer(&source, 0, &[7; 256], WriteMode::Discard);
+        let texture = r
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Rgba8Unorm,
+                width: 2,
+                height: 2,
+                depth_or_layers: 2,
+                mip_levels: 1,
+                samples: 1,
+                usage: TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .unwrap();
+        r.copy_buffer_to_texture(
+            &CopyBufferTexture {
+                buffer: &source,
+                offset: 0,
+                row_pitch: 16,
+                rows_per_layer: 3,
+            },
+            &TextureRegion {
+                texture: &texture,
+                mip: 0,
+                layer: 0,
+                origin: Origin { x: 0, y: 0, z: 0 },
+                stencil: false,
+            },
+            Extent {
+                width: 2,
+                height: 2,
+                depth_or_layers: 2,
+            },
+        );
+        assert_eq!(r.violations, Vec::<String>::new());
+        r.write_buffer(&source, start, &[0; 4], WriteMode::NoOverwrite);
+        assert_eq!(!r.violations.is_empty(), refused, "byte {start}");
+    }
+}

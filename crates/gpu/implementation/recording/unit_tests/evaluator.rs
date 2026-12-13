@@ -1,7 +1,8 @@
 //! The program evaluator's operators, stated by WGSL's rules with Rust's own arithmetic as the
 //! reference: comparisons and arithmetic of each scalar type, bitwise operators and shifts, a
 //! component-wise `select`, `all` and `any`, `fract` and `inverseSqrt`, a read of the invocation's
-//! own earlier write, matrices, arrays and signed texels read from where they are held.
+//! own earlier write, matrices, arrays and signed texels read from where they are held; `sign`,
+//! `step`, `normalize`, `cross` and `smoothstep`.
 
 use crate::Recorder;
 use crate::recorder::full;
@@ -103,11 +104,25 @@ fn compare_b(at: u32, a: bool, b: bool) {
     out[87] = bitcast<u32>(textureLoad(signed_texels, vec2<i32>(0, 0), 0).x);
     let three = vec3<f32>(g.x, g.y, g.z);
     out[88] = bitcast<u32>(three.z);
+    out[89] = bitcast<u32>(sign(g.w));
+    out[90] = bitcast<u32>(sign(f.y));
+    out[91] = bitcast<u32>(step(g.z, g.x));
+    out[92] = bitcast<u32>(step(g.z, g.z));
+    out[93] = bitcast<u32>(step(g.z, g.y));
+    let unit = normalize(vec3<f32>(f.z, g.y, g.w));
+    out[94] = bitcast<u32>(unit.x);
+    out[95] = bitcast<u32>(unit.y);
+    out[96] = bitcast<u32>(unit.z);
+    let across = cross(given.m3[0], given.m3[1]);
+    out[97] = bitcast<u32>(across.x);
+    out[98] = bitcast<u32>(across.y);
+    out[99] = bitcast<u32>(across.z);
+    out[100] = bitcast<u32>(smoothstep(0.0, 1.0, g.z * 0.5));
 }
 ";
 
 /// The words [`PROGRAM`]'s `operators` writes, for the inputs of the test below.
-const WORDS: usize = 89;
+const WORDS: usize = 101;
 
 /// The six comparisons of `a` with `b` (==, !=, <, <=, >, >=) as WGSL's `u32` of a bool.
 fn six<T: PartialOrd>(a: T, b: T) -> [u32; 6] {
@@ -304,6 +319,19 @@ fn operators_give_what_wgsl_defines() {
     want.extend([3.0f32, 4.0, 2.0, 10.0, 11.0, 4.0, 22.0].map(f32::to_bits));
     want.push(-3i32 as u32);
     want.push(0.5f32.to_bits());
+    // sign of 0 and of -2; step(0.5, x) for x -1.25, 0.5 and 4: 0 below the edge, 1 from it on.
+    want.extend([0.0f32, -1.0, 0.0, 1.0, 1.0].map(f32::to_bits));
+    // normalize((3, 4, 0)); cross((5, 6, 7), (8, 9, 10)); smoothstep(0, 1, 0.25) = t t (3 - 2 t).
+    want.extend([3.0f32 / 5.0, 4.0 / 5.0, 0.0].map(f32::to_bits));
+    want.extend(
+        [
+            6.0f32 * 10.0 - 7.0 * 9.0,
+            7.0 * 8.0 - 5.0 * 10.0,
+            5.0 * 9.0 - 6.0 * 8.0,
+        ]
+        .map(f32::to_bits),
+    );
+    want.push((0.25f32 * 0.25 * (3.0 - 2.0 * 0.25)).to_bits());
     assert_eq!(want.len(), WORDS);
     for (k, (g, w)) in got.iter().zip(&want).enumerate() {
         assert_eq!(g, w, "word {k}");

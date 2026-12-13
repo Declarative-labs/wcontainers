@@ -12,4 +12,5 @@ mod recorder;
 mod rules;
 mod sequences;
 mod standalone;
+mod texels;
 mod vertices;

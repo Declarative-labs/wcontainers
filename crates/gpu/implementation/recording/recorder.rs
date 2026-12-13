@@ -970,7 +970,7 @@ fn blocks_whole(side: &CopyBufferTexture<'_, Recorder>, block: u32) -> Result<()
 }
 
 /// Every format, in the order of [`Caps::formats`].
-fn every_format() -> Vec<Format> {
+pub(crate) fn every_format() -> Vec<Format> {
     use Format::*;
     let all = vec![
         R8Unorm,
