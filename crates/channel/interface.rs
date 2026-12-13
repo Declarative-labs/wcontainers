@@ -36,8 +36,8 @@ pub trait Message: Sized {
     /// The messages, in order, that the bytes of one buffer are, if they are whole messages and nothing else.
     spec fn deserialize(bytes: Seq<u8>) -> Option<Seq<Self>>;
 
-    /// The number of bytes that one message takes.
-    spec fn length() -> nat;
+    /// The number of bytes that the message takes.
+    spec fn length(&self) -> nat;
 }
 
 /// Bytes that `read` or `peek` lends.
@@ -139,7 +139,7 @@ pub trait ChannelWriter<M: Message> {
                 old(self).history().written.len() <= index < final(self).history().written.len()
                     ==> lies_in(
                     #[trigger] final(self).history().written_from[index],
-                    M::length(),
+                    messages_of(final(self).history().written)[index].length(),
                     view_targets(buffers@),
                 ),
             match wrote {
@@ -231,6 +231,7 @@ pub trait ChannelReader<M: Message> {
         ensures
             #![trigger self.readable(first), self.readable(second)]
             self.readable(first).len() > 0 <==> self.readable(second).len() > 0,
+            self.readable(first).len() <= first.get(),
             forall|index: int|
                 0 <= index < self.history().written.len() - 1
                     ==> #[trigger] self.history().written[index] is Message,
@@ -268,7 +269,6 @@ pub trait ChannelReader<M: Message> {
                         deliveries: old(self).history().deliveries + old(self).readable(limit),
                         ..old(self).history()
                     })
-                    &&& old(self).readable(limit).len() <= limit.get()
                     &&& match read {
                         Written::Message(bytes) => {
                             &&& are_messages(old(self).history().written, old(self).readable(limit))
@@ -303,7 +303,6 @@ pub trait ChannelReader<M: Message> {
                 self.history().deliveries + self.readable(limit),
             ),
             peeked matches Ok(peeked) ==> {
-                &&& self.readable(limit).len() <= limit.get()
                 &&& match peeked {
                     Written::Message(bytes) => {
                         &&& are_messages(self.history().written, self.readable(limit))
@@ -344,7 +343,8 @@ pub trait ChannelReader<M: Message> {
     ) -> (read: Result<Written<usize>, Self::ReadError>)
         requires
             old(self).readable(limit).len() > 0,
-            old(buffer).spec_view_target().length == M::length() * limit.get(),
+            byte_origins(messages_of(old(self).history().written), old(self).readable(limit)).len()
+                <= old(buffer).spec_view_target().length,
         ensures
             delivers(
                 Self::delivery_guarantee(),
@@ -358,12 +358,14 @@ pub trait ChannelReader<M: Message> {
                         deliveries: old(self).history().deliveries + old(self).readable(limit),
                         ..old(self).history()
                     })
-                    &&& old(self).readable(limit).len() <= limit.get()
                     &&& match read {
                         Written::Message(count) => {
                             &&& are_messages(old(self).history().written, old(self).readable(limit))
                             &&& count == vstd::math::min(
-                                (M::length() * old(self).readable(limit).len()) as int,
+                                byte_origins(
+                                    messages_of(old(self).history().written),
+                                    old(self).readable(limit),
+                                ).len() as int,
                                 usize::MAX as int,
                             )
                             &&& wrote_written_bytes::<M>(
@@ -371,6 +373,7 @@ pub trait ChannelReader<M: Message> {
                                 final(buffer).write_log_sequence(),
                                 old(buffer).spec_view_target(),
                                 count,
+                                messages_of(old(self).history().written),
                                 old(self).history().written_from,
                                 old(self).readable(limit),
                             )
@@ -396,15 +399,7 @@ pub trait ChannelReader<M: Message> {
         let lent = borrowed.len();
         let mut count = usize::MIN;
         let ghost target = old(buffer).spec_view_target();
-        let ghost positions = old(self).readable(limit);
         let ghost mut placed = Seq::<u8>::empty();
-        proof {
-            let (messages, most) = (positions.len(), limit.get() as nat);
-            assert(M::length() * messages <= M::length() * most) by (nonlinear_arith)
-                requires
-                    messages <= most,
-            ;
-        }
         while (count as u64) < lent
             invariant
                 count as u64 <= lent == borrowed.length() <= length,
@@ -414,12 +409,7 @@ pub trait ChannelReader<M: Message> {
                 placed.len() == count,
                 wcontainers_volatile_bytes::ever_holds(target, 0, placed),
                 forall|index: int|
-                    0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
-                        old(self).history().written_from[positions[index
-                            / M::length() as int] as int],
-                        (index % M::length() as int) as u64,
-                        seq![#[trigger] placed[index]],
-                    ),
+                    0 <= index < count ==> borrowed.ever_held(index, #[trigger] placed[index]),
             decreases lent - count as u64,
         {
             if count == usize::MAX {
@@ -451,7 +441,7 @@ pub open spec fn lends<M: Message, Bytes: LentBytes>(
     written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
     positions: Seq<nat>,
 ) -> bool {
-    &&& bytes.length() == M::length() * positions.len()
+    &&& bytes.length() == byte_origins(written, positions).len()
     &&& exists|values: Seq<u8>|
         {
             &&& values.len() == bytes.length()
@@ -460,11 +450,14 @@ pub open spec fn lends<M: Message, Bytes: LentBytes>(
             &&& M::deserialize(values) == Some(delivered_messages(written, positions))
         }
     &&& forall|index: int, value: u8| #[trigger]
-        bytes.ever_held(index, value) ==> wcontainers_volatile_bytes::ever_holds(
-            written_from[positions[index / M::length() as int] as int],
-            (index % M::length() as int) as u64,
-            seq![value],
-        )
+        bytes.ever_held(index, value) ==> {
+            let (position, offset) = byte_origins(written, positions)[index];
+            wcontainers_volatile_bytes::ever_holds(
+                written_from[position as int],
+                offset as u64,
+                seq![value],
+            )
+        }
 }
 
 /// Whether the write log grew by exactly `count` bytes from the start of the target, each a value that its message's byte in `written_from` held.
@@ -473,6 +466,7 @@ pub open spec fn wrote_written_bytes<M: Message>(
     later: Seq<wcontainers_volatile_bytes::memory_allocation::MemoryWrite>,
     target: wcontainers_volatile_bytes::MemoryViewTarget,
     count: usize,
+    written: Seq<M>,
     written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
     positions: Seq<nat>,
 ) -> bool {
@@ -482,12 +476,23 @@ pub open spec fn wrote_written_bytes<M: Message>(
             &&& #[trigger] wcontainers_volatile_bytes::ever_holds(target, 0, values)
             &&& later == earlier + wcontainers_volatile_bytes::writes_to(target, 0, values)
             &&& forall|index: int|
-                0 <= index < count ==> wcontainers_volatile_bytes::ever_holds(
-                    written_from[positions[index / M::length() as int] as int],
-                    (index % M::length() as int) as u64,
-                    seq![#[trigger] values[index]],
-                )
+                0 <= index < count ==> {
+                    let (position, offset) = byte_origins(written, positions)[index];
+                    wcontainers_volatile_bytes::ever_holds(
+                        written_from[position as int],
+                        offset as u64,
+                        seq![#[trigger] values[index]],
+                    )
+                }
         }
+}
+
+/// Each byte of the messages at the positions, one after another, as its message's position and its offset in the message.
+pub open spec fn byte_origins<M: Message>(written: Seq<M>, positions: Seq<nat>) -> Seq<(nat, nat)> {
+    positions.map_values(
+        |position: nat|
+            Seq::new(written[position as int].length(), |offset: int| (position, offset as nat)),
+    ).flatten()
 }
 
 /// Whether the first `length` bytes from the start of the memory lie inside one of the buffers.
