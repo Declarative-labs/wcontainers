@@ -506,7 +506,7 @@ fn small_float(bits: u32, m: u32) -> f64 {
     }
 }
 
-fn decode_vertex(f: VertexFormat, bytes: &[u8]) -> Result<Vec<f64>, Error> {
+pub(crate) fn decode_vertex(f: VertexFormat, bytes: &[u8]) -> Result<Vec<f64>, Error> {
     let (n, size, num) = vertex_format(f)?;
     if matches!(num, 'b' | 'p' | 'q' | 'e') {
         let b = bytes
