@@ -11,6 +11,34 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-13 (third): buffer doubles that never panic; patterns planted
+
+His main is still b2c3450ba, already merged; every interface file of his is byte-identical to it. Evidence:
+d3d/evidence/run-1236/.
+
+- B1: the fuzzer's fixed array argument is `&Default::default()`, with no by-value operand and no prefix computed;
+  then its `starts_with("&[")` operand was planted and decided nothing (only a fixed array by reference has a `;`
+  there), so the condition is the `;` alone.
+- B2: `object_enums` asks the top-level trait's name inside each of its four writing parts only; COM reaches none.
+- The plant tool plants patterns (new): each `if let`/`while let`/let-chain operand and each `let ... else`, as never
+  matching and as always matching (each binding given its type's far value, else its default, else a probe).
+- The buffer doubles (`LyingBytes`, the bytes a Map lends) lie only by re-entering or blocking (`BytesWay`): the
+  buffer traits promise never to unwind. The bytes' lies are planned apart (`plan_bytes`); the tests that existed only
+  for their panics are gone, and two tests state when each double lies, call by call.
+- The check's C09: COM holding DXGI's namespace but sliced to no method is accepted, which pins the slice before the
+  top-name check.
+- Backlog: `is_version`, the slice's export rule (an implied operand dropped), `record_name`'s clashes, `type_generic`'s
+  forms and where the slice's harness goes are tested. The `direct3d-11-slice` set fails its completeness check (17
+  methods of no named text); its harness is written before that check.
+- Every case of the error types in direct3d-11, direct3d-12 and DXGI's fronts, gpu, shaders and nir carries its text
+  (`thiserror`); the two types that had a `Display` keep its texts.
+- Claims at 07138f218 (fresh clones, rented ARM64): the bar as before (CHECKED 68; Direct3D 12's known 4 failures; C
+  caller 0 bad acceptances; IDENTICAL, SAME 5/5); hand plants 28 caught and 5 caught by the 3000 s limit, 0 survived;
+  cargo-mutants over the run's generator lines 5 of 5 caught; guard and pattern plants over the last seven runs' lines
+  153 caught, 1 unviable, 6 survived (always-matching `if let`s of older lines: in five the not-matching side is
+  reached by no test, in one the made-up value falls in the arm that does nothing; open, first in the next list).
+- emit.rs backlog (whole file): 643 tested, 597 caught, 2 missed, 2 timeouts (was 644, 588, 13, 1).
+
 ## Run of 2026-12-13 (second): every rule tested at every position; guards planted
 
 His main 60c38d78a (no-unwind buffer methods, the channel's message length) and then b2c3450ba (the old internet
