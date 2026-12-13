@@ -4398,3 +4398,79 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - C++: L02 and L92 are CAUGHT by `gives_the_first_reason_its_converter_logs` (inputs found by changing each byte
   of two shaders through the contained converters). 32 of the 34 survive; C02 is equivalent (dxil-spirv's
   container reader logs nothing, READ dxil_parser.cpp), L49 and L53 change only what the cache holds.
+
+## The sixtieth run (2026-12-12): combined uses of a converted format, every flag-set test planted, WebGPU's small files under the mutation bar
+
+- His main: cc48bafa1 at the start and before the last commit, already merged; no owner interface file changed
+  (MEASURED). No volatile-bytes call changed this run. Every claim below is from fresh clones of pushed commits:
+  the suites and the check's plants at 1c490369b, the last code commit.
+- W04 (the check's blocking item: `contains` made `intersects` in `made_as`):
+  `a_converted_format_asked_for_combined_uses_needs_each_declared` asks each of the 11 converted formats for
+  every one of the 31 sets of sampling, drawing, storage and both copies on a device with WebGPU's guarantees,
+  and states 133 made and 208 refused as Invalid, the device sound after each. W03, W04 and P03 CAUGHT.
+- The check's other items: K06 and K07 (the TIMESTAMPS guards of `write_timestamp` and `timestamps_disjoint`)
+  are CAUGHT by the timestamp test, which now writes into a set made while the feature was there; K15 (every
+  face of a compressed cube upload at the first) is CAUGHT by
+  `faces_of_a_compressed_cube_written_at_once_reach_their_own_faces`; K11's `all.sort()` is gone (the set it
+  sorts is a `BTreeSet`).
+- The siblings: every flag-set test in the track's production code planted by one rule (tools in the scratch
+  folder, r60/tools/flagplants.py): `contains` made `intersects` and back, integer masks' `!= 0` made `== M`
+  and back (Rust and WGSL alike), and every guard answering `Absent` made never to fire. A `contains` on a
+  slice, string or set is found by rustc refusing `intersects` and dropped. A plant whose flag argument is one
+  bit (a constant of one bit, from our bitflags, wgpu-types, naga or dxbc-spirv's flag enums) is equivalent
+  by arithmetic (any of one bit is all of it) and listed, not run: 213 such sites. Run, at 8aaac1275:
+
+  | Group | Run | Caught | Survived | Did not build |
+  |---|---|---|---|---|
+  | gpu | 2 | 2 | 0 | 0 |
+  | recording | 25 | 15 | 7 | 3 |
+  | WebGL | 47 | 19 | 8 | 20 |
+  | WebGPU | 25 | 11 | 14 | 0 |
+  | shaders | 26 | 4 | 21 | 1 |
+
+  Every survivor tests one bit at run time (a loop over single flags, `1 << mip`, a wgpu feature, a
+  `StorageAccess::STORE`), READ at each site, except eleven. Seven now have tests and are CAUGHT at 1c490369b:
+  a write-only storage texture on WebGPU's guarantees (`LOAD | STORE` made any), the primitive number's
+  location after either line route, and the five transform feedback guards of the replay routes (WebGPU
+  has none). Four are open, all WGSL reached on Linux by no test: the tessellator's NaN test and its
+  fixed-point conversion's NaN test (a NaN whose fraction is not all ones), its fraction test in
+  `fxp_ceil`, and the filter's border test over three axes. The tessellator's suite is Windows only. The
+  three recorder guards the generator spanned wrongly were planted again by hand: CAUGHT. Did not build: test
+  code the prefilter's check did not reach, one GLSL type error, one misread mask.
+- The mutation bar on whole WebGPU files (cargo-mutants 27.1.0, nixpkgs' lavapipe, each mutant in its own
+  copy and target folder; at a5deba40f, whose WebGPU library files 1c490369b keeps):
+
+  | File | Mutants | Caught | Missed | Unviable | Timeouts |
+  |---|---|---|---|---|---|
+  | wait.rs | 7 | 1 | 5 | 0 | 1 |
+  | layout.rs | 51 | 46 | 1 | 4 | 0 |
+  | edge.rs | 104 | 103 | 0 | 1 | 0 |
+  | convert.rs | 38 | 28 | 0 | 10 | 0 |
+  | blocks.rs | 236 | 227 | 0 | 9 | 0 |
+  | vertex.rs | 99 | 88 | 0 | 11 | 0 |
+  | packed.rs | 247 | 234 | 0 | 13 | 0 |
+  | fill.rs (at 1c490369b) | 152 | 133 | 0 | 19 | 0 |
+  | draw.rs (at 1c490369b) | 270 | 236 | 1 | 33 | 0 |
+  | memory.rs (at 1c490369b) | 704 | 632 | 0 | 66 | 6 |
+
+  layout.rs's miss (`texture_bit`'s bound) has a test and its plant is CAUGHT. wait.rs's five are the browser
+  build's own code (JSPI), reached only by the browser suite, which did not run.
+- WebGL: 26 of implementation.rs's 196 misses make `|` of distinct bits `^` (the same value). Four more,
+  in `upload_blocks` (a face's bytes, the decoded upload's clipped width and height, each face's target),
+  have tests and their plants (UB1 to UB4, with K15) are CAUGHT at 0373aff0b: the 8 by 8 compressed cube and
+  `a_block_past_a_small_levels_edge_reaches_gl_as_the_level` (one BC1 block into a 2 by 2 level, natively
+  and decoded). `timestamps_disjoint` made `Ok(true)` or `Ok(false)` is refused by the timestamp test, which
+  states Absent without the feature (INFERRED from K07, CAUGHT; the mutant itself not run). The cfg(test) modules (held, kept, outcomes,
+  calls) are test code and leave the counts.
+- WebGPU draw.rs's one miss (`format != stored` made `==` in `resolve_impl`) is the browser's own branch
+  (`cfg!(target_arch = "wasm32") && ...`): reached only by the browser suite, like wait.rs's.
+- Not reached this run: WebGPU's implementation.rs and probe.rs's later changes, the shaders crate's readers,
+  WebGL implementation.rs's other misses. The open misses, as one number (production code, not shown
+  equivalent): 181. WebGL implementation.rs 164 (196 less 26 equivalent, 4 now tested, 2 timestamp
+  mutants), platform.rs 5, state.rs 1 (ANGLE only), depth.rs 1; WebGPU 6 (the browser's own code in wait.rs
+  and draw.rs); the flag sweep's 4 WGSL survivors. C++: 32 of run 59's 34 survive, 3 of them equivalent;
+  of the check's C01 to C04, C01 is equivalent and C03 survives: 30 open.
+- Commits: a8fb90b07, 8aaac1275, f265336af, 1c490369b, 0373aff0b; the claims at 0373aff0b: every suite as
+  at 1c490369b but WebGL 798 (the new test), and the check's and this run's 19 plants CAUGHT (MEASURED, fresh
+  clone). Tools on the machine only: cargo-mutants 27.1.0, deleted at the end. No hostile-guest suite exists,
+  none was run. The linter did not run (it lives on the x86 machine).
