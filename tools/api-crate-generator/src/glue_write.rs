@@ -1740,7 +1740,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     } else {
         Vec::new()
     };
-    let top = crate::emit::LazyPath::new(|| g.outside_top_path(api));
+    let top = g.outside_top_path(api);
     let mut library = String::new();
     let mut exports_fn = String::new();
     // The test of `exports`, written as a test binary of its own (tests/modules.rs).

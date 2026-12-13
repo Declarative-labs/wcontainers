@@ -1102,7 +1102,7 @@ impl Writer<'_, '_> {
     pub(super) fn calling(&self, api: usize, exports: &[(String, &Glued)], functions: &[&Method]) -> String {
         let g = self.g;
         let spec = g.apis[api];
-        let top = crate::emit::LazyPath::new(|| g.outside_top_path(api));
+        let top = g.outside_top_path(api);
         let mut text = String::new();
         let _ = writeln!(text, "//! {HEADER}\n//!\n//! The calling glue: the C side's objects as an implementation of the traits.\n");
         text.push_str("#![allow(unused_variables, unused_imports, non_snake_case, clippy::let_unit_value, clippy::unit_arg, clippy::needless_return, reason = \"generated: every method has the same shape\")]\n\n");
