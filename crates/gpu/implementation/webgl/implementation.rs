@@ -1491,6 +1491,16 @@ fn create_samples<O: OpenGlEs>(
     })))
 }
 
+/// The buffers a blit of textures of `format` copies: depth and stencil, depth alone, or colour.
+/// GL ES 3.0 holds no stencil-only format here (format.rs), so no blit is of stencil alone.
+fn blit_mask(format: Format) -> u32 {
+    match FORMAT_FACTS[format as usize].kind {
+        FormatKind::DepthStencil => gles::DEPTH_BUFFER_BIT | gles::STENCIL_BUFFER_BIT,
+        FormatKind::Depth => gles::DEPTH_BUFFER_BIT,
+        _ => gles::COLOR_BUFFER_BIT,
+    }
+}
+
 /// Averages the samples of multisampled `src` into level `mip`, layer `layer` of single-sampled
 /// `dst` of the same format, by `blitFramebuffer`.
 fn blit_resolve<O: OpenGlEs>(
@@ -1500,12 +1510,7 @@ fn blit_resolve<O: OpenGlEs>(
     mip: u32,
     layer: u32,
 ) {
-    let mask = match FORMAT_FACTS[src.desc.format as usize].kind {
-        FormatKind::DepthStencil => gles::DEPTH_BUFFER_BIT | gles::STENCIL_BUFFER_BIT,
-        FormatKind::Depth => gles::DEPTH_BUFFER_BIT,
-        FormatKind::Stencil => gles::STENCIL_BUFFER_BIT,
-        _ => gles::COLOR_BUFFER_BIT,
-    };
+    let mask = blit_mask(src.desc.format);
     open_writes(gpu);
     read_framebuffer(gpu, src, 0, 0);
     let fb = texture_framebuffer(gpu, dst, mip, layer);
@@ -1971,12 +1976,7 @@ fn copy_within<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent:
 /// a depth or depth-stencil one, or a float one where blits keep every bit.
 /// Neither is kept on the host (`copy_texture_held` copies those through the host copy first).
 fn blit_same<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: Extent) {
-    let mask = match FORMAT_FACTS[src.texture.desc.format as usize].kind {
-        FormatKind::DepthStencil => gles::DEPTH_BUFFER_BIT | gles::STENCIL_BUFFER_BIT,
-        FormatKind::Depth => gles::DEPTH_BUFFER_BIT,
-        FormatKind::Stencil => gles::STENCIL_BUFFER_BIT,
-        _ => gles::COLOR_BUFFER_BIT,
-    };
+    let mask = blit_mask(src.texture.desc.format);
     open_writes(gpu);
     let (sx, sy, dx, dy, w, h) = (
         src.origin.x as i32,
@@ -2052,9 +2052,9 @@ fn framebuffer<O: OpenGlEs>(
                 draw_buffers[i] = gles::COLOR_ATTACHMENT0 + i as u32;
                 gles::COLOR_ATTACHMENT0 + i as u32
             } else {
+                // No stencil-only format is held here (format.rs, as `blit_mask`).
                 match FORMAT_FACTS[t.desc.format as usize].kind {
                     FormatKind::DepthStencil => gles::DEPTH_STENCIL_ATTACHMENT,
-                    FormatKind::Stencil => gles::STENCIL_ATTACHMENT,
                     _ => gles::DEPTH_ATTACHMENT,
                 }
             };
