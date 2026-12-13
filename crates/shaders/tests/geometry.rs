@@ -431,7 +431,8 @@ fn geometry_refusals_are_named() {
 
 /// A geometry shader writing three clip distances over two signature elements (`gs_clip`): the
 /// reflection counts all three, the pass-through writes them as the built-in, and under
-/// `CLIP_DISTANCE` it passes them at the linked location for the pixel program instead.
+/// `CLIP_DISTANCE` it passes them at the linked location for the pixel program instead, clamping no
+/// depth.
 #[test]
 fn geometry_clip_distances_reach_the_pass_through() {
     let code = own("gs_clip.dxbc");
@@ -461,6 +462,13 @@ fn geometry_clip_distances_reach_the_pass_through() {
     let linked = convert(Source::Dxbc(&code), &key, None).unwrap();
     let text = wgsl(&linked.modules[1]);
     assert!(!text.contains("clip_distances"), "{text}");
+    // Clip distances alone clamp no depth: the pass-through takes no `min(` the plain one lacks, as
+    // the depth clamp's does.
+    assert_eq!(
+        text.matches("min(").count(),
+        wgsl(&plain.modules[1]).matches("min(").count(),
+        "{text}"
+    );
     assert!(text.contains(&format!("@location({location})")), "{text}");
     assert_ne!(linked.modules[1].key, plain.modules[1].key);
 }

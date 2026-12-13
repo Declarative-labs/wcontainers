@@ -118,11 +118,14 @@ fn compare_b(at: u32, a: bool, b: bool) {
     out[98] = bitcast<u32>(across.y);
     out[99] = bitcast<u32>(across.z);
     out[100] = bitcast<u32>(smoothstep(0.0, 1.0, g.z * 0.5));
+    out[101] = bitcast<u32>(given.m2[0].y);
+    let second = given.m2[1];
+    out[102] = bitcast<u32>(second.x);
 }
 ";
 
 /// The words [`PROGRAM`]'s `operators` writes, for the inputs of the test below.
-const WORDS: usize = 101;
+const WORDS: usize = 103;
 
 /// The six comparisons of `a` with `b` (==, !=, <, <=, >, >=) as WGSL's `u32` of a bool.
 fn six<T: PartialOrd>(a: T, b: T) -> [u32; 6] {
@@ -332,6 +335,8 @@ fn operators_give_what_wgsl_defines() {
         .map(f32::to_bits),
     );
     want.push((0.25f32 * 0.25 * (3.0 - 2.0 * 0.25)).to_bits());
+    // m2's first column's second float, and its second column read whole: 2 and 3.
+    want.extend([2.0f32, 3.0].map(f32::to_bits));
     assert_eq!(want.len(), WORDS);
     for (k, (g, w)) in got.iter().zip(&want).enumerate() {
         assert_eq!(g, w, "word {k}");
