@@ -4474,3 +4474,52 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   at 1c490369b but WebGL 798 (the new test), and the check's and this run's 19 plants CAUGHT (MEASURED, fresh
   clone). Tools on the machine only: cargo-mutants 27.1.0, deleted at the end. No hostile-guest suite exists,
   none was run. The linter did not run (it lives on the x86 machine).
+
+## The sixty-first run (2026-12-13): the check's P7 and every enum rule swapped, the shaders crate's readers, WebGPU's implementation.rs under the mutation bar
+
+- His main: cc48bafa1 at the start and before the last commit, already merged; no owner interface file changed
+  and no volatile-bytes call changed (MEASURED). Every claim below is from fresh clones of e827fdca7, the last
+  code commit (pushed).
+- P7 (the check's blocking item: a load-only storage texture bound write-only, which lost the device):
+  `a_load_only_storage_texture_is_bound_read_only` reads an `r32float` storage texture declared `read` on a
+  device with WebGPU's guarantees and states 2, 4, 6, 8 written and the device Ok. P7 and its sibling P7b
+  (bound read-write) are CAUGHT. The read-write arm had no test either: `a_loaded_and_stored_storage_texture_is_bound_read_write`.
+- Its siblings: every arm of every rule that maps one of our enums to a wgpu or GL enum was swapped for each
+  other value of its rule (tools/swapplants.py in scratch: one build holding every plant behind a run-time
+  number, each plant then run alone against the whole package's test binaries). Before the new tests, on the
+  rules not written out by name, the swaps that survived were: the read-write arm (3), the copy rows of the
+  texture use table and the storage row of the buffer use table (11, which change nothing: both copies and
+  storage are added to every texture or buffer anyway; the rows are removed), the presented row (5, now
+  `a_converted_format_asked_to_be_presented_needs_drawing_declared`), WebGPU's blend factors (20 of 51 run;
+  now a name table and the shared suite's `every_blend_factor_weighs_by_what_it_names`, which draws each factor
+  as source and destination on every implementation), ASTC's channel (2), WebGL's blit masks' stencil and
+  resolve arms (10: no stencil-only format is held in GL ES here, so the arms are removed and the mask is
+  written once, `blit_mask`). At e827fdca7 (MEASURED): WebGPU 32 rules, 6,732 plants, 6,732 caught; WebGL 20
+  rules, 5,421 plants, 5,420 caught. The survivor: a read back of a buffer staged as a pixel pack buffer
+  rather than a copy buffer, which only WebGL's buffer types in a browser tell apart (open).
+- The check's other items: B3 and B6 (a block upload at an offset past a level's edge, and its decoded rows'
+  pitch) and B3's sibling in y are CAUGHT by `a_block_at_an_offset_past_a_levels_edge_reaches_gl_inside_the_level`;
+  S3 by `cull_distances_beside_the_primitive_number_sit_after_it`; P1 by the presented test. G03 survives,
+  equivalent as accepted. Plants at e827fdca7: WebGPU 8 of 8, WebGL 7 of 8 (G03), shaders 5 of 5 CAUGHT.
+- The mutation bar (cargo-mutants 27.1.0, each mutant in its own copy and target folder, at e827fdca7):
+
+  | File | Mutants | Caught | Missed | Unviable | Timeouts |
+  |---|---|---|---|---|---|
+  | webgpu probe.rs | 18 | 16 | 0 | 2 | 0 |
+  | webgpu implementation.rs | 356 | 284 | 10 | 58 | 4 |
+  | shaders container.rs | 172 | 157 | 4 | 10 | 1 |
+  | webgl implementation.rs, the 396 mutants whose descriptions were open at run 59 | 396 | 228 | 140 | 27 | 1 |
+
+  WebGPU implementation.rs's misses: nine are the window's own code (`surface_of`, `add_window`,
+  `configure_surface`, `present`), reached only with a host window; `write_resource_table` takes a value of an
+  uninhabited type, so no call reaches it (equivalent). container.rs's: `(bits >> 2) | 1` made `^` is
+  equivalent (the bits are even); open: an operand index start without an extended opcode word, and the
+  semantic index and register `place_system_values` copies. The readers were 42 misses at 27f956c67 before
+  `tests/readers.rs`. WebGL implementation.rs: new tests for deleted shaders and programs, a texture's
+  framebuffers, a sampler's parameters, a buffer's usage hint, texture storage targets and a long buffer clear.
+- Open misses, one number: 157 in the files counted before (WebGL implementation.rs 140, platform.rs 5,
+  state.rs 1, depth.rs 1, WebGPU's browser code 6, the four WGSL survivors), was 181; with this run's newly
+  measured files, 170 (WebGPU's window code 9, container.rs 3, the WebGL read-back swap 1). C++: 30, unchanged.
+- Suites at e827fdca7 (fresh clone, --no-fail-fast): WebGL 817, GLES direct 18, recording 776, lavapipe 493
+  passed and the 3 known failures, shaders 225 and 5 ignored, converters 28; clippy, fmt, wasm32 exit 0;
+  Cargo.lock unchanged. No hostile-guest suite exists; none was run. The linter did not run (x86 only).
