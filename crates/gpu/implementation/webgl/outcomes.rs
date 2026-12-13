@@ -2625,3 +2625,48 @@ fn a_samplers_gl_parameters_are_what_its_description_names() {
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A buffer's intent reaches GL as its usage hint (GL ES 3.0 section 2.9.2): written rarely is
+/// `STATIC_DRAW`, often `DYNAMIC_DRAW`; a vertex buffer is one GL buffer on `ARRAY_BUFFER`, an
+/// index buffer one on `ELEMENT_ARRAY_BUFFER`, and one that is both gets one of each, each of the
+/// buffer's 64 bytes and with its hint.
+#[test]
+fn a_buffers_intent_reaches_gl_as_its_usage_hint() {
+    let mut b = recorded();
+    for (intent, hint) in [
+        (MapIntent::Rarely, gles::STATIC_DRAW),
+        (MapIntent::Often, gles::DYNAMIC_DRAW),
+    ] {
+        for (usage, targets) in [
+            (BufferUsage::VERTEX, vec![gles::ARRAY_BUFFER]),
+            (BufferUsage::INDEX, vec![gles::ELEMENT_ARRAY_BUFFER]),
+            (
+                BufferUsage::VERTEX | BufferUsage::INDEX,
+                vec![gles::ARRAY_BUFFER, gles::ELEMENT_ARRAY_BUFFER],
+            ),
+        ] {
+            let calls = calls_of(&mut b, |b| {
+                b.create_buffer(&BufferDesc {
+                    size: 64,
+                    usage,
+                    intent,
+                })
+                .expect("create_buffer");
+            });
+            let made: Vec<&String> = calls
+                .iter()
+                .filter(|c| c.starts_with("buffer_data("))
+                .collect();
+            let want: Vec<String> = targets
+                .iter()
+                .map(|t| format!("buffer_data({t}, 64, {hint})"))
+                .collect();
+            assert_eq!(
+                made,
+                want.iter().collect::<Vec<_>>(),
+                "{intent:?} {usage:?}"
+            );
+        }
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
