@@ -11,6 +11,28 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-13 (second): every rule tested at every position; guards planted
+
+His main 60c38d78a (no-unwind buffer methods, the channel's message length) and then b2c3450ba (the old internet
+protocol crate gone) merged with normal merges; every folder of his with an interface.rs is byte-identical to it.
+Evidence: d3d/evidence/run-1235/.
+
+- B1, B2: `supertraits_of`'s refusals are tested as tables: an API naming itself at every position among up to four
+  others, one API named twice at every pair of positions, one not in the set at every position, each with the subject
+  at every place in the set; distinct names pass as their positions in any order.
+- B4: `top_name` has no default any more. `Generator::over` refuses an API with no top-level trait (COM's) that holds
+  an interface or is named as a supertrait (`TOP: ...`), tested as tables and through `over`; `top_name` reads the
+  names it kept, and the object enums and a record's generic bound ask for it only where they write it.
+- B3, B5: an owned and a borrowed object of an interface whose one deriving kind is or is not its own, and of one many
+  kinds derive; an interface whose base is none, IUnknown, outside the set, in its API or in another.
+- The plant tool plants guards (new): each condition of an `if`, `while` or match guard and each `&&`/`||` chain, as a
+  whole and each operand, both ways. Over the last six runs' lines it found four survivors: three record checks the
+  key's text form already decides, and a by-value array no C argument is. All removed; the two sibling reference
+  branches take the prefix the type has; a fixed array argument is passed by reference only.
+- Backlog closed: development dependencies added once where a manifest keeps them; a constant of an enumeration or a
+  newtype; a typedef of no pointer or primitive is listed unmapped (it was written as `usize`); a COM clause implied.
+- The status line above ("The rest got tests") was wrong: the check found four untested cases, now tested.
+
 ## Run of 2026-12-13: two values per argument; the check's survivor cured
 
 His main is still cc48bafa1, already merged; every interface file of his is byte-identical to it. Evidence:
