@@ -611,9 +611,10 @@ impl<'a> Generator<'a> {
         self.unmapped.borrow_mut().push(what);
     }
 
-    /// The name of API `api`'s top-level trait.
+    /// The name of API `api`'s top-level trait (empty for an API with none, COM's: it has no interface, so no path names
+    /// it).
     fn top_name(&self, api: usize) -> &'static str {
-        self.apis[api].top_trait.unwrap_or("Unknown")
+        self.apis[api].top_trait.unwrap_or_default()
     }
 
     /// The path of API `api`'s top-level trait inside its own interface crate.
@@ -2611,14 +2612,17 @@ mod failing_generation_tests {
         assert_eq!(super::supertraits_of(&apis), Err("SUPERTRAIT: direct3d-common extends itself".to_string()));
     }
 
-    /// An API naming one API twice among its supertraits fails, naming both.
+    /// An API naming one API twice among its supertraits fails, naming both; two APIs once each pass.
     ///
-    /// Made up: DXGI extending d3dcommon twice.
+    /// Made up: DXGI extending d3dcommon twice, then COM (first in the set) and d3dcommon once each.
     #[test]
     fn an_api_extending_one_api_twice_is_refused() {
         const TWICE: Api = Api { supertraits: &["direct3d-common", "direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
-        let apis: [&Api; 3] = [&DIRECT3D_COMMON, &COMPONENT_OBJECT_MODEL, &TWICE];
-        assert_eq!(super::supertraits_of(&apis), Err("SUPERTRAIT: directx-graphics-infrastructure extends direct3d-common twice".to_string()));
+        const BOTH: Api = Api { supertraits: &["component-object-model", "direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
+        let twice: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &TWICE];
+        let both: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &BOTH];
+        assert_eq!(super::supertraits_of(&twice), Err("SUPERTRAIT: directx-graphics-infrastructure extends direct3d-common twice".to_string()));
+        assert_eq!(super::supertraits_of(&both), Ok(vec![vec![], vec![], vec![0, 1]]));
     }
 
     /// Generation fails, naming the argument and the union, where a C union lies beside a GPU address.

@@ -838,7 +838,6 @@ impl Writer<'_, '_> {
             let pattern = match names_out.len() {
                 // A not-yet exception line: whether the implementation's answer is ready.
                 0 if glued.not_yet.is_some() => "ready".to_string(),
-                0 => "()".to_string(),
                 1 => names_out[0].clone(),
                 _ => format!("({})", names_out.join(", ")),
             };

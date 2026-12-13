@@ -878,7 +878,8 @@ mod tests {
     /// Each integer type's literal: signed in decimal, unsigned in hexadecimal, each cut to its type's width.
     ///
     /// The value 0x1_8000_8080 has a set top bit at 8, 16 and 32 bits and a bit above 32, so each width's cut differs
-    /// from every other's: Rust's `as` keeps the low bits, signed types reading the top one as the sign.
+    /// from every other's: Rust's `as` keeps the low bits, signed types reading the top one as the sign. A value past 64
+    /// bits shows the 64-bit cuts.
     #[test]
     fn each_integer_types_literal_is_cut_to_its_width() {
         let cases = [
@@ -895,6 +896,9 @@ mod tests {
         for (integer, written) in cases {
             assert_eq!(literal(0x1_8000_8080, integer), written, "{integer}");
         }
+        // Past 64 bits, the 64-bit types keep the low 64: 2^64 + 0x8000_0000_0000_0001.
+        let wide = 0x1_8000_0000_0000_0001;
+        assert_eq!((literal(wide, "i64"), literal(wide, "u64")), ("-9223372036854775807_i64".to_string(), "0x8000000000000001_u64".to_string()));
     }
 
     /// A flags rule's masks are the unions of its values.
@@ -1353,6 +1357,28 @@ mod failure_tests {
         let declared = dxgi_failures(|dxgi| crate::api::Api { judged: judged_but(place, Some(crate::api::Values::Declared)), ..dxgi });
         assert_eq!(unjudged, vec![format!("UNJUDGED FLAGS: {place}: a number named as flags, a mask or options, which the metadata links to no enumeration; no line of src/api.rs judges its values")]);
         assert_eq!(declared, vec![format!("UNLINKED FLAGS JUDGED BY DECLARED VALUES: {place}: with no enumeration only Any (and a row) can judge it")]);
+    }
+
+    /// A value rule checks its parameter as the parameter's own integer type, whatever its enumeration's is.
+    ///
+    /// Made up from COM, d3dcommon and DXGI: CreateDXGIFactory2's Flags (a DXGI_CREATE_FACTORY_FLAGS, judged by its
+    /// declared values) made a USHORT linked to that enumeration (`AssociatedEnum`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_value_rule_checks_its_parameters_own_integer() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis: [&crate::api::Api; 3] = [&crate::api::COMPONENT_OBJECT_MODEL, &crate::api::DIRECT3D_COMMON, &crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE];
+        let mut read = super::super::read_of(&index, &apis);
+        let create = read.functions.values_mut().find(|function| function.name == "CreateDXGIFactory2").expect("CreateDXGIFactory2");
+        let flags = create.params.iter_mut().find(|param| param.name == "Flags").expect("Flags");
+        flags.ty = windows_metadata::Type::U16;
+        flags.attributes.push(crate::metadata::Attribute { name: "AssociatedEnum".to_string(), arguments: vec![(String::new(), crate::metadata::Literal::Text("DXGI_CREATE_FACTORY_FLAGS".to_string()))] });
+        let g = Generator::over(read, &apis).expect("a generator of the set");
+        let classified = super::classify(&g).expect("the set classified");
+        let rules: Option<Vec<(String, &str)>> = classified.rules.get("CreateDXGIFactory2").map(|rules| rules.iter().map(|rule| (rule.param.clone(), rule.integer)).collect());
+        let line = classified.report.lines().find(|line| line.contains("METHOD CreateDXGIFactory2 ")).unwrap_or_default().to_string();
+        assert_eq!(rules, Some(vec![("Flags".to_string(), "u16")]), "{line}");
     }
 
     /// A row clearing bits of a parameter its method does not have fails the classification, named.
