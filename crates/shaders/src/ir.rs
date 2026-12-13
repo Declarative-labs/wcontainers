@@ -255,6 +255,24 @@ mod tests {
         assert_eq!(r.vle(), Some(0x100));
     }
 
+    /// The longest tokens: seven bytes after `0xfe` hold 56 bits, sign-extended from their top bit;
+    /// eight after `0xff` hold all 64 (ir/ir.md, "Serialization": the leading ones count the bytes
+    /// that follow, big-endian, signed).
+    #[test]
+    fn the_longest_tokens_hold_56_and_64_bits() {
+        let mut r = Reader {
+            data: &[
+                0xfe, 0x80, 0, 0, 0, 0, 0, 1, 0xfe, 0, 0, 0, 0, 0, 0, 5, 0xff, 0x12, 0x34, 0x56,
+                0x78, 0x9a, 0xbc, 0xde, 0xf0,
+            ],
+            at: 0,
+        };
+        assert_eq!(r.vle(), Some(0xff80_0000_0000_0001));
+        assert_eq!(r.vle(), Some(5));
+        assert_eq!(r.vle(), Some(0x1234_5678_9abc_def0));
+        assert_eq!(r.vle(), None);
+    }
+
     /// An instruction's opcode token holds the opcode in its low 10 bits and the flags in the 8
     /// above, and a type's member byte the scalar type in its low 5 bits and the vector size less
     /// one in the 2 above (dxbc-spirv's ir/ir.md, "Serialization"): one instruction of opcode 0x3ff
