@@ -283,7 +283,8 @@ impl Writer<'_, '_> {
         let status = glued.is_some_and(|g| g.status);
         // What a method answers when it does nothing: the API's refusal (E_NOTIMPL), no result, no object, or a value
         // that holds nothing; never a panic (a type of which none can be written fails the generator).
-        let nothing = if result.starts_with("Result<") || result == "()" || result.starts_with("Option<") {
+        // (`nothing_of` answers no result and no object itself: only a status, which it cannot hold, is left out.)
+        let nothing = if result.starts_with("Result<") {
             None
         } else {
             match self.nothing_of(result) {
@@ -525,12 +526,6 @@ impl Writer<'_, '_> {
                         let _ = writeln!(body, "        let {name}: {c} = 0;");
                     }
                     args.push(name.clone());
-                }
-                Part::StructIn { optional: true, coded } if coded.decode_only => {
-                    // A structure holding a union, which the glue only reads: passed when absent, refused when given.
-                    let not_glued = if result.starts_with("Result<") { "return Err(E_NOTIMPL);".to_string() } else { fail.clone() };
-                    let _ = writeln!(body, "        if {name}.is_some() {{ {not_glued} }}");
-                    args.push("null()".to_string());
                 }
                 Part::StructIn { optional, coded } => {
                     if coded.decode_only {
@@ -1554,6 +1549,21 @@ mod failure_tests {
             let method = Method { name: "Get".to_string(), return_type: Type::Void, params: Vec::new(), library: None, attributes: Vec::new() };
             let _ = writer.calling_method(&method, None, "get", &[], "a::structures::Unknown", "target", "slot", true, "A", "A::Get", None);
             assert_eq!(*writer.failures.borrow(), vec!["PANIC BODY calling glue A::Get: no value that holds nothing of a::structures::Unknown".to_string()]);
+        });
+    }
+
+    /// No value holds nothing of a type naming an associated type (` as `), of a generic one (`<`), or of a reference.
+    ///
+    /// Made up: each form alone, beside a primitive (zero) and a tuple of no result and a list.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn no_value_holds_nothing_of_an_associated_generic_or_borrowed_type() {
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
+            for ty in ["Wrapped<<A as crate::T>::K>", "<A>::K", "&u8"] {
+                assert_eq!(writer.nothing_of(ty), None, "{ty}");
+            }
+            assert_eq!(writer.nothing_of("u32"), Some("Default::default()".to_string()));
+            assert_eq!(writer.nothing_of("((), Vec<u8>)"), Some("((), Vec::new())".to_string()));
         });
     }
 }
