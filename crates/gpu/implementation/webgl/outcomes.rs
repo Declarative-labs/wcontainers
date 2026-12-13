@@ -732,6 +732,88 @@ fn a_block_past_a_small_levels_edge_reaches_gl_as_the_level() {
     }
 }
 
+/// A block written at an offset into a level reaches GL only up to the level's edge, measured from
+/// the offset: one BC1 block (4 by 4 texels) at texel (4, 4) of level 1 of a 12 by 12 texture (6 by
+/// 6 texels) is one call of 2 by 2 texels at (4, 4), `compressedTexSubImage2D` with the S3TC
+/// extension and `texSubImage2D` of the decoded texels without it. The decoded texels are the
+/// whole block's, so GL reads their rows 4 texels apart (`UNPACK_ROW_LENGTH` 4). The device stays
+/// well and the block reads back as written.
+#[test]
+fn a_block_at_an_offset_past_a_levels_edge_reaches_gl_inside_the_level() {
+    let (_, s3tc, _) = crate::host::compressed(Format::Bc1RgbaUnorm).expect("BC1 is compressed");
+    for (off, call, row_length) in [
+        (&[][..], "compressed_tex_sub_image_2d(", None),
+        (&[s3tc][..], "tex_sub_image_2d(", Some(4)),
+    ] {
+        let mut b = recorded_with(off, &[]);
+        let t = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Bc1RgbaUnorm,
+                width: 12,
+                height: 12,
+                depth_or_layers: 1,
+                mip_levels: 2,
+                samples: 1,
+                usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let region = TextureRegion {
+            texture: &t,
+            mip: 1,
+            layer: 0,
+            origin: Origin { x: 4, y: 4, z: 0 },
+            stencil: false,
+        };
+        let block = Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+        };
+        let written: Vec<u8> = (1..=8).collect();
+        let calls = calls_of(&mut b, |b| {
+            b.write_texture(&region, block, &written, 8, 1, WriteMode::Ordered)
+        });
+        let at = calls
+            .iter()
+            .position(|c| c.starts_with(call))
+            .unwrap_or_else(|| panic!("{call} {calls:?}"));
+        let sizes: Vec<String> = calls
+            .iter()
+            .filter_map(|c| c.strip_prefix(call))
+            .map(|args| args.split(", ").take(6).collect::<Vec<_>>().join(", "))
+            .collect();
+        assert_eq!(
+            sizes,
+            [format!("{}, 1, 4, 4, 2, 2", gles::TEXTURE_2D)],
+            "{call} {calls:?}"
+        );
+        let set_length = format!("pixel_storei({}, ", gles::UNPACK_ROW_LENGTH);
+        let length = calls[..at]
+            .iter()
+            .rev()
+            .find_map(|c| c.strip_prefix(&set_length))
+            .map(|v| v.trim_end_matches(')').to_owned());
+        if let Some(row_length) = row_length {
+            assert_eq!(length, Some(format!("{row_length}")), "{call} {calls:?}");
+        }
+        assert_eq!(b.status(), DeviceStatus::Ok, "{call}");
+        let mut got = [0; 8];
+        b.read_back_now(
+            &ReadSource::Texture {
+                region,
+                extent: block,
+            },
+            &mut got,
+        )
+        .expect("read_back_now");
+        assert_eq!(got[..], written[..], "{call}");
+        assert_eq!(b.status(), DeviceStatus::Ok, "{call}");
+    }
+}
+
 /// A copy of no rows, or of no layers, from a buffer into a texture whose bytes the back end keeps
 /// on the host (`rgba16float`) copies nothing: the texture keeps its texel, nothing is read back
 /// (`HostCopyReadBack`), and the device stays well.
@@ -2346,5 +2428,200 @@ fn a_drawn_signed_normalised_texture_copied_into_a_format_not_drawn_into_goes_th
     )
     .expect("read_back_now");
     assert_eq!(got, [0x7f, 0x81, 0x00, 0x7f]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A shader or program made twice from the same text is one GL object, deleted when its last
+/// handle is destroyed and not before: destroying the first handles of a vertex shader and of a
+/// program deletes nothing in GL; destroying the second deletes the shader once and the program;
+/// the same shader made after that is compiled anew.
+#[test]
+fn a_shader_or_program_made_twice_is_deleted_with_its_last_handle() {
+    use crate::kept::POSITIONS;
+    let mut b = recorded();
+    let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let vs_again = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let p_again = program(&mut b, &vs_again, &red);
+    let first = calls_of(&mut b, |b| {
+        b.destroy(wcontainers_gpu::Object::Program(p));
+        b.destroy(wcontainers_gpu::Object::Shader(vs));
+    });
+    assert_eq!(count(&first, "delete_program("), 0, "{first:?}");
+    assert_eq!(count(&first, "delete_shader("), 0, "{first:?}");
+    let last = calls_of(&mut b, |b| {
+        b.destroy(wcontainers_gpu::Object::Program(p_again));
+        b.destroy(wcontainers_gpu::Object::Shader(vs_again));
+    });
+    assert!(count(&last, "delete_program(") >= 1, "{last:?}");
+    assert_eq!(count(&last, "delete_shader("), 1, "{last:?}");
+    let again = calls_of(&mut b, |b| {
+        shader(b, POSITIONS, "vs", ShaderStage::Vertex);
+    });
+    assert_eq!(
+        count(&again, &format!("create_shader({})", gles::VERTEX_SHADER)),
+        1,
+        "{again:?}"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Destroying a texture deletes the framebuffers that draw into it and only those: after a pass
+/// into each of two 1 by 1 targets, destroying the first (its view, then it) deletes one
+/// framebuffer, and a pass into the second again makes none, binding the one it had.
+#[test]
+fn destroying_a_texture_deletes_only_the_framebuffers_drawing_into_it() {
+    let mut b = recorded();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let first = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
+    let first_view = view(&mut b, &first, Format::Rgba8Unorm, (0, 1));
+    let second = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
+    let second_view = view(&mut b, &second, Format::Rgba8Unorm, (0, 1));
+    for v in [&first_view, &second_view] {
+        b.begin_pass(&colour_pass(v, None));
+        b.end_pass();
+    }
+    let gone = calls_of(&mut b, |b| {
+        b.destroy(wcontainers_gpu::Object::TextureView(first_view));
+        b.destroy(wcontainers_gpu::Object::Texture(first));
+    });
+    assert_eq!(count(&gone, "delete_framebuffers("), 1, "{gone:?}");
+    let next = calls_of(&mut b, |b| {
+        b.begin_pass(&colour_pass(&second_view, None));
+        b.end_pass();
+    });
+    assert_eq!(count(&next, "gen_framebuffers("), 0, "{next:?}");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// The GL parameters each sampler made sets, as `(name, value)` in order: from the calls
+/// `sampler_parameteri` and `sampler_parameterf`, the sampler's own name left out.
+fn sampler_parameters(calls: &[String]) -> Vec<(u32, String)> {
+    calls
+        .iter()
+        .filter_map(|c| {
+            c.strip_prefix("sampler_parameteri(")
+                .or_else(|| c.strip_prefix("sampler_parameterf("))
+        })
+        .map(|args| {
+            let parts: Vec<&str> = args.trim_end_matches(')').split(", ").collect();
+            (parts[1].parse().expect("a GL name"), parts[2].to_owned())
+        })
+        .collect()
+}
+
+/// A sampler's GL parameters are what its description names (GL ES 3.0 section 3.8.7, table
+/// 3.17): the minifying filter is GL's of the texel filter and the filter between levels
+/// (`NEAREST_MIPMAP_NEAREST`, `LINEAR_MIPMAP_NEAREST`, `NEAREST_MIPMAP_LINEAR`,
+/// `LINEAR_MIPMAP_LINEAR`), the magnifying one GL's of the same name, each axis's wrap GL's of its
+/// addressing (`REPEAT`, `MIRRORED_REPEAT`, `CLAMP_TO_EDGE`, and EXT_texture_mirror_clamp_to_edge's
+/// `MIRROR_CLAMP_TO_EDGE_EXT` for mirroring once), the levels of detail as given, a comparison as
+/// `COMPARE_REF_TO_TEXTURE` with GL's function of the same meaning, and an anisotropy above 1 as
+/// EXT_texture_filter_anisotropic's maximum. An anisotropy above the device's limit is refused.
+#[test]
+fn a_samplers_gl_parameters_are_what_its_description_names() {
+    use gles::*;
+    let mut b = recorded();
+    let limit = b.caps().limits.max_anisotropy;
+    assert!(limit > 1, "the context filters anisotropically");
+    let desc = |min, mag, mip, address, compare, anisotropy| SamplerDesc {
+        min,
+        mag,
+        mip,
+        address,
+        lod_range: [0f32.to_bits(), 8f32.to_bits()],
+        anisotropy,
+        compare,
+        border: BorderColor::TransparentBlack,
+    };
+    use AddressMode::{Clamp, Mirror, MirrorOnce, Repeat};
+    use Filter::{Linear as L, Nearest as N};
+    let i = |v: u32| format!("{v}");
+    let cases = [
+        (
+            desc(L, N, N, [Repeat, Mirror, Clamp], None, 1),
+            vec![
+                (TEXTURE_MIN_FILTER, i(LINEAR_MIPMAP_NEAREST)),
+                (TEXTURE_MAG_FILTER, i(NEAREST)),
+                (TEXTURE_WRAP_S, i(REPEAT)),
+                (TEXTURE_WRAP_T, i(MIRRORED_REPEAT)),
+                (TEXTURE_WRAP_R, i(CLAMP_TO_EDGE)),
+                (TEXTURE_MIN_LOD, "0.0".to_owned()),
+                (TEXTURE_MAX_LOD, "8.0".to_owned()),
+            ],
+        ),
+        (
+            desc(
+                N,
+                L,
+                L,
+                [MirrorOnce, Clamp, Repeat],
+                Some(CompareFn::Greater),
+                limit,
+            ),
+            vec![
+                (TEXTURE_MIN_FILTER, i(NEAREST_MIPMAP_LINEAR)),
+                (TEXTURE_MAG_FILTER, i(LINEAR)),
+                (TEXTURE_WRAP_S, i(MIRROR_CLAMP_TO_EDGE_EXT)),
+                (TEXTURE_WRAP_T, i(CLAMP_TO_EDGE)),
+                (TEXTURE_WRAP_R, i(REPEAT)),
+                (TEXTURE_MIN_LOD, "0.0".to_owned()),
+                (TEXTURE_MAX_LOD, "8.0".to_owned()),
+                (TEXTURE_COMPARE_MODE, i(COMPARE_REF_TO_TEXTURE)),
+                (TEXTURE_COMPARE_FUNC, i(GREATER)),
+                (
+                    TEXTURE_MAX_ANISOTROPY_EXT,
+                    format!("{:?}", f32::from(limit)),
+                ),
+            ],
+        ),
+        (
+            desc(L, L, L, [Mirror, Repeat, MirrorOnce], None, 2),
+            vec![
+                (TEXTURE_MIN_FILTER, i(LINEAR_MIPMAP_LINEAR)),
+                (TEXTURE_MAG_FILTER, i(LINEAR)),
+                (TEXTURE_WRAP_S, i(MIRRORED_REPEAT)),
+                (TEXTURE_WRAP_T, i(REPEAT)),
+                (TEXTURE_WRAP_R, i(MIRROR_CLAMP_TO_EDGE_EXT)),
+                (TEXTURE_MIN_LOD, "0.0".to_owned()),
+                (TEXTURE_MAX_LOD, "8.0".to_owned()),
+                (TEXTURE_MAX_ANISOTROPY_EXT, "2.0".to_owned()),
+            ],
+        ),
+        (
+            desc(
+                N,
+                N,
+                N,
+                [Clamp, Clamp, Mirror],
+                Some(CompareFn::LessEqual),
+                1,
+            ),
+            vec![
+                (TEXTURE_MIN_FILTER, i(NEAREST_MIPMAP_NEAREST)),
+                (TEXTURE_MAG_FILTER, i(NEAREST)),
+                (TEXTURE_WRAP_S, i(CLAMP_TO_EDGE)),
+                (TEXTURE_WRAP_T, i(CLAMP_TO_EDGE)),
+                (TEXTURE_WRAP_R, i(MIRRORED_REPEAT)),
+                (TEXTURE_MIN_LOD, "0.0".to_owned()),
+                (TEXTURE_MAX_LOD, "8.0".to_owned()),
+                (TEXTURE_COMPARE_MODE, i(COMPARE_REF_TO_TEXTURE)),
+                (TEXTURE_COMPARE_FUNC, i(LEQUAL)),
+            ],
+        ),
+    ];
+    for (d, want) in cases {
+        let calls = calls_of(&mut b, |b| {
+            b.create_sampler(&d).expect("create_sampler");
+        });
+        let want: Vec<(u32, String)> = want;
+        assert_eq!(sampler_parameters(&calls), want, "{d:?}");
+    }
+    let past = desc(L, L, L, [Repeat; 3], None, limit + 1);
+    assert_eq!(
+        b.create_sampler(&past).map(|_| ()),
+        Err(GpuError::Invalid("a sampler's anisotropy past the limit"))
+    );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
