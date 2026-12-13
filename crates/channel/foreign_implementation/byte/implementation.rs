@@ -10,7 +10,7 @@ impl Message for u8 {
         Some(bytes)
     }
 
-    open spec fn length() -> nat {
+    open spec fn length(&self) -> nat {
         1
     }
 }
