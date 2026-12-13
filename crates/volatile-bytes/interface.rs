@@ -20,11 +20,13 @@ pub trait VolatileBytes {
     fn len(&self) -> (length: u64)
         ensures
             length == self.spec_view_target().length,
+        no_unwind
     ;
 
     fn is_empty(&self) -> (empty: bool)
         ensures
             empty == (self.spec_view_target().length == 0),
+        no_unwind
     {
         self.len() == u64::MIN
     }
@@ -35,22 +37,27 @@ pub trait VolatileBytes {
             offset + LENGTH <= self.spec_view_target().length,
         ensures
             ever_holds(self.spec_view_target(), offset, bytes@),
+        no_unwind
     ;
 
     /// Copies bytes from the offset into the whole buffer.
-    #[allow(clippy::needless_range_loop, reason = "the loop invariants are stated over the index")]
     fn read_at(&self, offset: u64, into: &mut [u8])
         requires
             offset + old(into)@.len() <= self.spec_view_target().length,
         ensures
             final(into)@.len() == old(into)@.len(),
             ever_holds(self.spec_view_target(), offset, final(into)@),
+        no_unwind
     {
-        for index in usize::MIN..into.len()
+        // VERUS: a `for` loop calls vstd's iterator, which may unwind, so the index is counted in a `while` loop.
+        let mut index = usize::MIN;
+        while index < into.len()
             invariant
+                index <= into@.len(),
                 into@.len() == old(into)@.len(),
                 offset + into@.len() <= self.spec_view_target().length,
                 ever_holds(self.spec_view_target(), offset, into@.take(index as int)),
+            decreases into@.len() - index,
         {
             let [byte] = self.read_array_at(offset + index as u64);
             proof {
@@ -70,6 +77,7 @@ pub trait VolatileBytes {
                 }
             }
             into[index] = byte;
+            index += 1;
         }
         proof {
             assert(into@.take(into@.len() as int) =~= into@);
@@ -83,6 +91,7 @@ pub trait VolatileBytes {
         ensures
             final(into)@.len() == old(into)@.len(),
             ever_holds(self.spec_view_target(), 0, final(into)@),
+        no_unwind
     {
         self.read_at(u64::MIN, into)
     }
@@ -110,10 +119,10 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                 offset,
                 bytes@,
             ),
+        no_unwind
     ;
 
     /// Copies the whole buffer to the offset.
-    #[allow(clippy::needless_range_loop, reason = "the loop invariants are stated over the index")]
     fn write_at(&mut self, offset: u64, bytes: &[u8])
         requires
             offset + bytes@.len() <= old(self).spec_view_target().length,
@@ -125,9 +134,13 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                 offset,
                 bytes@,
             ),
+        no_unwind
     {
-        for index in usize::MIN..bytes.len()
+        // VERUS: a `for` loop calls vstd's iterator, which may unwind, so the index is counted in a `while` loop.
+        let mut index = usize::MIN;
+        while index < bytes.len()
             invariant
+                index <= bytes@.len(),
                 self.spec_view_target() == old(self).spec_view_target(),
                 offset + bytes@.len() <= self.spec_view_target().length,
                 ever_holds(old(self).spec_view_target(), offset, bytes@.take(index as int)),
@@ -136,8 +149,10 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                     offset,
                     bytes@.take(index as int),
                 ),
+            decreases bytes@.len() - index,
         {
             self.write_array_at(offset + index as u64, [bytes[index]]);
+            index += 1;
         }
         proof {
             assert(bytes@.take(bytes@.len() as int) =~= bytes@);
@@ -156,6 +171,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                 0,
                 bytes@,
             ),
+        no_unwind
     {
         self.write_at(u64::MIN, bytes)
     }
@@ -175,6 +191,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                     &&& final(self).write_log_sequence() == old(self).write_log_sequence()
                         + writes_to(old(self).spec_view_target(), offset, bytes)
                 },
+        no_unwind
     ;
 }
 
@@ -212,6 +229,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
                 + sliced.spec_view_target().ownership.frac() == old(
                 self,
             ).spec_view_target().ownership.frac(),
+        no_unwind
     ;
 
     /// Takes in another view of the same allocation, with its share.
@@ -229,6 +247,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             ).spec_view_target().ownership.frac() + other.spec_view_target().ownership.frac(),
             final(self).write_log_sequence() == old(self).write_log_sequence()
                 + other.write_log_sequence(),
+        no_unwind
     ;
 
     /// Cuts the view at `offset`, keeping the bytes before it and returning a view of the rest with part of this view's share.
@@ -249,6 +268,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
                 + rest.spec_view_target().ownership.frac() == old(
                 self,
             ).spec_view_target().ownership.frac(),
+        no_unwind
     ;
 
     /// Takes back in a view of the bytes right after these, with its share.
@@ -271,6 +291,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             ).spec_view_target().ownership.frac() + rest.spec_view_target().ownership.frac(),
             final(self).write_log_sequence() == old(self).write_log_sequence()
                 + rest.write_log_sequence(),
+        no_unwind
     ;
 }
 
