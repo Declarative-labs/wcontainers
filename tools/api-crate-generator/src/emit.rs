@@ -2614,14 +2614,18 @@ mod failing_generation_tests {
 
     /// An API naming one API twice among its supertraits fails, naming both; two APIs once each pass.
     ///
-    /// Made up: DXGI extending d3dcommon twice, then COM (first in the set) and d3dcommon once each.
+    /// Made up: DXGI extending d3dcommon twice, then COM and d3dcommon twice, then COM (first in the set) and d3dcommon
+    /// once each.
     #[test]
     fn an_api_extending_one_api_twice_is_refused() {
         const TWICE: Api = Api { supertraits: &["direct3d-common", "direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
+        const AFTER: Api = Api { supertraits: &["component-object-model", "direct3d-common", "direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
         const BOTH: Api = Api { supertraits: &["component-object-model", "direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
         let twice: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &TWICE];
         let both: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &BOTH];
+        let after: [&Api; 3] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &AFTER];
         assert_eq!(super::supertraits_of(&twice), Err("SUPERTRAIT: directx-graphics-infrastructure extends direct3d-common twice".to_string()));
+        assert_eq!(super::supertraits_of(&after), Err("SUPERTRAIT: directx-graphics-infrastructure extends direct3d-common twice".to_string()));
         assert_eq!(super::supertraits_of(&both), Ok(vec![vec![], vec![], vec![0, 1]]));
     }
 
@@ -2851,5 +2855,22 @@ mod direction_tests {
             let what = format!("{ty:?} {direction:?} {annotation:?}");
             assert_eq!(mapped(&g, ty, direction, annotation), (passed, vec![row]), "{what}");
         }
+    }
+
+    /// A pointer to a text pointer has no row: written as the caller's bytes, and listed.
+    ///
+    /// Made up: `p` a `PCSTR*` in (D3D11_INPUT_ELEMENT_DESC's SemanticName is a PCSTR).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_pointer_to_a_text_pointer_is_unmapped() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let element = g.read.records.values().find(|record| record.name == "D3D11_INPUT_ELEMENT_DESC").expect("the record");
+        let text = element.fields.iter().find(|field| field.name == "SemanticName").expect("the field").ty.clone();
+        let passed = mapped(&g, Type::PtrConst(Box::new(text), 1), (true, false), None);
+        assert_eq!(passed, (Passed::In(BYTES_OUT.to_string()), vec![Row::Unmapped]));
+        assert_eq!(*g.unmapped.borrow(), vec!["A::M(p): pointer to a string pointer".to_string()]);
     }
 }
