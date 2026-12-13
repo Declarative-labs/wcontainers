@@ -666,6 +666,24 @@ pub fn clears_fill_exactly<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A buffer clear longer than any one write fills exactly its range: in a 2048-byte buffer holding
+/// a fixed pattern, clears of 768 and of 1280 bytes from byte 16 (4 and 16-byte patterns) leave
+/// their range holding the pattern repeated and every byte around it as it was.
+pub fn a_long_buffer_clear_fills_exactly_its_range<B: Gpu>(mut b: B) {
+    for (size, fill) in [(768u64, &[1u8, 2, 3, 4][..]), (1280, &[9u8; 16][..])] {
+        let fill: Vec<u8> = fill.iter().enumerate().map(|(i, v)| v + i as u8).collect();
+        let buf = buffer(&mut b, 2048, BufferUsage::COPY_SRC | BufferUsage::COPY_DST);
+        let mut bytes = pattern(2048, 5);
+        b.write_buffer(&buf, 0, &bytes, WriteMode::Discard);
+        b.clear_buffer(&buf, 16, size, &fill);
+        for (i, byte) in bytes[16..16 + size as usize].iter_mut().enumerate() {
+            *byte = fill[i % fill.len()];
+        }
+        assert_eq!(read_buffer(&mut b, &buf, 0, 2048), bytes, "{size} bytes");
+    }
+    ok(&mut b);
+}
+
 const TRIANGLE: &str = "
 @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p, 0.5, 1.0);
@@ -18284,6 +18302,11 @@ macro_rules! tests {
         #[test]
         fn a_depth_test_without_a_depth_aspect_passes() {
             $crate::a_depth_test_without_a_depth_aspect_passes($value);
+        }
+
+        #[test]
+        fn a_long_buffer_clear_fills_exactly_its_range() {
+            $crate::a_long_buffer_clear_fills_exactly_its_range($value);
         }
 
         #[test]
