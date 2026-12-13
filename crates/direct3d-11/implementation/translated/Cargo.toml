@@ -17,6 +17,7 @@ wcontainers-directx-graphics-infrastructure = { path = "../../../directx-graphic
 blake3 = { version = "1", default-features = false }
 naga = { workspace = true }
 serde = { version = "1", features = ["derive"] }
+thiserror = { version = "2.0.21", default-features = false }
 # Mapped bytes are cells the program writes through a pointer; the device reads them as bytes.
 zerocopy = { workspace = true }
 

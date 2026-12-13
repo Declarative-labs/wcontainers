@@ -3571,6 +3571,7 @@ dependencies = [
  "blake3",
  "naga",
  "serde",
+ "thiserror",
  "wcontainers-abi",
  "wcontainers-directx-graphics-infrastructure-translated",
  "wcontainers-gpu",
@@ -3667,6 +3668,7 @@ dependencies = [
  "png",
  "pollster",
  "slab",
+ "thiserror",
  "wcontainers-directx-graphics-infrastructure-translated",
  "wcontainers-gpu",
  "wcontainers-gpu-webgpu",
@@ -3843,6 +3845,7 @@ dependencies = [
  "blake3",
  "bytemuck",
  "naga",
+ "thiserror",
  "wcontainers-gpu",
 ]
 
@@ -3946,6 +3949,7 @@ dependencies = [
  "half",
  "naga",
  "serde",
+ "thiserror",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4344,6 +4348,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spirv",
+ "thiserror",
  "wcontainers-gpu",
  "wcontainers-mesa-compiler",
  "wcontainers-mesa-compiler-direct",
@@ -4601,6 +4606,9 @@ dependencies = [
 [[package]]
 name = "wcontainers-shader-converters"
 version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "wcontainers-shader-converters-conformance"
@@ -4647,6 +4655,7 @@ dependencies = [
  "rspirv",
  "serde",
  "spirv",
+ "thiserror",
  "wcontainers-gpu",
  "wcontainers-gpu-webgl",
  "wcontainers-gpu-webgpu",

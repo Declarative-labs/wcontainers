@@ -11,22 +11,29 @@ pub mod mesa;
 pub mod spirv;
 
 /// Why a shader did not reach the common form.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConvertError {
     /// Mesa refused the input, at the named step.
+    #[error("Mesa refused the input at {0}")]
     Mesa(&'static str),
     /// Mesa's GLSL compiler or linker refused the program, with its messages.
+    #[error("Mesa's GLSL compiler or linker refused the program: {0}")]
     Glsl(String),
     /// The module failed naga's validation.
+    #[error("the module failed naga's validation: {0}")]
     Invalid(String),
     /// The program's resources do not fit the common form's binding rule (plan 6.4), for the named
     /// reason.
+    #[error("the program's resources do not fit the common form's binding rule: {0}")]
     Bindings(&'static str),
     /// Candidate B does not take this part of NIR.
+    #[error("route B does not take this part of NIR: {0}")]
     Unsupported(String),
     /// The shaders crate's rewrites (plan 15.4) refused route B's module, with their reason.
+    #[error("the shaders crate's rewrites refused the module: {0}")]
     Rewrite(String),
     /// Mesa's compiler gave a number outside the named enumeration of its bridge.
+    #[error("Mesa's compiler gave {1}, no value of {0}")]
     Unknown(&'static str, u32),
 }
 
@@ -39,21 +46,3 @@ pub(crate) fn checked<T: zerocopy::TryFromBytes>(
 ) -> Result<T, ConvertError> {
     T::try_read_from_bytes(&raw.to_ne_bytes()).map_err(|_| ConvertError::Unknown(enumeration, raw))
 }
-
-impl core::fmt::Display for ConvertError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            ConvertError::Mesa(step) => write!(f, "mesa refused at {step}"),
-            ConvertError::Glsl(log) => write!(f, "glsl: {log}"),
-            ConvertError::Invalid(s) => write!(f, "invalid: {s}"),
-            ConvertError::Bindings(why) => write!(f, "bindings: {why}"),
-            ConvertError::Unsupported(what) => write!(f, "not taken: {what}"),
-            ConvertError::Rewrite(why) => write!(f, "rewrite: {why}"),
-            ConvertError::Unknown(enumeration, raw) => {
-                write!(f, "mesa gave {raw}, no value of {enumeration}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ConvertError {}

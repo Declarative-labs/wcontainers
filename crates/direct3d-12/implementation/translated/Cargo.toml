@@ -12,6 +12,7 @@ wcontainers-gpu = { path = "../../../gpu" }
 wcontainers-directx-graphics-infrastructure = { path = "../../../directx-graphics-infrastructure/implementation/translated", package = "wcontainers-directx-graphics-infrastructure-translated" }
 wcontainers-shaders = { path = "../../../shaders" }
 slab = "0.4"
+thiserror = { version = "2.0.21", default-features = false }
 half = { version = "2.7.1", default-features = false }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 zerocopy = { version = "0.8.63", features = ["alloc"] }

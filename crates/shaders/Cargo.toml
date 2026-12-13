@@ -15,6 +15,7 @@ crc32fast = { version = "1", default-features = false }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 spirv = "0.4"
+thiserror = { version = "2.0.21", default-features = false }
 rspirv = "0.13"
 md-5 = { version = "0.11", default-features = false }
 zerocopy.workspace = true

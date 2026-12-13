@@ -161,7 +161,8 @@ fn word(b: &[u8], at: usize) -> Option<u32> {
 
 /// The bytes do not hold together as a container, a signature or a program: a field lies past their
 /// end, or an instruction has no length.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the bytes do not hold together as a container, a signature or a program")]
 pub struct Malformed;
 
 /// Whether `bytes` start as a container does.
