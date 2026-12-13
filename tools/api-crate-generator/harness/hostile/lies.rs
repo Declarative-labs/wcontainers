@@ -225,8 +225,9 @@ fn count_reentries() -> Arc<AtomicU64> {
     reentries
 }
 
-/// Runs `blocked` on a thread while blocking lies block, and returns how many blocks it began before its one block is
-/// released (none: it ended first, within `MET_WITHIN`), and what it returned.
+/// Runs `blocked` on a thread while blocking lies block; returns the blocks it began and what it returned.
+///
+/// Its one block is released once seen; none is counted where it ended first, within `MET_WITHIN`.
 fn blocks_of<T: Send + 'static>(blocked: impl FnOnce() -> T + Send + 'static) -> (u64, T) {
     let begun = hostile::blocks_begun();
     let worker = thread::spawn(blocked);
@@ -240,8 +241,10 @@ fn blocks_of<T: Send + 'static>(blocked: impl FnOnce() -> T + Send + 'static) ->
     (blocks, returned)
 }
 
-/// The caller's bytes lie at exactly the call `LyingBytes::lying` names, counted from 0 over all their methods: a call
-/// back into the glue there and nowhere else, or one call that waits at the gate; bytes of `lengths` never lie.
+/// The caller's bytes lie at exactly the call `LyingBytes::lying` names, and bytes of `lengths` never lie.
+///
+/// Calls are counted from 0 over all their methods: a call back into the glue there and nowhere else, or one call that
+/// waits at the gate.
 #[test]
 fn the_callers_bytes_lie_at_exactly_the_call_named() {
     quiet();
@@ -272,9 +275,10 @@ fn the_callers_bytes_lie_at_exactly_the_call_named() {
     hostile::plan(None);
 }
 
-/// The bytes a Map lends tell the planned lie of bytes (`plan_bytes`) at exactly the calls its `When` names, counted
-/// from 0 since the plan over all their methods (`Every(0)`: none); none under an honest plan or a plan of another site.
-/// Only a blocking plan makes blocking lies block.
+/// The bytes a Map lends tell the planned lie of bytes (`plan_bytes`) at exactly the calls its `When` names.
+///
+/// Calls are counted from 0 since the plan over all their methods (`Every(0)`: none); none lie under an honest plan or
+/// a plan of another site. Only a blocking plan makes blocking lies block.
 #[test]
 fn the_bytes_a_map_lends_lie_at_exactly_the_calls_planned() {
     quiet();
@@ -583,10 +587,11 @@ fn use_mapped(
     mapped
 }
 
-/// Two lies at once: while the glue holds the bytes a Map lent, a call into the implementation panics (the Unmap of a
-/// refused lending, or of a lent one), and the bytes' `Drop` panics too. Each entry answers a failure (Map: E_FAIL; Unmap:
-/// nothing, and the subresource is free again) and the process lives: the value drops alone and caught, never while the
-/// call's panic unwinds (which aborts the process).
+/// Two lies at once: an Unmap of the implementation panics while the glue holds a Map's bytes, whose `Drop` panics too.
+///
+/// The Unmap is of a refused lending or of a lent one. Each entry answers a failure (Map: E_FAIL; Unmap: nothing, and
+/// the subresource is free again) and the process lives: the value drops alone and caught, never while the call's
+/// panic unwinds (which aborts the process).
 #[test]
 fn a_call_and_the_held_values_drop_panic_at_once() {
     quiet();

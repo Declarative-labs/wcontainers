@@ -3156,8 +3156,10 @@ mod version_and_slice_tests {
         }
     }
 
-    /// The interfaces of Direct3D 11 a slice keeps: those holding a method it names, those an export it names takes, and
-    /// every base of those; an export it does not name keeps nothing.
+    /// A slice keeps the interfaces its named methods and exports need, with their bases, and nothing else.
+    ///
+    /// Those are the interfaces holding a method it names and those an export it names takes; an export it does not
+    /// name keeps nothing.
     ///
     /// Made up: Direct3D 11 cut to one method of ID3D11Buffer, then to D3D11CreateDevice alone.
     #[test]
@@ -3174,9 +3176,10 @@ mod version_and_slice_tests {
         assert_eq!(kept(&["D3D11CreateDevice"]), ["ID3D11Device", "ID3D11DeviceChild", "ID3D11DeviceContext"]);
     }
 
-    /// A record's name clashing with a trait of its crate, its crate's top-level trait, another record of its crate or a
-    /// name every crate takes (`Guid`, `HResult`, `Foreign`) takes `Data` after it; a name clashing with none, or with a
-    /// record of another crate, is kept.
+    /// A record's name clashing with a name of its own crate takes `Data` after it; one clashing with none is kept.
+    ///
+    /// Its crate's names are its traits, its top-level trait, its other records and the names every crate takes
+    /// (`Guid`, `HResult`, `Foreign`); a record of another crate of the same name is no clash.
     ///
     /// Made up: records of Direct3D 11 (and one of DXGI), each named in its row's order.
     #[test]
@@ -3206,8 +3209,10 @@ mod version_and_slice_tests {
         }
     }
 
-    /// A field holds an object, making its record generic over the API, where its type is an object's pointer, a fixed
-    /// array of them, a nested record of its own holding one, or a structure or union holding one; never otherwise.
+    /// A field holds an object, making its record generic over the API, through any form of type, and never otherwise.
+    ///
+    /// The forms are an object's pointer, a fixed array of them, a nested record of its own holding one, or a structure
+    /// or union holding one.
     ///
     /// Made up from Direct3D 11's records: an object pointer (`CopyResource`'s destination) added to the nested union of
     /// D3D11_SHADER_RESOURCE_VIEW_DESC and to the union D3D11_AUTHENTICATED_PROTECTION_FLAGS.
