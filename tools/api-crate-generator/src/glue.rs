@@ -444,7 +444,7 @@ impl<'g, 'a> Writer<'g, 'a> {
     }
 
     fn top(&self, api: usize) -> String {
-        self.g.top_path(api, NOWHERE)
+        self.g.outside_top_path(api)
     }
 
     /// Returns the constant in its API's `names` module holding a method's text (`Interface::Method`) or an export's.
@@ -772,10 +772,10 @@ impl<'g, 'a> Writer<'g, 'a> {
         let path = path.as_str();
         // A structure holding an object is generic over the top trait of the object's API.
         let generic = indirect.iter().find_map(|item| match item.what {
-            Pointed::Object { kind } => Some(self.g.top_path(self.g.kinds[kind].api, NOWHERE)),
+            Pointed::Object { kind } => Some(self.g.outside_top_path(self.g.kinds[kind].api)),
             _ => None,
         });
-        let generic = generic.or_else(|| selected_kind.map(|kind| self.g.top_path(self.g.kinds[kind].api, NOWHERE)));
+        let generic = generic.or_else(|| selected_kind.map(|kind| self.g.outside_top_path(self.g.kinds[kind].api)));
         // A structure holding an object and a union, which the glue only reads, is not carried: the calling glue cannot
         // write it, and both glues compare the object's owner.
         if generic.is_some() && decode_only {
@@ -1868,18 +1868,25 @@ mod uint64_tests {
         );
     }
 
-    /// A UINT64 in a fixed array is found (one place for the array), and a structure reached twice is walked once: the
-    /// fields of D3D12_RANGE (Begin and End, SIZE_T), through ID3D12Resource::Unmap's pWrittenRange in the pinned
-    /// metadata, the second walk adding nothing.
+    /// A UINT64 in a fixed array is found, one place for the array.
     #[test]
-    fn uint64s_are_found_in_arrays_and_each_structure_once() {
+    fn a_uint64_in_an_array_is_found_once() {
         use std::collections::{BTreeMap, BTreeSet};
         use windows_metadata::Type;
         let mut seen = BTreeSet::new();
         let mut found = Vec::new();
         super::uint64s(&BTreeMap::new(), "M", "p", &Type::ArrayFixed(Box::new(Type::U64), 4), &mut seen, &mut found);
         assert_eq!(found, vec![("M".to_string(), "p".to_string())]);
-        let Some(winmd) = std::env::var_os("GAC_WINMD") else { return };
+    }
+
+    /// A structure reached twice is walked once: the fields of D3D12_RANGE (Begin and End, SIZE_T), through
+    /// ID3D12Resource::Unmap's pWrittenRange in the pinned metadata, the second walk adding nothing.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_uint64_structure_is_walked_once() {
+        use std::collections::BTreeSet;
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let mut seen = BTreeSet::new();
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
         let read = crate::metadata::read(&index, &["Windows.Win32.Graphics.Direct3D12"]);
         let unmap = read.interfaces[&("Windows.Win32.Graphics.Direct3D12".to_string(), "ID3D12Resource".to_string())].methods.iter().find(|m| m.name == "Unmap").expect("Unmap");

@@ -417,18 +417,28 @@ fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
     read
 }
 
-/// Each API's supertraits as positions in `apis`; fails where one names an API not among them.
+/// Each API's supertraits as positions in `apis`, in its order.
+///
+/// It fails where one names an API not among them, names itself, or names one API twice: each supertrait is another
+/// API's top-level trait, named once.
 fn supertraits_of(apis: &[&Api]) -> Result<Vec<Vec<usize>>, String> {
     apis.iter()
         .map(|api| {
-            api.supertraits
-                .iter()
-                .map(|folder| {
-                    apis.iter()
-                        .position(|other| other.folder == *folder)
-                        .ok_or_else(|| format!("SUPERTRAIT: {} extends {folder}, which is not written with it", api.folder))
-                })
-                .collect()
+            let mut positions = Vec::new();
+            for folder in api.supertraits {
+                if *folder == api.folder {
+                    return Err(format!("SUPERTRAIT: {folder} extends itself"));
+                }
+                let position = apis
+                    .iter()
+                    .position(|other| other.folder == *folder)
+                    .ok_or_else(|| format!("SUPERTRAIT: {} extends {folder}, which is not written with it", api.folder))?;
+                if positions.contains(&position) {
+                    return Err(format!("SUPERTRAIT: {} extends {folder} twice", api.folder));
+                }
+                positions.push(position);
+            }
+            Ok(positions)
         })
         .collect()
 }
@@ -601,9 +611,24 @@ impl<'a> Generator<'a> {
         self.unmapped.borrow_mut().push(what);
     }
 
+    /// The name of API `api`'s top-level trait.
+    fn top_name(&self, api: usize) -> &'static str {
+        self.apis[api].top_trait.unwrap_or("Unknown")
+    }
+
+    /// The path of API `api`'s top-level trait inside its own interface crate.
+    fn own_top_path(&self, api: usize) -> String {
+        format!("crate::{}", self.top_name(api))
+    }
+
+    /// The path of API `api`'s top-level trait from any other crate: through its interface crate's name.
+    fn outside_top_path(&self, api: usize) -> String {
+        format!("{}::{}", alias(self.apis[api]), self.top_name(api))
+    }
+
+    /// The path of API `api`'s top-level trait written in API `from`'s interface crate.
     fn top_path(&self, api: usize, from: usize) -> String {
-        let top = self.apis[api].top_trait.unwrap_or("Unknown");
-        if api == from { format!("crate::{top}") } else { format!("{}::{top}", alias(self.apis[api])) }
+        if api == from { self.own_top_path(api) } else { self.outside_top_path(api) }
     }
 
     fn trait_path(&self, interface_key: &Key, from: usize) -> String {
@@ -1245,18 +1270,18 @@ impl<'a> Generator<'a> {
             return Some(Passed::In(format!("&[{path}]")));
         }
         if self.mapped_data(method, &param.name) {
-            return Some(Passed::Out(format!("<{} as {}>::Mapped", at.api_type, self.top_path(at.api, at.api))));
+            return Some(Passed::Out(format!("<{} as {}>::Mapped", at.api_type, self.own_top_path(at.api))));
         }
         if let Some(Exception::Lent { record, .. }) = self.lent_of(method) {
             let (inner, _, _) = pointee(&param.ty)?;
             let record_key = named(inner).filter(|k| k.1 == *record)?;
             let path = self.data_path(self.record_owner(&record_key), Module::Structures, &self.record_name(&record_key), at.api);
-            return Some(Passed::Out(format!("{path}<<{} as {}>::Mapped>", at.api_type, self.top_path(at.api, at.api))));
+            return Some(Passed::Out(format!("{path}<<{} as {}>::Mapped>", at.api_type, self.own_top_path(at.api))));
         }
         if let Some(Exception::BoundObject { name, .. }) = self.bound_object(method)
             && attribute_named(&param.attributes, "ComOutPtr").is_some()
         {
-            return Some(Passed::Out(format!("<{} as {}>::{name}", at.api_type, self.top_path(at.api, at.api))));
+            return Some(Passed::Out(format!("<{} as {}>::{name}", at.api_type, self.own_top_path(at.api))));
         }
         None
     }
@@ -1448,7 +1473,7 @@ impl<'a> Generator<'a> {
         let is_root = base == key(UNKNOWN.0, UNKNOWN.1) || !self.interface_api.contains_key(&base);
         if is_root {
             let _ = writeln!(out, "pub trait {name}: Clone + Eq + core::hash::Hash + Send + Sync + 'static {{");
-            let _ = writeln!(out, "    type Api: {};", self.top_path(api, api).trim_start_matches("crate::"));
+            let _ = writeln!(out, "    type Api: {};", self.top_name(api));
             if !interface.methods.is_empty() {
                 out.push('\n');
             }
@@ -1474,7 +1499,7 @@ impl<'a> Generator<'a> {
             .filter(|function| spec.only.is_empty() || spec.only.contains(&function.name.as_str()))
             .collect();
         self.shared_error_allow(&functions, out);
-        let supertraits: Vec<String> = self.supertraits[api].iter().map(|&other| self.top_path(other, api)).collect();
+        let supertraits: Vec<String> = self.supertraits[api].iter().map(|&other| self.outside_top_path(other)).collect();
         let bound = if supertraits.is_empty() { "Sized + Send + Sync + 'static".to_string() } else { format!("Sized + {}", supertraits.join(" + ")) };
         let _ = writeln!(out, "/// {}", spec.summary);
         let _ = writeln!(out, "pub trait {top}: {bound} {{");
@@ -1517,8 +1542,7 @@ impl<'a> Generator<'a> {
     }
 
     fn object_enums(&self, api: usize, out: &mut String) {
-        let top = self.top_path(api, api);
-        let top = top.trim_start_matches("crate::");
+        let top = self.top_name(api);
         // The (heap, index) descriptor line's descriptor, in the crate of its heap's interface.
         if let Some(Exception::Descriptors { handle, gpu_handle, heap, .. }) = self.descriptors_line()
             && self.descriptor_api() == Some(api)
@@ -1673,7 +1697,7 @@ impl<'a> Generator<'a> {
             }
             fields.push((field_name, rust));
         }
-        let top = self.top_path(api, api);
+        let top = self.own_top_path(api);
         if lent.is_some() {
             let _ = writeln!(out, "#[derive(Clone, Debug, PartialEq)]");
             let _ = writeln!(out, "pub struct {name}<Bytes> {{");
@@ -1722,7 +1746,7 @@ impl<'a> Generator<'a> {
             && let Some((selector, _, members)) = self.selected(&outer.name)
         {
             let _ = writeln!(out, "/// The member of `{}`'s union that its `{selector}` picks, one variant per value (src/api.rs `Selected`).", outer.name);
-            let top = self.top_path(api, api);
+            let top = self.own_top_path(api);
             if generic {
                 let _ = writeln!(out, "pub enum {name}<'a, A: {top}> {{");
             } else {
@@ -1745,7 +1769,7 @@ impl<'a> Generator<'a> {
         } else {
             let _ = writeln!(out, "/// A nested struct of `{}`.", outer.name);
         }
-        let top = self.top_path(api, api);
+        let top = self.own_top_path(api);
         if generic {
             let _ = writeln!(out, "pub struct {name}<'a, A: {top}> {{");
         } else {
@@ -2061,7 +2085,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         let uses = trait_texts.iter().any(|(k, text)| generator.chain_root(k) == root && text.contains("Self::Api"));
         if !uses {
             let api = generator.interface_api[&root];
-            let line = format!("    type Api: {};\n", generator.top_path(api, api).trim_start_matches("crate::"));
+            let line = format!("    type Api: {};\n", generator.top_name(api));
             if let Some(text) = trait_texts.get_mut(&root) {
                 *text = text.replacen(&format!("{line}\n"), "", 1).replacen(&line, "", 1);
             }
@@ -2472,8 +2496,9 @@ mod returned_structure_tests {
     /// pResourceDescs by its parameter 1 (numResourceDescs): once the returned structure's pointer is the first
     /// parameter, the count is parameter 2.
     #[test]
+    #[ignore = "needs GAC_WINMD"]
     fn a_returned_structure_moves_each_count_index_by_one() {
-        let Some(winmd) = std::env::var_os("GAC_WINMD") else { return };
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
         let mut read = crate::metadata::read(&index, &["Windows.Win32.Graphics.Direct3D12"]);
         let before = count_of(&read, "ID3D12Device", "GetResourceAllocationInfo", "pResourceDescs");
@@ -2571,6 +2596,26 @@ mod failing_generation_tests {
     fn supertraits_are_positions_in_the_set() {
         let apis: [&Api; 5] = [&COMPONENT_OBJECT_MODEL, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_COMMON, &DIRECT3D_11, &DIRECT3D_12];
         assert_eq!(super::supertraits_of(&apis), Ok(vec![vec![], vec![], vec![], vec![2, 1], vec![2]]));
+    }
+
+    /// An API naming itself among its supertraits fails, named.
+    ///
+    /// Made up: d3dcommon extending itself (a trait cannot be its own supertrait).
+    #[test]
+    fn an_api_extending_itself_is_refused() {
+        const ITSELF: Api = Api { supertraits: &["direct3d-common"], ..DIRECT3D_COMMON };
+        let apis: [&Api; 2] = [&COMPONENT_OBJECT_MODEL, &ITSELF];
+        assert_eq!(super::supertraits_of(&apis), Err("SUPERTRAIT: direct3d-common extends itself".to_string()));
+    }
+
+    /// An API naming one API twice among its supertraits fails, naming both.
+    ///
+    /// Made up: DXGI extending d3dcommon twice.
+    #[test]
+    fn an_api_extending_one_api_twice_is_refused() {
+        const TWICE: Api = Api { supertraits: &["direct3d-common", "direct3d-common"], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
+        let apis: [&Api; 3] = [&DIRECT3D_COMMON, &COMPONENT_OBJECT_MODEL, &TWICE];
+        assert_eq!(super::supertraits_of(&apis), Err("SUPERTRAIT: directx-graphics-infrastructure extends direct3d-common twice".to_string()));
     }
 
     /// Generation fails, naming the argument and the union, where a C union lies beside a GPU address.

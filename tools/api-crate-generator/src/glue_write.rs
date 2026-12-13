@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{BYTES_HELPERS, Glued, MOST_ELEMENTS, NOWHERE, Part, ValueForm, Writer, Writes, direct_alias, snake, upper};
+use super::{BYTES_HELPERS, Glued, MOST_ELEMENTS, Part, ValueForm, Writer, Writes, direct_alias, snake, upper};
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
@@ -186,7 +186,7 @@ impl Writer<'_, '_> {
         // Every ask of the implementation is made through the model of this entry, by value (src/trust.rs).
         let model = crate::trust::Model::new(&self.g.asked, format!("serving glue {place} ({fn_name})"));
         let api_type = if bound.is_some() { "V::Api" } else { "M" };
-        let top_of_api = self.g.top_path(self.current.get(), NOWHERE);
+        let top_of_api = self.g.outside_top_path(self.current.get());
         // The role `this` plays for an object it relates to: its kind's name (none for an abstract base, a child).
         let this_role = place.split("::").next().and_then(|interface| self.g.kind_of.iter().find(|(k, _)| k.1 == interface)).map(|(_, &kind)| self.g.kinds[kind].name.clone());
         let status = glued.status;
@@ -1741,7 +1741,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     } else {
         Vec::new()
     };
-    let top = g.top_path(api, NOWHERE);
+    let top = g.outside_top_path(api);
     let mut library = String::new();
     let mut exports_fn = String::new();
     // The test of `exports`, written as a test binary of its own (tests/modules.rs).
@@ -1795,7 +1795,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             let Some(other) = g.apis.iter().position(|a| a.folder == *other_folder) else { continue };
             let Some(kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k)).copied() else { continue };
             let kind_type = writer.kind_type(kind_index, "M");
-            wheres.push(format!("M: {}<{name} = {kind_type}>", g.top_path(other, NOWHERE)));
+            wheres.push(format!("M: {}<{name} = {kind_type}>", g.outside_top_path(other)));
             binds.push(format!("    {}::bind_{}::<{kind_type}>({}::<{kind_type}>);", direct_alias(other_folder), snake(name), writer.interfaces_fn(kind_index, api)));
         }
         let signature = if wheres.is_empty() { format!("pub fn exports<M: {top}>(module: M) -> Library") } else { format!("pub fn exports<M>(module: M) -> Library\nwhere\n    M: {top},\n    {},", wheres.join(",\n    ")) };

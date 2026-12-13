@@ -859,12 +859,12 @@ impl Writer<'_, '_> {
                         Part::BoundOut { name } => Some(name.clone()),
                         _ => None,
                     }).unwrap_or_default();
-                    let top = self.g.top_path(self.current.get(), usize::MAX);
+                    let top = self.g.outside_top_path(self.current.get());
                     let _ = writeln!(body, "        let {name} = guid_bytes(&<<{api_type} as {top}>::{bound} as Adopt>::INTERFACE);");
                     args.push(format!("{name}.as_ptr()"));
                 }
                 Part::BoundOut { name: bound } => {
-                    let top = self.g.top_path(self.current.get(), usize::MAX);
+                    let top = self.g.outside_top_path(self.current.get());
                     let _ = writeln!(body, "        let mut {name}: Raw = null_mut();");
                     args.push(format!("&raw mut {name}"));
                     let _ = writeln!(after, "        #[expect(unsafe_code, reason = \"{place}: {}, Out and ComOutPtr\")]", param.name);
@@ -1108,7 +1108,7 @@ impl Writer<'_, '_> {
     pub(super) fn calling(&self, api: usize, exports: &[(String, &Glued)], functions: &[&Method]) -> String {
         let g = self.g;
         let spec = g.apis[api];
-        let top = g.top_path(api, usize::MAX);
+        let top = g.outside_top_path(api);
         let mut text = String::new();
         let _ = writeln!(text, "//! {HEADER}\n//!\n//! The calling glue: the C side's objects as an implementation of the traits.\n");
         text.push_str("#![allow(unused_variables, unused_imports, non_snake_case, clippy::let_unit_value, clippy::unit_arg, clippy::needless_return, reason = \"generated: every method has the same shape\")]\n\n");
@@ -1439,7 +1439,7 @@ impl Writer<'_, '_> {
             // The APIs this one extends, with their kinds from their own direct crates.
             for &other in &g.supertraits[api] {
                 let folder = &g.apis[other].folder;
-                let other_top = g.top_path(other, usize::MAX);
+                let other_top = g.outside_top_path(other);
                 let other_direct = direct_alias(folder);
                 let mut lines: Vec<String> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == other).map(|k| format!("    type {} = {other_direct}::System{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
                 for exception in spec.exceptions {

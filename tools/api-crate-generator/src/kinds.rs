@@ -877,11 +877,24 @@ mod tests {
     }
 
     /// Each integer type's literal: signed in decimal, unsigned in hexadecimal, each cut to its type's width.
+    ///
+    /// The value 0x1_8000_8080 has a set top bit at 8, 16 and 32 bits and a bit above 32, so each width's cut differs
+    /// from every other's: Rust's `as` keeps the low bits, signed types reading the top one as the sign.
     #[test]
     fn each_integer_types_literal_is_cut_to_its_width() {
-        let cases = [("i16", "-1_i16"), ("u16", "0xffff_u16"), ("i8", "-1_i8"), ("u8", "0xff_u8"), ("i64", "4294967295_i64"), ("u64", "0xffffffff_u64"), ("usize", "4294967295_usize")];
+        let cases = [
+            ("i8", "-128_i8"),
+            ("u8", "0x80_u8"),
+            ("i16", "-32640_i16"),
+            ("u16", "0x8080_u16"),
+            ("i32", "-2147450752_i32"),
+            ("u32", "0x80008080_u32"),
+            ("i64", "6442483840_i64"),
+            ("u64", "0x180008080_u64"),
+            ("usize", "6442483840_usize"),
+        ];
         for (integer, written) in cases {
-            assert_eq!(literal(0xffff_ffff, integer), written, "{integer}");
+            assert_eq!(literal(0x1_8000_8080, integer), written, "{integer}");
         }
     }
 
@@ -933,7 +946,7 @@ mod tests {
     /// A test owed is found in a tests folder, or shown by a calling form with no call out.
     ///
     /// The test is a function of a Rust file in a `tests` folder; a never-called row is shown instead by a calling form
-    /// with no `unsafe`, and only where one is written. Each owed test is reported once.
+    /// with no `unsafe`, and only where one is written. Each owed test is reported once. An owed test with no name is never found.
     #[test]
     fn an_owed_test_is_found_in_a_tests_folder_or_shown_by_a_calling_form_with_no_call_out() {
         let out = std::env::temp_dir().join(format!("gac-owed-{}-{:?}", std::process::id(), std::thread::current().id()));
@@ -942,7 +955,7 @@ mod tests {
             std::fs::create_dir_all(crates.join(folder)).expect("a made-up tree");
         }
         let files = [
-            ("made/tests/hostile.rs", "fn a_test() {}\n"),
+            ("made/tests/hostile.rs", "fn a_test() {}\n// An unnamed test is never found, even beside the text `fn (`.\n"),
             ("made/src/lib.rs", "fn b_test() {}\n"),
             ("made/tests/notes.txt", "fn c_test() {}\n"),
             ("api/implementation/direct/call.rs", "    fn get_quiet(&self) -> u32 {\n        0\n    }\n    fn get_loud(&self) -> u32 {\n        unsafe { f() }\n    }\n"),

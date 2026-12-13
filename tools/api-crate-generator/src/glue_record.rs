@@ -1215,7 +1215,7 @@ impl Writer<'_, '_> {
     pub(super) fn recorder(&self, api: usize) -> String {
         let g = self.g;
         let spec = g.apis[api];
-        let top = g.top_path(api, usize::MAX);
+        let top = g.outside_top_path(api);
         let mut text = String::new();
         let _ = writeln!(text, "//! {HEADER}\n//!\n//! A recording implementation of {}'s traits, for tests only: every call is logged by its place, with the values", spec.folder);
         let _ = writeln!(text, "//! passed by value; an object asked for is made; a structure, a bound object or a list asked for is not (E_NOTIMPL).\n");
@@ -1369,7 +1369,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "}}\n\nimpl Recorded for Recorder {{\n{makers}}}\n");
             for &other in &g.supertraits[api] {
                 let folder = &g.apis[other].folder;
-                let other_top = g.top_path(other, usize::MAX);
+                let other_top = g.outside_top_path(other);
                 let other_recorder = recorder_alias(folder);
                 let mut lines: Vec<String> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == other).map(|k| format!("    type {} = {other_recorder}::Recorded{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
                 for exception in spec.exceptions {

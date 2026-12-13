@@ -1128,7 +1128,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     served.dedup();
     // Direct3D 11's hostile library implements its own top trait and its supertraits' (DXGI, d3dcommon); an API outside
     // them (Direct3D 12) is served by its own hostile crate's library.
-    let own_library = |api: usize| api != d3d11 && !g.apis[d3d11].supertraits.contains(&g.apis[api].folder);
+    let own_library = |api: usize| api != d3d11 && !g.supertraits[d3d11].contains(&api);
     for api in &served {
         let library = if own_library(*api) { format!("{}_hostile::HostileLibrary", package(g.apis[*api]).replace('-', "_")) } else { "HostileLibrary".to_string() };
         let _ = writeln!(lib, "    let library_{api} = {}::exports({library});", direct_alias(g.apis[*api].folder));
