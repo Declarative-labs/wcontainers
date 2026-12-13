@@ -3241,11 +3241,12 @@ mod written_text_tests {
             }
             record
         };
+        let listed = vec!["typedef HWND: of no pointer or primitive".to_string()];
         let cases = [
-            (window.clone(), written("usize"), 0),
-            (with_field(Some(windows_metadata::Type::U32)), written("u32"), 0),
-            (with_field(Some(sample)), String::new(), 1),
-            (with_field(None), String::new(), 1),
+            (window.clone(), written("usize"), Vec::new()),
+            (with_field(Some(windows_metadata::Type::U32)), written("u32"), Vec::new()),
+            (with_field(Some(sample)), String::new(), listed.clone()),
+            (with_field(None), String::new(), listed),
         ];
         for (record, expected, unmapped) in cases {
             let what = format!("{:?}", record.fields.first().map(|field| &field.ty));
@@ -3253,7 +3254,7 @@ mod written_text_tests {
             let mut out = String::new();
             g.typedef_text(&record, "Hwnd", &mut out);
             let out = out.lines().filter(|line| !line.starts_with("///")).map(|line| format!("{line}\n")).collect::<String>();
-            assert_eq!((out, g.unmapped.borrow().len()), (expected, unmapped), "{what}");
+            assert_eq!((out, g.unmapped.borrow().clone()), (expected, unmapped), "{what}");
         }
     }
 

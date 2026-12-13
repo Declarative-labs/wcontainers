@@ -1081,18 +1081,17 @@ impl Writer<'_, '_> {
         None
     }
 
-    /// A fixed array's (`[T; N]`, `&[T; N]`) or a list's (`&[T]`) argument (`Some`); none where `t` is neither.
+    /// A fixed array's (`&[T; N]`: C passes an array only through a pointer) or a list's (`&[T]`) argument (`Some`);
+    /// none where `t` is neither.
     ///
     /// A list is one element, as every array the suite passes. Neither binds anything in the call's prelude.
     fn slice_argument(&self, place: &str, name: &str, t: &str, scope: &[usize], codecs: &Codecs) -> Option<Option<String>> {
         // Plain data is a known value (src/glue_hostile.rs `Shapes`): never its type's default where it has another, and
         // of an enumeration a value the glue passes, so that a glue dropping or mixing up an argument is seen.
-        let bare_type = t.trim_start_matches('&').trim();
-        if t.contains(';') {
-            let reference = &t[..t.len() - t.trim_start_matches('&').len()];
-            let known = codecs.shapes.known_argument_without_union(bare_type).unwrap_or_else(|why| self.fail_argument(place, name, &why));
+        if let Some(array) = t.strip_prefix('&').filter(|rest| rest.contains(';')) {
+            let known = codecs.shapes.known_argument_without_union(array.trim()).unwrap_or_else(|why| self.fail_argument(place, name, &why));
             // (Every fixed array the suite passes has a known value: none is the driver's not making it.)
-            return Some(known.map(|value| format!("{reference}{value}")));
+            return Some(known.map(|value| format!("&{value}")));
         }
         let element = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']'))?;
         // One element, as every array the suite passes (arrays of one count must have one length): an object the
@@ -4273,7 +4272,7 @@ mod union_failure_tests {
     fn a_suite_argument_holding_a_union_unsalted_fails_generation() {
         let completed = "ID3D12Device::CreateGraphicsPipelineState";
         let cases = [
-            ("A::Fixed", "pair", "[a::structures::Either; 2]", None),
+            ("A::Fixed", "pair", "&[a::structures::Either; 2]", None),
             ("A::Listed", "list", "&[a::structures::Either]", None),
             ("A::Optional", "maybe", "Option<&[a::structures::Either]>", Some("None".to_string())),
             (completed, "desc", "&a::structures::Either", None),
