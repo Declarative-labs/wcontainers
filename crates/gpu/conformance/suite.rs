@@ -12126,6 +12126,123 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
     ok(&mut b);
 }
 
+/// Every blend factor weighs a colour by what it names (WebGPU's, Direct3D's and GL's factors alike),
+/// as the source's factor and as the destination's.
+///
+/// A 1 by 1 `rgba8unorm` target cleared to D = (0.2, 0.4, 0.6, 0.8), a fragment S = (0.5, 0.25,
+/// 0.75, 0.6), the blend constant C = (0.3, 0.7, 0.1, 0.9). Each factor f weighs channel c by: zero
+/// 0, one 1, `Src` S[c], `SrcAlpha` S[3], `Dst` D[c], `DstAlpha` D[3], `Constant` C[c],
+/// `ConstantAlpha` C[3], each `OneMinus` form 1 less that, and `SrcAlphaSaturated` min(S[3],
+/// 1 - D[3]) in colour and 1 in alpha. Blended as (f, zero, add) the target holds S[c] f[c]; as
+/// (zero, f, add) it holds D[c] f[c], each to within one step of 255. The constant's alpha factors
+/// are drawn where the back end has `BLEND_CONSTANT_ALPHA`; the second source's are not drawn here.
+pub fn every_blend_factor_weighs_by_what_it_names<B: Gpu>(mut b: B) {
+    use BlendFactor as F;
+    const FRAGMENT: &str = "
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.5, 0.25, 0.75, 0.6);
+}
+";
+    let s = [0.5f32, 0.25, 0.75, 0.6];
+    let d = [0.2f32, 0.4, 0.6, 0.8];
+    let c = [0.3f32, 0.7, 0.1, 0.9];
+    let constant_alpha = b.caps().features.contains(Features::BLEND_CONSTANT_ALPHA);
+    let weight = |f: F, i: usize| match f {
+        F::Zero => 0.0,
+        F::One => 1.0,
+        F::Src => s[i],
+        F::OneMinusSrc => 1.0 - s[i],
+        F::SrcAlpha => s[3],
+        F::OneMinusSrcAlpha => 1.0 - s[3],
+        F::Dst => d[i],
+        F::OneMinusDst => 1.0 - d[i],
+        F::DstAlpha => d[3],
+        F::OneMinusDstAlpha => 1.0 - d[3],
+        F::SrcAlphaSaturated if i == 3 => 1.0,
+        F::SrcAlphaSaturated => s[3].min(1.0 - d[3]),
+        F::Constant => c[i],
+        F::OneMinusConstant => 1.0 - c[i],
+        F::ConstantAlpha => c[3],
+        F::OneMinusConstantAlpha => 1.0 - c[3],
+        other => panic!("{other:?} is not drawn here"),
+    };
+    let mut factors = vec![
+        F::Zero,
+        F::One,
+        F::Src,
+        F::OneMinusSrc,
+        F::SrcAlpha,
+        F::OneMinusSrcAlpha,
+        F::Dst,
+        F::OneMinusDst,
+        F::DstAlpha,
+        F::OneMinusDstAlpha,
+        F::SrcAlphaSaturated,
+        F::Constant,
+        F::OneMinusConstant,
+    ];
+    if constant_alpha {
+        factors.extend([F::ConstantAlpha, F::OneMinusConstantAlpha]);
+    }
+    let (t, v) = rgba8_target(&mut b, 1);
+    let p = program(&mut b, FRAGMENT, "vs", "fs");
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let one = viewport(1, 1);
+    let pass = color_pass::<B>(&v, LoadOp::Clear(f32_bits(d)));
+    for f in factors {
+        for as_source in [true, false] {
+            let component = BlendComponent {
+                src: if as_source { f } else { F::Zero },
+                dst: if as_source { F::Zero } else { f },
+                op: BlendOp::Add,
+            };
+            let bl = blend(
+                &mut b,
+                RenderTargetBlend {
+                    blend: Some((component, component)),
+                    writes: ColorWrites::all(),
+                },
+            );
+            let draw = DrawCall {
+                blend_constant: f32_bits(c),
+                ..call(
+                    &p,
+                    &bl,
+                    &ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &one,
+                    Topology::TriangleStrip,
+                    vertices(0, 4),
+                )
+            };
+            pass_of(&mut b, &pass, &[draw]);
+            let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(1, 1, 1), 4);
+            let want: Vec<u8> = (0..4)
+                .map(|i| unorm8(if as_source { s[i] } else { d[i] } * weight(f, i)))
+                .collect();
+            let close = got.iter().zip(&want).all(|(g, w)| g.abs_diff(*w) <= 1);
+            assert!(
+                close,
+                "{f:?} as the source's factor {as_source}: {got:?}, stated {want:?}"
+            );
+            b.destroy(Object::Blend(bl));
+        }
+    }
+    ok(&mut b);
+}
+
 /// What WebGPU's blend leaves in an 8-bit unorm channel: `src` and `dst` weighed and combined, clamped.
 fn blended(c: &BlendComponent, src: f32, dst: f32, src_alpha: f32) -> f32 {
     let weight = |f: BlendFactor| match f {
@@ -18167,6 +18284,11 @@ macro_rules! tests {
         #[test]
         fn a_depth_test_without_a_depth_aspect_passes() {
             $crate::a_depth_test_without_a_depth_aspect_passes($value);
+        }
+
+        #[test]
+        fn every_blend_factor_weighs_by_what_it_names() {
+            $crate::every_blend_factor_weighs_by_what_it_names($value);
         }
 
         #[test]
