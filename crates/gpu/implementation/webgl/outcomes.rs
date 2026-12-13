@@ -2670,3 +2670,72 @@ fn a_buffers_intent_reaches_gl_as_its_usage_hint() {
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A texture is GL storage of its own view's target, all its levels at once, and GL samples no
+/// level past its last (GL ES 3.0 sections 3.8.4 and 3.8.7): an 8 by 8 `rgba8unorm` texture of
+/// 3 levels is `texStorage2D` of `TEXTURE_2D` alone, `texStorage3D` of `TEXTURE_2D_ARRAY` with 4
+/// layers, `texStorage2D` of `TEXTURE_CUBE_MAP` with 6 faces as a cube, and `texStorage3D` of
+/// `TEXTURE_3D` 4 deep, each of 3 levels in `RGBA8`, with `TEXTURE_MAX_LEVEL` 2. A cube array,
+/// which WebGL 2 lacks, is refused.
+#[test]
+fn a_texture_is_gl_storage_of_its_own_targets_levels() {
+    let mut b = recorded();
+    let desc = |dimension, cube, layers| TextureDesc {
+        dimension,
+        format: Format::Rgba8Unorm,
+        width: 8,
+        height: 8,
+        depth_or_layers: layers,
+        mip_levels: 3,
+        samples: 1,
+        usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+        cube,
+        reinterpret: false,
+    };
+    let (d2, d3) = (TextureDimension::D2, TextureDimension::D3);
+    let rgba8 = gles::RGBA8;
+    for (made, target, storage) in [
+        (
+            desc(d2, false, 1),
+            gles::TEXTURE_2D,
+            format!("tex_storage_2d({}, 3, {rgba8}, 8, 8)", gles::TEXTURE_2D),
+        ),
+        (
+            desc(d2, false, 4),
+            gles::TEXTURE_2D_ARRAY,
+            format!(
+                "tex_storage_3d({}, 3, {rgba8}, 8, 8, 4)",
+                gles::TEXTURE_2D_ARRAY
+            ),
+        ),
+        (
+            desc(d2, true, 6),
+            gles::TEXTURE_CUBE_MAP,
+            format!(
+                "tex_storage_2d({}, 3, {rgba8}, 8, 8)",
+                gles::TEXTURE_CUBE_MAP
+            ),
+        ),
+        (
+            desc(d3, false, 4),
+            gles::TEXTURE_3D,
+            format!("tex_storage_3d({}, 3, {rgba8}, 8, 8, 4)", gles::TEXTURE_3D),
+        ),
+    ] {
+        let calls = calls_of(&mut b, |b| {
+            b.create_texture(&made).expect("create_texture");
+        });
+        let stored: Vec<&String> = calls
+            .iter()
+            .filter(|c| c.starts_with("tex_storage_"))
+            .collect();
+        assert_eq!(stored, [&storage], "{made:?}");
+        let max_level = format!("tex_parameteri({target}, {}, 2)", gles::TEXTURE_MAX_LEVEL);
+        assert_eq!(count(&calls, &max_level), 1, "{made:?} {calls:?}");
+    }
+    assert_eq!(
+        b.create_texture(&desc(d2, true, 12)).map(|_| ()),
+        Err(GpuError::Invalid("webgl: WebGL 2 has no cube arrays"))
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
