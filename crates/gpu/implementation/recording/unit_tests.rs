@@ -1,7 +1,9 @@
 //! The recording back end's own tests: the interface's rules it enforces, the fast-path defaults and the
 //! shared helpers it runs, and random call sequences it records and replays.
 
+mod calls;
 mod compute;
+mod draws;
 mod fast_paths;
 mod helpers;
 mod programs;

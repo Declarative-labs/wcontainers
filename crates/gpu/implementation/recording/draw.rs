@@ -26,11 +26,11 @@ pub(crate) struct Varying {
 }
 
 /// A vertex in clip space, its values split by how they are interpolated.
-#[derive(Clone, Debug)]
-struct ClipVertex {
-    position: [f64; 4],
-    perspective: Vec<f64>,
-    linear: Vec<f64>,
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ClipVertex {
+    pub(crate) position: [f64; 4],
+    pub(crate) perspective: Vec<f64>,
+    pub(crate) linear: Vec<f64>,
 }
 
 /// Where each of a draw's values lives in a [`ClipVertex`].
@@ -142,11 +142,11 @@ impl Bindings<'_> {
         let (w, h, d) = level_size(&t.desc, mip);
         let layer = layer.unwrap_or(0);
         let inside = |c: i64, n: u32| c >= 0 && c < i64::from(n);
-        // A multisampled texture holds its samples as planes, where a 3D one holds its slices.
+        // A multisampled texture holds its samples as planes, where a 3D one holds its slices; a
+        // load from any other view has no third coordinate, so it is zero there.
         let (z, d) = match sample {
             Some(n) => (n, t.desc.samples),
-            None if v.desc.dimension == ViewDimension::D3 => (coord[2], d),
-            None => (0, d),
+            None => (coord[2], d),
         };
         if !inside(coord[0], w)
             || !inside(coord[1], h)
@@ -183,7 +183,7 @@ impl Bindings<'_> {
 }
 
 /// Whether `new` passes against `stored`.
-fn compare(f: CompareFn, new: f64, stored: f64) -> bool {
+pub(crate) fn compare(f: CompareFn, new: f64, stored: f64) -> bool {
     match f {
         CompareFn::Never => false,
         CompareFn::Less => new < stored,
@@ -236,7 +236,7 @@ fn fetch(
     texel::decode(format, bytes)
 }
 
-fn address(mode: AddressMode, i: i64, n: u32) -> u32 {
+pub(crate) fn address(mode: AddressMode, i: i64, n: u32) -> u32 {
     let n = i64::from(n);
     (match mode {
         AddressMode::Repeat => i.rem_euclid(n),
@@ -595,7 +595,7 @@ fn blend_factor(
     })
 }
 
-fn blend_op(op: BlendOp, s: f64, d: f64) -> f64 {
+pub(crate) fn blend_op(op: BlendOp, s: f64, d: f64) -> f64 {
     match op {
         BlendOp::Add => s + d,
         BlendOp::Subtract => s - d,
@@ -619,7 +619,10 @@ fn stencil_op(op: StencilOp, old: u8, reference: u8) -> u8 {
 }
 
 /// Clips a polygon to the side of a plane where `distance` is not negative.
-fn clip(polygon: Vec<ClipVertex>, distance: impl Fn(&[f64; 4]) -> f64) -> Vec<ClipVertex> {
+pub(crate) fn clip(
+    polygon: Vec<ClipVertex>,
+    distance: impl Fn(&[f64; 4]) -> f64,
+) -> Vec<ClipVertex> {
     let mut out = Vec::new();
     for i in 0..polygon.len() {
         let (a, b) = (&polygon[i], &polygon[(i + 1) % polygon.len()]);
@@ -957,8 +960,10 @@ fn binding_kind(
 ) -> Result<(), Error> {
     let (group, binding) = (rb.group, rb.binding);
     match (&m.types[var.ty].inner, var.space) {
-        // Resource tables hold arrays of bindings; the table's own rules apply there.
-        (TypeInner::BindingArray { .. }, _) => Ok(()),
+        // Arrays of bindings are read through resource tables, which this back end reports absent.
+        (TypeInner::BindingArray { .. }, _) => Err(format!(
+            "a binding array at ({group}, {binding}), read through resource tables, which this back end reports absent"
+        )),
         (TypeInner::Sampler { .. }, _) => match held {
             Bound::Sampler(_) => Ok(()),
             _ => Err(format!("no sampler at ({group}, {binding})")),
