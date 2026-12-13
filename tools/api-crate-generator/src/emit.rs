@@ -611,8 +611,9 @@ impl<'a> Generator<'a> {
         self.unmapped.borrow_mut().push(what);
     }
 
-    /// The name of API `api`'s top-level trait (empty for an API with none, COM's: it has no interface, so no path names
-    /// it).
+    /// The name of API `api`'s top-level trait.
+    ///
+    /// It is empty for an API with none (COM's): such an API has no interface, so no path names it.
     fn top_name(&self, api: usize) -> &'static str {
         self.apis[api].top_trait.unwrap_or_default()
     }
@@ -916,8 +917,9 @@ impl<'a> Generator<'a> {
         name
     }
 
-    /// A typedef's form, by its name: the text, truth and status forms are Foundation's typedefs alone, so a record of
-    /// another kind is never of one.
+    /// A typedef's form, by its name.
+    ///
+    /// The text, truth and status forms are Foundation's typedefs alone, so a record of another kind is never of one.
     fn typedef_form(&self, record_key: &Key) -> Typedef {
         match (record_key.0.as_str(), record_key.1.as_str()) {
             (FOUNDATION, "BOOL") => Typedef::Bool,
@@ -2808,8 +2810,9 @@ mod direction_tests {
     const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
     const BYTES_OUT: &str = "&mut impl wcontainers_volatile_bytes::VolatileBytesMut";
 
-    /// The parameter `p` of type `ty` (in, out, both), with an annotation naming the count parameter `n` (position 1)
-    /// where `annotation` names one, as the generator maps it, and the rows it counts but the pointee's own (a UINT's).
+    /// The parameter `p` of type `ty` as the generator maps it, and the rows it counts but the pointee's own.
+    ///
+    /// `p` is in, out or both; where `annotation` names an annotation, it names the count parameter `n` (position 1).
     fn mapped(g: &Generator<'_>, ty: Type, (is_in, is_out): (bool, bool), annotation: Option<(&str, &str)>) -> (Passed, Vec<Row>) {
         let attributes = annotation.map(|(name, argument)| Attribute { name: name.to_string(), arguments: vec![(argument.to_string(), Literal::Integer(1))] }).into_iter().collect();
         let param = Param { name: "p".to_string(), ty, is_in, is_out, is_optional: false, attributes };
@@ -2820,8 +2823,9 @@ mod direction_tests {
         (passed, g.rows.borrow().keys().copied().filter(|row| *row != Row::Scalar).collect())
     }
 
-    /// A pointer the system writes (out, or in and out and not const) is mapped as written memory, in each annotation's
-    /// row; one only read (in, or const) as read memory.
+    /// A pointer the system writes is mapped as written memory, one it only reads as read memory.
+    ///
+    /// The system writes a pointer that is out, or in and out and not const.
     ///
     /// Made up: `p` a pointer to a UINT or to void, of each direction, with no annotation, an array annotation counted by
     /// `n`, or a byte size given by `n`.

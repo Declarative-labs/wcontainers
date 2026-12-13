@@ -1182,8 +1182,9 @@ mod failure_tests {
         }
     }
 
-    /// A pointer to a text pointer is trusted where passed in (the system follows the inner pointer), and memory lent until
-    /// a later call where the system writes it.
+    /// A pointer to a text pointer is trusted passed in, and memory lent until a later call where the system writes it.
+    ///
+    /// Passed in, the system follows the inner pointer.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_pointer_to_a_text_pointer_is_trusted_or_lent_until_later() {
@@ -1225,8 +1226,9 @@ mod failure_tests {
         fields(mapped_label, ("pData", Kind::LentUntil { what: "memory the system lends until Unmap".to_string(), line: true }), ["RowPitch", "DepthPitch"]);
     }
 
-    /// A field of pointer width is a number only where src/api.rs `UINT64_JUDGED` judges that structure's field a number;
-    /// every other is trusted (the system may take it as an address).
+    /// A field of pointer width is a number only where src/api.rs `UINT64_JUDGED` judges it one; any other is trusted.
+    ///
+    /// The system may take a trusted one as an address.
     ///
     /// Made up: D3D12_RANGE's judged Begin beside an unjudged field, D3D12_CPU_DESCRIPTOR_HANDLE's ptr (judged a descriptor
     /// address, not a number), and a structure of no line with a field named Begin.
@@ -1345,8 +1347,9 @@ mod failure_tests {
         assert_eq!(failures, vec!["UNJUDGED ENUMERATION: DXGI_MWA_FLAGS (4 values, flag set): no line of src/api.rs judges its values".to_string()]);
     }
 
-    /// A number named as flags that the metadata links to no enumeration is judged only by any value: unjudged, or
-    /// judged by its declared values (it has none), it fails the classification, named.
+    /// A number named as flags that the metadata links to no enumeration is judged only by any value.
+    ///
+    /// Unjudged, or judged by its declared values (it has none), it fails the classification, named.
     ///
     /// Made up: DXGI with IDXGIOutput5::DuplicateOutput1's Flags (reserved, zero) unjudged, then judged by declared values.
     #[test]

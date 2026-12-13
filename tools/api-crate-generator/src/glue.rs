@@ -1879,8 +1879,10 @@ mod uint64_tests {
         assert_eq!(found, vec![("M".to_string(), "p".to_string())]);
     }
 
-    /// A structure reached twice is walked once: the fields of D3D12_RANGE (Begin and End, SIZE_T), through
-    /// ID3D12Resource::Unmap's pWrittenRange in the pinned metadata, the second walk adding nothing.
+    /// A structure reached twice is walked once.
+    ///
+    /// The fields of D3D12_RANGE (Begin and End, SIZE_T), through ID3D12Resource::Unmap's pWrittenRange in the pinned
+    /// metadata; the second walk adds nothing.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_uint64_structure_is_walked_once() {

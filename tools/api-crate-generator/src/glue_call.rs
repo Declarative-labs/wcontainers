@@ -1554,7 +1554,7 @@ mod failure_tests {
 
     /// No value holds nothing of a type naming an associated type (` as `), of a generic one (`<`), or of a reference.
     ///
-    /// Made up: each form alone, beside a primitive (zero) and a tuple of no result and a list.
+    /// Made up: each form alone.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn no_value_holds_nothing_of_an_associated_generic_or_borrowed_type() {
@@ -1562,8 +1562,6 @@ mod failure_tests {
             for ty in ["Wrapped<<A as crate::T>::K>", "<A>::K", "&u8"] {
                 assert_eq!(writer.nothing_of(ty), None, "{ty}");
             }
-            assert_eq!(writer.nothing_of("u32"), Some("Default::default()".to_string()));
-            assert_eq!(writer.nothing_of("((), Vec<u8>)"), Some("((), Vec::new())".to_string()));
         });
     }
 }

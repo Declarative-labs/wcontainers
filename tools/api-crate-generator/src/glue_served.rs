@@ -101,8 +101,9 @@ struct ServedMethod {
 }
 
 impl Writer<'_, '_> {
-    /// The APIs a served crate of API `api` implements: its own, then each it extends (each once and never its own:
-    /// `supertraits_of` refuses both).
+    /// The APIs a served crate of API `api` implements: its own, then each it extends.
+    ///
+    /// Each is named once, and never its own: `supertraits_of` refuses both.
     fn served_apis(&self, api: usize) -> Vec<usize> {
         let mut apis = vec![api];
         apis.extend(&self.g.supertraits[api]);
