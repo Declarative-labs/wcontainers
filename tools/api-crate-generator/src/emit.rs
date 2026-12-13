@@ -1913,6 +1913,7 @@ impl<'a> Generator<'a> {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum Passed {
     In(String),
     Out(String),
@@ -2781,5 +2782,70 @@ mod place_tests {
                 ]
             );
         });
+    }
+}
+
+/// The rows of MAPPING.md a pointer parameter takes by its direction, its constness and its annotation.
+#[cfg(test)]
+mod direction_tests {
+    use std::collections::HashSet;
+
+    use windows_metadata::Type;
+
+    use super::{At, Generator, Passed};
+    use crate::mapping::Row;
+    use crate::metadata::{Attribute, Literal, Method, Param};
+
+    /// Direct3D 11's place in the `direct3d-11` set.
+    const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
+    const BYTES_OUT: &str = "&mut impl wcontainers_volatile_bytes::VolatileBytesMut";
+
+    /// The parameter `p` of type `ty` (in, out, both), with an annotation naming the count parameter `n` (position 1)
+    /// where `annotation` names one, as the generator maps it, and the rows it counts but the pointee's own (a UINT's).
+    fn mapped(g: &Generator<'_>, ty: Type, (is_in, is_out): (bool, bool), annotation: Option<(&str, &str)>) -> (Passed, Vec<Row>) {
+        let attributes = annotation.map(|(name, argument)| Attribute { name: name.to_string(), arguments: vec![(argument.to_string(), Literal::Integer(1))] }).into_iter().collect();
+        let param = Param { name: "p".to_string(), ty, is_in, is_out, is_optional: false, attributes };
+        let count = Param { name: "n".to_string(), ty: Type::U32, is_in: true, is_out: false, is_optional: false, attributes: Vec::new() };
+        let method = Method { name: "M".to_string(), return_type: Type::Void, params: vec![param.clone(), count], library: None, attributes: Vec::new() };
+        g.rows.borrow_mut().clear();
+        let passed = g.parameter(&method, &param, AT, "A::M(p)", &HashSet::new());
+        (passed, g.rows.borrow().keys().copied().filter(|row| *row != Row::Scalar).collect())
+    }
+
+    /// A pointer the system writes (out, or in and out and not const) is mapped as written memory, in each annotation's
+    /// row; one only read (in, or const) as read memory.
+    ///
+    /// Made up: `p` a pointer to a UINT or to void, of each direction, with no annotation, an array annotation counted by
+    /// `n`, or a byte size given by `n`.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_pointer_is_written_memory_where_out_or_in_and_out_and_not_const() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let number = |mutable: bool| if mutable { Type::PtrMut(Box::new(Type::U32), 1) } else { Type::PtrConst(Box::new(Type::U32), 1) };
+        let void = || Type::PtrMut(Box::new(Type::Void), 1);
+        let (out, both, read) = ((false, true), (true, true), (true, false));
+        let array = Some(("NativeArrayInfo", "CountParamIndex"));
+        let bytes = Some(("MemorySize", "BytesParamIndex"));
+        let cases = [
+            (number(true), both, None, Passed::In("&mut u32".to_string()), Row::StructureInOut),
+            (number(false), both, None, Passed::In("&u32".to_string()), Row::StructureIn),
+            (number(true), out, None, Passed::Out("u32".to_string()), Row::ValueOut),
+            (void(), out, array, Passed::In(BYTES_OUT.to_string()), Row::BytesOut),
+            (void(), both, array, Passed::In(BYTES_OUT.to_string()), Row::BytesOut),
+            (void(), read, array, Passed::In("&[u8]".to_string()), Row::BytesIn),
+            (number(true), out, array, Passed::Out("Vec<u32>".to_string()), Row::ArrayOut),
+            (number(true), both, array, Passed::Out("Vec<u32>".to_string()), Row::ArrayOut),
+            (number(false), both, array, Passed::In("&[u32]".to_string()), Row::ArrayIn),
+            (void(), out, bytes, Passed::In(BYTES_OUT.to_string()), Row::BytesOut),
+            (void(), both, bytes, Passed::In(BYTES_OUT.to_string()), Row::BytesOut),
+            (void(), read, bytes, Passed::In("&[u8]".to_string()), Row::BytesIn),
+        ];
+        for (ty, direction, annotation, passed, row) in cases {
+            let what = format!("{ty:?} {direction:?} {annotation:?}");
+            assert_eq!(mapped(&g, ty, direction, annotation), (passed, vec![row]), "{what}");
+        }
     }
 }
