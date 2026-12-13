@@ -2834,6 +2834,20 @@ mod tests {
             out.contains("_p2vs_location1 = vec4(vec4(_wc_small_float("),
             "{out}"
         );
+        // A small float attribute beside a swizzled one at the next location still needs it.
+        let out = convert_inputs(&glsl, 3 << 2 | 1 << 4).expect("converts");
+        assert_eq!(out.matches("float _wc_small_float(").count(), 1, "{out}");
+        // Each field where its layout puts it: 10-10-10-2 as red, green and blue in 10 bits from
+        // bits 0, 10 and 20 and alpha above bit 30; 11-11-10 as two 11-bit floats from bits 0
+        // and 11 of 6 mantissa bits and a 10-bit float from bit 22 of 5.
+        let out = convert_inputs(&glsl, 2 << 4 | 3 << 6).expect("converts");
+        for value in [
+            "uvec4(_wc_raw2 & 1023u, (_wc_raw2 >> 10) & 1023u, (_wc_raw2 >> 20) & 1023u, _wc_raw2 >> 30)",
+            "vec4(_wc_small_float(_wc_raw3 & 2047u, 6u), _wc_small_float((_wc_raw3 >> 11) & 2047u, 6u), \
+             _wc_small_float(_wc_raw3 >> 22, 5u), 1.0)",
+        ] {
+            assert!(out.contains(value), "{value} in\n{out}");
+        }
     }
 
     /// The qualifiers given back declare each value as the module qualifies it and require only

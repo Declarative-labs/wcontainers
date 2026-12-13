@@ -6271,15 +6271,29 @@ fn vertex_elements(format: VertexFormat) -> Vec<([u8; 16], Read)> {
             )
         }
         Unorm10_10_10_2 | Uint10_10_10_2 => {
-            let (r, g, bl, a) = (1023u32, 512, 3, 2);
-            element[..4].copy_from_slice(&(r | g << 10 | bl << 20 | a << 30).to_le_bytes());
-            match format {
-                Uint10_10_10_2 => Read::Uint([r, g, bl, a]),
-                _ => Read::Float(
-                    [1.0, 512.0 / 1023.0, 3.0 / 1023.0, 2.0 / 3.0],
-                    1.0 / 1048576.0,
-                ),
-            }
+            // Red in bits 0 to 9, green 10 to 19, blue 20 to 29, alpha 30 and 31: all of red, the
+            // top of green, the bottom of blue, alpha 2; then each colour's top and bottom bits
+            // (513) with alpha 1, so every field's neighbouring bit is set in one of the two.
+            return [(1023u32, 512, 3, 2), (513, 513, 513, 1)]
+                .into_iter()
+                .map(|(r, g, bl, a)| {
+                    let mut e = [0u8; 16];
+                    e[..4].copy_from_slice(&(r | g << 10 | bl << 20 | a << 30).to_le_bytes());
+                    let read = match format {
+                        Uint10_10_10_2 => Read::Uint([r, g, bl, a]),
+                        _ => Read::Float(
+                            [
+                                r as f32 / 1023.0,
+                                g as f32 / 1023.0,
+                                bl as f32 / 1023.0,
+                                a as f32 / 3.0,
+                            ],
+                            1.0 / 1048576.0,
+                        ),
+                    };
+                    (e, read)
+                })
+                .collect();
         }
         Float11_11_10 => {
             // 5-bit exponents biased by 15: the least 11-bit denormal (2^-20), the greatest 11-bit
