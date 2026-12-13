@@ -1002,4 +1002,73 @@ mod tests {
         dxil_views(others[0]);
         assert_eq!(converted(), first);
     }
+
+    /// A program's clip distances (`SV_ClipDistance`, d3dcommon.h's `D3D_NAME_CLIP_DISTANCE`, 2) are
+    /// placed by its signature's elements naming them: one value per element, each with that
+    /// element's semantic, index, register, mask and stream, the rest of the program's value kept;
+    /// a second value naming them adds nothing, and a value the signature names no element for is
+    /// kept as it is.
+    #[test]
+    fn system_values_take_their_signatures_places() {
+        use wcontainers_gpu::reflect::{Interpolation, StageValue};
+        let value = |semantic: &str, system, location| StageValue {
+            semantic: semantic.into(),
+            semantic_index: 7,
+            register: 11,
+            mask: 1,
+            scalar: ValueKind::Float,
+            interpolation: Interpolation::Linear,
+            system,
+            location,
+            component: 2,
+            stream: 0,
+        };
+        let element = |index, register, mask, stream| Element {
+            semantic: "SV_ClipDistance".into(),
+            index,
+            system: 2,
+            component: 3,
+            register,
+            mask,
+            stream,
+        };
+        let plain = value("TEXCOORD", None, 4);
+        let clip = value("CLIP", Some(SystemValue::ClipDistance), 9);
+        let mut values = alloc::vec![
+            plain.clone(),
+            clip.clone(),
+            value("CLIP", Some(SystemValue::ClipDistance), 10),
+            value("CULL", Some(SystemValue::CullDistance), 12),
+        ];
+        place_system_values(&mut values, &[element(0, 3, 0xf, 0), element(1, 5, 0x3, 2)]);
+        let placed = |semantic_index, register, mask, stream| StageValue {
+            semantic: "SV_ClipDistance".into(),
+            semantic_index,
+            register,
+            mask,
+            stream,
+            ..clip.clone()
+        };
+        assert_eq!(
+            values,
+            [
+                plain,
+                placed(0, 3, 0xf, 0),
+                placed(1, 5, 0x3, 2),
+                value("CULL", Some(SystemValue::CullDistance), 12),
+            ]
+        );
+    }
+
+    /// An instruction whose opcode and operand words have no extended word has its first operand's
+    /// indices from word 2: `dcl_constantbuffer` (89) of 3 words, an operand of two indices, then
+    /// the first index.
+    #[test]
+    fn an_operand_with_no_extended_words_has_its_indices_from_word_two() {
+        let words = [0x0005_0050u32, 5, 3 << 24 | 89, 2 << 20, 4];
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let only = instructions(&bytes).next().unwrap().unwrap();
+        assert_eq!(only.words(), 3);
+        assert_eq!(only.operand_indices(), Some((2, 2)));
+    }
 }

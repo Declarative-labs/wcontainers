@@ -38,27 +38,57 @@ fn a_container_is_known_by_its_magic_and_sized_by_its_header() {
     assert_eq!(declared_size(b"DXBC"), None);
 }
 
-/// The fields of an instruction's first word: the opcode in bits 0 to 10, a declaration's
-/// resource dimension in bits 11 to 15, a hull program's control point count in bits 11 to 16, the
-/// length in words in bits 24 to 30, and an extended word following where bit 31 is set; an
-/// operand's index count in bits 20 and 21; a return type word's x type in bits 0 to 3.
+/// The fields of an instruction's first word (d3d11TokenizedProgramFormat.hpp's masks): the opcode
+/// in bits 0 to 10 (`0x7ff`), a declaration's resource dimension in bits 11 to 15 (`0xf800`), a
+/// hull program's control point count in bits 11 to 16 (`0x1f800`), the length in words in bits 24
+/// to 30 (`0x7f000000`), and an extended word following where bit 31 is set; an operand's index
+/// count in bits 20 and 21 (`0x300000`); a return type word's x type in bits 0 to 3 (`0xf`).
+///
+/// Each field is read from words that set exactly its lowest bit, its highest bit, all its bits, and
+/// the bit just below and just above it, so a field read a bit too wide, too narrow, or a bit off
+/// its place gives another value.
 #[test]
 fn an_instructions_words_give_their_fields_where_direct3d_puts_them() {
+    // (field, reader, lowest bit, highest bit), from the header's masks.
+    let fields: [(&str, fn(u32) -> u32, u32, u32); 6] = [
+        ("opcode", token::opcode, 0, 10),
+        ("resource dimension", token::resource_dimension, 11, 15),
+        ("control points", token::control_points, 11, 16),
+        ("length", token::length, 24, 30),
+        ("index count", token::indices, 20, 21),
+        ("return type", token::return_type, 0, 3),
+    ];
+    for (name, read, low, high) in fields {
+        assert_eq!(read(1 << low), 1, "{name}: its lowest bit alone");
+        assert_eq!(read(1 << high), 1 << (high - low), "{name}: its highest bit alone");
+        let all = (u32::MAX >> (31 - high)) & (u32::MAX << low);
+        assert_eq!(read(all), (1 << (high - low + 1)) - 1, "{name}: all its bits");
+        assert_eq!(read(!all), 0, "{name}: every other bit");
+        if low > 0 {
+            assert_eq!(read(1 << (low - 1)), 0, "{name}: the bit below");
+        }
+        if high < 31 {
+            assert_eq!(read(1 << (high + 1)), 0, "{name}: the bit above");
+        }
+    }
+    // The stated maxima of the fields Direct3D's front reads, each in its own place.
+    assert_eq!(token::opcode(0x7ff), 0x7ff);
+    assert_eq!(token::length(127 << 24), 127);
+    assert_eq!(token::resource_dimension(31 << 11), 31);
+    assert_eq!(token::control_points(63 << 11), 63);
+    assert_eq!(token::indices(3 << 20), 3);
+    assert_eq!(token::return_type(15), 15);
     // dcl_resource (88) of a 2D texture (3), 4 words, with an extended word.
     let declaration = 0x8000_0000 | 4 << 24 | 3 << 11 | 88;
     assert_eq!(token::opcode(declaration), 88);
     assert_eq!(token::resource_dimension(declaration), 3);
     assert_eq!(token::length(declaration), 4);
     assert!(token::extended(declaration));
-    // dcl_input_control_point_count (147) of 32 points, 1 word.
-    let points = 1 << 24 | 32 << 11 | 147;
-    assert_eq!(token::control_points(points), 32);
-    assert!(!token::extended(points));
-    // An operand with two indices; bit 0 set, so nothing above bit 30 is read from below.
-    let operand = 2 << 20 | 1;
-    assert_eq!(token::indices(operand), 2);
-    assert!(!token::extended(operand));
+    // Only bit 31 tells of an extended word: not bit 30, nor all the bits below 31.
     assert!(token::extended(0x8000_0000));
+    assert!(!token::extended(0x4000_0000));
+    assert!(!token::extended(0x7fff_ffff));
+    assert!(!token::extended(0));
     // Return types: x unsigned integer (4), the others float (5).
     assert_eq!(token::return_type(0x5554), 4);
     assert_eq!(token::return_type(0x5552), 2);
