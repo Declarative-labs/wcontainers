@@ -731,6 +731,158 @@ fn attribute(f: VertexFormat) -> (i32, u32, bool, bool) {
 mod tests {
     use wcontainers_gpu::state::BlendFactor as F;
 
+    use super::{attribute, compare, factor, mode, op, stencil};
+    use serde::Deserialize;
+    use wcontainers_gpu::{
+        resource::CompareFn, state::BlendOp, state::StencilOp, state::Topology, state::VertexFormat,
+    };
+    use wcontainers_opengl_es::constants as gl;
+
+    /// Each topology draws as GL ES's primitive mode of the same name (`glDrawArrays`' modes).
+    #[test]
+    fn topologies_draw_as_gl_modes_of_the_same_name() {
+        let rows = [
+            (Topology::PointList, gl::POINTS),
+            (Topology::LineList, gl::LINES),
+            (Topology::LineStrip, gl::LINE_STRIP),
+            (Topology::TriangleList, gl::TRIANGLES),
+            (Topology::TriangleStrip, gl::TRIANGLE_STRIP),
+            (Topology::TriangleFan, gl::TRIANGLE_FAN),
+            (Topology::LineLoop, gl::LINE_LOOP),
+        ];
+        for (ours, want) in rows {
+            assert_eq!(mode(ours), want, "{ours:?}");
+        }
+    }
+
+    /// Each comparison is GL ES's function of the same meaning (`glDepthFunc`, `glStencilFunc`,
+    /// `TEXTURE_COMPARE_FUNC`).
+    #[test]
+    fn comparisons_are_gl_functions_of_the_same_meaning() {
+        let rows = [
+            (CompareFn::Never, gl::NEVER),
+            (CompareFn::Less, gl::LESS),
+            (CompareFn::Equal, gl::EQUAL),
+            (CompareFn::LessEqual, gl::LEQUAL),
+            (CompareFn::Greater, gl::GREATER),
+            (CompareFn::NotEqual, gl::NOTEQUAL),
+            (CompareFn::GreaterEqual, gl::GEQUAL),
+            (CompareFn::Always, gl::ALWAYS),
+        ];
+        for (ours, want) in rows {
+            assert_eq!(compare(ours), want, "{ours:?}");
+        }
+    }
+
+    /// Each stencil operation is GL ES's of the same meaning (`glStencilOp`): the clamping
+    /// increment and decrement are `INCR` and `DECR`, the wrapping ones `INCR_WRAP` and `DECR_WRAP`.
+    #[test]
+    fn stencil_operations_are_gls_of_the_same_meaning() {
+        let rows = [
+            (StencilOp::Keep, gl::KEEP),
+            (StencilOp::Zero, gl::ZERO),
+            (StencilOp::Replace, gl::REPLACE),
+            (StencilOp::IncrementClamp, gl::INCR),
+            (StencilOp::DecrementClamp, gl::DECR),
+            (StencilOp::Invert, gl::INVERT),
+            (StencilOp::IncrementWrap, gl::INCR_WRAP),
+            (StencilOp::DecrementWrap, gl::DECR_WRAP),
+        ];
+        for (ours, want) in rows {
+            assert_eq!(stencil(ours), want, "{ours:?}");
+        }
+    }
+
+    /// Each blend operation is GL ES's equation of the same meaning (`glBlendEquation`).
+    #[test]
+    fn blend_operations_are_gl_equations_of_the_same_meaning() {
+        let rows = [
+            (BlendOp::Add, gl::FUNC_ADD),
+            (BlendOp::Subtract, gl::FUNC_SUBTRACT),
+            (BlendOp::ReverseSubtract, gl::FUNC_REVERSE_SUBTRACT),
+            (BlendOp::Min, gl::MIN),
+            (BlendOp::Max, gl::MAX),
+        ];
+        for (ours, want) in rows {
+            assert_eq!(op(ours), want, "{ours:?}");
+        }
+    }
+
+    /// Each blend factor is GL ES's of the same meaning (`glBlendFunc`): a colour factor is GL's
+    /// `_COLOR` one, and the second output's are EXT_blend_func_extended's `SRC1_` factors.
+    #[test]
+    fn blend_factors_are_gl_factors_of_the_same_meaning() {
+        let rows = [
+            (F::Zero, gl::ZERO),
+            (F::One, gl::ONE),
+            (F::Src, gl::SRC_COLOR),
+            (F::OneMinusSrc, gl::ONE_MINUS_SRC_COLOR),
+            (F::SrcAlpha, gl::SRC_ALPHA),
+            (F::OneMinusSrcAlpha, gl::ONE_MINUS_SRC_ALPHA),
+            (F::Dst, gl::DST_COLOR),
+            (F::OneMinusDst, gl::ONE_MINUS_DST_COLOR),
+            (F::DstAlpha, gl::DST_ALPHA),
+            (F::OneMinusDstAlpha, gl::ONE_MINUS_DST_ALPHA),
+            (F::SrcAlphaSaturated, gl::SRC_ALPHA_SATURATE),
+            (F::Constant, gl::CONSTANT_COLOR),
+            (F::OneMinusConstant, gl::ONE_MINUS_CONSTANT_COLOR),
+            (F::ConstantAlpha, gl::CONSTANT_ALPHA),
+            (F::OneMinusConstantAlpha, gl::ONE_MINUS_CONSTANT_ALPHA),
+            (F::Src1, gl::SRC1_COLOR_EXT),
+            (F::OneMinusSrc1, gl::ONE_MINUS_SRC1_COLOR_EXT),
+            (F::Src1Alpha, gl::SRC1_ALPHA_EXT),
+            (F::OneMinusSrc1Alpha, gl::ONE_MINUS_SRC1_ALPHA_EXT),
+        ];
+        for (ours, want) in rows {
+            assert_eq!(factor(ours), want, "{ours:?}");
+        }
+    }
+
+    /// GL reads each attribute as `glVertexAttribPointer` (or its integer form) is told by the
+    /// format's name: the type of its numbers (8, 16 and 32-bit, unsigned or signed, half and full
+    /// floats), normalised for `unorm` and `snorm`, as integers for `uint` and `sint`, and its
+    /// component count. The packed ones: 10-10-10-2 normalised as `UNSIGNED_INT_2_10_10_10_REV`
+    /// with 4 components; BGRA bytes as 4 normalised unsigned bytes and BGRX as 3; the 10-10-10-2
+    /// integers and 11-11-10 floats as one unsigned integer word, unpacked in the program.
+    #[test]
+    fn attributes_are_read_as_their_names_say() {
+        let every: Vec<VertexFormat> = (0..)
+            .map_while(|n| {
+                VertexFormat::deserialize(serde::de::value::U32Deserializer::<
+                    serde::de::value::Error,
+                >::new(n))
+                .ok()
+            })
+            .collect();
+        for f in every {
+            let name = format!("{f:?}");
+            let want = match name.as_str() {
+                "Unorm10_10_10_2" => (4, gl::UNSIGNED_INT_2_10_10_10_REV, true, false),
+                "Bgra8Unorm" => (4, gl::UNSIGNED_BYTE, true, false),
+                "Bgrx8Unorm" => (3, gl::UNSIGNED_BYTE, true, false),
+                "Uint10_10_10_2" | "Float11_11_10" => (1, gl::UNSIGNED_INT, false, true),
+                _ => {
+                    let (kind, count) = name.split_once('x').expect("a component count");
+                    let ty = match kind {
+                        "Uint8" | "Unorm8" => gl::UNSIGNED_BYTE,
+                        "Sint8" | "Snorm8" => gl::BYTE,
+                        "Uint16" | "Unorm16" => gl::UNSIGNED_SHORT,
+                        "Sint16" | "Snorm16" => gl::SHORT,
+                        "Float16" => gl::HALF_FLOAT,
+                        "Float32" => gl::FLOAT,
+                        "Uint32" => gl::UNSIGNED_INT,
+                        "Sint32" => gl::INT,
+                        _ => panic!("{name}"),
+                    };
+                    let norm = kind.starts_with("Unorm") || kind.starts_with("Snorm");
+                    let int = kind.starts_with("Uint") || kind.starts_with("Sint");
+                    (count.parse().expect("a count"), ty, norm, int)
+                }
+            };
+            assert_eq!(attribute(f), want, "{name}");
+        }
+    }
+
     /// The four factors of the fragment's second output (`Src1`, `OneMinusSrc1`, `Src1Alpha`,
     /// `OneMinusSrc1Alpha`) read it, and no other factor does.
     #[test]

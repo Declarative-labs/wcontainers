@@ -689,4 +689,155 @@ mod tests {
             assert_eq!(uses(format, ext), want, "{format:?} with {ext:?}");
         }
     }
+
+    /// Each format GL ES 3.0 holds is stored in its sized internal format of the same channels and
+    /// bits (Table 3.13; the 16-bit normalised ones EXT_texture_norm16's), and written in the format
+    /// and type Table 3.2 pairs with that internal format: integers in `*_INTEGER`, packed texels in
+    /// the `_REV` or packed type whose bits match Direct3D's, BGRA and BGRX as RGBA (swapped on the
+    /// host), 8-bit alpha as RGBA, the three-channel 32-bit integers in GL's own three-channel
+    /// formats. Its class is the row of Table 3.13 it sits in. Every other format GL ES 3.0 does not
+    /// hold as it is: none.
+    #[test]
+    fn formats_are_stored_in_gles_3_0s_sized_formats_of_the_same_channels() {
+        use Class::*;
+        use Format as F;
+        let (norm, snorm) = (Norm { render: true }, Norm { render: false });
+        let (int, int3) = (Int { render: true }, Int { render: false });
+        let rows = [
+            (F::R8Unorm, R8, RED, UNSIGNED_BYTE, norm),
+            (F::R8Snorm, R8_SNORM, RED, BYTE, snorm),
+            (F::R8Uint, R8UI, RED_INTEGER, UNSIGNED_BYTE, int),
+            (F::R8Sint, R8I, RED_INTEGER, BYTE, int),
+            (F::R16Uint, R16UI, RED_INTEGER, UNSIGNED_SHORT, int),
+            (F::R16Sint, R16I, RED_INTEGER, SHORT, int),
+            (F::R16Float, R16F, RED, HALF_FLOAT, Half),
+            (F::R16Unorm, R16_EXT, RED, UNSIGNED_SHORT, norm),
+            (F::R16Snorm, R16_SNORM_EXT, RED, SHORT, snorm),
+            (F::Rg16Unorm, RG16_EXT, RG, UNSIGNED_SHORT, norm),
+            (F::Rg16Snorm, RG16_SNORM_EXT, RG, SHORT, snorm),
+            (F::Rgba16Unorm, RGBA16_EXT, RGBA, UNSIGNED_SHORT, norm),
+            (F::Rgba16Snorm, RGBA16_SNORM_EXT, RGBA, SHORT, snorm),
+            (F::Rg8Unorm, RG8, RG, UNSIGNED_BYTE, norm),
+            (F::Rg8Snorm, RG8_SNORM, RG, BYTE, snorm),
+            (F::Rg8Uint, RG8UI, RG_INTEGER, UNSIGNED_BYTE, int),
+            (F::Rg8Sint, RG8I, RG_INTEGER, BYTE, int),
+            (F::R32Uint, R32UI, RED_INTEGER, UNSIGNED_INT, int),
+            (F::R32Sint, R32I, RED_INTEGER, INT, int),
+            (F::R32Float, R32F, RED, FLOAT, Single),
+            (F::Rg16Uint, RG16UI, RG_INTEGER, UNSIGNED_SHORT, int),
+            (F::Rg16Sint, RG16I, RG_INTEGER, SHORT, int),
+            (F::Rg16Float, RG16F, RG, HALF_FLOAT, Half),
+            (F::Rgba8Unorm, RGBA8, RGBA, UNSIGNED_BYTE, norm),
+            (F::Rgba8UnormSrgb, SRGB8_ALPHA8, RGBA, UNSIGNED_BYTE, norm),
+            (F::Bgra8Unorm, RGBA8, RGBA, UNSIGNED_BYTE, norm),
+            (F::Bgra8UnormSrgb, SRGB8_ALPHA8, RGBA, UNSIGNED_BYTE, norm),
+            (F::Bgrx8Unorm, RGBA8, RGBA, UNSIGNED_BYTE, norm),
+            (F::Bgrx8UnormSrgb, SRGB8_ALPHA8, RGBA, UNSIGNED_BYTE, norm),
+            (F::Rgba8Snorm, RGBA8_SNORM, RGBA, BYTE, snorm),
+            (F::Rgba8Uint, RGBA8UI, RGBA_INTEGER, UNSIGNED_BYTE, int),
+            (F::Rgba8Sint, RGBA8I, RGBA_INTEGER, BYTE, int),
+            (
+                F::Rgb10a2Unorm,
+                RGB10_A2,
+                RGBA,
+                UNSIGNED_INT_2_10_10_10_REV,
+                norm,
+            ),
+            (
+                F::Rgb10a2Uint,
+                RGB10_A2UI,
+                RGBA_INTEGER,
+                UNSIGNED_INT_2_10_10_10_REV,
+                int,
+            ),
+            (
+                F::Rg11b10Float,
+                R11F_G11F_B10F,
+                RGB,
+                UNSIGNED_INT_10F_11F_11F_REV,
+                SmallFloat,
+            ),
+            (
+                F::Rgb9e5Float,
+                RGB9_E5,
+                RGB,
+                UNSIGNED_INT_5_9_9_9_REV,
+                SharedExponent,
+            ),
+            (F::B5g6r5Unorm, RGB565, RGB, UNSIGNED_SHORT_5_6_5, norm),
+            (F::Bgr5a1Unorm, RGB5_A1, RGBA, UNSIGNED_SHORT_5_5_5_1, norm),
+            (F::Bgra4Unorm, RGBA4, RGBA, UNSIGNED_SHORT_4_4_4_4, norm),
+            (F::A8Unorm, RGBA8, RGBA, UNSIGNED_BYTE, norm),
+            (F::Rg32Uint, RG32UI, RG_INTEGER, UNSIGNED_INT, int),
+            (F::Rg32Sint, RG32I, RG_INTEGER, INT, int),
+            (F::Rg32Float, RG32F, RG, FLOAT, Single),
+            (F::Rgba16Uint, RGBA16UI, RGBA_INTEGER, UNSIGNED_SHORT, int),
+            (F::Rgba16Sint, RGBA16I, RGBA_INTEGER, SHORT, int),
+            (F::Rgba16Float, RGBA16F, RGBA, HALF_FLOAT, Half),
+            (F::Rgb32Uint, RGB32UI, RGB_INTEGER, UNSIGNED_INT, int3),
+            (F::Rgb32Sint, RGB32I, RGB_INTEGER, INT, int3),
+            (F::Rgb32Float, RGB32F, RGB, FLOAT, Single),
+            (F::Rgba32Uint, RGBA32UI, RGBA_INTEGER, UNSIGNED_INT, int),
+            (F::Rgba32Sint, RGBA32I, RGBA_INTEGER, INT, int),
+            (F::Rgba32Float, RGBA32F, RGBA, FLOAT, Single),
+            (
+                F::Depth16Unorm,
+                DEPTH_COMPONENT16,
+                DEPTH_COMPONENT,
+                UNSIGNED_SHORT,
+                Depth,
+            ),
+            (
+                F::Depth24Plus,
+                DEPTH_COMPONENT24,
+                DEPTH_COMPONENT,
+                UNSIGNED_INT,
+                Depth,
+            ),
+            (
+                F::Depth24PlusStencil8,
+                DEPTH24_STENCIL8,
+                DEPTH_STENCIL,
+                UNSIGNED_INT_24_8,
+                Depth,
+            ),
+            (
+                F::Depth32Float,
+                DEPTH_COMPONENT32F,
+                DEPTH_COMPONENT,
+                FLOAT,
+                Depth,
+            ),
+            (
+                F::Depth32FloatStencil8,
+                DEPTH32F_STENCIL8,
+                DEPTH_STENCIL,
+                FLOAT_32_UNSIGNED_INT_24_8_REV,
+                Depth,
+            ),
+        ];
+        use serde::Deserialize;
+        let every: Vec<Format> = (0..)
+            .map_while(|n| {
+                Format::deserialize(
+                    serde::de::value::U32Deserializer::<serde::de::value::Error>::new(n),
+                )
+                .ok()
+            })
+            .collect();
+        assert_eq!(every.len(), wcontainers_gpu::format::FORMAT_COUNT);
+        for format in every {
+            let want = rows.iter().find(|r| r.0 == format);
+            let got = gl_format(format);
+            match (want, got) {
+                (Some(&(_, internal, f, ty, class)), Some(g)) => assert_eq!(
+                    (g.internal, g.format, g.ty, g.class),
+                    (internal, f, ty, class),
+                    "{format:?}"
+                ),
+                (None, None) => {}
+                _ => panic!("{format:?}: wanted {want:?}, got {got:?}"),
+            }
+        }
+    }
 }
