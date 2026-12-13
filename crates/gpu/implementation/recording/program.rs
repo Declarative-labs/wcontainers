@@ -762,9 +762,9 @@ impl Invocation<'_> {
                 image,
                 query: naga::ImageQuery::Size { level },
             } => {
+                // No view of one dimension is bound (`binding_kind`), so a size has two or three.
                 let dims = match *self.kind(image) {
                     TypeInner::Image { dim, .. } => match dim {
-                        naga::ImageDimension::D1 => 1,
                         naga::ImageDimension::D3 => 3,
                         _ => 2,
                     },
@@ -773,11 +773,7 @@ impl Invocation<'_> {
                 let image = self.binding_of(image)?;
                 let level = level.map(|l| self.eval(l)?.int()).transpose()?.unwrap_or(0);
                 let size = self.resources.size(image, level)?;
-                if dims == 1 {
-                    Value::U32(size[0])
-                } else {
-                    Value::Composite(size[..dims].iter().map(|&v| Value::U32(v)).collect())
-                }
+                Value::Composite(size[..dims].iter().map(|&v| Value::U32(v)).collect())
             }
             Expression::ImageQuery {
                 image,
@@ -867,7 +863,7 @@ impl Invocation<'_> {
             return Err("a local is not in a buffer".into());
         };
         let (mut ty, mut offset) = (self.module.global_variables[g].ty, 0u32);
-        for &i in &p.path {
+        for (step, &i) in p.path.iter().enumerate() {
             (ty, offset) = match self.module.types[ty].inner {
                 TypeInner::Struct { ref members, .. } => {
                     (members[i as usize].ty, offset + members[i as usize].offset)
@@ -881,9 +877,16 @@ impl Invocation<'_> {
                         (t.inner == TypeInner::Vector { size: rows, scalar }).then_some(h)
                     });
                     let stride = if rows == naga::VectorSize::Bi { 8 } else { 16 };
-                    match column {
-                        Some(c) => (c, offset + stride * i),
-                        None => return Ok(Place::Column(rows as usize, offset + stride * i)),
+                    // Without the column's vector type in the module, a column is read as floats,
+                    // or one of its floats where the path goes on into it.
+                    match (column, p.path.get(step + 1)) {
+                        (Some(c), _) => (c, offset + stride * i),
+                        (None, Some(&k)) => {
+                            return Ok(Place::Scalar(scalar.kind, offset + stride * i + 4 * k));
+                        }
+                        (None, None) => {
+                            return Ok(Place::Column(rows as usize, offset + stride * i));
+                        }
                     }
                 }
                 ref other => return Err(format!("path into {other:?}")),
@@ -932,7 +935,7 @@ fn read_scalar(kind: ScalarKind, bytes: &[u8], at: u32) -> Result<Value, Error> 
         ScalarKind::Float => Value::F32(f32::from_bits(w)),
         ScalarKind::Sint => Value::I32(w as i32),
         ScalarKind::Uint => Value::U32(w),
-        ScalarKind::Bool => Value::Bool(w != 0),
+        // WGSL holds no booleans in buffers (they are not host-shareable).
         k => return Err(format!("scalar kind {k:?} in a buffer")),
     })
 }

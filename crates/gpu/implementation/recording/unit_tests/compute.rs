@@ -35,6 +35,13 @@ fn depths(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation
 @compute @workgroup_size(512, 1, 1) fn wide() { out[0] = 1u; }
 @compute @workgroup_size(16, 16, 2) fn many() { out[0] = 1u; }
 @compute @workgroup_size(1, 1, 65) fn deep() { out[0] = 1u; }
+@compute @workgroup_size(256, 1, 1) fn widest() { out[0] = 1u; }
+@compute @workgroup_size(1, 1, 64) fn deepest() { out[0] = 1u; }
+@compute @workgroup_size(1, 1, 1) fn last_group(@builtin(workgroup_id) w: vec3<u32>) { out[0] = w.x; }
+@compute @workgroup_size(2, 3, 2)
+fn indices(@builtin(local_invocation_id) l: vec3<u32>, @builtin(local_invocation_index) i: u32) {
+    out[i] = l.x + 10u * l.y + 100u * l.z;
+}
 var<workgroup> shared_words: array<u32, 4>;
 @compute @workgroup_size(1, 1, 1) fn shares() {
     shared_words[0] = 1u;
@@ -88,6 +95,13 @@ struct Over {
 @vertex fn vs_over(@location(0) v: vec2<f32>) -> Over {
     let x = vec4<f32>(v, 0.0, 1.0);
     return Over(vec4<f32>(v, 0.5, 1.0), x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x);
+}
+struct Four {
+    @builtin(position) p: vec4<f32>, @location(0) a: f32, @location(1) b: f32,
+    @location(2) c: f32, @location(3) d: f32,
+}
+@vertex fn vs_four(@location(0) v: vec2<f32>) -> Four {
+    return Four(vec4<f32>(v, 0.5, 1.0), v.x, v.y, 1.0, 2.0);
 }
 @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
 ";
@@ -1236,4 +1250,101 @@ fn each_operation_is_absent_without_its_feature() {
         Err(GpuError::Absent(Features::TIMESTAMPS))
     );
     assert!(r.violations.is_empty() && s.r.violations.is_empty() && t.violations.is_empty());
+}
+
+/// A workgroup may reach each limit exactly: 256 invocations along x (`compute_invocations` and
+/// `compute_size[0]`), and 64 along z (`compute_size[2]`).
+#[test]
+fn a_workgroup_may_reach_the_compute_limits() {
+    let mut r = full();
+    for entry in ["widest", "deepest"] {
+        assert!(compute(&mut r, entry).is_ok(), "{entry}");
+    }
+}
+
+/// A dispatch may have `max_dispatch` (65535) groups along an axis, every one run: the last group's
+/// id is the last written.
+#[test]
+fn a_dispatch_may_reach_max_dispatch() {
+    let mut r = full();
+    let out = buffer(&mut r, 32, BufferUsage::STORAGE);
+    let p = compute(&mut r, "last_group").unwrap();
+    let set = storage(&mut r, &out, StageSet::COMPUTE);
+    dispatch(&mut r, &p, &set, [65535, 1, 1]).unwrap();
+    assert!(r.violations.is_empty(), "{:?}", r.violations);
+    assert_eq!(words(&read(&mut r, &out, 4)), [65534]);
+}
+
+/// WGSL numbers a workgroup's invocations x first, then y, then z: in a 2 by 3 by 2 workgroup,
+/// invocation (x, y, z) has index x + 2 y + 6 z.
+#[test]
+fn local_invocation_indices_run_x_then_y_then_z() {
+    let mut r = full();
+    let out = buffer(&mut r, 48, BufferUsage::STORAGE);
+    let p = compute(&mut r, "indices").unwrap();
+    let set = r
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageBuffer {
+                range: whole(&out, 48),
+                writable: true,
+            },
+        }])
+        .unwrap();
+    dispatch(&mut r, &p, &set, [1, 1, 1]).unwrap();
+    let mut want = [0u32; 12];
+    for z in 0..2 {
+        for y in 0..3 {
+            for x in 0..2 {
+                want[(x + 2 * y + 6 * z) as usize] = x + 10 * y + 100 * z;
+            }
+        }
+    }
+    assert_eq!(words(&read(&mut r, &out, 48)), want);
+}
+
+/// A capture may write `capture_buffers` (4) targets, one for each output: the strip's two
+/// instances give 12 vertices, each writing its x, y, 1 and 2.
+#[test]
+fn a_capture_may_write_capture_buffers_targets() {
+    let mut s = Strip::new();
+    let v = shader(&mut s.r, "vs_four", ShaderStage::Vertex);
+    let program =
+        s.r.create_program(&Program::Render {
+            vertex: &v,
+            fragment: None,
+        })
+        .unwrap();
+    let targets: Vec<Id> = (0..4)
+        .map(|_| buffer(&mut s.r, 48, BufferUsage::CAPTURE))
+        .collect();
+    let ranges: Vec<_> = targets.iter().map(|t| whole(t, 48)).collect();
+    s.capture_from(
+        &ranges,
+        Topology::TriangleStrip,
+        false,
+        Inputs {
+            program: Some(program),
+            ..Inputs::default()
+        },
+    )
+    .unwrap();
+    assert!(s.r.violations.is_empty(), "{:?}", s.r.violations);
+    let order = [0usize, 1, 2, 1, 3, 2];
+    let floats = |f: &dyn Fn(usize) -> f32| -> Vec<u8> {
+        (0..2)
+            .flat_map(|_| order.map(|i| f(i).to_le_bytes()))
+            .flatten()
+            .collect()
+    };
+    let want = [
+        floats(&|i| CORNERS[i][0]),
+        floats(&|i| CORNERS[i][1]),
+        floats(&|_| 1.0),
+        floats(&|_| 2.0),
+    ];
+    for (k, (t, w)) in targets.iter().zip(want).enumerate() {
+        assert_eq!(read(&mut s.r, t, 48), w, "target {k}");
+    }
 }

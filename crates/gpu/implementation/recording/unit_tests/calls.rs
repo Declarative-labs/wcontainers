@@ -1,8 +1,11 @@
 //! The call stream's shaders: two are the same call argument exactly when their content keys, entry
-//! points and stages are, whatever modules they hold, and each shows as its stage and entry point.
+//! points and stages are, whatever modules they hold, and each shows as its stage and entry point;
+//! a recorder shows how many calls it holds.
 
+use crate::recorder::full;
 use crate::stream::Shader;
 use std::rc::Rc;
+use wcontainers_gpu::Gpu;
 use wcontainers_gpu::shader::{ShaderModule, ShaderStage};
 
 const PROGRAMS: &str = "
@@ -55,4 +58,12 @@ fn a_shader_shows_its_stage_and_entry_point() {
         format!("{:?}", shader(PROGRAMS, "c", ShaderStage::Fragment, 0)),
         "Shader(Fragment c)"
     );
+}
+
+#[test]
+fn a_recorder_shows_how_many_calls_it_holds() {
+    let mut r = full();
+    assert_eq!(format!("{r:?}"), "Recorder (0 calls)");
+    r.submit();
+    assert_eq!(format!("{r:?}"), "Recorder (1 calls)");
 }

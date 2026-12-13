@@ -1092,8 +1092,8 @@ pub(crate) fn varyings(s: &ShaderModule) -> Vec<u32> {
         naga::TypeInner::Vector { size, .. } => size as u32,
         _ => 1,
     };
+    // A vertex program returns its position, so its values to pass on are members of a structure.
     match (&r.binding, &s.module.types[r.ty].inner) {
-        (Some(naga::Binding::Location { .. }), _) => vec![components(r.ty)],
         (None, naga::TypeInner::Struct { members, .. }) => members
             .iter()
             .filter(|m| matches!(m.binding, Some(naga::Binding::Location { .. })))

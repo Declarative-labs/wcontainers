@@ -4,6 +4,7 @@
 mod calls;
 mod compute;
 mod draws;
+mod evaluator;
 mod fast_paths;
 mod helpers;
 mod programs;

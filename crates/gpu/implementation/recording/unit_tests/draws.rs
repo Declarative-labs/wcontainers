@@ -7,7 +7,7 @@
 use crate::draw::{ClipVertex, address, blend_op, clip, compare};
 use crate::recorder::{full, texture_bytes};
 use crate::{Id, Recorder};
-use wcontainers_gpu::{draw::*, format::*, resource::*, shader::*, state::*, *};
+use wcontainers_gpu::{draw::*, error::*, format::*, resource::*, shader::*, state::*, *};
 
 const PROGRAMS: &str = "
 enable wgpu_binding_array;
@@ -27,6 +27,9 @@ struct Plain { @builtin(position) p: vec4<f32>, @location(0) v: f32 }
     return Plain(p, e.x);
 }
 @fragment fn value(@location(0) v: f32) -> @location(0) vec4<f32> {
+    return vec4<f32>(v, 0.0, 0.0, 1.0);
+}
+@fragment fn flat_value(@location(0) @interpolate(flat) v: f32) -> @location(0) vec4<f32> {
     return vec4<f32>(v, 0.0, 0.0, 1.0);
 }
 @vertex fn direct(@location(0) p: vec4<f32>) -> @builtin(position) vec4<f32> {
@@ -237,6 +240,7 @@ struct With<'a> {
     streams: Option<&'a [Option<VertexBinding<'a, Recorder>>]>,
     index: Option<IndexBinding<'a, Recorder>>,
     range: Option<DrawRange<'a, Recorder>>,
+    viewport: Option<Viewport>,
 }
 
 /// A recorder with a colour target (and a depth one if asked), its vertices in one stream of
@@ -401,14 +405,14 @@ impl Scene {
             store: StoreOp::Store,
         });
         self.r.begin_pass(&pass);
-        let viewport = [Viewport {
+        let viewport = [with.viewport.unwrap_or(Viewport {
             x: 0f32.to_bits(),
             y: 0f32.to_bits(),
             width: (self.width as f32).to_bits(),
             height: (self.height as f32).to_bits(),
             min_depth: 0f32.to_bits(),
             max_depth: 1f32.to_bits(),
-        }];
+        })];
         let streams = [Some(VertexBinding {
             buffer: &self.vertices,
             offset: 0,
@@ -731,8 +735,10 @@ fn positions_are_divided_by_w() {
 }
 
 /// Direct3D's slope-scaled depth bias adds the slope scale times the larger of |dz/dx| and |dz/dy|
-/// on the screen. Depth 0.25 + 0.01 x + 0.03 y over a 4 by 4 target (screen positions (0, 4),
-/// (8, 4) and (0, -4)), slope scale 1 and no constant: 0.03 more at each pixel centre.
+/// on the screen, capped by a positive clamp and floored by a negative one. Depth 0.25 + 0.01 x +
+/// 0.03 y over a 4 by 4 target (screen positions (0, 4), (8, 4) and (0, -4)), slope scale 1 and no
+/// constant: 0.03 more at each pixel centre; 0.02 more with a clamp of 0.02; still 0.03 more with a
+/// clamp of -0.01.
 #[test]
 fn a_slope_scaled_depth_bias_adds_the_steeper_slope() {
     let plane = |x: f64, y: f64| 0.25 + 0.01 * x + 0.03 * y;
@@ -744,46 +750,54 @@ fn a_slope_scaled_depth_bias_adds_the_steeper_slope() {
         at(3.0, -1.0, (8.0, 4.0)),
         at(-1.0, 3.0, (0.0, -4.0)),
     ];
-    let mut s = Scene::new(
-        (4, 4),
-        Format::Rgba32Float,
-        1,
-        Some(Format::Depth32Float),
-        &vertices,
-    );
-    s.with_raster(RasterDesc {
-        depth_bias_slope: 1.0f32.to_bits(),
-        ..raster()
-    });
-    let p = s.program("direct", "white");
-    s.draw(&p, None);
-    s.healthy();
-    let depths = s.depths();
-    for (x, y, cx, cy) in centres(4, 4) {
-        let at = ((y * 4 + x) * 4) as usize;
-        let got = f64::from(f32::from_le_bytes(depths[at..at + 4].try_into().unwrap()));
-        let want = plane(cx, cy) + 0.03;
-        assert!((got - want).abs() < CLOSE, "({x}, {y}): {got} for {want}");
+    for (clamp, more) in [(0.0f32, 0.03), (0.02, 0.02), (-0.01, 0.03)] {
+        let mut s = Scene::new(
+            (4, 4),
+            Format::Rgba32Float,
+            1,
+            Some(Format::Depth32Float),
+            &vertices,
+        );
+        s.with_raster(RasterDesc {
+            depth_bias_slope: 1.0f32.to_bits(),
+            depth_bias_clamp: clamp.to_bits(),
+            ..raster()
+        });
+        let p = s.program("direct", "white");
+        s.draw(&p, None);
+        s.healthy();
+        let depths = s.depths();
+        for (x, y, cx, cy) in centres(4, 4) {
+            let at = ((y * 4 + x) * 4) as usize;
+            let got = f64::from(f32::from_le_bytes(depths[at..at + 4].try_into().unwrap()));
+            let want = plane(cx, cy) + more;
+            assert!(
+                (got - want).abs() < CLOSE,
+                "clamp {clamp}, ({x}, {y}): {got} for {want}"
+            );
+        }
     }
 }
 
 /// Direct3D's constant depth bias is counted in steps of the depth format: 2^-16 for a 16-bit one and
 /// 2^-24 for a 24-bit one. Four steps over depth 0.25: a 16-bit depth of 0.25 * 65535 + 4 * 65535 /
 /// 65536 = 16387.75 is stored as 16388, a 24-bit one of 0.25 * 16777215 + 4 * 16777215 / 16777216
-/// = 4194307.75 as 4194308.
+/// = 4194307.75 as 4194308. A step count may have a fraction: 2.5 steps make the 16-bit one
+/// 16383.75 + 2.5 * 65535 / 65536 = 16386.25, stored as 16386.
 #[test]
 fn a_constant_depth_bias_counts_steps_of_the_depth_format() {
     let mut vertices = OVER_ALL;
     for v in &mut vertices {
         v[2] = 0.25;
     }
-    for (format, want) in [
-        (Format::Depth16Unorm, 16388u32),
-        (Format::Depth24Plus, 4_194_308),
+    for (format, steps, want) in [
+        (Format::Depth16Unorm, 4.0f32, 16388u32),
+        (Format::Depth24Plus, 4.0, 4_194_308),
+        (Format::Depth16Unorm, 2.5, 16386),
     ] {
         let mut s = Scene::new((2, 2), Format::Rgba32Float, 1, Some(format), &vertices);
         s.with_raster(RasterDesc {
-            depth_bias: 4.0f32.to_bits(),
+            depth_bias: steps.to_bits(),
             ..raster()
         });
         let p = s.program("direct", "white");
@@ -1198,6 +1212,250 @@ fn an_instance_stream_reads_the_elements_its_instances_step_through() {
             no_overwrite_refused(range, draw(instances)),
             refused,
             "{instances} instances, {range:?}"
+        );
+    }
+}
+
+/// A viewport may start and end inside pixels: one from x 0.75, 1 wide, over a 2 by 1 target holds
+/// the centre of pixel 1 and not that of pixel 0, so a triangle over all of it covers pixel 1 alone.
+#[test]
+fn a_fractional_viewport_draws_where_it_lies() {
+    let mut s = Scene::new((2, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let p = s.program("direct", "white");
+    let viewport = Viewport {
+        x: 0.75f32.to_bits(),
+        y: 0f32.to_bits(),
+        width: 1f32.to_bits(),
+        height: 1f32.to_bits(),
+        min_depth: 0f32.to_bits(),
+        max_depth: 1f32.to_bits(),
+    };
+    s.draw_with(
+        &p,
+        None,
+        With {
+            viewport: Some(viewport),
+            ..With::default()
+        },
+    );
+    s.healthy();
+    assert_eq!([s.texel(0, 0)[0], s.texel(1, 0)[0]], [0.0, 1.0]);
+}
+
+/// 8-bit indices are read one byte each: indices 0, 1 and 2 draw [`OVER_ALL`].
+#[test]
+fn eight_bit_indices_are_read_a_byte_each() {
+    let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let indices = buffer(&mut s.r, 4, BufferUsage::INDEX | BufferUsage::COPY_DST);
+    s.r.write_buffer(&indices, 0, &[0, 1, 2, 0], WriteMode::Discard);
+    let p = s.program("direct", "white");
+    s.draw_with(
+        &p,
+        None,
+        With {
+            index: Some(IndexBinding {
+                buffer: &indices,
+                offset: 0,
+                format: IndexFormat::U8,
+            }),
+            range: Some(DrawRange::Indexed {
+                first: 0,
+                count: 3,
+                base_vertex: 0,
+                first_instance: 0,
+                instances: 1,
+            }),
+            ..With::default()
+        },
+    );
+    s.healthy();
+    assert_eq!(s.texel(0, 0), [1.0; 4]);
+}
+
+/// A draw recorded after a submit belongs to the next submit: waiting for the earlier one does not
+/// finish it, so a no-overwrite write over the vertices it read is still refused.
+#[test]
+fn waiting_for_an_earlier_submit_leaves_a_later_draw_unfinished() {
+    let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let fence = s.r.submit();
+    let p = s.program("direct", "white");
+    s.draw(&p, None);
+    s.healthy();
+    s.r.wait_fence(&fence);
+    let vertices = s.vertices;
+    s.r.write_buffer(&vertices, 0, &[0; 4], WriteMode::NoOverwrite);
+    assert_eq!(s.r.violations.len(), 1, "{:?}", s.r.violations);
+}
+
+/// A pass uses only the slice of a 3D texture its attachment names: after a pass into slice 1 of a
+/// 1 by 1 by 2 texture, a no-overwrite write may touch slice 0 and not slice 1.
+#[test]
+fn a_pass_uses_only_the_slice_of_a_3d_target_it_draws_into() {
+    for (slice, refused) in [(0, false), (1, true)] {
+        let mut r = full();
+        let texture = r
+            .create_texture(&TextureDesc {
+                usage: TextureUsage::RENDER | TextureUsage::COPY_DST,
+                ..texture_desc(TextureDimension::D3, Format::Rgba8Unorm, (1, 1, 2), 1)
+            })
+            .unwrap();
+        let view = r
+            .create_view(
+                &texture,
+                &view_desc(Format::Rgba8Unorm, ViewDimension::D3, 1, 1),
+            )
+            .unwrap();
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &view,
+            depth_slice: 1,
+            resolve: None,
+            load: LoadOp::Clear([0; 4]),
+            store: StoreOp::Store,
+        });
+        r.begin_pass(&pass);
+        r.end_pass();
+        assert_eq!(r.violations, Vec::<String>::new());
+        r.write_texture(
+            &TextureRegion {
+                texture: &texture,
+                mip: 0,
+                layer: 0,
+                origin: Origin {
+                    x: 0,
+                    y: 0,
+                    z: slice,
+                },
+                stencil: false,
+            },
+            Extent {
+                width: 1,
+                height: 1,
+                depth_or_layers: 1,
+            },
+            &[0; 4],
+            4,
+            1,
+            WriteMode::NoOverwrite,
+        );
+        assert_eq!(!r.violations.is_empty(), refused, "slice {slice}");
+    }
+}
+
+/// A clear value of a signed integer target is read as signed integers: -5, 3, -128 and 127 clear
+/// an `Rgba8Sint` texel to the bytes 251, 3, 128 and 127.
+#[test]
+fn a_signed_integer_target_clears_to_signed_values() {
+    let mut s = Scene::new((1, 1), Format::Rgba8Sint, 1, None, &NO_AREA);
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view: &s.color_view,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([-5i32, 3, -128, 127].map(|v| v as u32)),
+        store: StoreOp::Store,
+    });
+    s.r.begin_pass(&pass);
+    s.r.end_pass();
+    s.healthy();
+    assert_eq!(texture_bytes(&s.r, s.color).unwrap(), [251, 3, 128, 127]);
+}
+
+/// A vertex output whose interpolation is unstated is perspective for a float (WGSL's default), so
+/// a fragment input stating perspective takes it and one stating flat does not.
+#[test]
+fn an_unstated_float_output_meets_a_perspective_input() {
+    let unstated_output = |m: &mut naga::Module| {
+        let (h, mut plain) = m
+            .types
+            .iter()
+            .find(|(_, t)| t.name.as_deref() == Some("Plain"))
+            .map(|(h, t)| (h, t.clone()))
+            .unwrap();
+        if let naga::TypeInner::Struct { members, .. } = &mut plain.inner {
+            for member in members {
+                if let Some(naga::Binding::Location {
+                    interpolation,
+                    sampling,
+                    ..
+                }) = &mut member.binding
+                {
+                    *interpolation = None;
+                    *sampling = None;
+                }
+            }
+        }
+        m.types.replace(h, plain);
+    };
+    for (fragment, refused) in [("value", false), ("flat_value", true)] {
+        let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+        let v = shader(&mut s.r, "plain", ShaderStage::Vertex, &unstated_output);
+        let f = shader(&mut s.r, fragment, ShaderStage::Fragment, &|_| {});
+        let made = s.r.create_program(&Program::Render {
+            vertex: &v,
+            fragment: Some(&f),
+        });
+        let want = if refused {
+            Err(GpuError::Invalid(
+                "a fragment input of another type, interpolation or sampling than the vertex output",
+            ))
+        } else {
+            Ok(())
+        };
+        assert_eq!(made.map(|_| ()), want, "{fragment}");
+    }
+}
+
+/// A write of a texture's depth aspect takes rows of 4 bytes a texel: a row pitch of 4 for a
+/// region 2 texels wide of a `Depth32FloatStencil8` texture is refused.
+#[test]
+fn a_depth_aspect_write_needs_four_bytes_a_texel_in_each_row() {
+    for (pitch, refused) in [(8, false), (4, true)] {
+        let mut r = full();
+        let texture = r
+            .create_texture(&TextureDesc {
+                usage: TextureUsage::COPY_DST,
+                ..texture_desc(
+                    TextureDimension::D2,
+                    Format::Depth32FloatStencil8,
+                    (2, 1, 1),
+                    1,
+                )
+            })
+            .unwrap();
+        r.write_texture(
+            &TextureRegion {
+                texture: &texture,
+                mip: 0,
+                layer: 0,
+                origin: Origin { x: 0, y: 0, z: 0 },
+                stencil: false,
+            },
+            Extent {
+                width: 2,
+                height: 1,
+                depth_or_layers: 1,
+            },
+            &[0; 8],
+            pitch,
+            1,
+            WriteMode::Ordered,
+        );
+        assert_eq!(
+            !r.violations.is_empty(),
+            refused,
+            "pitch {pitch}: {:?}",
+            r.violations
         );
     }
 }
