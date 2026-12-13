@@ -11,7 +11,7 @@ use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::Direct3D11 as _;
 use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
 use wcontainers_direct3d_11_direct_c_caller::{CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, LIMIT_TRIES, LIMITS, LIMITS_NOT_SWEPT, NULL_ANSWERED, NULL_RIID_BIT, OPTIONAL_OUTS, OUT_KINDS, RIIDS, UNREACHABLE, compare, hostile_exports, limits, recorder_exports, run, self_test};
-use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
+use wcontainers_direct3d_11_hostile::{self as hostile, BytesLie, BytesWay, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 
 /// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
@@ -270,9 +270,12 @@ fn fuzz_every_table() {
         if roll(3) == 0 {
             hostile::plan(None);
         } else {
-            let site = [Site::Method, Site::Drop, Site::Mapped, Site::Equal, Site::Hash][usize::try_from(roll(5)).unwrap_or(0)];
-            let way = [Way::Panic, Way::Reenter][usize::try_from(roll(2)).unwrap_or(0)];
-            hostile::plan(Some(Lie { site, way, when: When::Every(7 + roll(500)) }));
+            // One of the four sites, or the bytes a Map lends (which only re-enter: they never unwind).
+            let when = When::Every(7 + roll(500));
+            match [Site::Method, Site::Drop, Site::Equal, Site::Hash].get(usize::try_from(roll(5)).unwrap_or(0)) {
+                Some(site) => hostile::plan(Some(Lie { site: *site, way: [Way::Panic, Way::Reenter][usize::try_from(roll(2)).unwrap_or(0)], when })),
+                None => hostile::plan_bytes(BytesLie { way: BytesWay::Reenter, when }),
+            }
         }
         let counted = run(seed.wrapping_mul(1_000_003).wrapping_add(round), these.max(1), threads, &exports).expect("the C caller took its arguments");
         for (sum, value) in total.iter_mut().zip(counted.counts) {

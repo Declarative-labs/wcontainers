@@ -1,7 +1,8 @@
 //! The hostile implementation set (src/glue_hostile.rs) through both glues, for every safe trait src/trust.rs lists:
-//! the caller's bytes (lengths that change, panics, re-entry, calls that never return), the implementation's methods,
-//! its objects' `Drop` and the bytes its Map lends (panics, re-entry, calls that never return, and for the bytes, lying
-//! lengths and contents), its objects' `PartialEq` and `Hash`, which the glue asks to find the object served for an
+//! the caller's bytes (lengths that change, re-entry, calls that never return; never a panic, as the buffer traits never
+//! unwind), the implementation's methods and its objects' `Drop` (panics, re-entry, calls that never return), the bytes
+//! its Map lends (re-entry, calls that never return, lying lengths and contents), its objects' `PartialEq` and `Hash`,
+//! which the glue asks to find the object served for an
 //! equal value (panics, re-entry, calls that never return, and answers equal always, never, or one hash for all), and
 //! their `Clone`, which panics and must never be asked. The generated
 //! driver calls every method the calling glue carries on every object it could make. Each test prints `LIE <what>: ...`.
@@ -10,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Once};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,7 +20,7 @@ use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
 use wcontainers_direct3d_11::structures::{BufferDesc, Texture2DDesc};
 use wcontainers_direct3d_11::{Device as _, DeviceContext as _, Direct3D11 as _, ResourceRef};
-use wcontainers_direct3d_11_hostile::{self as hostile, Driven, Fuzzed, Lie, LyingBytes, Objects, Rng, Site, Way, When, drive, fuzz, make_all};
+use wcontainers_direct3d_11_hostile::{self as hostile, BytesLie, BytesWay, Driven, Fuzzed, Lie, LyingBytes, Objects, Rng, Site, Way, When, drive, fuzz, make_all};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
@@ -195,19 +197,6 @@ fn the_callers_bytes_change_their_length_on_every_call() {
 }
 
 #[test]
-fn the_callers_bytes_panic_at_each_call() {
-    quiet();
-    let before = hostile::live();
-    let objects = world();
-    for at in 0..4 {
-        let driven = within("a drive with panicking bytes", OTHERS_WITHIN, || drive(&objects, &|| LyingBytes::lying(Way::Panic, at)));
-        show(&format!("caller's bytes, panic at call {at}"), driven);
-    }
-    drop(objects);
-    settle("caller's bytes, panic", before);
-}
-
-#[test]
 fn the_callers_bytes_reenter_the_glue() {
     quiet();
     let before = hostile::live();
@@ -218,12 +207,115 @@ fn the_callers_bytes_reenter_the_glue() {
         let _ = drive(&inner, &honest);
     })));
     for at in 0..3 {
-        let driven = within("a drive with re-entering bytes", OTHERS_WITHIN * 5, || drive(&shared, &|| LyingBytes::lying(Way::Reenter, at)));
+        let driven = within("a drive with re-entering bytes", OTHERS_WITHIN * 5, || drive(&shared, &|| LyingBytes::lying(BytesWay::Reenter, at)));
         show(&format!("caller's bytes, re-enter at call {at}"), driven);
     }
     hostile::on_reentry(None);
     drop(shared);
     settle("caller's bytes, re-enter", before);
+}
+
+/// Counts each re-entry from now on (`on_reentry`); the count it returns starts at 0.
+fn count_reentries() -> Arc<AtomicU64> {
+    let reentries = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&reentries);
+    hostile::on_reentry(Some(Arc::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    })));
+    reentries
+}
+
+/// Runs `blocked` on a thread while blocking lies block, and returns how many blocks it began before its one block is
+/// released (none: it ended first, within `MET_WITHIN`), and what it returned.
+fn blocks_of<T: Send + 'static>(blocked: impl FnOnce() -> T + Send + 'static) -> (u64, T) {
+    let begun = hostile::blocks_begun();
+    let worker = thread::spawn(blocked);
+    let start = Instant::now();
+    while hostile::blocked() == 0 && !worker.is_finished() && start.elapsed() < MET_WITHIN {
+        thread::sleep(Duration::from_millis(1));
+    }
+    let blocks = hostile::blocks_begun() - begun;
+    hostile::release();
+    let returned = within("a released call", OTHERS_WITHIN, || worker.join().expect("the blocked call ended"));
+    (blocks, returned)
+}
+
+/// The caller's bytes lie at exactly the call `LyingBytes::lying` names, counted from 0 over all their methods: a call
+/// back into the glue there and nowhere else, or one call that waits at the gate; bytes of `lengths` never lie.
+#[test]
+fn the_callers_bytes_lie_at_exactly_the_call_named() {
+    quiet();
+    hostile::plan(None);
+    let reentries = count_reentries();
+    let mut bytes = LyingBytes::lying(BytesWay::Reenter, 2);
+    let mut seen = Vec::new();
+    let _ = bytes.len();
+    seen.push(reentries.load(Ordering::SeqCst));
+    let _: [u8; 4] = bytes.read_array_at(0);
+    seen.push(reentries.load(Ordering::SeqCst));
+    bytes.write_at(0, &[1]);
+    seen.push(reentries.load(Ordering::SeqCst));
+    bytes.read_at(0, &mut [0; 2]);
+    seen.push(reentries.load(Ordering::SeqCst));
+    bytes.write_array_at(0, [1_u8; 2]);
+    seen.push(reentries.load(Ordering::SeqCst));
+    assert_eq!(seen, [0, 0, 1, 1, 1], "one re-entry, at call 2 of any of the methods");
+    assert_eq!((bytes.asked(), hostile::lies_told()), (5, 1), "five calls asked, one lie told");
+    let honest = LyingBytes::lengths(&[64]);
+    let lengths: Vec<u64> = (0..3).map(|_| honest.len()).collect();
+    assert_eq!((lengths, reentries.load(Ordering::SeqCst)), (vec![64; 3], 1), "bytes of lengths answer them and never lie");
+    hostile::on_reentry(None);
+    hostile::set_blocking(true);
+    let (blocks, length) = blocks_of(|| LyingBytes::lying(BytesWay::Block, 0).len());
+    hostile::set_blocking(false);
+    assert_eq!((blocks, length), (1, 64), "one block, at call 0, then the length");
+    hostile::plan(None);
+}
+
+/// The bytes a Map lends tell the planned lie of bytes (`plan_bytes`) at exactly the calls its `When` names, counted
+/// from 0 since the plan over all their methods (`Every(0)`: none); none under an honest plan or a plan of another site.
+/// Only a blocking plan makes blocking lies block.
+#[test]
+fn the_bytes_a_map_lends_lie_at_exactly_the_calls_planned() {
+    quiet();
+    fn calls(bytes: &mut hostile::HostileBytes, reentries: &AtomicU64, count: u64) -> Vec<u64> {
+        reentries.store(0, Ordering::SeqCst);
+        (0..count)
+            .map(|at| {
+                if at % 2 == 0 {
+                    let _ = bytes.len();
+                } else {
+                    bytes.write_at(0, &[1]);
+                }
+                reentries.load(Ordering::SeqCst)
+            })
+            .collect()
+    }
+    let reentries = count_reentries();
+    let mut bytes = hostile::HostileBytes::new();
+    hostile::plan_bytes(BytesLie { way: BytesWay::Reenter, when: When::At(1) });
+    assert_eq!((calls(&mut bytes, &reentries, 4), hostile::lies_told()), (vec![0, 1, 1, 1], 1), "At(1): call 1 only");
+    hostile::plan_bytes(BytesLie { way: BytesWay::Reenter, when: When::Every(2) });
+    assert_eq!((calls(&mut bytes, &reentries, 5), hostile::lies_told()), (vec![1, 1, 2, 2, 3], 3), "Every(2): calls 0, 2 and 4 of the new plan");
+    let (blocks, length) = blocks_of(|| LyingBytes::lying(BytesWay::Block, 0).len());
+    assert_eq!((blocks, length), (0, 64), "a plan of re-entering bytes makes no blocking lie block");
+    hostile::plan_bytes(BytesLie { way: BytesWay::Reenter, when: When::Every(0) });
+    assert_eq!((calls(&mut bytes, &reentries, 3), hostile::lies_told()), (vec![0, 0, 0], 0), "Every(0): none");
+    hostile::plan(None);
+    assert_eq!((calls(&mut bytes, &reentries, 3), hostile::lies_told()), (vec![0, 0, 0], 0), "an honest plan: none");
+    hostile::plan(Some(Lie { site: Site::Method, way: Way::Reenter, when: When::Every(1) }));
+    assert_eq!((calls(&mut bytes, &reentries, 3), hostile::lies_told()), (vec![0, 0, 0], 0), "a plan of the methods: none in the bytes");
+    let (blocks, _) = blocks_of(|| LyingBytes::lying(BytesWay::Block, 0).len());
+    assert_eq!(blocks, 0, "a plan of re-entering methods makes no blocking lie block");
+    hostile::plan(Some(Lie { site: Site::Method, way: Way::Block, when: When::At(0) }));
+    let (blocks, _) = blocks_of(|| LyingBytes::lying(BytesWay::Block, 0).len());
+    assert_eq!(blocks, 1, "a plan of blocking methods makes a blocking lie block");
+    hostile::on_reentry(None);
+    hostile::plan_bytes(BytesLie { way: BytesWay::Block, when: When::At(0) });
+    let (blocks, _) = blocks_of(|| hostile::HostileBytes::new().len());
+    assert_eq!((blocks, hostile::lies_told()), (1, 1), "a planned block of bytes blocks once, at call 0");
+    hostile::plan(None);
+    drop(bytes);
 }
 
 #[test]
@@ -235,7 +327,7 @@ fn the_callers_bytes_never_return() {
             256,
             move || {
                 let objects = world();
-                let _ = drive(&objects, &|| LyingBytes::lying(Way::Block, at));
+                let _ = drive(&objects, &|| LyingBytes::lying(BytesWay::Block, at));
             },
             || {
                 let objects = world();
@@ -491,10 +583,10 @@ fn use_mapped(
     mapped
 }
 
-/// Two lies at once: from the call that hands a value over (Map's `Mapped`) to the end of the entry that last holds it
-/// (Unmap), every call into the implementation made while the glue holds that value panics, and the value's `Drop`
-/// panics too. Each entry answers a failure (Map: E_FAIL; Unmap: nothing, and the subresource is free again) and the
-/// process lives: the value drops alone and caught, never while the call's panic unwinds (which aborts the process).
+/// Two lies at once: while the glue holds the bytes a Map lent, a call into the implementation panics (the Unmap of a
+/// refused lending, or of a lent one), and the bytes' `Drop` panics too. Each entry answers a failure (Map: E_FAIL; Unmap:
+/// nothing, and the subresource is free again) and the process lives: the value drops alone and caught, never while the
+/// call's panic unwinds (which aborts the process).
 #[test]
 fn a_call_and_the_held_values_drop_panic_at_once() {
     quiet();
@@ -507,24 +599,6 @@ fn a_call_and_the_held_values_drop_panic_at_once() {
     let failed = Err(wcontainers_component_object_model::constants::E_FAIL);
     let drops = Lie { site: Site::Drop, way: Way::Panic, when: When::Every(1) };
     let unmaps = || hostile::reached(ID3D11_DEVICE_CONTEXT_UNMAP);
-    // Map: the Mapped's `len`, then its `read` (a reading Map fills the memory lent from it), each with its drop. A pitch
-    // the hostile implementation lies about may refuse the lending before `read`: tried until `read` is reached.
-    for (at, what, map_type) in [(0, "len", Map(2)), (1, "read", Map(1))] {
-        let mut reached = false;
-        for _ in 0..32 {
-            hostile::plan_both(Lie { site: Site::Mapped, way: Way::Panic, when: When::At(at) }, drops);
-            let answer = within("a Map whose bytes and their drop panic", OTHERS_WITHIN, || context.map(ResourceRef::Buffer(&buffer), 0, map_type, 0).map(drop));
-            let calls = hostile::calls_at(Site::Mapped);
-            hostile::plan(None);
-            println!("LIE AT ONCE Map, {what}: answered {answer:?}, calls of the Mapped {calls}");
-            assert_eq!(answer, failed, "Map, {what} and the Mapped's drop panicking, answers E_FAIL");
-            if calls > at {
-                reached = true;
-                break;
-            }
-        }
-        assert!(reached, "Map reached the Mapped's {what}");
-    }
     // Map whose lending is refused (no length for a buffer's subresource 1): the implementation's Unmap, with the drop.
     hostile::plan_both(Lie { site: Site::Method, way: Way::Panic, when: When::At(1) }, drops);
     let unmapped = unmaps();
@@ -532,27 +606,26 @@ fn a_call_and_the_held_values_drop_panic_at_once() {
     hostile::plan(None);
     println!("LIE AT ONCE a refused Map: answered {answer:?}, Unmaps {} (before {unmapped})", unmaps());
     assert_eq!((answer, unmaps()), (failed, unmapped + 1), "a refused lending is given back by the implementation's Unmap, which panics");
-    // Unmap: the write back of a writing Map's bytes, then the implementation's Unmap, each with the drop.
-    for (site, what) in [(Site::Mapped, "the write back"), (Site::Method, "the implementation's Unmap")] {
-        // The hostile implementation's lying pitches refuse some lendings: an honest Map is tried until one is lent.
-        let lent = (0..32).map(|_| context.map(ResourceRef::Buffer(&buffer), 0, Map(2), 0)).find(Result::is_ok).unwrap_or(Err(wcontainers_component_object_model::constants::E_FAIL));
-        println!("LIE AT ONCE an honest Map before {what}: {}", if lent.is_ok() { "lent" } else { "refused" });
-        assert!(lent.is_ok(), "an honest Map before {what}");
-        let unmapped = unmaps();
-        hostile::plan_both(Lie { site, way: Way::Panic, when: When::At(0) }, drops);
-        within("an Unmap whose call and drop panic", OTHERS_WITHIN, || context.unmap(ResourceRef::Buffer(&buffer), 0));
-        let (told, unmapped_now) = (hostile::lies_told(), unmaps());
-        hostile::plan(None);
-        drop(lent);
-        println!("LIE AT ONCE Unmap, {what}: lies told {told}, Unmaps {unmapped_now} (before {unmapped})");
-        assert_eq!(told, 2, "Unmap: {what} panicked, and so did the Mapped's drop");
-        assert_eq!(unmapped_now, unmapped + u64::from(site == Site::Method), "Unmap: {what}");
-        // The lending ended: the subresource maps again (a Map refused for a lying pitch is tried again).
-        let again = (0..32).map(|_| context.map(ResourceRef::Buffer(&buffer), 0, Map(2), 0)).find(Result::is_ok);
-        assert!(again.is_some(), "the subresource is free after {what} panicked");
-        context.unmap(ResourceRef::Buffer(&buffer), 0);
-    }
-    println!("LIE a call and the held value's drop at once: Map (len, read, a refused lending's Unmap) and Unmap (write back, Unmap) each answered, the process lives");
+    // Unmap of a lent Map: the implementation's Unmap, with the drop.
+    // The hostile implementation's lying pitches refuse some lendings: an honest Map is tried until one is lent.
+    let lent = (0..32).map(|_| context.map(ResourceRef::Buffer(&buffer), 0, Map(2), 0)).find(Result::is_ok).unwrap_or(Err(wcontainers_component_object_model::constants::E_FAIL));
+    println!("LIE AT ONCE an honest Map before the implementation's Unmap: {}", if lent.is_ok() { "lent" } else { "refused" });
+    assert!(lent.is_ok(), "an honest Map before the implementation's Unmap");
+    let unmapped = unmaps();
+    hostile::plan_both(Lie { site: Site::Method, way: Way::Panic, when: When::At(0) }, drops);
+    within("an Unmap whose call and drop panic", OTHERS_WITHIN, || context.unmap(ResourceRef::Buffer(&buffer), 0));
+    let (told, unmapped_now) = (hostile::lies_told(), unmaps());
+    hostile::plan(None);
+    drop(lent);
+    println!("LIE AT ONCE Unmap: lies told {told}, Unmaps {unmapped_now} (before {unmapped})");
+    assert_eq!(told, 2, "Unmap: the implementation's Unmap panicked, and so did the Mapped's drop");
+    assert_eq!(unmapped_now, unmapped + 1, "Unmap: the implementation's Unmap was asked once");
+    // The lending ended: the subresource maps again (a Map refused for a lying pitch is tried again).
+    let again = (0..32).map(|_| context.map(ResourceRef::Buffer(&buffer), 0, Map(2), 0)).find(Result::is_ok);
+    assert!(again.is_some(), "the subresource is free after the implementation's Unmap panicked");
+    context.unmap(ResourceRef::Buffer(&buffer), 0);
+    drop(again);
+    println!("LIE a call and the held value's drop at once: a refused lending's Unmap and a lent one's Unmap each answered, the process lives");
     drop((buffer, context, device, objects));
     settle("a call and the held value's drop at once", before);
     assert_eq!(hostile::live(), before, "every object made died");
@@ -572,21 +645,11 @@ fn the_bytes_a_map_lends_lie() {
         mapped += within("Maps of lying bytes", OTHERS_WITHIN, || use_mapped(&context, &buffer));
     }
     println!("LIE Map's bytes, lying lengths and contents: {mapped} Maps of 256 succeeded");
-    // Panics.
-    let mut told = 0;
-    for every in [1, 2, 3, 5] {
-        plan(Site::Mapped, Way::Panic, When::Every(every));
-        for _ in 0..16 {
-            let _ = within("Maps of panicking bytes", OTHERS_WITHIN, || use_mapped(&context, &buffer));
-        }
-        told += hostile::lies_told();
-    }
-    println!("LIE Map's bytes, panic: {told} panics told");
     // Re-entry: the same buffer unmapped and mapped again from inside the bytes' methods.
     let (inner_context, inner_buffer) = (context.clone(), buffer.clone());
-    told = 0;
+    let mut told = 0;
     for every in [1, 2, 3] {
-        plan(Site::Mapped, Way::Reenter, When::Every(every));
+        hostile::plan_bytes(BytesLie { way: BytesWay::Reenter, when: When::Every(every) });
         let (c, b) = (inner_context.clone(), inner_buffer.clone());
         hostile::on_reentry(Some(Arc::new(move || {
             c.unmap(ResourceRef::Buffer(&b), 0);
@@ -603,7 +666,7 @@ fn the_bytes_a_map_lends_lie() {
     // Never returning: another buffer of another device is mapped meanwhile.
     let mut met = 0;
     for at in 0..24 {
-        plan(Site::Mapped, Way::Block, When::At(at));
+        hostile::plan_bytes(BytesLie { way: BytesWay::Block, when: When::At(at) });
         let (c, b) = (context.clone(), buffer.clone());
         let (blocked, _) = while_blocked(
             1,
@@ -637,7 +700,7 @@ fn fuzz_every_method() {
     let number = |name: &str, default: u64| std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(default);
     let seed = number("FUZZ_SEED", 1);
     let calls = number("FUZZ_CALLS", 100_000);
-    // FUZZ_TWO=1: every round tells two lies at once, a panic of a call and of the drops of the values held.
+    // FUZZ_TWO=1: every round tells two lies at once, a panic of a method and of the drops of the values held.
     let two_at_once = number("FUZZ_TWO", 0) == 1;
     let before = hostile::live();
     let mut rng = Rng::new(seed);
@@ -654,19 +717,21 @@ fn fuzz_every_method() {
     while done < calls {
         let round = (calls - done).min(50_000);
         if two_at_once {
-            // A method or the bytes lent panic, and every few drops of the implementation's values panic too, often in
-            // the same entry (the strides are small, so the two meet).
-            let site = [Site::Method, Site::Mapped][lies.below(2)];
+            // A method panics, and every few drops of the implementation's values panic too, often in the same entry (the
+            // strides are small, so the two meet).
             hostile::plan_both(
-                Lie { site, way: Way::Panic, when: When::Every(1 + lies.step() % 5) },
+                Lie { site: Site::Method, way: Way::Panic, when: When::Every(1 + lies.step() % 5) },
                 Lie { site: Site::Drop, way: Way::Panic, when: When::Every(1 + lies.step() % 3) },
             );
         } else if lies.below(3) == 0 {
             hostile::plan(None);
         } else {
-            let site = [Site::Method, Site::Drop, Site::Mapped, Site::Equal, Site::Hash][lies.below(5)];
-            let way = [Way::Panic, Way::Reenter][lies.below(2)];
-            plan(site, way, When::Every(7 + lies.step() % 500));
+            // One of the four sites, or the bytes a Map lends (which only re-enter: they never unwind).
+            let when = When::Every(7 + lies.step() % 500);
+            match [Site::Method, Site::Drop, Site::Equal, Site::Hash].get(lies.below(5)) {
+                Some(site) => plan(*site, [Way::Panic, Way::Reenter][lies.below(2)], when),
+                None => hostile::plan_bytes(BytesLie { way: BytesWay::Reenter, when }),
+            }
         }
         let fuzzed = within("a fuzzing round", OTHERS_WITHIN * 5, || fuzz(&mut objects, &mut rng, round, &seed_resources));
         told += hostile::lies_told();

@@ -37,13 +37,12 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 
-/// Where a lie is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object, or the
-/// bytes a Map lends), a method of the bytes a Map lends, an object's `PartialEq`, or an object's `Hash`.
+/// Where a lie of `Way` is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object,
+/// or the bytes a Map lends), an object's `PartialEq`, or an object's `Hash`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
     Method,
     Drop,
-    Mapped,
     Equal,
     Hash,
 }
@@ -72,16 +71,33 @@ pub struct Lie {
     pub when: When,
 }
 
+/// How bytes lie inside a method of the buffer traits, which never unwind (`no_unwind`): a call back into the glue, or a
+/// call that never returns until the gate opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BytesWay {
+    Reenter,
+    Block,
+}
+
+/// One lie of the bytes a Map lends, told at the calls of their methods.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BytesLie {
+    pub way: BytesWay,
+    pub when: When,
+}
+
 /// The plan's lies, at most one per site: two tell two lies at once (a method panics while the value the glue holds
 /// panics in its drop).
 static PLAN: Mutex<Vec<Lie>> = Mutex::new(Vec::new());
-static COUNTS: [AtomicU64; 5] = [
-    AtomicU64::new(0),
+static COUNTS: [AtomicU64; 4] = [
     AtomicU64::new(0),
     AtomicU64::new(0),
     AtomicU64::new(0),
     AtomicU64::new(0),
 ];
+/// The lie of the bytes a Map lends, and the calls of their methods since the plan.
+static BYTES_PLAN: Mutex<Option<BytesLie>> = Mutex::new(None);
+static BYTES_COUNT: AtomicU64 = AtomicU64::new(0);
 static TOLD: AtomicU64 = AtomicU64::new(0);
 /// Whether a blocking lie blocks; the gate's epoch, which each release moves on.
 static BLOCKING: AtomicBool = AtomicBool::new(false);
@@ -111,21 +127,31 @@ fn site_index(site: Site) -> usize {
 
 /// Sets the plan (none: honest) and counts every site from 0 again; a blocking plan makes blocking lies block.
 pub fn plan(lie: Option<Lie>) {
-    plan_all(lie.as_slice());
+    plan_all(lie.as_slice(), None);
 }
 
 /// Sets a plan of two lies told at once, each at its own site's calls; counts every site from 0 again.
 pub fn plan_both(first: Lie, second: Lie) {
-    plan_all(&[first, second]);
+    plan_all(&[first, second], None);
 }
 
-fn plan_all(lies: &[Lie]) {
+/// Sets a plan of one lie of the bytes a Map lends; counts every site from 0 again.
+pub fn plan_bytes(lie: BytesLie) {
+    plan_all(&[], Some(lie));
+}
+
+fn plan_all(lies: &[Lie], bytes: Option<BytesLie>) {
     COUNTS
         .iter()
         .for_each(|count| count.store(0, Ordering::SeqCst));
+    BYTES_COUNT.store(0, Ordering::SeqCst);
     TOLD.store(0, Ordering::SeqCst);
-    set_blocking(lies.iter().any(|lie| lie.way == Way::Block));
+    set_blocking(
+        lies.iter().any(|lie| lie.way == Way::Block)
+            || bytes.is_some_and(|lie| lie.way == BytesWay::Block),
+    );
     *PLAN.lock().unwrap_or_else(PoisonError::into_inner) = lies.to_vec();
+    *BYTES_PLAN.lock().unwrap_or_else(PoisonError::into_inner) = bytes;
 }
 
 /// Makes blocking lies (of the plan or of `LyingBytes`) block, or stops them, releasing every blocked call.
@@ -214,6 +240,14 @@ fn reenter() {
     reentry();
 }
 
+/// Whether the call `n` of a site (from 0) is one `when` names.
+fn due(when: When, n: u64) -> bool {
+    match when {
+        When::At(at) => n == at,
+        When::Every(every) => every > 0 && n.is_multiple_of(every),
+    }
+}
+
 /// Tells the plan's lie when this call of `site` is the one it names.
 fn lie(site: Site, what: &str) {
     let n = COUNTS[site_index(site)].fetch_add(1, Ordering::SeqCst);
@@ -222,19 +256,32 @@ fn lie(site: Site, what: &str) {
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
         .copied()
-        .find(|lie| {
-            lie.site == site
-                && match lie.when {
-                    When::At(at) => n == at,
-                    When::Every(every) => every > 0 && n.is_multiple_of(every),
-                }
-        });
+        .find(|lie| lie.site == site && due(lie.when, n));
     let Some(lie) = hit else { return };
     TOLD.fetch_add(1, Ordering::SeqCst);
     match lie.way {
         Way::Panic => panic!("the hostile implementation panics in {what} (call {n} of {site:?})"),
         Way::Reenter => reenter(),
         Way::Block => wait_at_gate(),
+    }
+}
+
+/// Tells the plan's lie of the bytes a Map lends when this call of their methods is the one it names.
+fn lie_in_bytes() {
+    let n = BYTES_COUNT.fetch_add(1, Ordering::SeqCst);
+    let planned = *BYTES_PLAN.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(lie) = planned.filter(|lie| due(lie.when, n)) else {
+        return;
+    };
+    TOLD.fetch_add(1, Ordering::SeqCst);
+    tell_in_bytes(lie.way);
+}
+
+/// Tells a lie of bytes inside a method of the buffer traits.
+fn tell_in_bytes(way: BytesWay) {
+    match way {
+        BytesWay::Reenter => reenter(),
+        BytesWay::Block => wait_at_gate(),
     }
 }
 
@@ -565,13 +612,12 @@ fn lying_pitch(honest: u32) -> u32 {
     }
 }
 
-/// Bytes the caller lends the calling glue, lying in every way a safe implementation can: a length that changes on
-/// every call (the `lengths` in turn), other bytes on every read, counts that are not what was copied (past the
-/// buffer), a value read past the end, and at the nth call of any of its methods, a panic, a call back into the glue or
-/// a call that never returns until the gate opens.
+/// Bytes the caller lends the calling glue, lying in every way a safe implementation of the buffer traits can: a length
+/// that changes on every call (the `lengths` in turn), other bytes on every read, a value read past the end, and at the
+/// nth call of any of its methods, a call back into the glue or a call that never returns until the gate opens.
 pub struct LyingBytes {
     lengths: Vec<u64>,
-    way: Option<(Way, u64)>,
+    way: Option<(BytesWay, u64)>,
     asked: AtomicU64,
 }
 
@@ -586,7 +632,7 @@ impl LyingBytes {
     }
 
     /// Bytes of a steady length that lie `way` at the call `at` of any of their methods.
-    pub fn lying(way: Way, at: u64) -> LyingBytes {
+    pub fn lying(way: BytesWay, at: u64) -> LyingBytes {
         LyingBytes {
             lengths: vec![64],
             way: Some((way, at)),
@@ -605,11 +651,7 @@ impl LyingBytes {
             && at == n
         {
             TOLD.fetch_add(1, Ordering::SeqCst);
-            match way {
-                Way::Panic => panic!("the caller's lying bytes panic (call {n})"),
-                Way::Reenter => reenter(),
-                Way::Block => wait_at_gate(),
-            }
+            tell_in_bytes(way);
         }
         n
     }
