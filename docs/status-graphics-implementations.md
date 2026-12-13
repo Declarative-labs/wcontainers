@@ -4589,3 +4589,90 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   passed and the 3 known failures, shaders 234 and 5 ignored, converters 28; clippy, fmt, wasm32 exit 0;
   Cargo.lock db9ef7992ea7c8a8 before and after. `unsafe` lines per crate identical to bb665ba6c (MEASURED).
   No hostile-guest suite exists; none was run. The linter did not run (x86 only).
+
+## The sixty-third run (2026-12-13): recording's draws under the whole-file bar, every recording file after it, every error case given its text
+
+- His main is still b2c3450ba (fetched at the start and the end, MEASURED); it is merged, and every interface or data
+  file on it is byte-identical at the tip. The branch's other interface files are graphics ones his main lacks.
+- The check's blocking item: draw.rs (changed last run by one visibility word) had 99 misses over the whole file. Each
+  now has a test that states the right value from the rule it breaks, in `unit_tests/draws.rs`: comparisons by name,
+  texel addresses by Vulkan's repeat, mirrored-repeat and clamp formulas, blend operations, clipping where an edge's
+  distance is zero (values without perspective interpolated as seen on the screen), values without perspective
+  affine on the screen, an unstated float interpolation taken as perspective, the far plane, positions divided by w,
+  slope-scaled bias on two planes with each slope steeper (and its clamps), constant bias in steps of 16- and 24-bit
+  formats and a fractional step, culling, per-sample shading at covered samples only, implicit level of detail over
+  one level only, explicit levels and layers clamped to the view, linear filtering along a 3D texture's depth, the
+  magnification filter at level of detail 0, a signed texture's sample type, a sampler bound where the program
+  declares one, the bytes an indexed draw and an instance stream read (by the no-overwrite rule). A binding array
+  is now refused at the draw (this back end has no resource tables); `Bindings::load` lost a guard that changed
+  nothing.
+- Every other production file of the recording crate then went under the whole-file bar (recorder.rs, program.rs,
+  compute.rs, texel.rs, stream.rs, implementation.rs; sequence.rs is test code, `#[cfg(test)]`). New tests:
+  `unit_tests/evaluator.rs` (each WGSL operator against Rust's own arithmetic, matrices and arrays read from
+  buffers, `sign`, `step`, `normalize`, `cross`, `smoothstep`), `unit_tests/texels.rs` (every colour format from
+  what its name says, out-of-range integers, sRGB, depth texels), and rules in `draws.rs`, `compute.rs`,
+  `recorder.rs` and `calls.rs` (features at their limits, copy spans, read-back waits, surface calls in the
+  stream, a 3D target's slice). The evaluator test found a defect, now fixed: a float of a matrix column read
+  through a pointer path, where the module holds no type of the column, read the column's first float; the
+  fix's own survivors (column 0 read by index, column 1 read whole) have reads of their own.
+  Removed as reached by nothing: a 1D image size (no 1D view can be bound), a boolean read from a buffer (not
+  host-shareable), a bare location result of a vertex program (it must return a position), a boolean stage
+  value. The surface texture lost `COPY_DST`: the interface promises it is drawn into and shown, not copied into
+  (the front and swap chain suites pass without it).
+- The linter's `error_without_text`: every error case in the track's crates and the fronts it carries has a
+  one-line text through `thiserror` 2.0.21 (his form): gpu `GpuError`; shaders `ConvertError`, `LoadError`,
+  `StageError`, `Malformed`; nir `ConvertError`; the converters' `Failure`; Direct3D 11's and 12's `Error`; DXGI's
+  `SwapChainError`. Hand-written `Display` impls they replace are gone. Linter at the tip: 42 such findings in
+  these crates before, 3 after, all opengl's query handles (`Query`, `ActiveQuery`), the error of its Gallium
+  driver's `begin_query` and `end_query`, which GI8 part B reshapes on the API track's trait; opengl does not build
+  under `forbid`, so no change there can be checked.
+- Those files went under the whole-file bar too. swapchain.rs got tests (`DXGI_SWAP_EFFECT` values, the size
+  check, what destroy and resize release, back buffer usages, latency, retired frames, sync intervals); shaders
+  got tests (a short cache file, the bare header, `rewrite`'s entry-point name, storage writes through texture
+  arrays, every refused geometry variant, and a clip-distance pass-through that clamps no depth).
+- Measuring fault found and fixed: cargo-mutants 27.1.0 runs its baseline on the mutated package alone but each
+  mutant on every `--test-package`. Direct3D 12's suite fails 4 tests here with no plant (a path from before the
+  crate moved, and its GPU-only tests refusing llvmpipe; the first also fails at c36df1af3, MEASURED), so a run
+  including it counted every mutant caught. Those runs were discarded; the final ones use suites that pass with
+  no plant (shaders 238, Direct3D 11 69, DXGI 20, recording 827).
+- The mutation bar (cargo-mutants 27.1.0, each mutant in its own copy and target folder, all at 638424148, the
+  last code commit; the three survivors of 9444805e2 were each planted by hand and caught before it):
+
+  | File | Mutants | Caught | Missed | Unviable | Timeouts |
+  |---|---|---|---|---|---|
+  | recording draw.rs | 920 | 880 | 11 | 29 | 0 |
+  | recording program.rs | 304 | 275 | 1 | 27 | 1 |
+  | recording compute.rs | 80 | 78 | 0 | 2 | 0 |
+  | recording texel.rs | 196 | 188 | 0 | 8 | 0 |
+  | recording recorder.rs | 923 | 833 | 34 | 56 | 0 |
+  | recording stream.rs | 11 | 4 | 0 | 7 | 0 |
+  | recording implementation.rs | 0 | 0 | 0 | 0 | 0 |
+  | shaders lib.rs | 70 | 56 | 6 | 8 | 0 |
+  | shaders cache.rs | 121 | 75 | 0 | 46 | 0 |
+  | shaders container.rs | 172 | 160 | 1 | 10 | 1 |
+  | shaders stage/helper.rs | 549 | 190 | 274 | 85 | 0 |
+  | DXGI swapchain.rs | 100 | 87 | 4 | 9 | 0 |
+  | gpu error.rs, shader-converters interface.rs, Direct3D 12 lib.rs | 0 | | | | |
+  | Direct3D 11 error.rs | 1 | 0 | 0 | 1 | 0 |
+  | nir lib.rs | 1 | not run: nir's test targets do not build under `forbid` (43 errors), so the baseline fails | | | |
+
+  Equivalent, each READ: `|` made `^` over disjoint flag bits, where `^` binds tighter than `|` (recorder.rs's
+  feature list 25, texture usages 2, the surface's usages 1; swapchain.rs's back buffer usages 4; lib.rs's flag
+  sets 6; draw.rs's byte and mask assembly 4; container.rs's checksum 1); a block of one texel, which every format
+  the back end holds has (`for_rows` 2, `copy_texture` 2); `touch_slice`'s level, which only a 3D texture's depth
+  reads and a 3D texture has one layer; `binding_layout_key`, which already returns the default;
+  `vertex_format`'s `Uint8x1`, variant 0; `ends.1 >= 0`, which adds a range starting past its end; `area <= 0`
+  twice, where area 0 has returned; `b.0 >= a.0` where `a.1 == b.1`, only for a vertex met twice, area 0; the
+  visited box made larger (`<<` twice), whose extra pixels stay uncovered; `cast`'s `-0.0` made `0.0`, equal as
+  floats. The timeouts are hangs (container.rs's token reader, program.rs's multiply test made `!=`).
+  Open: helper.rs's 274, whose routes (`run_with` 191, tessellation, index words, stream declarations,
+  antialiased lines, numbered primitives, cull distances) only the Windows draw suites run (INFERRED: those
+  suites are `#![cfg(windows)]`); 13 of them are flag-operator swaps not yet judged one by one.
+- Open misses, one number: 185 on last run's measure (draw.rs's 99, which the check measured, are closed: the
+  honest start was 284), and 275 newly measured in files this run had to change for the linter (helper.rs 274,
+  nir lib.rs 1): 460. C++: 30, not reached this run.
+- Suites at 638424148 (fresh clone, --no-fail-fast, MEASURED): WebGL 818, GLES direct 18, recording 827, lavapipe 493
+  passed and the 3 known failures, shaders 238 and 5 ignored, converters 28, fronts 149 passed and Direct3D 12's 4
+  failures above; clippy (the track's packages, shaders, converters, fronts), fmt and wasm32 exit 0; Cargo.lock
+  164d5d82ff35348b before and after (the run added `thiserror` to seven packages' dependency lists). `unsafe` lines
+  per crate identical to c36df1af3 (9443 in all). No hostile-guest suite exists; none was run.
