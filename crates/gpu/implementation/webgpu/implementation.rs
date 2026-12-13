@@ -1499,7 +1499,6 @@ fn buffer_usage(u: BufferUsage) -> wgpu::BufferUsages {
         (BufferUsage::VERTEX, wgpu::BufferUsages::VERTEX),
         (BufferUsage::INDEX, wgpu::BufferUsages::INDEX),
         (BufferUsage::UNIFORM, wgpu::BufferUsages::UNIFORM),
-        (BufferUsage::STORAGE, wgpu::BufferUsages::STORAGE),
         (BufferUsage::INDIRECT, wgpu::BufferUsages::INDIRECT),
     ] {
         if u.contains(ours) {
@@ -2632,6 +2631,8 @@ fn made_as(
         .ok_or(GpuError::Invalid(
             "texture format this back end does not hold",
         ))?;
+    // Both copies are added to every texture below, and every format with a use allows them, so
+    // the asked copies change nothing and are not mapped.
     let mut usage = wgpu::TextureUsages::empty();
     for (ours, theirs) in [
         (TextureUsage::SAMPLE, wgpu::TextureUsages::TEXTURE_BINDING),
@@ -2641,8 +2642,6 @@ fn made_as(
             wgpu::TextureUsages::RENDER_ATTACHMENT,
         ),
         (TextureUsage::STORAGE, wgpu::TextureUsages::STORAGE_BINDING),
-        (TextureUsage::COPY_SRC, wgpu::TextureUsages::COPY_SRC),
-        (TextureUsage::COPY_DST, wgpu::TextureUsages::COPY_DST),
     ] {
         if desc.usage.contains(ours) {
             usage.insert(theirs);
