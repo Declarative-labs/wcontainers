@@ -495,7 +495,7 @@ fn run_edited(entry: &str, edit: &dyn Fn(&mut naga::Module)) -> (Vec<u32>, Vec<S
         groups: DispatchGroups::Direct([1, 1, 1]),
     });
     let violations = r.violations.clone();
-    let mut got = vec![0; 48];
+    let mut got = [0; 48];
     for (buffer, at, size) in [(&out, 0, 40), (&signed, 40, 8)] {
         r.read_back_now(
             &ReadSource::Buffer {
