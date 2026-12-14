@@ -17,20 +17,20 @@ pub enum ConvertError {
     #[error("mesa refused at {0}")]
     Mesa(&'static str),
     /// Mesa's GLSL compiler or linker refused the program, with its messages.
-    #[error("glsl: {0}")]
+    #[error("Mesa's GLSL compiler or linker refused the program: {0}")]
     Glsl(String),
     /// The module failed naga's validation.
-    #[error("invalid: {0}")]
+    #[error("the module failed naga's validation: {0}")]
     Invalid(String),
     /// The program's resources do not fit the common form's binding rule (plan 6.4), for the named
     /// reason.
-    #[error("bindings: {0}")]
+    #[error("the program's resources do not fit the binding rule: {0}")]
     Bindings(&'static str),
     /// Candidate B does not take this part of NIR.
     #[error("not taken: {0}")]
     Unsupported(String),
     /// The shaders crate's rewrites (plan 15.4) refused route B's module, with their reason.
-    #[error("rewrite: {0}")]
+    #[error("the shaders crate's rewrites refused the module: {0}")]
     Rewrite(String),
     /// Mesa's compiler gave a number outside the named enumeration of its bridge.
     #[error("mesa gave {1}, no value of {0}")]

@@ -54,19 +54,19 @@ pub struct Converted {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConvertError {
     /// The converter refused the bytecode, with its reason.
-    #[error("rejected: {0}")]
+    #[error("the converter refused the bytecode: {0}")]
     Rejected(String),
     /// The shader uses something this conversion does not provide yet, named.
     #[error("unsupported: {0}")]
     Unsupported(&'static str),
     /// naga's SPIR-V reader cannot read what dxil-spirv wrote: one of the reader's gaps (plan 6.2).
-    #[error("spirv-reader: {0}")]
+    #[error("naga's SPIR-V reader cannot read what the converter wrote: {0}")]
     Reader(String),
     /// The converter's output is not what this crate understands.
     #[error("malformed: {0}")]
     Malformed(String),
     /// The converted module failed naga's validation.
-    #[error("invalid: {0}")]
+    #[error("the converted module failed naga's validation: {0}")]
     Invalid(String),
 }
 
