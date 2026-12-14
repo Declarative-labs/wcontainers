@@ -56,6 +56,59 @@ fn word(v: f32) -> u32 { return u32(v); }
     out[1] = i;
 }
 
+// The first number whose square passes `limit`, returned from inside a loop.
+fn first_over(limit: u32) -> u32 {
+    var i = 0u;
+    loop {
+        if i * i > limit {
+            return i;
+        }
+        i = i + 1u;
+        continuing {
+            break if i >= 100u;
+        }
+    }
+    return 99u;
+}
+
+// A function that runs off its end.
+fn nothing() {
+}
+
+const THREE = 3;
+
+@compute @workgroup_size(1, 1, 1) fn flows() {
+    var i = 0u;
+    var odd = 0u;
+    loop {
+        i = i + 1u;
+        if i > 6u {
+            break;
+        }
+        if i % 2u == 0u {
+            continue;
+        }
+        odd = odd + 1u;
+        continuing {
+            break if i >= 10u;
+        }
+    }
+    out[0] = i;
+    out[1] = odd;
+    out[2] = first_over(u32(inputs[0]));
+    nothing();
+    var f: f32;
+    var s: i32;
+    var u: u32;
+    var b: bool;
+    out[3] = bitcast<u32>(f + 0.5);
+    out[4] = bitcast<u32>(s - 1);
+    out[5] = u + 7u;
+    out[6] = select(1u, 2u, b);
+    let k: i32 = THREE;
+    out[7] = bitcast<u32>(k - 5);
+}
+
 @compute @workgroup_size(1, 1, 1) fn loads() {
     let x = i32(inputs[0]);
     let y = i32(inputs[1]);
@@ -244,6 +297,22 @@ fn matrices_multiply_add_and_scale_by_columns() {
 fn loops_leave_where_break_if_holds() {
     assert_eq!(run("loops", &[3.0], 2), [3, 3]);
     assert_eq!(run("loops", &[1.0], 2), [1, 1]);
+}
+
+/// WGSL's control flow and zero values: `break` leaves its loop at once, `continue` goes on to the
+/// continuing block, `return` inside a loop leaves the function, a function may run off its end, and
+/// a variable declared without a value holds its type's zero (0.0, 0, 0u, false); an abstract
+/// integer constant is an `i32` where one is asked for.
+///
+/// The loop counts i to 7 (breaking past 6) and odd bodies 1, 3 and 5; the first number whose square
+/// passes 10 is 4; 0.0 + 0.5 is 0.5 (0x3f000000), 0 - 1 is -1, 0u + 7u is 7, a false selector picks
+/// the first value, and 3 - 5 is -2.
+#[test]
+fn control_flow_and_zero_values_are_wgsls() {
+    assert_eq!(
+        run("flows", &[10.0], 8),
+        [7, 3, 4, 0x3f00_0000, u32::MAX, 7, 1, (-2i32) as u32]
+    );
 }
 
 /// A load outside its view reads zero.

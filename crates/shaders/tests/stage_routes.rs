@@ -25,7 +25,7 @@ use wcontainers_gpu::shader::{ShaderStage, StageSet};
 use wcontainers_gpu::state::{
     IndexFormat, ProvokingVertex, Topology, VertexFormat, VertexLayoutDesc,
 };
-use wcontainers_gpu::{Gpu, StandaloneGpu, draw::DrawRange};
+use wcontainers_gpu::{Gpu, StandaloneGpu, draw::DrawRange, draw::Viewport};
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::stage::{
     DomainSets, FinalDraw, InputTopology, STREAM_BUFFERS, STREAM_FILLED_WORDS, STREAMS, StageDraw,
@@ -109,6 +109,8 @@ struct Draw {
     instances: u32,
     /// The index buffer and base vertex of an indexed draw.
     indexed: Option<(Vec<u16>, i32)>,
+    /// The indices held as 32-bit words (a restart index then 0xffffffff), not 16-bit ones.
+    wide: bool,
 }
 
 /// `vs_geometry` of the vertex at `place` of the draw in API instance `instance`: the position moved
@@ -510,8 +512,12 @@ fn read(b: &mut Device, buffer: &<Device as Gpu>::Buffer, size: u64) -> Vec<u32>
 }
 
 /// Bytes past the storage binding alignment where the indices start: the helper binds the index
-/// words from the alignment below the offset, and reads from the rest of it.
-const INDEX_PAST_ALIGNMENT: u64 = 6;
+/// words from the alignment below the offset, and reads from the rest of it. An odd number of
+/// 16-bit indices on; 32-bit ones start at a multiple of four, as Direct3D's index buffer offset
+/// for them must.
+fn index_past_alignment(wide: bool) -> u64 {
+    if wide { 4 } else { 6 }
+}
 
 /// How the helper is made: of `vs_geometry` and a geometry shader (`gs`, none when empty) with
 /// stream output where declared (`Stages::new`), or of a vertex shader writing cull distances alone
@@ -528,12 +534,27 @@ enum Made<'a> {
     /// `vs_line` for `ps_line` with alpha-antialiased lines (`Stages::antialiased_lines`), into a
     /// viewport of [`LINE_VIEWPORT`] pixels.
     Lines,
+    /// `vs_line` for `ps_line` with Direct3D's aliased line rule into a multisampled target
+    /// (`LINE_DIAMOND`), drawn through `Stages::run_lines` with the viewport [`ALIASED_VIEWPORT`].
+    Aliased,
     /// `vs_line` and `gs_patch`, a geometry shader taking patches of four control points.
     Patched,
 }
 
 /// The viewport of the line route's draws, in pixels.
 const LINE_VIEWPORT: [f32; 2] = [64.0, 32.0];
+
+/// The aliased line route's viewport: 64 by 32 pixels, its top left corner at (3, 5).
+fn aliased_viewport() -> Viewport {
+    Viewport {
+        x: 3.0f32.to_bits(),
+        y: 5.0f32.to_bits(),
+        width: 64.0f32.to_bits(),
+        height: 32.0f32.to_bits(),
+        min_depth: 0,
+        max_depth: 1.0f32.to_bits(),
+    }
+}
 
 /// What a run gave: each stream output buffer's words and the filled words, where declared, and the
 /// primitives the final draw draws, where there is one.
@@ -606,7 +627,9 @@ fn run(
             None,
         ),
         Made::Culled(vs, so) => (linked(vs, vertex_key()), None, so),
-        Made::Numbered | Made::Lines => (program("vs_line.dxbc", &vertex_key()), None, None),
+        Made::Numbered | Made::Lines | Made::Aliased => {
+            (program("vs_line.dxbc", &vertex_key()), None, None)
+        }
         Made::Patched => (
             program("vs_line.dxbc", &vertex_key()),
             Some(linked("gs_patch", VariantKey::default())),
@@ -621,11 +644,12 @@ fn run(
             stages.provoking(&mut b, api, drawn)?;
             stages
         }
-        Made::Numbered | Made::Lines => {
+        Made::Numbered | Made::Lines | Made::Aliased => {
             // The pixel program's key as a front makes it: its primitive's number from the stage, or
             // its alpha by the line's coverage, linked past every value either program passes.
             let (ps, flags) = match made {
                 Made::Lines => ("ps_line", VariantFlags::LINE_COVERAGE),
+                Made::Aliased => ("ps_line", VariantFlags::LINE_DIAMOND),
                 _ => ("ps_primitive", VariantFlags::PRIMITIVE_ID_FROM_STAGE),
             };
             let plain = program(&format!("{ps}.dxbc"), &VariantKey::default());
@@ -647,7 +671,7 @@ fn run(
                 ..Default::default()
             };
             match made {
-                Made::Lines => Stages::antialiased_lines(&mut b, &vs, &pixel)?,
+                Made::Lines | Made::Aliased => Stages::antialiased_lines(&mut b, &vs, &pixel)?,
                 _ => Stages::primitive_numbered(&mut b, &vs, &pixel)?,
             }
         }
@@ -755,10 +779,16 @@ fn run(
     // The indices from an odd number of half words past the storage binding alignment, the buffer a
     // whole number of words long.
     let index_offset =
-        u64::from(b.caps().limits.min_storage_offset_alignment) + INDEX_PAST_ALIGNMENT;
+        u64::from(b.caps().limits.min_storage_offset_alignment) + index_past_alignment(draw.wide);
     let index_bytes: Option<Vec<u8>> = draw.indexed.as_ref().map(|(indices, _)| {
         let mut bytes = vec![0xee; index_offset as usize];
-        bytes.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
+        for &i in indices {
+            match (draw.wide, i) {
+                (true, RESTART) => bytes.extend(u32::MAX.to_le_bytes()),
+                (true, i) => bytes.extend(u32::from(i).to_le_bytes()),
+                (false, i) => bytes.extend(i.to_le_bytes()),
+            }
+        }
         bytes.resize(bytes.len().next_multiple_of(4), 0xee);
         bytes
     });
@@ -787,7 +817,11 @@ fn run(
             buffer,
             size: index_bytes.as_ref().unwrap().len() as u64,
             offset: index_offset,
-            format: IndexFormat::U16,
+            format: if draw.wide {
+                IndexFormat::U32
+            } else {
+                IndexFormat::U16
+            },
         }),
         topology: draw.topology,
         range,
@@ -808,6 +842,7 @@ fn run(
     };
     let last = match made {
         Made::Lines => stages.run_antialiased_lines(&mut b, draw_call, LINE_VIEWPORT)?,
+        Made::Aliased => stages.run_lines(&mut b, draw_call, &aliased_viewport())?,
         _ => stages.run(&mut b, draw_call)?,
     };
     let streamed = so.map(|_| {
@@ -1058,6 +1093,7 @@ fn listed_draw(topology: InputTopology, first: u32, count: u32, instances: u32) 
         first_instance: 1,
         instances,
         indexed: None,
+        wide: false,
     }
 }
 
@@ -1124,6 +1160,7 @@ fn indexed_geometry_draws_read_sixteen_bit_indices_from_their_offset_with_the_ba
         first_instance: 2,
         instances,
         indexed: Some((indices(first, count, base, cuts), base)),
+        wide: false,
     };
     let cases: Vec<(&str, Draw)> = vec![
         (
@@ -2354,4 +2391,274 @@ fn a_geometry_shader_takes_patches_without_tessellation_as_lists_of_control_poin
         run(&draw, Made::Patched, SIZES, START).map(|_| ()),
         Err(StageError::TopologyMismatch)
     );
+}
+
+#[test]
+fn thirty_two_bit_indices_are_read_as_whole_words() {
+    let so = declaration();
+    let wide = |topology, first, count, base, cuts: &[u32], instances| Draw {
+        indexed: Some((indices(first, count, base, cuts), base)),
+        wide: true,
+        ..listed_draw(topology, first, count, instances)
+    };
+    for (gs, draw) in [
+        ("gs_quads", wide(InputTopology::PointList, 3, 9, 5, &[], 2)),
+        (
+            "gs_cut",
+            wide(InputTopology::TriangleStrip, 1, 12, 3, &[5], 2),
+        ),
+        (
+            "gs_cut",
+            wide(InputTopology::TriangleList, 2, 9, -2, &[], 1),
+        ),
+    ] {
+        check(&format!("{gs} {draw:?}"), &draw, gs, &so, SIZES, START);
+    }
+    let draw = wide(InputTopology::TriangleStrip, 2, 15, 4, &[6], 2);
+    let ran = run(&draw, Made::Culled("vs_cull", None), SIZES, START).expect("vs_cull");
+    compare_drawn(
+        "vs_cull wide",
+        &culled(&draw),
+        &ran.drawn.expect("a final draw"),
+        4,
+    );
+}
+
+/// Runs `draw` through `vs_store_raw` alone, which stores each vertex's number at its own word of
+/// a raw buffer: the buffer's words afterwards (it starts at [`UNWRITTEN`]).
+fn stored(draw: &Draw) -> Result<Vec<u32>, StageError> {
+    let mut b = device();
+    let vs = program("vs_store_raw.dxbc", &vertex_key());
+    let mut stages = Stages::stored(&mut b, &vs, None)?;
+    let words = 64u64;
+    let raw = buffer(
+        &mut b,
+        &vec![0xcd; 4 * words as usize],
+        BufferUsage::STORAGE,
+    );
+    let entries: Vec<_> = vs
+        .reflection
+        .bindings
+        .iter()
+        .map(|r| {
+            assert!(r.added.is_none() && r.set == 0, "{r:?}");
+            BindingEntry {
+                binding: r.binding,
+                stages: StageSet::COMPUTE,
+                resource: BindingResource::StorageBuffer {
+                    range: BufferRange {
+                        buffer: &raw,
+                        offset: 0,
+                        size: 4 * words,
+                    },
+                    writable: true,
+                },
+            }
+        })
+        .collect();
+    let set = b.create_binding_set(&entries).unwrap();
+    let base = match &draw.indexed {
+        Some((_, base)) => *base,
+        None => draw.first as i32,
+    };
+    let mut helpers = vec![0u8; vs.reflection.helper_size as usize];
+    for h in &vs.reflection.helpers {
+        let at = h.offset as usize;
+        if let HelperValue::DrawBase = h.value {
+            helpers[at..at + 4].copy_from_slice(&(base as u32).to_le_bytes());
+            helpers[at + 4..at + 8].copy_from_slice(&draw.first_instance.to_le_bytes());
+        }
+    }
+    let helper_buffer = buffer(&mut b, &helpers, BufferUsage::UNIFORM);
+    let helper_set = (!helpers.is_empty()).then(|| {
+        b.create_binding_set(&[BindingEntry {
+            binding: ShaderStage::Compute.helper_binding(),
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &helper_buffer,
+                offset: 0,
+                size: helpers.len() as u64,
+            }),
+        }])
+        .unwrap()
+    });
+    let range = DrawRange::Vertices {
+        first: draw.first,
+        count: draw.count,
+        first_instance: draw.first_instance,
+        instances: draw.instances,
+    };
+    stages.run(
+        &mut b,
+        &StageDraw {
+            vertex_sets: [Some(&set), None, None, helper_set.as_ref()],
+            geometry_sets: [None; 4],
+            index: None,
+            topology: draw.topology,
+            range,
+            stream_output: None,
+        },
+    )?;
+    let got = read(&mut b, &raw, 4 * words);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    Ok(got)
+}
+
+#[test]
+fn a_vertex_shader_writing_storage_runs_for_each_vertex_of_the_draw() {
+    for draw in [
+        listed_draw(InputTopology::TriangleList, 3, 12, 2),
+        listed_draw(InputTopology::LineStrip, 0, 7, 1),
+        listed_draw(InputTopology::PointList, 5, 9, 1),
+    ] {
+        // Each vertex stores its number (counted from the draw's first, as Direct3D's leave the
+        // bases out) at its own word; no other word is written.
+        let want: Vec<u32> = (0..64)
+            .map(|w| if w < draw.count { w } else { UNWRITTEN })
+            .collect();
+        assert_eq!(stored(&draw), Ok(want), "vs_store_raw {draw:?}");
+    }
+    // Adjacency is refused by name: Direct3D runs no adjacent vertex of a primitive it draws without.
+    let draw = listed_draw(InputTopology::TriangleListAdjacency, 0, 12, 1);
+    assert_eq!(
+        stored(&draw),
+        Err(StageError::Unsupported("VertexStorageAdjacency"))
+    );
+}
+
+#[test]
+fn aliased_lines_are_drawn_as_two_triangles_with_the_first_vertexs_flat_values() {
+    for draw in [
+        listed_draw(InputTopology::LineList, 1, 14, 2),
+        listed_draw(InputTopology::LineStrip, 0, 9, 1),
+    ] {
+        let name = format!("vs_line aliased {draw:?}");
+        let ran = run(&draw, Made::Aliased, SIZES, START).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let drawn = ran.drawn.expect("a final draw");
+        let lines = line_ends(&draw);
+        assert_eq!(drawn.len(), 2 * lines.len(), "{name}: two triangles a line");
+        for (i, ([a, _], pair)) in lines.iter().zip(drawn.chunks_exact(2)).enumerate() {
+            assert!(
+                pair.iter().flatten().all(|c| c.ids[0] == a.ids[0]),
+                "{name}: line {i}: {pair:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_line_route_takes_lines_alone() {
+    for (made, topology) in [
+        (Made::Lines, InputTopology::TriangleList),
+        (Made::Lines, InputTopology::PointList),
+        (Made::Aliased, InputTopology::TriangleStrip),
+    ] {
+        let draw = listed_draw(topology, 0, 12, 1);
+        assert_eq!(
+            run(&draw, made, SIZES, START).map(|_| ()),
+            Err(StageError::Unsupported("AntialiasedLinesTopology")),
+            "{topology:?}"
+        );
+    }
+}
+
+#[test]
+fn a_geometry_shader_writing_a_layer_selects_its_primitives_per_layer() {
+    let mut b = device();
+    let vs = program("vs_geometry.dxbc", &vertex_key());
+    for (gs, selects) in [
+        ("gs_numbered_layer", true),
+        ("gs_layers", true),
+        ("gs_cut", false),
+    ] {
+        let g = linked(gs, VariantKey::default());
+        let stages = Stages::new(&mut b, &vs, Some(&g), None).expect(gs);
+        assert_eq!(stages.selects(), selects, "{gs}");
+    }
+}
+
+#[test]
+fn tessellation_stages_refuse_what_direct3d_refuses() {
+    let mut b = device();
+    let plain = VariantKey::default();
+    let vs = program("vs_patch.dxbc", &plain);
+    let hull = program("hs_line_integer_line.dxbc", &plain);
+    // A domain shader of another domain than its hull shader's: Direct3D refuses the pair.
+    let tri = program("ds_tri.dxbc", &plain);
+    assert_eq!(
+        Stages::tessellated(&mut b, &vs, &hull, &tri).map(|_| ()),
+        Err(StageError::Declaration)
+    );
+    // Stream output from a domain shader writing cull distances, with no geometry shader.
+    let culling = program("ds_line_cull.dxbc", &plain);
+    let so = declaration();
+    assert_eq!(
+        Stages::tessellated_with(&mut b, &vs, &hull, &culling, None, Some(&so)).map(|_| ()),
+        Err(StageError::Unsupported("DomainCullDistanceStreamOutput"))
+    );
+}
+
+#[test]
+fn a_tessellated_draw_alone_draws_the_tessellators_indices_indirectly() {
+    // Without a geometry shader, stream output or cull distances after it, the domain program runs in
+    // the final draw: an indexed indirect draw whose arguments (WebGPU's drawIndexedIndirect: index
+    // count, instance count, first index, base vertex, first instance) hold every isoline segment's
+    // two indices, once, from past the tessellator's index header of four words (`TessellatedDraw`).
+    let factors: [[u32; 2]; 4] = [[1, 1], [2, 4], [4, 2], [1, 8]];
+    let mut b = device();
+    let plain = VariantKey::default();
+    let vs = program("vs_patch.dxbc", &plain);
+    let hull = program("hs_line_integer_line.dxbc", &plain);
+    let domain = program("ds_line.dxbc", &plain);
+    let mut stages = Stages::tessellated(&mut b, &vs, &hull, &domain).unwrap();
+    let mut constants = vec![0u8; 64 * 16];
+    for (p, f) in factors.iter().enumerate() {
+        for (i, v) in f.iter().enumerate() {
+            constants[p * 32 + i * 4..][..4].copy_from_slice(&(*v as f32).to_le_bytes());
+        }
+    }
+    let constant_buffer = buffer(&mut b, &constants, BufferUsage::UNIFORM);
+    let mut by_set: [Vec<BindingEntry<'_, Device>>; 4] = Default::default();
+    for r in &hull.reflection.bindings {
+        by_set[r.set as usize].push(BindingEntry {
+            binding: r.binding,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &constant_buffer,
+                offset: 0,
+                size: constants.len() as u64,
+            }),
+        });
+    }
+    let hull_sets = by_set.map(|e| (!e.is_empty()).then(|| b.create_binding_set(&e).unwrap()));
+    let draw = StageDraw {
+        vertex_sets: [None; 4],
+        geometry_sets: hull_sets.each_ref().map(Option::as_ref),
+        index: None,
+        topology: InputTopology::PatchList(1),
+        range: DrawRange::Vertices {
+            first: 0,
+            count: factors.len() as u32,
+            first_instance: 0,
+            instances: 1,
+        },
+        stream_output: None,
+    };
+    let later = DomainSets {
+        domain_sets: [None; 4],
+        geometry_sets: [None; 4],
+    };
+    // Its draws go through `run`: the other stages' sets are for a helper running the domain stage.
+    assert!(matches!(
+        stages.run_after_domain(&mut b, &draw, &later),
+        Err(StageError::Convert(_))
+    ));
+    let last = stages.run(&mut b, &draw).unwrap().expect("a final draw");
+    let tessellated = last.tessellated.as_ref().expect("a tessellated draw");
+    let segments: u32 = factors.iter().map(|[d, n]| d * n).sum();
+    assert_eq!(
+        read(&mut b, &tessellated.arguments, 20),
+        [2 * segments, 1, 4, 0, 0]
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }

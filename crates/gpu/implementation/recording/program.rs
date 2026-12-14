@@ -164,9 +164,10 @@ fn invoke(
         inv.locals.push(v);
     }
     match inv.block(&fun.body)? {
-        Flow::Return(v) => Ok(Some(v.unwrap_or(Value::Composite(Vec::new())))),
+        Flow::Return(Some(v)) => Ok(Some(v)),
+        // A function returning nothing, whether by `return` or by running off its end.
+        Flow::Return(None) | Flow::Next => Ok(Some(Value::Composite(Vec::new()))),
         Flow::Kill => Ok(None),
-        Flow::Next => Ok(Some(Value::Composite(Vec::new()))),
         Flow::Break | Flow::Continue => Err("break outside a loop".into()),
     }
 }

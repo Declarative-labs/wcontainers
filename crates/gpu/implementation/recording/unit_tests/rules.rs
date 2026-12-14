@@ -6525,3 +6525,50 @@ fn each_error_of_the_interface_says_why() {
         assert_eq!(error.to_string(), text);
     }
 }
+
+/// A cube view takes six layers of a cube-compatible texture, a cube array a multiple of six
+/// (WebGPU's view rules): a cube view of twelve layers, or of a texture made without `cube`, is
+/// refused.
+#[test]
+fn a_cube_view_takes_six_layers_of_a_cube_texture() {
+    let mut r = full();
+    let cube = |r: &mut Recorder, layers: u32, cube: bool| {
+        r.create_texture(&TextureDesc {
+            depth_or_layers: layers,
+            cube,
+            ..texture_desc(Format::Rgba8Unorm, 4)
+        })
+        .unwrap()
+    };
+    let view_of = |r: &mut Recorder, t: &Id, dimension: ViewDimension, layers: u32| {
+        r.create_view(
+            t,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: layers,
+                stencil: false,
+            },
+        )
+        .map(|_| ())
+    };
+    let refused = Err(GpuError::Invalid(
+        "view dimension that does not fit its texture and layers",
+    ));
+    let twelve = cube(&mut r, 12, true);
+    assert_eq!(view_of(&mut r, &twelve, ViewDimension::Cube, 6), Ok(()));
+    assert_eq!(view_of(&mut r, &twelve, ViewDimension::Cube, 12), refused);
+    assert_eq!(
+        view_of(&mut r, &twelve, ViewDimension::CubeArray, 12),
+        Ok(())
+    );
+    assert_eq!(
+        view_of(&mut r, &twelve, ViewDimension::CubeArray, 6),
+        Ok(())
+    );
+    let plain = cube(&mut r, 6, false);
+    assert_eq!(view_of(&mut r, &plain, ViewDimension::Cube, 6), refused);
+}
