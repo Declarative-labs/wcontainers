@@ -4157,6 +4157,26 @@ mod slice_argument_tests {
             assert!(writer.failures.borrow().is_empty());
         });
     }
+
+    /// A method is driven by its driven call only where that call is made: one of an argument not made (a sink) is left
+    /// out of the calls driven.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_method_whose_driven_call_is_not_made_is_left_out_of_the_calls() {
+        super::super::with_writer_of_no_api(|writer| {
+            let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: super::Shapes::default() };
+            let glued = super::super::Glued { parts: Vec::new(), ranges: Vec::new(), status: false, returned: None, not_yet: None, returns_pointer: false };
+            let made = [("count".to_string(), "u32".to_string())];
+            let unmade = [("count".to_string(), "u32".to_string()), ("sink".to_string(), "impl FnMut(&[u8])".to_string())];
+            let call = |inputs| super::DrivenCall { place: "A::Get", bind: None, trait_path: "a::A", rust_name: "get", inputs, scope: &[], riid: None };
+            let mut driving = super::Driving::default();
+            writer.drive_one("A::Get made".to_string(), &call(&made), "Api", "u32", &glued, &codecs, &mut driving);
+            writer.drive_one("A::Get unmade".to_string(), &call(&unmade), "Api", "u32", &glued, &codecs, &mut driving);
+            let driven: Vec<(&str, &str)> = driving.calls.iter().map(|(label, _, call)| (label.as_str(), call.as_str())).collect();
+            assert_eq!(driven, [("A::Get made", "a::A::get(&o.api, drawn.draw::<u32>())")]);
+            assert!(writer.failures.borrow().is_empty());
+        });
+    }
 }
 
 #[cfg(test)]

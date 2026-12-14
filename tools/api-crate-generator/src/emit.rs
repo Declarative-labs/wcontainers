@@ -3376,6 +3376,21 @@ mod object_type_tests {
         assert_eq!(g.object_owned(&unknown, AT, "A::Out(p)"), ("crate::UnknownObject<Self::Api>".to_string(), Row::BaseObjectOut), "IUnknown");
     }
 
+    /// An interface no kind derives is no type, owned a base's row and borrowed Unmapped, and each is listed unmapped.
+    ///
+    /// Made up: `ID3D11Nowhere`, an interface of no kind of the `direct3d-11` set.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_interface_no_kind_derives_is_no_type_and_listed_unmapped() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let g = generator(&index);
+        let nowhere: Key = key(DIRECT3D_11, "ID3D11Nowhere");
+        assert_eq!(g.object_owned(&nowhere, AT, "A::Out(p)"), ("()".to_string(), Row::BaseObjectOut));
+        assert_eq!(g.object_borrowed(&nowhere, AT, "A::In(p)"), ("()".to_string(), Row::Unmapped));
+        assert_eq!(*g.unmapped.borrow(), ["A::Out(p): no object kind is an ID3D11Nowhere", "A::In(p): no object kind is an ID3D11Nowhere"]);
+    }
+
     /// An interface's trait is a root, bound by its API's top-level trait, where its base is no interface of the set.
     ///
     /// The base is then none, IUnknown, or one of an API not in the set; otherwise the trait extends its base's trait, by

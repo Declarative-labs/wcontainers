@@ -210,9 +210,7 @@ impl Writer<'_, '_> {
     /// case), its arguments and its result, as the trait states them.
     pub(super) fn export_signature(&self, function: &Method, api: usize) -> (String, Vec<(String, String)>, String) {
         let stripped = crate::names::strip_first(&function.name, self.g.apis[api].function_prefixes);
-        let mut renamed = function.clone();
-        renamed.name = stripped.to_string();
-        let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
+        let (inputs, result) = self.trait_signature(function, api, "Self", &function.name);
         (names::escaped(snake(stripped)), inputs, result)
     }
 
@@ -1624,6 +1622,13 @@ mod calling_rule_tests {
         };
         assert_eq!(named(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &PREFIXED]), ("dxgi_factory".to_string(), Vec::new()));
         assert_eq!(named(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE]), ("create_dxgi_factory".to_string(), vec!["riid".to_string()]));
+        // A name that is a Rust keyword once the prefix is stripped takes the keyword's mark (`names::escaped`).
+        let mut keyword = None;
+        super::super::with_writer_of(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &PREFIXED], |writer| {
+            let made_up = crate::metadata::Method { name: "CreateType".to_string(), return_type: windows_metadata::Type::Void, params: Vec::new(), library: None, attributes: Vec::new() };
+            keyword = Some(writer.export_signature(&made_up, 2).0);
+        });
+        assert_eq!(keyword.as_deref(), Some("type_"), "CreateType with the prefix Create");
     }
 
     /// Another library's export on this API's System answers the refusal its result can hold, each argument unused; one
