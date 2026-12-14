@@ -66,7 +66,7 @@ pub const SLOT_KINDS: [SlotRange; 5] = [
 ];
 
 /// The binding set that holds a converted program's helper constants (one uniform buffer per stage, at
-/// [`ShaderStage::helper_binding`]) and the other bindings a variant adds.
+/// [`crate::shader::ShaderStage::helper_binding`]) and the other bindings a variant adds.
 pub const HELPER_SET: u32 = 3;
 
 /// The binding in [`HELPER_SET`] of the copy of color target 0 a program reads to blend or apply a
@@ -149,7 +149,7 @@ pub enum AddedBinding {
     /// storage offset alignment). Each pulled input has its own, so a stream feeding two inputs is
     /// bound twice.
     PulledStream(u32),
-    /// The constant buffer in the stage's slot n ([`ReflectedBinding::slot`]), read as a read-only
+    /// The constant buffer in the stage's slot n ([`ReflectedBinding::binding`]), read as a read-only
     /// storage buffer.
     ConstantsAsStorage(u32),
     /// The same, read through a 2D RGBA32 unsigned integer texture the front copies the buffer into,
@@ -299,7 +299,7 @@ pub enum HelperValue {
     LodBias { sampler: u32 },
     /// A sampler's border color (four f32, or four u32 for integer textures).
     BorderColor { sampler: u32 },
-    /// The components the bound view's format has ([`crate::format::Format::components`], u32), for
+    /// The components the bound view's format has ([`crate::format::FormatFacts::components`], u32), for
     /// programs that apply the border in the program: a border colour is read as a texel of the
     /// view's format, so a component the format lacks reads its default (zero, one for alpha).
     TextureComponents { texture: u32 },
@@ -391,12 +391,12 @@ pub struct Reflection {
     pub outputs: Vec<StageValue>,
     pub bindings: Vec<ReflectedBinding>,
     /// The helper constants the program reads, at offsets in its own stage's block (bound at
-    /// [`ShaderStage::helper_binding`] of that stage), and the size of that block in bytes (zero for none). The stage
+    /// [`crate::shader::ShaderStage::helper_binding`] of that stage), and the size of that block in bytes (zero for none). The stage
     /// helper fills the blocks of the programs it makes from geometry, hull and domain shaders itself.
     pub helpers: Vec<HelperSlot>,
     pub helper_size: u32,
     /// The (texture slot, sampler slot) pairs the shader samples with, in a fixed order
-    /// ([`ReflectedBinding::slot`]).
+    /// ([`ReflectedBinding::binding`]).
     pub sampled_pairs: Vec<(u32, u32)>,
     pub extras: StageExtras,
     /// Slow paths the program takes by itself, whatever its variant; the front counts and warns of each
@@ -540,7 +540,7 @@ pub const BLEND_CONSTANT_COMPONENTS: usize = 4;
 
 /// The value of [`HelperValue::TargetCombine`]: each half's source factor, destination factor and
 /// operation, the write mask and the logic operation as their discriminants, then the blend constant.
-/// Blending off is `One`, `Zero`, `Add` on both halves; no logic operation is [`LogicOp::Copy`].
+/// Blending off is `One`, `Zero`, `Add` on both halves; no logic operation is [`crate::state::LogicOp::Copy`].
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TargetCombineValue {
@@ -598,7 +598,7 @@ pub enum ViewComponent {
 }
 
 /// Which variant of a converted shader a front asks for. It is part of the converted shader's cache key.
-/// Each per-slot field has a bit (or an entry) per slot of that kind ([`ReflectedBinding::slot`]).
+/// Each per-slot field has a bit (or an entry) per slot of that kind ([`ReflectedBinding::binding`]).
 ///
 /// Every rewrite that depends on what is bound or on the back end's abilities is a field here, and the
 /// conversion reads nothing else: a converted shader is a function of its source bytes, the converter's

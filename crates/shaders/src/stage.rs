@@ -10,7 +10,7 @@
 //!   `INDEX_BASE`, `2 * max_vertices` index slots per invocation: the emitted vertices' numbers in
 //!   order, each cut strip ended with the restart index, unused slots restarting.
 //!
-//! Its own bindings live in set [`STAGE_SET`] of its compute programs, which no compute program of the
+//! Its own bindings live in set `STAGE_SET` of its compute programs, which no compute program of the
 //! API uses (set 1 is the pixel stage's).
 
 use crate::ConvertError;
@@ -247,7 +247,7 @@ pub fn writes_cull_distances(domain: &crate::Converted) -> bool {
 
 /// The programs of a domain program (converted) writing cull distances, as [`cull_programs`] makes a
 /// vertex program's: its compute form writing a record per tessellator point (point `i` is record
-/// `i`), reading the patches and points as [`domain_program_for`]'s does, and the pass-through.
+/// `i`), reading the patches and points as `domain_program_for`'s does, and the pass-through.
 pub fn domain_cull_programs(domain: &crate::Converted) -> Result<CullPrograms> {
     let source = &domain.modules[0];
     let programs = record_programs_of(source, &domain_module(source), DOMAIN_CULL_RECORDS)?;
@@ -657,7 +657,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
-/// The cull program ([`CULL_PROGRAM`]), which [`Stages`] runs after a vertex stage writing cull
+/// The cull program (`CULL_PROGRAM`), which [`Stages`] runs after a vertex stage writing cull
 /// distances.
 pub fn cull_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
     let text = CULL_PROGRAM;
@@ -1228,7 +1228,7 @@ pub fn primitive_programs(
 /// its number.
 const PRIMITIVE_PROGRAM: &str = include_str!("stage/primitives.wgsl");
 
-/// The primitive program ([`PRIMITIVE_PROGRAM`]), which [`Stages`] runs after the vertex stage on the
+/// The primitive program (`PRIMITIVE_PROGRAM`), which [`Stages`] runs after the vertex stage on the
 /// primitive route.
 pub fn primitive_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
     let text = PRIMITIVE_PROGRAM;
@@ -1247,7 +1247,7 @@ pub fn primitive_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
 /// around it and its two triangles' indices.
 const LINE_PROGRAM: &str = include_str!("stage/lines.wgsl");
 
-/// The line program ([`LINE_PROGRAM`]), which [`Stages`] runs after the vertex stage on the line
+/// The line program (`LINE_PROGRAM`), which [`Stages`] runs after the vertex stage on the line
 /// route.
 pub fn line_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
     let text = LINE_PROGRAM;

@@ -5694,7 +5694,7 @@ fn copy_within_one_subresource<B: Gpu>(b: &mut B, format: Format, texel: u32, by
 /// or as high but not as wide, moves that region alone: rows 1 and 2 of a 4 by 4 source into rows
 /// 2 and 3 of a destination, then columns 1 and 2 into columns 0 and 1. Every destination texel
 /// outside the region keeps its own value, each aspect. Depth is written as in
-/// [`copy_within_one_depth_subresource`] (24-bit words within one step of 2^-24 where the back end
+/// `copy_within_one_depth_subresource` (24-bit words within one step of 2^-24 where the back end
 /// stores them as floats); stencil and the other depth formats exactly.
 pub fn copies_of_whole_rows_or_columns_of_depth_or_stencil_move_only_them<B: Gpu>(mut b: B) {
     for format in [
@@ -7041,7 +7041,7 @@ fn exact_texels(format: Format, n: usize, seed: u8) -> Vec<u8> {
 /// one group (`r32float` into `depth32float`), and the same depth or stencil format
 /// (`depth32float`, `depth16unorm`, `stencil8`'s stencil), each where the back end copies both
 /// out. Two 4 by 4 textures of two levels and two layers, each subresource written with texels
-/// of its own ([`exact_texels`]): level 1 of layer 1 of the source copied whole into level 1 of
+/// of its own (`exact_texels`): level 1 of layer 1 of the source copied whole into level 1 of
 /// layer 0, then a 2 by 2 region at (1, 1) of level 0 of layer 1 into (2, 0) of level 0 of layer
 /// 0. Every texel of the destination holds what was copied there or its own. Then level 1 of
 /// layer 1 of the source copied into a buffer gives its texels, and a buffer copied into level 1
@@ -7184,7 +7184,7 @@ pub fn copies_land_in_the_level_layer_and_place_they_name<B: Gpu>(mut b: B) {
 
 /// Copies land in the level and face they name in textures of one layer and in cube maps: two 4
 /// by 4 `rgba8unorm` textures of two levels, of one layer and then cube maps of six faces, each
-/// subresource written with texels of its own ([`exact_texels`]). Level 1 of the source's layer 0
+/// subresource written with texels of its own (`exact_texels`). Level 1 of the source's layer 0
 /// (cube face 3) is copied whole into level 1 of the destination's layer 0 (face 4), then a 2 by 2
 /// region at (1, 1) of level 0 of the source's layer 0 (face 5) into (2, 0) of level 0 of the
 /// destination's layer 0 (face 2). Every texel of the destination holds what was copied there or
@@ -9593,7 +9593,7 @@ fn fill_cube<B: Gpu>(
     }
 }
 
-/// A cube of `r32uint` of two levels whose texels all differ ([`cube_word`]), each level of each face
+/// A cube of `r32uint` of two levels whose texels all differ (`cube_word`), each level of each face
 /// copied into a 2D `r32float` texture of its typeless group and read back, holds every word at its
 /// own level, face, row and column; and a `depth32float` cube of two levels whose texels all differ,
 /// each level of each face read back, holds each depth where it was written. A back end drawing such
@@ -9779,9 +9779,9 @@ fn drawn_floats<B: Gpu>(
     got
 }
 
-/// Half floats of every kind ([`DRAWN_HALVES`], and a NaN) drawn into an `rgba16float` target, each in every
+/// Half floats of every kind (`DRAWN_HALVES`, and a NaN) drawn into an `rgba16float` target, each in every
 /// channel at some texel, read back as their exact bits (any NaN for the NaN); and unsigned 11-bit and
-/// 10-bit floats of every kind ([`SMALL_FLOATS`], and a NaN) drawn into an `rg11b10float` target, read
+/// 10-bit floats of every kind (`SMALL_FLOATS`, and a NaN) drawn into an `rg11b10float` target, read
 /// back as their exact packed word. A back end reading such targets by sampling them recovers each
 /// value's bits from its float.
 pub fn float_targets_drawn_with_every_kind_of_value_read_back_its_bits<B: Gpu>(mut b: B) {
@@ -12200,10 +12200,10 @@ struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
 ///
 /// A 1 by 1 `rgba8unorm` target cleared to D = (0.2, 0.4, 0.6, 0.8), a fragment S = (0.5, 0.25,
 /// 0.75, 0.6), the blend constant C = (0.3, 0.7, 0.1, 0.9). Each factor f weighs channel c by: zero
-/// 0, one 1, `Src` S[c], `SrcAlpha` S[3], `Dst` D[c], `DstAlpha` D[3], `Constant` C[c],
-/// `ConstantAlpha` C[3], each `OneMinus` form 1 less that, and `SrcAlphaSaturated` min(S[3],
-/// 1 - D[3]) in colour and 1 in alpha. Blended as (f, zero, add) the target holds S[c] f[c]; as
-/// (zero, f, add) it holds D[c] f[c], each to within one step of 255. The constant's alpha factors
+/// 0, one 1, `Src` S\[c\], `SrcAlpha` S\[3\], `Dst` D\[c\], `DstAlpha` D\[3\], `Constant` C\[c\],
+/// `ConstantAlpha` C\[3\], each `OneMinus` form 1 less that, and `SrcAlphaSaturated` min(S\[3\],
+/// 1 - D\[3\]) in colour and 1 in alpha. Blended as (f, zero, add) the target holds S\[c\] f\[c\]; as
+/// (zero, f, add) it holds D\[c\] f\[c\], each to within one step of 255. The constant's alpha factors
 /// are drawn where the back end has `BLEND_CONSTANT_ALPHA`; the second source's are not drawn here.
 pub fn every_blend_factor_weighs_by_what_it_names<B: Gpu>(mut b: B) {
     use BlendFactor as F;
@@ -13819,10 +13819,10 @@ const VIEW_LAYER: &str = "
 
 /// Programs read a view from its own first level and layer. A 4 by 4 `rgba8unorm` 2D array of three
 /// levels and three layers holds one texel value per level and layer. A 2D array view of levels 1
-/// and 2 of every layer gives, through [`VIEW_ARRAY`], level 2 of layer 1, level 1 of layer 0
+/// and 2 of every layer gives, through `VIEW_ARRAY`, level 2 of layer 1, level 1 of layer 0
 /// (loaded and sampled alike) and the sizes 2 and 1 of its levels. With `TEXTURE_VIEWS`, a view
 /// of levels 1 and 2 of layers 1 and 2 gives level 2 of layer 2 and level 1 of layer 1, and a 2D
-/// view of levels 1 and 2 of layer 2 gives, through [`VIEW_LAYER`], level 2 and level 1 of layer 2.
+/// view of levels 1 and 2 of layer 2 gives, through `VIEW_LAYER`, level 2 and level 1 of layer 2.
 pub fn programs_read_a_view_from_its_own_first_level_and_layer<B: Gpu>(mut b: B) {
     const N: u32 = 8;
     let f = Format::Rgba8Unorm;
@@ -17559,7 +17559,7 @@ fn depth16_words() -> Vec<u8> {
         .collect()
 }
 
-/// A draw after a write of depth texels takes its own program: [`the_same_draw_after`] a write of
+/// A draw after a write of depth texels takes its own program: `the_same_draw_after` a write of
 /// four `depth16unorm` words.
 pub fn a_draw_after_a_depth_write_takes_its_own_program<B: Gpu>(mut b: B) {
     let d = depth_or_stencil_texture(&mut b, Format::Depth16Unorm);
@@ -17575,7 +17575,7 @@ pub fn a_draw_after_a_depth_write_takes_its_own_program<B: Gpu>(mut b: B) {
     });
 }
 
-/// A draw after a write of stencil texels takes its own program: [`the_same_draw_after`] a write of
+/// A draw after a write of stencil texels takes its own program: `the_same_draw_after` a write of
 /// the stencil values 0, 255, 0x5a and 0xa5 into a `depth24plus-stencil8` texture.
 pub fn a_draw_after_a_stencil_write_takes_its_own_program<B: Gpu>(mut b: B) {
     let s = depth_or_stencil_texture(&mut b, Format::Depth24PlusStencil8);
@@ -17594,7 +17594,7 @@ pub fn a_draw_after_a_stencil_write_takes_its_own_program<B: Gpu>(mut b: B) {
     });
 }
 
-/// A draw after a read back of depth takes its own program: [`the_same_draw_after`] a write of four
+/// A draw after a read back of depth takes its own program: `the_same_draw_after` a write of four
 /// `depth16unorm` words and their read back, which gives those words.
 pub fn a_draw_after_a_depth_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
     if !b.caps().formats.uses[Format::Depth16Unorm as usize].contains(FormatUse::COPY_OUT) {
@@ -17616,7 +17616,7 @@ pub fn a_draw_after_a_depth_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
     });
 }
 
-/// A draw after a read back of stencil takes its own program: [`the_same_draw_after`] a write of
+/// A draw after a read back of stencil takes its own program: `the_same_draw_after` a write of
 /// the stencil values 0, 255, 0x5a and 0xa5 into a `depth24plus-stencil8` texture and their read
 /// back, which gives those values.
 pub fn a_draw_after_a_stencil_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
@@ -17637,7 +17637,7 @@ pub fn a_draw_after_a_stencil_read_back_takes_its_own_program<B: Gpu>(mut b: B) 
     });
 }
 
-/// A draw after a read back of 24-bit depth takes its own program: [`the_same_draw_after`] a write
+/// A draw after a read back of 24-bit depth takes its own program: `the_same_draw_after` a write
 /// of the `depth24plus` words 0, 0xffffff, 0 and 0xffffff and their read back, which gives depths
 /// 0, 1, 0 and 1 (each stored exactly, as unorm or as a float).
 pub fn a_draw_after_a_24_bit_depth_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
