@@ -8,6 +8,8 @@ path = "interface.rs"
 
 [dependencies]
 wcontainers-capability-table = { path = "../capability-table" }
+wcontainers-infallible-clone = { path = "../infallible-clone" }
+wcontainers-infallible-partial-eq = { path = "../infallible-partial-eq" }
 wcontainers-machine-owned = { path = "../machine-owned" }
 wcontainers-memory = { path = "../memory" }
 wcontainers-memory-shard = { path = "../memory-shard" }

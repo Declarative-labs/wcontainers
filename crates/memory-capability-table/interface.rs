@@ -101,6 +101,7 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
                         address,
                     ),
             },
+        no_unwind
     ;
 }
 

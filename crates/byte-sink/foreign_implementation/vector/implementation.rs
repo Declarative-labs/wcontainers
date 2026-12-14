@@ -2,6 +2,7 @@ use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 
 use vstd::prelude::*;
+use wcontainers_standard_library_assumptions::try_resize_byte_vector;
 use wcontainers_volatile_bytes::VolatileBytes;
 
 use crate::ByteSink;
@@ -21,11 +22,15 @@ impl ByteSink for Vec<u8> {
         } else {
             free
         };
-        self.try_reserve(length)?;
-        self.resize(held + length, u8::MIN);
-        let (_, room) = self.as_mut_slice().split_at_mut(held);
-        bytes.read(room);
-        Ok(length)
+        // VERUS: `?` on a `Result` may unwind in vstd's description, so the failure is matched and returned.
+        match try_resize_byte_vector(self, held + length, u8::MIN) {
+            Ok(()) => {
+                let (_, room) = self.as_mut_slice().split_at_mut(held);
+                bytes.read(room);
+                Ok(length)
+            },
+            Err(error) => Err(error),
+        }
     }
 }
 

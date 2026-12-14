@@ -57,13 +57,15 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
         Self,
     > + Send;
 
-    /// Makes a kernel core from the machine and a task runner for each logical core of its processor, or gives the processor's error.
+    /// Makes a kernel core from the machine and a task runner for each logical core of its processor.
     fn new(machine: Machine) -> (made: Result<
         (Self, Vec<Self::TaskRunner>),
-        <Machine::Processor as wcontainers_processor::Processor<
-            Machine::Memory,
-            Self::MemoryCapabilities,
-        >>::IntoCoresError,
+        NewError<
+            <Machine::Processor as wcontainers_processor::Processor<
+                Machine::Memory,
+                Self::MemoryCapabilities,
+            >>::IntoCoresError,
+        >,
     >) where Self: Sized
         requires
             <Self::MemoryCapabilities>::type_requirements(),
@@ -90,6 +92,7 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
                         &&& runners@[position].logical_core().allocation_log_sequence().len() == 0
                     }
             },
+        no_unwind
     ;
 
     fn create_task<ProcessorState>(&mut self) -> (created: Result<
@@ -106,6 +109,7 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
                 ).expected_allocation_share(allocation),
             created matches Ok(task) ==> holds_no_memory(task.memory_capabilities),
             created matches Ok(task) ==> task.memory_capabilities.machine() == old(self).machine(),
+        no_unwind
     ;
 }
 
@@ -157,12 +161,14 @@ pub trait TaskRunner<
     fn core_index(&self) -> (core_index: u64)
         ensures
             core_index as wcontainers_address_space::CoreIndex == self.logical_core().index(),
+        no_unwind
     ;
 
     /// Reads the logical core's kind, as the logical core's own `kind` does.
     fn kind(&self) -> (kind: Core::Kind)
         ensures
             call_ensures(Core::kind, (&self.logical_core(),), kind),
+        no_unwind
     ;
 
     /// Runs the task on the logical core from the processor state saved in it until it stops or fails, and returns why.
@@ -210,6 +216,7 @@ pub trait TaskRunner<
                         ran,
                     )
                 },
+        no_unwind
     ;
 
     /// Sets the task's memory capabilities the logical core reads through, as the logical core's own `set_memory_capabilities` does.
@@ -239,6 +246,7 @@ pub trait TaskRunner<
                     (core, memory_capabilities, spaces),
                     missing,
                 ),
+        no_unwind
     ;
 
     /// Lends bytes from an address for reading as the logical core's own `borrow_for_read` does.
@@ -265,6 +273,7 @@ pub trait TaskRunner<
                     (core, address, length, access),
                     borrowed,
                 ),
+        no_unwind
     ;
 
     /// Lends bytes from an address for writing as the logical core's own `borrow_for_write` does.
@@ -285,6 +294,7 @@ pub trait TaskRunner<
                 #![trigger call_ensures(Core::borrow_for_write, (core, address, length), borrowed)]
                 *core == old(self).logical_core() && *final(core) == final(self).logical_core()
                     && call_ensures(Core::borrow_for_write, (core, address, length), borrowed),
+        no_unwind
     ;
 
     /// Takes the memory shards over each address space's ranges out of the logical core's row of it, dropping its old copies of them.
@@ -326,6 +336,7 @@ pub trait TaskRunner<
                     (core, spaces),
                     (),
                 ),
+        no_unwind
     ;
 
     /// Allocates `length` bytes on the runner's logical core and places all of them in the address space at the address, or places nothing when it fails.
@@ -392,6 +403,7 @@ pub trait TaskRunner<
                     )
                 }
             }),
+        no_unwind
     ;
 
     /// Ends the allocation of a view that holds all of it on the runner's logical core, as the logical core's own `deallocate` does.
@@ -422,6 +434,7 @@ pub trait TaskRunner<
                 final(self).logical_core(),
                 view.spec_view_target().ownership@,
             ),
+        no_unwind
     ;
 }
 
@@ -476,6 +489,7 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
                 },
                 Err(_) => final(self).address_spaces() == old(self).address_spaces(),
             },
+        no_unwind
     ;
 
     /// Borrows the address space that each capability refers to, all at once.
@@ -547,6 +561,7 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
                     }
                 },
             },
+        no_unwind
     ;
 
     /// Destroys the address space that the capability refers to, which has no memory and which no core has joined.
@@ -556,7 +571,7 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
             Machine::Memory,
             Self::MemoryCapabilities,
         >,
-    )
+    ) -> (destroyed: Result<(), DestroyAddressSpaceError>)
         requires
             old(self).address_spaces().contains_key(*capability),
             old(self).address_spaces().index(*capability).capability() == *capability,
@@ -566,16 +581,43 @@ pub trait KernelMemory<Machine: wcontainers_machine::Machine<Self::MemoryCapabil
                 *capability,
             ).presumed_translation_lookaside_buffers().is_empty(),
         ensures
-            final(self).destroyed_capabilities() == old(self).destroyed_capabilities().insert(
-                *capability,
-            ),
             final(self).machine() == old(self).machine(),
-            final(self).address_spaces() == old(self).address_spaces().remove(*capability),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
                 final(self).expected_allocation_share(allocation) == old(
                     self,
                 ).expected_allocation_share(allocation),
+            match destroyed {
+                Ok(()) => {
+                    &&& final(self).destroyed_capabilities() == old(
+                        self,
+                    ).destroyed_capabilities().insert(*capability)
+                    &&& final(self).address_spaces() == old(self).address_spaces().remove(
+                        *capability,
+                    )
+                },
+                Err(_) => {
+                    &&& final(self).destroyed_capabilities() == old(self).destroyed_capabilities()
+                    &&& final(self).address_spaces() == old(self).address_spaces()
+                },
+            },
+        no_unwind
     ;
+}
+
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub enum DestroyAddressSpaceError {
+    #[error("no memory is left to list the destroyed capability")]
+    OutOfMemory,
+}
+
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub enum NewError<IntoCoresError> {
+    #[error(transparent)]
+    IntoCores(IntoCoresError),
+    #[error("no memory is left for the task runners")]
+    OutOfMemory,
 }
 
 /// Why the address spaces under several capabilities could not be borrowed at once.

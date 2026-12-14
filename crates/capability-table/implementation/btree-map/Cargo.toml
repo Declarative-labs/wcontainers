@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-capability-table-btree-map"
-description = "Capabilities under their identifiers in the standard library's BTreeMap, for any identifier with a total order."
+description = "Address space capabilities under `u64` identifiers in a B-tree map, which grows only when memory allows."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,10 @@ publish = false
 path = "implementation.rs"
 
 [dependencies]
+wcontainers-address-space = { path = "../../../address-space" }
 wcontainers-capability-table = { path = "../.." }
+wcontainers-standard-library-assumptions = { path = "../../../standard-library-assumptions" }
+thiserror = { version = "2.0.21", default-features = false }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
 [package.metadata.verus]
