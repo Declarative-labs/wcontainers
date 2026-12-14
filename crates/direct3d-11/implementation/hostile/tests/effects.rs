@@ -22,12 +22,35 @@ use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 /// and the calls counted are the whole program's.
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Waits until no other test of this file runs, and holds that until the guard drops. A test that failed while holding it
-/// leaves it to the next (the lock is taken back, not refused).
+/// Waits until no other test of this file runs, holds that until the guard drops, and starts the test honest (`honest`).
+/// A test that failed while holding it leaves it to the next (the lock is taken back, not refused), and whatever that
+/// test planned is undone here.
 fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL
+    let guard = SERIAL
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    honest_start();
+    guard
+}
+
+/// How long making every lie honest again may take: it takes a few locks only, so a longer wait is a lock never given
+/// back.
+const HONEST_WITHIN: Duration = Duration::from_secs(10);
+
+/// No lie planned, none of the bytes a Map lends, no re-entry, no lie of identity, and no call blocked; fails the test,
+/// by an assertion, when that is not done within `HONEST_WITHIN`.
+fn honest_start() {
+    let (done, finished) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        hostile::plan(None);
+        hostile::on_reentry(None);
+        hostile::identity_lies(false, false);
+        let _ = done.send(());
+    });
+    assert!(
+        finished.recv_timeout(HONEST_WITHIN).is_ok(),
+        "every lie made honest within {HONEST_WITHIN:?}"
+    );
 }
 
 /// How long one group's drive may take before it counts as a call that never returned.

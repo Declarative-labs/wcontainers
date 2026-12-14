@@ -559,6 +559,12 @@ impl<'a> Generator<'a> {
         current
     }
 
+    /// The interfaces of other kinds an object of `kind` answers (src/api.rs `faces_of`), each by its key, in that order:
+    /// a face naming no interface of the set's crates (one a slice left out) is not answered.
+    fn face_keys(&self, kind: &Kind) -> Vec<Key> {
+        self.apis[kind.api].faces_of(&kind.root.1).into_iter().filter_map(|face| self.interface_api.keys().find(|key| key.1 == face).cloned()).collect()
+    }
+
     fn bases_of(&self, interface_key: &Key) -> Vec<Key> {
         let mut chain = vec![interface_key.clone()];
         let mut current = interface_key.clone();
@@ -1104,22 +1110,25 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn object_owned(&self, interface_key: &Key, at: At<'_>, place: &str) -> String {
+    /// An object handed out of the interface `interface_key`, owned, and its row: its kind's type where the interface's one
+    /// deriving kind is its own (ObjectOut), else the enum of the kinds deriving it, or of every kind and a foreign object
+    /// for IUnknown (BaseObjectOut); none where no kind derives it (counted Unmapped and listed, the parameter a base's).
+    fn object_owned(&self, interface_key: &Key, at: At<'_>, place: &str) -> (String, Row) {
         if *interface_key == key(UNKNOWN.0, UNKNOWN.1) {
             self.needs_unknown.borrow_mut().insert(at.api);
-            return format!("{}<{}>", self.unknown_object_path(at.api, at.api), at.api_type);
+            return (format!("{}<{}>", self.unknown_object_path(at.api, at.api), at.api_type), Row::BaseObjectOut);
         }
         let deriving = self.kinds_deriving(interface_key);
         match (deriving.as_slice(), self.kind_of.get(interface_key)) {
             // (A kind is an object of each of its own interfaces: its one deriving kind is its own.)
-            ([only], Some(_)) => self.kind_type(*only, at),
+            ([only], Some(_)) => (self.kind_type(*only, at), Row::ObjectOut),
             ([], _) => {
                 self.unmapped(Row::Unmapped, format!("{place}: no object kind is an {}", interface_key.1));
-                "()".to_string()
+                ("()".to_string(), Row::BaseObjectOut)
             }
             _ => {
                 self.needs_object.borrow_mut().insert(interface_key.clone());
-                format!("{}<{}>", self.enum_path(interface_key, "Object", at.api), at.api_type)
+                (format!("{}<{}>", self.enum_path(interface_key, "Object", at.api), at.api_type), Row::BaseObjectOut)
             }
         }
     }
@@ -1178,7 +1187,7 @@ impl<'a> Generator<'a> {
 
     fn element_out(&self, ty: &Type, at: At<'_>, place: &str) -> String {
         if let Some(interface_key) = named(ty).filter(|k| self.interface_api.contains_key(k) || *k == key(UNKNOWN.0, UNKNOWN.1)) {
-            return format!("Option<{}>", self.object_owned(&interface_key, at, place));
+            return format!("Option<{}>", self.object_owned(&interface_key, at, place).0);
         }
         self.value(ty, at, None, place)
     }
@@ -1340,20 +1349,17 @@ impl<'a> Generator<'a> {
                     return Passed::In(optional(borrowed));
                 }
                 // (A text's form is its key's, read or not: `typedef_form`.)
-                if let Some(named_key) = named(&param.ty) {
-                    match self.typedef_form(&named_key) {
-                        Typedef::String => {
-                            self.count(Row::StringIn);
-                            return Passed::In(if param.is_optional { "Option<&std::ffi::CStr>" } else { "&std::ffi::CStr" }.to_string());
-                        }
-                        Typedef::WideString => {
-                            self.count(Row::WideStringIn);
-                            return Passed::In(if param.is_optional { "Option<&[u16]>" } else { "&[u16]" }.to_string());
-                        }
-                        _ => {}
+                match named(&param.ty).map(|named_key| self.typedef_form(&named_key)) {
+                    Some(Typedef::String) => {
+                        self.count(Row::StringIn);
+                        Passed::In(if param.is_optional { "Option<&std::ffi::CStr>" } else { "&std::ffi::CStr" }.to_string())
                     }
+                    Some(Typedef::WideString) => {
+                        self.count(Row::WideStringIn);
+                        Passed::In(if param.is_optional { "Option<&[u16]>" } else { "&[u16]" }.to_string())
+                    }
+                    _ => Passed::In(self.value(&param.ty, at, None, place)),
                 }
-                Passed::In(self.value(&param.ty, at, None, place))
             }
             Some((inner, depth, is_const)) => {
                 if depth == 2 && *inner == Type::Void && attribute_named(&param.attributes, "ComOutPtr").is_some() {
@@ -1422,10 +1428,8 @@ impl<'a> Generator<'a> {
                 if let Some(interface_key) = named(inner).filter(|k| self.interface_api.contains_key(k) || *k == key(UNKNOWN.0, UNKNOWN.1)) {
                     if is_out || attribute_named(&param.attributes, "ComOutPtr").is_some() {
                         let made = attribute_named(&param.attributes, "ComOutPtr").is_some();
-                        let deriving = self.kinds_deriving(&interface_key);
-                        let single = deriving.len() == 1 && self.kind_of.get(&interface_key) == deriving.first();
-                        self.count(if single { Row::ObjectOut } else { Row::BaseObjectOut });
-                        let owned = self.object_owned(&interface_key, at, place);
+                        let (owned, row) = self.object_owned(&interface_key, at, place);
+                        self.count(row);
                         return Passed::Out(if made { owned } else { format!("Option<{owned}>") });
                     }
                     self.unmapped(Row::Unmapped, format!("{place}: interface pointer by pointer, not out"));
@@ -1543,12 +1547,8 @@ impl<'a> Generator<'a> {
         let _ = writeln!(out, "pub trait {top}: {bound} {{");
         for kind in self.kinds.iter().filter(|kind| kind.api == api) {
             let mut bounds = vec![self.bound_of(&kind.newest, api)];
-            for face in spec.faces_of(&kind.root.1).iter() {
-                if let Some(face_key) = self.interface_api.keys().find(|k| k.1 == *face) {
-                    // The face itself: the object answers it, not necessarily any newer version of it.
-                    bounds.push(self.bound_of(face_key, api));
-                }
-            }
+            // Each face itself: the object answers it, not necessarily any newer version of it.
+            bounds.extend(self.face_keys(kind).iter().map(|face_key| self.bound_of(face_key, api)));
             let _ = writeln!(out, "    type {}: {};", kind.name, bounds.join(" + "));
         }
         for exception in spec.exceptions {
@@ -2697,6 +2697,30 @@ mod failing_generation_tests {
 }
 
 #[cfg(test)]
+mod face_tests {
+    use super::{Generator, key};
+    use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE};
+
+    /// DXGI made up with one line of faces: its factory answers IDXGIAdapter and an interface the metadata lacks.
+    const FACED: Api = Api { faces: &[("IDXGIFactory", &["IDXGIAdapter", "IDXGINotInTheMetadata"])], every_kind: &[], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
+
+    /// A kind answers each face its line names that is an interface of the set, by its key; a face naming none is left out.
+    ///
+    /// A kind no line names answers none.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_kind_answers_the_faces_of_its_line_found_in_the_set_only() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis: &[&Api] = &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &FACED];
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let rooted = |root: &str| g.kinds.iter().find(|kind| kind.root.1 == root).expect("a kind of that root");
+        assert_eq!(g.face_keys(rooted("IDXGIFactory")), [key("Windows.Win32.Graphics.Dxgi", "IDXGIAdapter")]);
+        assert_eq!(g.face_keys(rooted("IDXGIAdapter")), Vec::<super::Key>::new());
+    }
+}
+
+#[cfg(test)]
 mod version_tests {
     use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE, Effects};
 
@@ -2896,6 +2920,28 @@ mod direction_tests {
             let what = format!("{ty:?} {direction:?} {annotation:?}");
             assert_eq!(mapped(&g, ty, direction, annotation), (passed, vec![row]), "{what}");
         }
+    }
+
+    /// An array's count given in is kept only where the array is out alone (ArrayOut: how many to write); where the array
+    /// is read, or read and written, the count is dropped (CountDropped: the slice's length).
+    ///
+    /// Made up: `p` a pointer to UINTs counted by `n` (position 1), of each direction.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_arrays_count_is_kept_only_where_the_array_is_out_alone() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let count_kept = |(is_in, is_out): (bool, bool)| {
+            let attributes = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(1))] }];
+            let p = Param { name: "p".to_string(), ty: Type::PtrMut(Box::new(Type::U32), 1), is_in, is_out, is_optional: false, attributes };
+            let n = Param { name: "n".to_string(), ty: Type::U32, is_in: true, is_out: false, is_optional: false, attributes: Vec::new() };
+            let method = Method { name: "M".to_string(), return_type: Type::Void, params: vec![p, n], library: None, attributes: Vec::new() };
+            let (inputs, _) = g.signature(&method, AT, "A::M");
+            inputs.iter().any(|(name, _)| name == "n")
+        };
+        assert_eq!([count_kept((false, true)), count_kept((true, true)), count_kept((true, false))], [true, false, false], "out, in and out, in");
     }
 
     /// A pointer to a text pointer has no row: written as the caller's bytes, and listed.
@@ -3300,14 +3346,14 @@ mod object_type_tests {
         let kind = "<Self::Api as crate::Direct3D11>::Device";
         let device_enums = ("crate::DeviceObject<Self::Api>", "crate::DeviceRef<'_, Self::Api>");
         let resource_enums = ("crate::ResourceObject<Self::Api>", "crate::ResourceRef<'_, Self::Api>");
-        // (interface, whose own kind: kept, dropped or the Buffer kind's, owned, borrowed, borrowed row)
+        // (interface, whose own kind: kept, dropped or the Buffer kind's, owned, its row, borrowed, its row)
         let cases = [
-            (&device, "kept", kind.to_string(), format!("&{kind}"), Row::ObjectIn),
-            (&device, "dropped", device_enums.0.to_string(), device_enums.1.to_string(), Row::BaseObjectIn),
-            (&resource, "kept", resource_enums.0.to_string(), resource_enums.1.to_string(), Row::BaseObjectIn),
-            (&resource, "buffer", resource_enums.0.to_string(), resource_enums.1.to_string(), Row::BaseObjectIn),
+            (&device, "kept", kind.to_string(), Row::ObjectOut, format!("&{kind}"), Row::ObjectIn),
+            (&device, "dropped", device_enums.0.to_string(), Row::BaseObjectOut, device_enums.1.to_string(), Row::BaseObjectIn),
+            (&resource, "kept", resource_enums.0.to_string(), Row::BaseObjectOut, resource_enums.1.to_string(), Row::BaseObjectIn),
+            (&resource, "buffer", resource_enums.0.to_string(), Row::BaseObjectOut, resource_enums.1.to_string(), Row::BaseObjectIn),
         ];
-        for (interface, own, owned, borrowed, row) in cases {
+        for (interface, own, owned, out_row, borrowed, row) in cases {
             let mut g = generator(&index);
             match own {
                 "dropped" => {
@@ -3320,7 +3366,7 @@ mod object_type_tests {
                 _ => {}
             }
             let what = format!("{} {own}", interface.1);
-            assert_eq!(g.object_owned(interface, AT, "A::Out(p)"), owned, "{what}");
+            assert_eq!(g.object_owned(interface, AT, "A::Out(p)"), (owned, out_row), "{what}");
             assert_eq!(g.object_borrowed(interface, AT, "A::In(p)"), (borrowed, row), "{what}");
             assert_eq!(*g.unmapped.borrow(), Vec::<String>::new(), "{what}");
         }

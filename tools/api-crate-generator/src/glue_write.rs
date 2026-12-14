@@ -1554,24 +1554,24 @@ impl Writer<'_, '_> {
 
 /// The line of `slot`'s entry in its interface's table: the glue's function, or the refusal of a form it carries not.
 ///
-/// None where the glue knows no calling convention of the form, which fails the generator (no null entry is ever
+/// Nothing where the glue knows no calling convention of the form, which fails the generator (no null entry is ever
 /// written).
-fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> Option<String> {
+fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> String {
     let Some(glued) = &slot.glued else {
         return match writer.refusal(slot.method) {
             Ok(refusal) => {
                 let mut list = vec!["Raw".to_string()];
                 list.extend(refusal.params.iter().map(|(_, c, _)| c.clone()));
                 let returns = if refusal.returned == "()" { String::new() } else { format!(" -> {}", refusal.returned) };
-                Some(format!("    pub {}: unsafe extern \"system\" fn({}){returns},\n", slot.name, list.join(", ")))
+                format!("    pub {}: unsafe extern \"system\" fn({}){returns},\n", slot.name, list.join(", "))
             }
             Err(why) => {
                 writer.failures.borrow_mut().push(format!("NULL ENTRY {}::{}: {why}", slot.interface.1, slot.method.name));
-                None
+                String::new()
             }
         };
     };
-    Some(format!("    pub {}: {},\n", slot.name, writer.fn_type(glued, slot.method, true)))
+    format!("    pub {}: {},\n", slot.name, writer.fn_type(glued, slot.method, true))
 }
 
 pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
@@ -1597,9 +1597,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(abi, "/// `{}`'s table of entry points, in the metadata's order; every entry is a function (none is null).", interface_key.1);
         let _ = writeln!(abi, "#[repr(C)]\npub struct {table} {{\n    pub unknown: UnknownTable,");
         for slot in &slots {
-            if let Some(entry) = table_entry(writer, slot) {
-                abi.push_str(&entry);
-            }
+            abi.push_str(&table_entry(writer, slot));
         }
         let _ = writeln!(abi, "}}\n");
         let _ = writeln!(abi, "// SAFETY: `{table}` lays out `{}` as the metadata orders its methods, after IUnknown's three; its objects", interface_key.1);
@@ -1701,11 +1699,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     for kind in g.kinds.iter().filter(|kind| kind.api == api) {
         let fn_name = format!("{}_interfaces", snake(&kind.name));
         let mut bounds = vec![writer.trait_path(&kind.newest)];
-        let faces: Vec<Key> = spec
-            .faces_of(&kind.root.1)
-            .into_iter()
-            .filter_map(|face| g.interface_api.keys().find(|k| k.1 == *face).cloned())
-            .collect();
+        let faces = g.face_keys(kind);
         bounds.extend(faces.iter().map(|face| writer.trait_path(face)));
         let _ = writeln!(kinds_text, "/// The tables an object of the kind `{}` answers, by interface; IUnknown's is the first.", kind.name);
         let _ = writeln!(kinds_text, "pub fn {fn_name}<V: {}>(interface: &Guid) -> Option<Table> {{", bounds.join(" + "));
@@ -2475,11 +2469,7 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
     let every: BTreeSet<String> = g.interface_api.keys().map(|key| writer.iid(key)).collect();
     let mut calls = String::new();
     for (kind_index, kind) in g.kinds.iter().enumerate().filter(|(_, kind)| kind.api == api) {
-        let faces: Vec<Key> = spec
-            .faces_of(&kind.root.1)
-            .into_iter()
-            .filter_map(|face| g.interface_api.keys().find(|k| k.1 == *face).cloned())
-            .collect();
+        let faces = g.face_keys(kind);
         let mut listed: BTreeSet<String> = BTreeSet::new();
         for interface in std::iter::once(&kind.newest).chain(&faces) {
             listed.extend(g.bases_of(interface).iter().filter(|k| g.interface_api.contains_key(*k)).map(|k| writer.iid(k)));
@@ -2534,6 +2524,7 @@ mod serialized_tests {
     fn every_test_sharing_the_program_s_counts_is_opened_by_the_guard_once() {
         opened_once(include_str!("../harness/hostile/lies.rs"));
         opened_once(include_str!("../harness/hostile/effects.rs"));
+        opened_once(include_str!("../harness/hostile/planned.rs"));
         opened_once(include_str!("../harness/whole/handed_out.rs"));
         opened_once(include_str!("../harness/whole/lending.rs"));
         opened_once(include_str!("../templates/direct3d-12-direct/fuzz.rs"));
@@ -2565,7 +2556,7 @@ mod table_entry_tests {
         with_writer_of_no_api(|writer| {
             let method = Method { name: "Get".to_string(), return_type: Type::ArrayFixed(Box::new(Type::U8), 4), params: Vec::new(), library: None, attributes: Vec::new() };
             let slot = Slot { interface: ("A".to_string(), "IA".to_string()), method: &method, name: "get".to_string(), glued: None };
-            assert_eq!(table_entry(writer, &slot), None);
+            assert_eq!(table_entry(writer, &slot), "");
             assert_eq!(*writer.failures.borrow(), vec![format!("NULL ENTRY IA::Get: return: {:?} by value", Type::ArrayFixed(Box::new(Type::U8), 4))]);
         });
     }

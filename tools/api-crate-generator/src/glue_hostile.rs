@@ -562,6 +562,26 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
 }
 "#;
 
+/// The tests of when a lie is told, last in every hostile crate (a test module goes after every item).
+const HOSTILE_WHEN_TESTS: &str = r#"
+#[cfg(test)]
+mod when_tests {
+    use super::{When, due};
+
+    /// `At(n)` names the call `n` alone, `Every(n)` the calls 0, n, 2n and on, and `Every(0)` none; calls count from 0.
+    #[test]
+    fn a_when_names_exactly_the_calls_its_documentation_says() {
+        let named = |when| (0..7).filter(|&n| due(when, n)).collect::<Vec<u64>>();
+        assert_eq!(named(When::At(0)), [0]);
+        assert_eq!(named(When::At(3)), [3]);
+        assert_eq!(named(When::At(9)), Vec::<u64>::new());
+        assert_eq!(named(When::Every(1)), [0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(named(When::Every(3)), [0, 3, 6]);
+        assert_eq!(named(When::Every(0)), Vec::<u64>::new());
+    }
+}
+"#;
+
 /// The bytes the hostile implementation lends for a Map: a length that changes on every call, other bytes on every
 /// read, the plan's lie of bytes (`plan_bytes`), and the plan's lie at `Drop` when they drop.
 /// The count of calls of the API's methods asked of the implementation on each thread, in a crate whose API has an entry
@@ -1544,7 +1564,6 @@ impl Writer<'_, '_> {
     fn kind_methods(&self, kind: usize) -> Vec<(crate::emit::Key, String, usize, &crate::metadata::Method, Option<super::Glued>)> {
         let g = self.g;
         let k = &g.kinds[kind];
-        let spec = g.apis[k.api];
         let mut out = Vec::new();
         let mut traits = g.kind_traits(k);
         let saved = self.current.replace(k.api);
@@ -1553,11 +1572,7 @@ impl Writer<'_, '_> {
                 out.push((interface_key.clone(), self.trait_path(interface_key), k.api, slot.method, slot.glued));
             }
         }
-        let faces: Vec<crate::emit::Key> = spec
-            .faces_of(&k.root.1)
-            .into_iter()
-            .filter_map(|face| g.interface_api.keys().find(|key| key.1 == *face).cloned())
-            .collect();
+        let faces = g.face_keys(k);
         for face in &faces {
             let face_api = g.interface_api[face];
             for interface_key in self.chain(face) {
@@ -1656,9 +1671,12 @@ impl Writer<'_, '_> {
 
     /// The makers of one method: what it hands out (an object, objects of a tuple, or an interface by id, one maker per
     /// kind it can name).
-    #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
-    fn makers_of(&self, place: &str, bind: Option<usize>, trait_path: &str, rust_name: &str, inputs: &[(String, String)], result: &str, glued: &super::Glued, scope: &[usize], codecs: &Codecs) -> Vec<Maker> {
+    ///
+    /// `call` is the method's call asking no interface by id, and `driven` its driven call (`driven_call`), none where an
+    /// argument cannot be made: an object it hands out is made by that call, or by no maker.
+    fn makers_of(&self, call: &DrivenCall<'_>, driven: Option<&(String, String)>, result: &str, glued: &super::Glued, codecs: &Codecs) -> Vec<Maker> {
         let g = self.g;
+        let place = call.place;
         let fallible = result.starts_with("Result<");
         let inner = if fallible { result["Result<".len()..].rsplit_once(',').map_or(result, |(value, _)| value).trim() } else { result.trim() };
         let parts: Vec<String> = inner.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')).map_or_else(|| vec![inner.to_string()], split_top);
@@ -1666,7 +1684,7 @@ impl Writer<'_, '_> {
         let mut stores: Vec<(usize, String)> = Vec::new();
         let mut unknown: Option<(String, Vec<usize>)> = None;
         for (position, part) in parts.iter().enumerate() {
-            match self.shape(part, scope) {
+            match self.shape(part, call.scope) {
                 Shape::Object { kind, .. } => stores.push((kind, format!("p{position}"))),
                 Shape::Unknown { path, kinds } if parts.len() == 1 => unknown = Some((path, kinds)),
                 _ => {}
@@ -1674,9 +1692,9 @@ impl Writer<'_, '_> {
         }
         let pattern = if parts.len() > 1 { format!("({})", (0..parts.len()).map(|p| format!("p{p}")).collect::<Vec<_>>().join(", ")) } else { "p0".to_string() };
         if !stores.is_empty()
-            && let Some((prelude, call)) = self.driven_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid: None }, codecs)
+            && let Some((prelude, made)) = driven
         {
-            makers.push(Maker { place: place.to_string(), prelude, call, fallible, pattern, stores });
+            makers.push(Maker { place: place.to_string(), prelude: prelude.clone(), call: made.clone(), fallible, pattern, stores });
         }
         let riid = glued.parts.iter().find_map(|(_, part)| match part {
             Part::InterfaceOut { riid } => Some(glued.parts[*riid].0.clone()),
@@ -1685,13 +1703,27 @@ impl Writer<'_, '_> {
         if let (Some((path, kinds)), Some(riid)) = (unknown, riid) {
             for kind in kinds {
                 let iid = self.iid(&g.kinds[kind].newest);
-                if let Some((prelude, call)) = self.driven_call(&DrivenCall { place, bind, trait_path, rust_name, inputs, scope, riid: Some((&riid, &iid)) }, codecs) {
+                if let Some((prelude, call)) = self.driven_call(&DrivenCall { riid: Some((&riid, &iid)), ..*call }, codecs) {
                     let pattern = format!("{path}::{}(p0)", g.kinds[kind].name);
                     makers.push(Maker { place: format!("{place} for {}", g.kinds[kind].name), prelude, call, fallible, pattern, stores: vec![(kind, "p0".to_string())] });
                 }
             }
         }
         makers
+    }
+
+    /// Adds one method of a kind, or one export, to the driver: its driven call and its fuzzed call where every argument
+    /// can be made, and the makers of what it hands out over that same driven call (`makers_of`).
+    #[allow(clippy::too_many_arguments, reason = "the call's own parts and where they go")]
+    fn drive_one(&self, label: String, call: &DrivenCall<'_>, receiver_type: &str, result: &str, glued: &super::Glued, codecs: &Codecs, driving: &mut Driving) {
+        let driven = self.driven_call(call, codecs);
+        if let Some((prelude, made)) = &driven {
+            driving.calls.push((label.clone(), prelude.clone(), made.clone()));
+        }
+        if let Some((prelude, made)) = self.fuzzed_call(call.bind, receiver_type, call.trait_path, call.rust_name, call.inputs, call.scope, codecs) {
+            driving.fuzzed.push((label, prelude, made));
+        }
+        driving.makers.extend(self.makers_of(call, driven.as_ref(), result, glued, codecs));
     }
 
     /// The driver of API `api`'s hostile crate: the objects it can make, the makers, and a call of every method.
@@ -1735,9 +1767,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "    /// Holds a `{}`, in place of any held.\n    pub fn put_{name}(&mut self, value: {}) {{\n        self.k{k} = Some(value);\n    }}\n", g.kinds[k].name, system(k));
         }
         let _ = writeln!(text, "}}\n");
-        let mut calls: Vec<(String, String, String)> = Vec::new();
-        let mut fuzzed: Vec<(String, String, String)> = Vec::new();
-        let mut makers: Vec<Maker> = Vec::new();
+        let mut driving = Driving::default();
         for &k in &scope {
             for (interface_key, trait_path, sig_api, method, glued) in self.kind_methods(k) {
                 let place = format!("{}::{}", interface_key.1, method.name);
@@ -1749,13 +1779,8 @@ impl Writer<'_, '_> {
                 let (inputs, result) = self.trait_signature(method, sig_api, "Self::Api", &place);
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
-                if let Some((prelude, call)) = self.driven_call(&DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None }, codecs) {
-                    calls.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
-                }
-                if let Some((prelude, call)) = self.fuzzed_call(Some(k), &system(k), &trait_path, &rust_name, &inputs, &scope, codecs) {
-                    fuzzed.push((format!("{place} on {}", g.kinds[k].name), prelude, call));
-                }
-                makers.extend(self.makers_of(&place, Some(k), &trait_path, &rust_name, &inputs, &result, &glued, &scope, codecs));
+                let call = DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None };
+                self.drive_one(format!("{place} on {}", g.kinds[k].name), &call, &system(k), &result, &glued, codecs, &mut driving);
             }
         }
         for function in self.exported(api) {
@@ -1767,14 +1792,10 @@ impl Writer<'_, '_> {
                 continue;
             }
             let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
-            if let Some((prelude, call)) = self.driven_call(&DrivenCall { place: &function.name, bind: None, trait_path: &top_trait, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None }, codecs) {
-                calls.push((function.name.clone(), prelude, call));
-            }
-            if let Some((prelude, call)) = self.fuzzed_call(None, "Api", &top_trait, &rust_name, &inputs, &scope, codecs) {
-                fuzzed.push((function.name.clone(), prelude, call));
-            }
-            makers.extend(self.makers_of(&function.name, None, &top_trait, &rust_name, &inputs, &result, &glued, &scope, codecs));
+            let call = DrivenCall { place: &function.name, bind: None, trait_path: &top_trait, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None };
+            self.drive_one(function.name.clone(), &call, "Api", &result, &glued, codecs, &mut driving);
         }
+        let Driving { calls, fuzzed, makers } = driving;
         let _ = writeln!(text, "/// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new; returns how\n/// many kinds hold one.\npub fn make_all(o: &mut Objects) -> usize {{\n    for _ in 0..6 {{\n        let before = o.kinds_held();");
         for maker in &makers {
             let wanted: Vec<String> = maker.stores.iter().map(|(k, _)| format!("o.k{k}.is_none()")).collect();
@@ -1850,6 +1871,15 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "\n/// How many fuzzed calls between two drops and remakes of objects.\nconst REMAKE_EVERY: u64 = 4096;\n\n/// One object in this many is dropped at a remake.\nconst DROP_ONE_IN: usize = 4;");
         (text, calls.len(), makers.len())
     }
+}
+
+/// What the driver calls (src/glue_hostile.rs `drive_one`): each driven call and each fuzzed call (its label, the lines it
+/// needs, the call), and the makers.
+#[derive(Default)]
+struct Driving {
+    calls: Vec<(String, String, String)>,
+    fuzzed: Vec<(String, String, String)>,
+    makers: Vec<Maker>,
 }
 
 /// One maker: the method, the lines binding its arguments, the call, whether it answers a `Result`, the pattern its
@@ -2580,6 +2610,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     let mut out = lines[..at].join("\n");
     out = out.replace("#![allow(unused_variables, unused_imports, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, reason = \"generated: every method has the same shape\")]", "#![allow(unused_variables, unused_imports, dead_code, unreachable_code, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, clippy::redundant_closure_call, clippy::too_many_lines, clippy::unnecessary_lazy_evaluations, clippy::option_map_unit_fn, reason = \"generated: every method and call has the same shape\")]");
     let _ = write!(out, "\n{modules}\n{}\n\n{}\n", imports.join("\n"), lines[at..].join("\n"));
+    out.push_str(HOSTILE_WHEN_TESTS);
     let folder = crate_folder.join("implementation").join("hostile");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     std::fs::write(folder.join("hostile.rs"), &out).map_err(|error| error.to_string())?;
@@ -2603,6 +2634,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("lies.rs"), super::write::serialized(include_str!("../harness/hostile/lies.rs"))).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("effects.rs"), super::write::serialized(include_str!("../harness/hostile/effects.rs"))).map_err(|error| error.to_string())?;
+        std::fs::write(tests.join("planned.rs"), super::write::serialized(include_str!("../harness/hostile/planned.rs"))).map_err(|error| error.to_string())?;
     }
     // The descriptor line's API: its driver fuzzed through both glues, descriptors of every heap held at random indices.
     if writer.descriptor_kinds(api).is_some() {
@@ -3383,7 +3415,8 @@ impl Writer<'_, '_> {
                     limit_calls.push((label, place.clone(), prelude, logged, super::limit_number(most), refused_answer(&result), false));
                 }
                 if let Some(glued) = glued {
-                    makers.extend(self.makers_of(&place, Some(k), &trait_path, &rust_name, &inputs, &result, &glued, &scope, codecs));
+                    let call = DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None };
+                    makers.extend(self.makers_of(&call, self.driven_call(&call, codecs).as_ref(), &result, &glued, codecs));
                 }
             }
         }
@@ -3402,7 +3435,8 @@ impl Writer<'_, '_> {
                 calls.push((function.name.clone(), format!("{}.to_string()", self.text_constant(&function.name)), prelude, check(&result, &logged, &scope)));
             }
             if let Ok(glued) = self.glue_of(function, &function.name) {
-                makers.extend(self.makers_of(&function.name, None, &top, &rust_name, &inputs, &result, &glued, &scope, codecs));
+                let call = DrivenCall { place: &function.name, bind: None, trait_path: &top, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None };
+                makers.extend(self.makers_of(&call, self.driven_call(&call, codecs).as_ref(), &result, &glued, codecs));
             }
         }
         // The methods that create an object first, then the others that hand out an object of their own kind; only when
@@ -4127,6 +4161,75 @@ mod slice_argument_tests {
             assert_eq!(writer.driven_call(&call(&made), &codecs).map(|(_, call)| call), Some("a::A::get(&o.api, drawn.draw::<u32>())".to_string()));
             assert_eq!(writer.driven_call(&call(&unmade), &codecs), None);
             assert!(writer.failures.borrow().is_empty());
+        });
+    }
+}
+
+#[cfg(test)]
+mod maker_tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::super::{Glued, Part, with_writer_of};
+    use super::DrivenCall;
+    use crate::api::{COMPONENT_OBJECT_MODEL, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE};
+
+    /// The parts of a made-up method: each name and part, nothing else glued.
+    fn glued(parts: Vec<(&str, Part)>) -> Glued {
+        Glued { parts: parts.into_iter().map(|(name, part)| (name.to_string(), part)).collect(), ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false }
+    }
+
+    /// A method handing out an object is a maker only through its driven call: none where no driven call is made.
+    ///
+    /// The object is of DXGI's first kind; the maker is that call, storing its answer `p0` in that kind.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_handed_out_is_made_by_the_driven_call_or_by_no_maker() {
+        with_writer_of(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE], |writer| {
+            let g = writer.g;
+            let scope: Vec<usize> = (0..g.kinds.len()).collect();
+            let kind = scope.iter().copied().find(|&k| g.apis[g.kinds[k].api].folder == DIRECTX_GRAPHICS_INFRASTRUCTURE.folder).expect("a kind of DXGI");
+            let top = format!("directx_graphics_infrastructure::{}", DIRECTX_GRAPHICS_INFRASTRUCTURE.top_trait.unwrap_or_default());
+            let result = format!("Result<<Self::Api as {top}>::{}, HResult>", g.kinds[kind].name);
+            let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: super::Shapes::default() };
+            let call = DrivenCall { place: "A::Make", bind: None, trait_path: "a::A", rust_name: "make", inputs: &[], scope: &scope, riid: None };
+            let none = writer.makers_of(&call, None, &result, &glued(Vec::new()), &codecs);
+            assert!(none.is_empty(), "no driven call: no maker");
+            let driven = ("let x = 1;\n".to_string(), "a::A::make(&o.api)".to_string());
+            let made = writer.makers_of(&call, Some(&driven), &result, &glued(Vec::new()), &codecs);
+            let [maker] = made.as_slice() else { panic!("one maker, not {}", made.len()) };
+            assert_eq!((maker.place.as_str(), maker.prelude.as_str(), maker.call.as_str(), maker.fallible, maker.pattern.as_str()), ("A::Make", "let x = 1;\n", "a::A::make(&o.api)", true, "p0"));
+            assert_eq!(maker.stores, [(kind, "p0".to_string())]);
+            assert!(writer.failures.borrow().is_empty());
+        });
+    }
+
+    /// A method handing out an interface by id is a maker of each kind of the API only where its call by that id is made.
+    ///
+    /// Here an argument no driven call makes (a sink, `impl`) makes none; without it, one maker per kind of DXGI, each
+    /// asking that kind's id and storing `p0` of that kind.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_interface_by_id_is_made_for_each_kind_only_where_its_call_is() {
+        with_writer_of(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE], |writer| {
+            let g = writer.g;
+            let scope: Vec<usize> = (0..g.kinds.len()).collect();
+            let kinds: Vec<usize> = scope.iter().copied().filter(|&k| g.apis[g.kinds[k].api].folder == DIRECTX_GRAPHICS_INFRASTRUCTURE.folder).collect();
+            let result = "Result<directx_graphics_infrastructure::UnknownObject<Self::Api>, HResult>";
+            let parts = || glued(vec![("riid", Part::Riid), ("object", Part::InterfaceOut { riid: 0 })]);
+            let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: super::Shapes::default() };
+            let made_inputs = [("riid".to_string(), "&Guid".to_string())];
+            let unmade_inputs = [("riid".to_string(), "&Guid".to_string()), ("sink".to_string(), "impl FnMut(&[u8])".to_string())];
+            let call = |inputs| DrivenCall { place: "A::Query", bind: None, trait_path: "a::A", rust_name: "query", inputs, scope: &scope, riid: None };
+            assert!(writer.makers_of(&call(&unmade_inputs), None, result, &parts(), &codecs).is_empty(), "an argument not made: no maker");
+            let made = writer.makers_of(&call(&made_inputs), None, result, &parts(), &codecs);
+            let places: Vec<String> = made.iter().map(|m| m.place.clone()).collect();
+            let wanted: Vec<String> = kinds.iter().map(|&k| format!("A::Query for {}", g.kinds[k].name)).collect();
+            assert_eq!(places, wanted, "one maker per kind of DXGI");
+            for (maker, &k) in made.iter().zip(&kinds) {
+                let iid = writer.iid(&g.kinds[k].newest);
+                assert_eq!((maker.call.as_str(), maker.pattern.as_str(), maker.stores.as_slice()), (format!("a::A::query(&o.api, &{iid})").as_str(), format!("directx_graphics_infrastructure::UnknownObject::{}(p0)", g.kinds[k].name).as_str(), [(k, "p0".to_string())].as_slice()));
+            }
+            assert!(!kinds.is_empty() && writer.failures.borrow().is_empty());
         });
     }
 }

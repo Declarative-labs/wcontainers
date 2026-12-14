@@ -1304,11 +1304,7 @@ impl Writer<'_, '_> {
                 }
                 let _ = writeln!(text, "}}\n");
             }
-            let faces: Vec<Key> = spec
-                .faces_of(&k.root.1)
-                .into_iter()
-                .filter_map(|face| g.interface_api.keys().find(|key| key.1 == *face).cloned())
-                .collect();
+            let faces = g.face_keys(k);
             for face in &faces {
                 let face_api = g.interface_api[face];
                 for interface_key in self.chain(face) {

@@ -270,6 +270,27 @@ impl Writer<'_, '_> {
         self.outcomes.borrow_mut().entry(place.to_string()).or_default().calling.insert(what);
     }
 
+    /// What a method of the calling glue answers when it does nothing, and that answer in words: the API's refusal
+    /// (E_NOTIMPL) for a result with a status, nothing for no result, no object for an optional one, else a value that
+    /// holds nothing; never a panic (a type of which none can be written fails the generator, naming `place`).
+    fn refused_answer(&self, result: &str, place: &str) -> (String, String) {
+        if result.starts_with("Result<") {
+            return ("Err(E_NOTIMPL)".to_string(), "E_NOTIMPL".to_string());
+        }
+        if result == "()" {
+            return (String::new(), "no result (nothing done)".to_string());
+        }
+        if result.starts_with("Option<") {
+            return ("None".to_string(), "no object".to_string());
+        }
+        let nothing = self.nothing_of(result).unwrap_or_else(|| {
+            self.failures.borrow_mut().push(format!("PANIC BODY calling glue {place}: no value that holds nothing of {result}"));
+            "Default::default()".to_string()
+        });
+        let words = format!("a value that holds nothing (`{nothing}`)");
+        (nothing, words)
+    }
+
     /// One method of the calling glue, called through `object` (an expression of a `ForeignObject` whose table holds
     /// `slot`), or through a library's export when `slot` is the export's field.
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
@@ -281,37 +302,13 @@ impl Writer<'_, '_> {
         let returns = if result == "()" { String::new() } else { format!(" -> {result}") };
         let _ = writeln!(text, "    fn {rust_name}(&self{parameters}){returns} {{");
         let status = glued.is_some_and(|g| g.status);
-        // What a method answers when it does nothing: the API's refusal (E_NOTIMPL), no result, no object, or a value
-        // that holds nothing; never a panic (a type of which none can be written fails the generator).
-        // (`nothing_of` answers no result and no object itself: only a status, which it cannot hold, is left out.)
-        let nothing = if result.starts_with("Result<") {
-            None
-        } else {
-            match self.nothing_of(result) {
-                Some(value) => Some(value),
-                None => {
-                    self.failures.borrow_mut().push(format!("PANIC BODY calling glue {place}: no value that holds nothing of {result}"));
-                    Some("Default::default()".to_string())
-                }
-            }
-        };
+        let refused = self.refused_answer(result, place);
         let fail = if result.starts_with("Result<") {
             "return Err(E_INVALIDARG);".to_string()
         } else if result == "()" {
             "return;".to_string()
-        } else if result.starts_with("Option<") {
-            "return None;".to_string()
         } else {
-            format!("return {};", nothing.clone().unwrap_or_default())
-        };
-        let refused = if result.starts_with("Result<") {
-            ("Err(E_NOTIMPL)".to_string(), "E_NOTIMPL".to_string())
-        } else if result == "()" {
-            (String::new(), "no result (nothing done)".to_string())
-        } else if result.starts_with("Option<") {
-            ("None".to_string(), "no object".to_string())
-        } else {
-            (nothing.clone().unwrap_or_default(), format!("a value that holds nothing (`{}`)", nothing.clone().unwrap_or_default()))
+            format!("return {};", refused.0)
         };
         // Default deny (src/kinds.rs): a part of a kind the system trusts, or memory lent until later, with no row.
         if let Some(crate::emit::kinds::Treatment::Refused(why)) = self.g.treatment(place) {
@@ -385,7 +382,7 @@ impl Writer<'_, '_> {
         // and only declared values passed where so judged.
         for rule in self.g.value_rules(place) {
             let name = crate::names::value_name(&rule.param);
-            let newtype = glued.parts.iter().any(|(n, part)| *n == name && matches!(part, Part::Value { form: super::ValueForm::Newtype, .. }));
+            let newtype = newtype_value(glued, &name);
             body.push_str(&crate::emit::kinds::rule_checks(&rule, &name, newtype, &fail));
         }
         // The caller's bytes (src/trust.rs): each length is asked once, before anything of the call is under way, and
@@ -697,7 +694,7 @@ impl Writer<'_, '_> {
                     args.push(format!("if {name}_given {{ {name}_c.as_ptr() }} else {{ null() }}"));
                 }
                 Part::ValuesIn { element, count, optional, .. } => {
-                    let kept = glued.ranges.iter().any(|(c, _, _, keep, _)| c == count && keep.is_some());
+                    let kept = count_kept(glued, *count);
                     let c = match element.as_ref() {
                         Part::Value { c, .. } => c.clone(),
                         _ => "u32".to_string(),
@@ -720,7 +717,7 @@ impl Writer<'_, '_> {
                     }
                 }
                 Part::ObjectsIn { count, kinds, enum_path, .. } => {
-                    let kept = glued.ranges.iter().any(|(c, _, _, keep, _)| c == count && keep.is_some());
+                    let kept = count_kept(glued, *count);
                     let source = if kept { format!("{name}.unwrap_or_default()") } else { name.clone() };
                     let raw = self.owned_raw(kinds, enum_path.as_deref(), place, &fail);
                     if self.judged_argument(kinds) || enum_path.is_some() {
@@ -1351,11 +1348,7 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "}}\n");
             }
             // The interfaces of another API the kind's objects also answer.
-            let faces: Vec<Key> = spec
-                .faces_of(&k.root.1)
-                .into_iter()
-                .filter_map(|face| g.interface_api.keys().find(|key| key.1 == *face).cloned())
-                .collect();
+            let faces = g.face_keys(k);
             for face in &faces {
                 let face_api = g.interface_api[face];
                 let face_table = if face_api == api { format!("{}Table", g.trait_names[face]) } else { format!("{}::{}Table", direct_alias(g.apis[face_api].folder), g.trait_names[face]) };
@@ -1467,7 +1460,7 @@ impl Writer<'_, '_> {
                     for (n, _) in &inputs {
                         let _ = writeln!(other_functions, "        let _ = {n};");
                     }
-                    let answer = if result.starts_with("Result<") { "Err(E_NOTIMPL)" } else if result.starts_with("Option<") { "None" } else if result == "()" { "" } else { "Default::default()" };
+                    let (answer, _) = self.refused_answer(&result, &function.name);
                     let _ = writeln!(other_functions, "        // Another library's export ({}): its own API's System calls it; this one never loads that library.\n        {answer}\n    }}", other_spec.library.unwrap_or(""));
                 }
                 let _ = writeln!(text, "impl {other_top} for {name} {{\n{}\n{other_functions}}}\n", lines.join("\n"));
@@ -1533,6 +1526,66 @@ fn end_foreign_lent(key: (usize, usize, u32)) -> Option<ForeignLent> {
 }
 
 "#;
+
+/// Whether the count at `count` keeps its argument (an exception line's keep value, src/api.rs `CountRange`): the list it
+/// counts is then optional, none passed as null.
+fn count_kept(glued: &Glued, count: usize) -> bool {
+    glued.ranges.iter().any(|(c, _, _, keep, _)| *c == count && keep.is_some())
+}
+
+/// Whether the part named `name` is a value passed as a newtype (its number is the newtype's field).
+fn newtype_value(glued: &Glued, name: &str) -> bool {
+    glued.parts.iter().any(|(n, part)| n == name && matches!(part, Part::Value { form: super::ValueForm::Newtype, .. }))
+}
+
+#[cfg(test)]
+mod count_kept_tests {
+    use super::super::{Glued, Part, ValueForm};
+    use super::{count_kept, newtype_value};
+
+    /// A count keeps its argument only where a range of that count has a keep value.
+    ///
+    /// Made up: a range of the count at 1 with a keep value, and one of the count at 3 without.
+    #[test]
+    fn a_count_keeps_its_argument_only_where_its_own_range_has_a_keep_value() {
+        let glued = Glued { parts: Vec::new(), ranges: vec![(1, 8, None, Some(0), Vec::new()), (3, 8, None, None, Vec::new())], status: true, returned: None, not_yet: None, returns_pointer: false };
+        assert_eq!([0, 1, 2, 3].map(|count| count_kept(&glued, count)), [false, true, false, false]);
+    }
+
+    /// A part is a newtype value only where the part of that name is a value passed as a newtype.
+    ///
+    /// Made up: `kind` a newtype value, `count` a value passed as itself, `list` no value.
+    #[test]
+    fn a_part_is_a_newtype_value_only_where_its_own_part_is_one() {
+        let value = |form| Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form };
+        let parts = vec![("kind".to_string(), value(ValueForm::Newtype)), ("count".to_string(), value(ValueForm::Same)), ("list".to_string(), Part::Count)];
+        let glued = Glued { parts, ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false };
+        assert_eq!(["kind", "count", "list", "other"].map(|name| newtype_value(&glued, name)), [true, false, false, false]);
+    }
+
+    /// A method answers, when it does nothing, the refusal its result can hold, said in words.
+    ///
+    /// A status: E_NOTIMPL; no result: nothing; an optional result: no object; any other: a value that holds nothing.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_method_doing_nothing_answers_the_refusal_its_result_can_hold() {
+        super::super::with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
+            let answers = ["Result<u32, HResult>", "()", "Option<u32>", "bool", "Vec<u8>"].map(|result| writer.refused_answer(result, "A::Get"));
+            let words = |answer: &str, words: &str| (answer.to_string(), words.to_string());
+            assert_eq!(
+                answers,
+                [
+                    words("Err(E_NOTIMPL)", "E_NOTIMPL"),
+                    words("", "no result (nothing done)"),
+                    words("None", "no object"),
+                    words("false", "a value that holds nothing (`false`)"),
+                    words("Vec::new()", "a value that holds nothing (`Vec::new()`)"),
+                ]
+            );
+            assert!(writer.failures.borrow().is_empty());
+        });
+    }
+}
 
 #[cfg(test)]
 mod failure_tests {

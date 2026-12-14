@@ -67278,3 +67278,20 @@ const REMAKE_EVERY: u64 = 4096;
 
 /// One object in this many is dropped at a remake.
 const DROP_ONE_IN: usize = 4;
+
+#[cfg(test)]
+mod when_tests {
+    use super::{When, due};
+
+    /// `At(n)` names the call `n` alone, `Every(n)` the calls 0, n, 2n and on, and `Every(0)` none; calls count from 0.
+    #[test]
+    fn a_when_names_exactly_the_calls_its_documentation_says() {
+        let named = |when| (0..7).filter(|&n| due(when, n)).collect::<Vec<u64>>();
+        assert_eq!(named(When::At(0)), [0]);
+        assert_eq!(named(When::At(3)), [3]);
+        assert_eq!(named(When::At(9)), Vec::<u64>::new());
+        assert_eq!(named(When::Every(1)), [0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(named(When::Every(3)), [0, 3, 6]);
+        assert_eq!(named(When::Every(0)), Vec::<u64>::new());
+    }
+}
