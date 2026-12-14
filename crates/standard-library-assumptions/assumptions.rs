@@ -329,6 +329,10 @@ pub fn try_new_box<T>(value: T) -> (made: Result<Box<T>, (AllocError, T)>)
     }
 }
 
+#[allow(
+    reviewable::proof_only_argument,
+    reason = "it wraps `AtomicBool::new` of `vstd::atomic_ghost`, which takes these two arguments"
+)]
 // TODO: remove once vstd describes `AtomicBool::new` of `vstd::atomic_ghost` as never unwinding.
 // It only reinterprets the value: https://github.com/rust-lang/rust/blob/1.99.0/library/core/src/sync/atomic.rs#L555-L559
 // and https://github.com/verus-lang/verus/blob/8cf39addb58a5914106526213deaec0853052174/source/vstd/atomic_ghost.rs#L72-L88
