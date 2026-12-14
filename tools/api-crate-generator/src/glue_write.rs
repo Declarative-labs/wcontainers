@@ -703,15 +703,15 @@ impl Writer<'_, '_> {
                 outs.push((name.clone(), part, param.name.clone()));
             }
         }
-        // Descriptions past the header's ranges are refused before the implementation sees them.
+        // Descriptions past the header's ranges are refused where they are read (above); a checked parameter no read
+        // judges fails generation, so that none is left unjudged.
         for exception in self.g.exceptions() {
-            if let Exception::Checked { method: m, param, rule } = exception
+            if let Exception::Checked { method: m, param, .. } = exception
                 && *m == place
                 && let Some((name, _)) = glued.parts.iter().find(|(n, _)| *n == names::value_name(param))
                 && !judged_early.contains(name)
             {
-                let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
-                let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {refused}; }}");
+                self.failures.borrow_mut().push(format!("CHECKED {place}({param}): no read of its form judges it"));
             }
         }
         // Memory lent until a later call: the subresource is held busy before the implementation is asked, so that no
@@ -2513,6 +2513,35 @@ mod table_entry_tests {
             let slot = Slot { interface: ("A".to_string(), "IA".to_string()), method: &method, name: "get".to_string(), glued: None };
             assert_eq!(table_entry(writer, &slot), "");
             assert_eq!(*writer.failures.borrow(), vec![format!("NULL ENTRY IA::Get: return: {:?} by value", Type::ArrayFixed(Box::new(Type::U8), 4))]);
+        });
+    }
+}
+
+#[cfg(test)]
+mod checked_tests {
+    use windows_metadata::Type;
+
+    use super::super::{Glued, Part, ValueForm, with_writer_of};
+    use crate::metadata::{Method, Param};
+
+    /// A made-up COM whose one exception line checks a number passed by value, a form no read judges.
+    const CHECKING: crate::api::Api = crate::api::Api {
+        exceptions: &[crate::api::Exception::Checked { method: "IA::Set", param: "Value", rule: "planted" }],
+        ..crate::api::COMPONENT_OBJECT_MODEL
+    };
+
+    /// A checked parameter of a form no read judges fails generation, naming its place: it is never left unjudged.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_checked_parameter_no_read_judges_fails_generation() {
+        with_writer_of(&[&CHECKING], |writer| {
+            writer.current.set(0);
+            let value = Param { name: "Value".to_string(), ty: Type::U32, is_in: true, is_out: false, is_optional: false, attributes: Vec::new() };
+            let method = Method { name: "Set".to_string(), return_type: Type::Void, params: vec![value], library: None, attributes: Vec::new() };
+            let part = Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same };
+            let glued = Glued { parts: vec![("value".to_string(), part)], ranges: Vec::new(), status: false, returned: None, not_yet: None, returns_pointer: false };
+            let _ = writer.serving_entry("set", &method, &glued, None, "Top", "IA::Set");
+            assert_eq!(*writer.failures.borrow(), vec!["CHECKED IA::Set(Value): no read of its form judges it".to_string()]);
         });
     }
 }
