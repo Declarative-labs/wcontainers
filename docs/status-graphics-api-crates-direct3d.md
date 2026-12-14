@@ -32,6 +32,15 @@ this track calls `unsplit`. Evidence: d3d/evidence/run-1238/.
   no method of the metadata fails generation as stale.
 - No error case of this track's crates lacks its text: the linter's `error_without_text` finds 79 in the tree, none in
   this track's paths.
+- The recorders, hostile sets and suites are written for every API with a top-level trait (one filter, both sides
+  reached by COM and the others); the C caller's two repeated recorder lines are gone. A test blocks each glue file in
+  turn and states generation fails there with the writer's own failure.
+- Claims at 7270167b3 (fresh clones, rented ARM64): the bar as before (CHECKED 68; Direct3D 12's known 4; C caller 0
+  bad acceptances; IDENTICAL, SAME 5/5); hand plants 64 of 64 caught by a named test; guard plants 16 of 16;
+  two-value plants 0 survived, 0 unreached; cargo-mutants on the run's lines 48 tested, 46 caught, 0 missed, 2 unviable.
+- Backlog (whole file, cargo-mutants: tested, caught, missed, timeouts): khronos/write.rs 225, 223, 0, 0 (was 225, 214,
+  9, 0); kinds.rs + glue_served.rs 282, 253, 0, 2 (was 283, 253, 0, 3); glue_c_caller.rs, first measured, 203, 174,
+  16, 0 (one of them, `!sliced_here`, since removed).
 
 ## Run of 2026-12-14: every planned lie stated by an assertion; one place per lookup
 
