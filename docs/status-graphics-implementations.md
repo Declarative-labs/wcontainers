@@ -4728,9 +4728,16 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   CAUGHT; the generated arm plants over helper.rs (28) and program.rs (61) caught but for A025 (a buffer given more
   usage than it needs, which every back end takes: equivalent) and Bpr027 and Bpr031 (identity casts: equivalent);
   each arm plant that did not compile was written again so that it does, and caught (Y001 to Y041, Bpr004).
-- Mutation (cargo-mutants 27.1.0): helper.rs at a9688bd2d 566 mutants, 466 caught, 14 missed, 86 unviable, 0
-  timeouts; program.rs at 3ded20ef5 304, 274, 1, 27, 2 (both timeouts hangs). Of the misses: twelve are `|` made `^`
-  between single-bit flags or disjoint fields (equal values); program.rs's `-0.0` made `0.0` compares equal as
-  floats; helper.rs's `start + count` made `*` is the bound this run removed; one is open: the domain stage's point
-  total asked with `STORAGE & COPY_DST` (no usage) passes because WebGPU's back end adds those usages to every
-  buffer, and the only back end that checks usage (recording) cannot run the helper (no workgroup memory).
+- Mutation (cargo-mutants 27.1.0): helper.rs at 232f556a2 560 mutants, 461 caught, 13 missed, 86 unviable, 0
+  timeouts (at a9688bd2d, before the gap fix: 566, 466, 14, 86, 0); program.rs at 3ded20ef5 304, 274, 1, 27, 2
+  (both timeouts hangs). Of the misses: twelve are `|` made `^` between single-bit flags or disjoint fields (equal
+  values); program.rs's `-0.0` made `0.0` compares equal as floats; one is open: the domain stage's point total
+  asked with `STORAGE & COPY_DST` (no usage) passes because WebGPU's back end adds those usages to every buffer,
+  and the only back end that checks usage (recording) cannot run the helper (no workgroup memory).
+- Open misses, one number: 187 (was 271): last run's other areas 185 (not measured again), helper.rs 1, nir
+  lib.rs 1 (not run). C++: 30, not reached this run.
+- Suites at 232f556a2 (fresh clone, --no-fail-fast): WebGL 821, GLES direct 18, recording 845, lavapipe 494 passed
+  and the 3 known failures, shaders 287 and 5 ignored, converters 29, fronts 153 passed and Direct3D 12's 4 known
+  failures; clippy (the track's packages, shaders, fronts), fmt and wasm32 exit 0 (fmt-shaders' one difference, in
+  a test, fixed at 852455788, where shaders, its clippy and fmt pass again). `unsafe` lines per crate identical to
+  e379cb309 (9443 in all). No hostile-guest suite exists; none was run.
