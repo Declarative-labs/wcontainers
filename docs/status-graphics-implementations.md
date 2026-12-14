@@ -4699,3 +4699,38 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - Sibling plants (each arm of a match without a wildcard made its neighbour's): 69 rerun at 830a004cc, 54 caught,
   15 survive (H01, Bpr027 and Bpr031 equivalent; 12 open).
 - The hostile doubles' bytes no longer panic inside a buffer method (generator and the four generated crates).
+
+## The sixty-fifth run (2026-12-14): the stage helper's layouts and stream declarations stated, every check plant caught
+
+- His main: f73d3acef merged first (df2ce35d1), then 0aa6cf409 (9aa406f58; `SharedVolatileBytesMut::unsplit` is now
+  `rejoin`, which no code of this track calls). Every owner interface file, AGENTS.md, volatile-bytes, channel,
+  standard-library-assumptions and the two infallible crates identical to it (MEASURED, `git diff`).
+- The stage helper (`crates/shaders/src/stage/helper.rs`): each buffer's size is one small function of its layout
+  (`cull_layout`, `tessellated_bounds`, `geometry_layout`, `line_layout`, `numbered_layout`, `patch_layout`,
+  `domain_layout`, `strip_list_bytes`), stated in a unit test with sizes where every sum and product differs, and
+  refused past the words a program indexes; the final draws' counts come from the same layouts. The stand-in buffer
+  is made in one place and holds one range per stream output buffer (range 0 also stands in for the index words).
+  `index_words` binds the buffer's whole words from the alignment below the offset (the size is a whole number of
+  words, so its mask is gone). A stream output gap may now span more than a register, as Direct3D's declaration
+  allows; a value's components are checked against its register where its place is known.
+- New tests: the stream declaration placed and refused as Direct3D does (a packed buffer, a start component, one
+  buffer taking two streams, a stride not of whole words, 64 elements and 65); index words; `grow`; `destroy`;
+  the line and numbered routes' clip distance slot; a patch's words; a draw with nothing to run; the helper's slow
+  paths and the final draw's topology for each route; tessellated lines and points, turned and unturned, a geometry
+  shader after tessellation, the hull's values read by the domain and geometry stages; a filled block too short for
+  its streams; several draws through one helper.
+- The recording back end: `IsNan` and `IsInf` are evaluated per component (SPIR-V's `OpIsNan`, `OpIsInf`). New
+  tests: sampling with a bias (WGSL's `textureSampleBias`), built-in inputs refused by name, an abstract integer
+  literal, a bitcast to `bool`, a load from no texture, a zero abstract integer, a `break` outside a loop, an
+  unknown compute input, a signed store's two's complement bits, `abs`.
+- Plants (each alone after a clean baseline, fresh clones): the check's N01 to N10, H01, A022, A023, R07, R11, R13
+  to R15 and the recording siblings Bdr010, Bdr059, Bdr068, Bpr008, Bpr013, Bpr023, Bpr024, Bpr040, Bco005 all
+  CAUGHT; the generated arm plants over helper.rs (28) and program.rs (61) caught but for A025 (a buffer given more
+  usage than it needs, which every back end takes: equivalent) and Bpr027 and Bpr031 (identity casts: equivalent);
+  each arm plant that did not compile was written again so that it does, and caught (Y001 to Y041, Bpr004).
+- Mutation (cargo-mutants 27.1.0): helper.rs at a9688bd2d 566 mutants, 466 caught, 14 missed, 86 unviable, 0
+  timeouts; program.rs at 3ded20ef5 304, 274, 1, 27, 2 (both timeouts hangs). Of the misses: twelve are `|` made `^`
+  between single-bit flags or disjoint fields (equal values); program.rs's `-0.0` made `0.0` compares equal as
+  floats; helper.rs's `start + count` made `*` is the bound this run removed; one is open: the domain stage's point
+  total asked with `STORAGE & COPY_DST` (no usage) passes because WebGPU's back end adds those usages to every
+  buffer, and the only back end that checks usage (recording) cannot run the helper (no workgroup memory).

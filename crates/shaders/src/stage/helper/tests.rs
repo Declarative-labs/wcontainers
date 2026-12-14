@@ -409,7 +409,10 @@ fn a_stream_declaration_direct3d_refuses_is_refused() {
         declaration
     );
     // Past a register's four components: the position from its second, four.
-    assert_eq!(refused(&|so| so.entries[0].component_count = 4, 2), declaration);
+    assert_eq!(
+        refused(&|so| so.entries[0].component_count = 4, 2),
+        declaration
+    );
     // And a value from the second of its components, four.
     assert_eq!(
         refused(
