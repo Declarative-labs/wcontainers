@@ -11,6 +11,28 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-14 (second): the check's survivors; Khronos's misses; the spike's slice removed
+
+His main is 0aa6cf409 (the `rejoin` rename), merged; every interface file of his is byte-identical to it. Nothing of
+this track calls `unsplit`. Evidence: d3d/evidence/run-1238/.
+
+- The check's survivors, each with a test that states the right value: a method whose driven call cannot be made (a
+  sink) is left out of the calls driven (`drive_one`); an export whose stripped name is a keyword takes its mark
+  (`CreateType` to `type_`); an interface no kind derives is `()`, owned a base's row and borrowed Unmapped, each listed.
+  The dead rename in `export_signature` is gone.
+- emit.rs's two whole-file timeouts (`pointee` to None, the slice's `delete !`) are caught by named tests as hand
+  plants.
+- khronos/write.rs: the nine misses each have a test (a handle kind only returned, an EGL bool, which handle a destroy
+  ends, a returned bool, the C type of a command the glue calls, a form of the other registry naming its parameter).
+  The Khronos test compares every written file, the manifests too; the four `direct` manifest templates
+  (egl, opengl-es, gallium, mesa-compiler) are now the tree's.
+- The `direct3d-11-slice` set and the spike's harness are removed: nothing built their output, and the whole set's
+  hostile crates test what the harness did (re-entry from inside the bytes included). Its 17 "no named text" failures
+  were the rows a slice cut: the hostile crate now lists only rows the set carries (`never_reached`), and a row naming
+  no method of the metadata fails generation as stale.
+- No error case of this track's crates lacks its text: the linter's `error_without_text` finds 79 in the tree, none in
+  this track's paths.
+
 ## Run of 2026-12-14: every planned lie stated by an assertion; one place per lookup
 
 His main is b2c3450ba, already merged (his UDP commit badf629ac did not load: crates/internet-protocol-address is not
