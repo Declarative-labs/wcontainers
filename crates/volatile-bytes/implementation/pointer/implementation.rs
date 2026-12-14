@@ -135,7 +135,7 @@ impl SharedVolatileBytesMut for PointerBytes {
     }
 
     /// Grows over the rest, which the caller keeps right after these bytes, checked in a debug build only.
-    fn unsplit(&mut self, rest: PointerBytes) {
+    fn rejoin(&mut self, rest: PointerBytes) {
         debug_assert!(
             self.pointer.load(Relaxed).wrapping_add(self.length) == rest.pointer.load(Relaxed),
             "the rest does not start where these bytes end"

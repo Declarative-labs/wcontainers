@@ -15,7 +15,6 @@ use wcontainers_volatile_bytes::VolatileBytesMut;
 
 verus! {
 
-/// A source of bytes.
 pub trait ByteSource {
     type Error;
 

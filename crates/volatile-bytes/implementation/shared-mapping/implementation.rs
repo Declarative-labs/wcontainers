@@ -133,7 +133,7 @@ impl SharedVolatileBytesMut for SharedMapping {
         SharedMapping { bytes: self.bytes.split_off(offset), _map: Arc::clone(&self._map) }
     }
 
-    fn unsplit(&mut self, rest: SharedMapping) {
-        self.bytes.unsplit(rest.bytes);
+    fn rejoin(&mut self, rest: SharedMapping) {
+        self.bytes.rejoin(rest.bytes);
     }
 }

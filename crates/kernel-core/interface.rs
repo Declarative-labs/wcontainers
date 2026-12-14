@@ -173,46 +173,63 @@ pub trait TaskRunner<
 
     /// Runs the task on the logical core from the processor state saved in it until it stops or fails, and returns why.
     fn run<
-        ProcessorState,
+        Architecture: wcontainers_processor_architecture::ProcessorArchitecture,
         ProcessorException,
         RunError,
         Flag: wcontainers_interrupter::InterruptFlag,
         Run: wcontainers_guest_executor::Execution<
-            ProcessorState,
+            Architecture,
             ProcessorException,
             RunError,
             Memory,
             Flag,
         >,
-    >(&mut self, task: &mut Task<MemoryCapabilities, ProcessorState>, execution: Run) -> (ran:
-        Result<
+        PreciseSet: wcontainers_precise_instruction_set::PreciseInstructionSet<Architecture>,
+    >(
+        &mut self,
+        task: &mut Task<MemoryCapabilities, Architecture::ProcessorState>,
+        execution: Run,
+        precise_instruction_set: &PreciseSet,
+    ) -> (ran: Result<
         wcontainers_guest_executor::Stop<ProcessorException, Flag::InterruptReceipt>,
         RunError,
     >)
         requires
             old(self).last_stop_is_accounted_for(),
             old(task).saved_processor_state is Some,
-            forall|core: &mut Core, processor_state: &mut ProcessorState|
-                #![trigger call_requires(Run::run::<MemoryCapabilities, Core>, (execution, core, &old(task).memory_capabilities, processor_state))]
+            forall|core: &mut Core, processor_state: &mut Architecture::ProcessorState|
+                #![trigger call_requires(Run::run::<MemoryCapabilities, Core, PreciseSet>, (execution, core, &old(task).memory_capabilities, precise_instruction_set, processor_state))]
                 *core == old(self).logical_core() && Some(*processor_state) == old(
                     task,
                 ).saved_processor_state ==> call_requires(
-                    Run::run::<MemoryCapabilities, Core>,
-                    (execution, core, &old(task).memory_capabilities, processor_state),
+                    Run::run::<MemoryCapabilities, Core, PreciseSet>,
+                    (
+                        execution,
+                        core,
+                        &old(task).memory_capabilities,
+                        precise_instruction_set,
+                        processor_state,
+                    ),
                 ),
         ensures
             !final(self).last_stop_is_accounted_for(),
             final(task).memory_capabilities == old(task).memory_capabilities,
-            exists|core: &mut Core, processor_state: &mut ProcessorState|
-                #![trigger call_ensures(Run::run::<MemoryCapabilities, Core>, (execution, core, &old(task).memory_capabilities, processor_state), ran)]
+            exists|core: &mut Core, processor_state: &mut Architecture::ProcessorState|
+                #![trigger call_ensures(Run::run::<MemoryCapabilities, Core, PreciseSet>, (execution, core, &old(task).memory_capabilities, precise_instruction_set, processor_state), ran)]
                 {
                     &&& *core == old(self).logical_core()
                     &&& *final(core) == final(self).logical_core()
                     &&& Some(*processor_state) == old(task).saved_processor_state
                     &&& Some(*final(processor_state)) == final(task).saved_processor_state
                     &&& call_ensures(
-                        Run::run::<MemoryCapabilities, Core>,
-                        (execution, core, &old(task).memory_capabilities, processor_state),
+                        Run::run::<MemoryCapabilities, Core, PreciseSet>,
+                        (
+                            execution,
+                            core,
+                            &old(task).memory_capabilities,
+                            precise_instruction_set,
+                            processor_state,
+                        ),
                         ran,
                     )
                 },
@@ -620,7 +637,7 @@ pub enum NewError<IntoCoresError> {
     OutOfMemory,
 }
 
-/// Why the address spaces under several capabilities could not be borrowed at once.
+/// The reason that `address_spaces_mut` could not borrow the address spaces of several capabilities at once.
 #[derive(Debug, Error)]
 #[verifier::external_derive]
 pub enum AddressSpacesMutError {
