@@ -3,6 +3,8 @@
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_capability_table::{CapabilityConfig, CapabilityTable};
+use wcontainers_infallible_clone::InfallibleClone;
+use wcontainers_infallible_partial_eq::InfalliblePartialEq;
 use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_shard::{MemoryPermissions, MemoryShard};
 #[allow(
@@ -14,26 +16,23 @@ use wcontainers_volatile_bytes::VolatileBytes;
 verus! {
 
 /// A capability that reaches one address space.
-pub trait AddressSpaceCapability: Sized + Clone + CapabilityConfig<
+pub trait AddressSpaceCapability: Sized + CapabilityConfig<
     Self,
-> + PartialEq + MachineOwned {
+> + MachineOwned + InfallibleClone + InfalliblePartialEq {
     /// How many addresses the address space covers, from zero.
     spec fn length(&self) -> u64;
-
-    broadcast proof fn lemma_always_true(&self)
-        ensures
-            #![trigger self.machine()]
-            vstd::pervasive::obeys_clone_eq::<Self>(),
-            <Self as vstd::std_specs::cmp::PartialEqSpec>::obeys_eq_spec(),
-            forall|other: Self|
-                self.machine() == other.machine()
-                    ==> #[trigger] vstd::std_specs::cmp::PartialEqSpec::eq_spec(self, &other) == (
-                *self == other),
-    ;
 
     fn len(&self) -> (length: u64)
         ensures
             length == self.length(),
+        no_unwind
+    ;
+
+    broadcast proof fn lemma_eq_on_one_machine(&self, other: &Self)
+        requires
+            self.machine() == other.machine(),
+        ensures
+            #[trigger] self.eq_spec(other) == (*self == *other),
     ;
 }
 
@@ -181,6 +180,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     fn as_capability(&self) -> (capability: &Self::AddressSpaceCapability)
         ensures
             *capability == self.capability(),
+        no_unwind
     ;
 
     /// Looks up the shard that contains an address, with the address the shard starts at.
@@ -202,6 +202,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                         ),
                 }
             }),
+        no_unwind
     ;
 
     fn set_permissions(&mut self, address: &u64, permissions: MemoryPermissions) -> (set: Result<
@@ -228,6 +229,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                     Err(_) => after == before,
                 }
             }),
+        no_unwind
     ;
 
     /// Splits a shard `offset` bytes in, into two views of its allocation with its permissions.
@@ -271,12 +273,14 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                     Err(_) => after == before,
                 }
             }),
+        no_unwind
     ;
 
     /// Reads the drop epoch that a memory shard dropped by the next change is kept under.
     fn read_next_drop_epoch(&self) -> (drop_epoch: u64)
         ensures
             drop_epoch == self.next_drop_epoch(),
+        no_unwind
     ;
 
     fn take_dropped_memory_shard(&mut self, identifier: DroppedMemoryShardIdentifier) -> (taken:
@@ -304,6 +308,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                     &&& final(self).dropped_memory_shards() == old(self).dropped_memory_shards()
                 },
             },
+        no_unwind
     ;
 
     /// Says whether a core's row may still hold a memory shard over the ranges; a no means it holds none, a yes promises nothing.
@@ -319,6 +324,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                 self.presumed_translation_lookaside_buffers().index(core_index as CoreIndex),
                 ranges@,
             ),
+        no_unwind
     ;
 }
 
@@ -524,8 +530,8 @@ pub struct OutOfMemory;
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
 pub broadcast group group_address_space_default {
-    AddressSpaceCapability::lemma_always_true,
     AddressSpace::lemma_always_true,
+    AddressSpaceCapability::lemma_eq_on_one_machine,
 }
 
 } // verus!

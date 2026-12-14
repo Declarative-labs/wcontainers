@@ -8,7 +8,11 @@ use vstd::prelude::*;
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability, MemoryError, OutOfMemory};
 use wcontainers_capability_table::CapabilityTable;
 use wcontainers_guest_executor::{Execution, Stop};
-use wcontainers_kernel_core::{AddressSpacesMutError, KernelCore, KernelMemory, Task, TaskRunner};
+use wcontainers_infallible_clone::InfallibleClone;
+use wcontainers_kernel_core::{
+    AddressSpacesMutError, DestroyAddressSpaceError, KernelCore, KernelMemory, NewError, Task,
+    TaskRunner,
+};
 use wcontainers_logical_core::LogicalCore;
 #[allow(
     unused_imports,
@@ -23,6 +27,9 @@ use wcontainers_processor::Processor;
     reason = "only specifications use them, which a build without Verus drops"
 )]
 use wcontainers_standard_library_assumptions::GetDisjointMutIndexSpec;
+use wcontainers_standard_library_assumptions::{
+    fill_array, new_vector, pop_vector, swap_remove_vector, try_push_vector, try_reserve_vector,
+};
 #[allow(
     unused_imports,
     reason = "only specifications use them, which a build without Verus drops"
@@ -358,17 +365,55 @@ fn pair_up<Capability, Space>(lists: &mut AddressSpaceLists<Capability, Space>)
             paired(old(lists).capabilities@, old(lists).address_spaces@),
         ),
         final(lists).destroyed@ == old(lists).destroyed@,
+    no_unwind
 {
-    let length = if lists.capabilities.len() <= lists.address_spaces.len() {
-        lists.capabilities.len()
-    } else {
-        lists.address_spaces.len()
-    };
-    lists.capabilities.truncate(length);
-    lists.address_spaces.truncate(length);
+    let ghost length = paired(old(lists).capabilities@, old(lists).address_spaces@);
     proof {
-        assert(lists.capabilities@ =~= old(lists).capabilities@.take(length as int));
-        assert(lists.address_spaces@ =~= old(lists).address_spaces@.take(length as int));
+        assert(lists.capabilities@ =~= old(lists).capabilities@.take(
+            lists.capabilities@.len() as int,
+        ));
+        assert(lists.address_spaces@ =~= old(lists).address_spaces@.take(
+            lists.address_spaces@.len() as int,
+        ));
+    }
+    // VERUS: no `no_unwind` on vstd's description of `Vec::truncate`, so the extra elements are popped one by one.
+    while lists.capabilities.len() > lists.address_spaces.len()
+        invariant
+            length == paired(old(lists).capabilities@, old(lists).address_spaces@),
+            length <= lists.capabilities@.len() <= old(lists).capabilities@.len(),
+            lists.capabilities@ == old(lists).capabilities@.take(lists.capabilities@.len() as int),
+            lists.address_spaces@ == old(lists).address_spaces@,
+            lists.destroyed@ == old(lists).destroyed@,
+        decreases lists.capabilities@.len(),
+    {
+        let _ = pop_vector(&mut lists.capabilities);
+        proof {
+            assert(lists.capabilities@ =~= old(lists).capabilities@.take(
+                lists.capabilities@.len() as int,
+            ));
+        }
+    }
+    while lists.address_spaces.len() > lists.capabilities.len()
+        invariant
+            length == paired(old(lists).capabilities@, old(lists).address_spaces@),
+            length <= lists.address_spaces@.len() <= old(lists).address_spaces@.len(),
+            lists.capabilities@.len() == length,
+            lists.address_spaces@ == old(lists).address_spaces@.take(
+                lists.address_spaces@.len() as int,
+            ),
+            lists.capabilities@ == old(lists).capabilities@.take(length),
+            lists.destroyed@ == old(lists).destroyed@,
+        decreases lists.address_spaces@.len(),
+    {
+        let _ = pop_vector(&mut lists.address_spaces);
+        proof {
+            assert(lists.address_spaces@ =~= old(lists).address_spaces@.take(
+                lists.address_spaces@.len() as int,
+            ));
+        }
+    }
+    proof {
+        assert(lists.address_spaces@.len() == length);
     }
 }
 
@@ -387,10 +432,8 @@ fn position<Capability: AddressSpaceCapability>(
                 == *capability,
             None => !capabilities@.contains(*capability),
         },
+    no_unwind
 {
-    proof {
-        capability.lemma_always_true();
-    }
     let mut index = usize::MIN;
     while index < capabilities.len()
         invariant
@@ -400,13 +443,9 @@ fn position<Capability: AddressSpaceCapability>(
                     == capability.machine(),
             forall|other: int|
                 0 <= other < index ==> #[trigger] capabilities@[other] != *capability,
-            <Capability as vstd::std_specs::cmp::PartialEqSpec>::obeys_eq_spec(),
         decreases capabilities@.len() - index,
     {
-        proof {
-            capabilities@[index as int].lemma_always_true();
-        }
-        if capabilities[index] == *capability {
+        if capabilities[index].eq(capability) {
             return Some(index);
         }
         index += 1;
@@ -425,6 +464,7 @@ struct AddressSpaceLists<Capability, Space> {
 pub enum CreateAddressSpaceError {
     Memory(MemoryError),
     CapabilityGivenBefore,
+    ListOutOfMemory,
 }
 
 /// The machine's memory and the address spaces made from it.
@@ -513,17 +553,13 @@ impl<
         proof {
             made.lemma_ensures_on_new(&self.table.memory);
             made.lemma_always_true();
-            made.capability().lemma_always_true();
         }
         let capability = made.as_capability().clone();
-        proof {
-            assert(vstd::pervasive::cloned(made.capability(), capability));
-        }
         // VERUS: no mutable borrow of a field of a type with a type invariant, so the lists are taken out and put back.
         let mut lists = AddressSpaceLists {
-            capabilities: Vec::new(),
-            address_spaces: Vec::new(),
-            destroyed: Vec::new(),
+            capabilities: new_vector(),
+            address_spaces: new_vector(),
+            destroyed: new_vector(),
         };
         core::mem::swap(&mut self.table.lists, &mut lists);
         let ghost taken = lists;
@@ -546,13 +582,22 @@ impl<
         }
         let copy = capability.clone();
         proof {
-            assert(vstd::pervasive::cloned(capability, copy));
             lemma_listed_append(lists.capabilities@, lists.address_spaces@, capability, made);
             lemma_listed_absent(lists.capabilities@, lists.address_spaces@, capability);
         }
         let ghost cut = lists;
-        lists.capabilities.push(copy);
-        lists.address_spaces.push(made);
+        if try_push_vector(&mut lists.capabilities, copy).is_err() {
+            core::mem::swap(&mut self.table.lists, &mut lists);
+            return Err(CreateAddressSpaceError::ListOutOfMemory);
+        }
+        if try_push_vector(&mut lists.address_spaces, made).is_err() {
+            let _ = pop_vector(&mut lists.capabilities);
+            proof {
+                assert(lists.capabilities@ =~= cut.capabilities@);
+            }
+            core::mem::swap(&mut self.table.lists, &mut lists);
+            return Err(CreateAddressSpaceError::ListOutOfMemory);
+        }
         proof {
             assert(lists.capabilities@.last() == capability);
             assert forall|index: int| 0 <= index < lists.capabilities@.len() implies (
@@ -592,7 +637,7 @@ impl<
         }
         let ghost names = self.table.lists.capabilities@;
         let ghost spaces = self.table.lists.address_spaces@;
-        let mut positions = [usize::MIN;N];
+        let mut positions: [usize; N] = fill_array(usize::MIN);
         let mut missing: Option<usize> = None;
         let mut next = usize::MIN;
         while next < N
@@ -732,7 +777,8 @@ impl<
         Ok(found)
     }
 
-    fn destroy_address_space(&mut self, capability: &CapabilityOf<Machine, Tables>) {
+    fn destroy_address_space(&mut self, capability: &CapabilityOf<Machine, Tables>) -> (destroyed:
+        Result<(), DestroyAddressSpaceError>) {
         proof {
             use_type_invariant(&self.table);
             let length = paired(self.table.lists.capabilities@, self.table.lists.address_spaces@);
@@ -742,13 +788,12 @@ impl<
                     == *capability;
             assert(self.table.lists.capabilities@[index] == *capability);
             assert(self.table.lists.capabilities@[index].machine() == self.table.memory.machine());
-            capability.lemma_always_true();
         }
         // VERUS: no mutable borrow of a field of a type with a type invariant, so the lists are taken out and put back.
         let mut lists = AddressSpaceLists {
-            capabilities: Vec::new(),
-            address_spaces: Vec::new(),
-            destroyed: Vec::new(),
+            capabilities: new_vector(),
+            address_spaces: new_vector(),
+            destroyed: new_vector(),
         };
         core::mem::swap(&mut self.table.lists, &mut lists);
         let ghost taken = lists;
@@ -774,12 +819,14 @@ impl<
         let copy = capability.clone();
         let ghost cut = lists;
         proof {
-            assert(vstd::pervasive::cloned(*capability, copy));
             lemma_listed_swap_remove(lists.capabilities@, lists.address_spaces@, index as int);
         }
-        let _ = lists.capabilities.swap_remove(index);
-        let _ = lists.address_spaces.swap_remove(index);
-        lists.destroyed.push(copy);
+        if try_push_vector(&mut lists.destroyed, copy).is_err() {
+            core::mem::swap(&mut self.table.lists, &mut lists);
+            return Err(DestroyAddressSpaceError::OutOfMemory);
+        }
+        let _ = swap_remove_vector(&mut lists.capabilities, index);
+        let _ = swap_remove_vector(&mut lists.address_spaces, index);
         proof {
             assert forall|other: int| 0 <= other < lists.capabilities@.len() implies (
             #[trigger] lists.capabilities@[other]).machine() == self.table.memory.machine() by {
@@ -825,6 +872,7 @@ impl<
                 }
             }
         }
+        Ok(())
     }
 }
 
@@ -1031,7 +1079,6 @@ impl<
         let ghost before = kernel.address_spaces().index(*capability);
         proof {
             before.lemma_always_true();
-            capability.lemma_always_true();
             assert(kernel.address_spaces().insert(*capability, before) =~= kernel.address_spaces());
         }
         if address > capability.len() || length > capability.len() - address {
@@ -1171,19 +1218,23 @@ impl<
 
     fn new(machine: Machine) -> (made: Result<
         (Self, Vec<LogicalCoreRunner<CoreOf<Machine, Tables>>>),
-        <Machine::Processor as Processor<Machine::Memory, Tables>>::IntoCoresError,
+        NewError<<Machine::Processor as Processor<Machine::Memory, Tables>>::IntoCoresError>,
     >) {
         let ghost indices = machine.processor().core_indices();
         let (memory, processor) = machine.into_parts();
-        let mut cores = processor.into_cores()?;
+        let mut cores = match processor.into_cores() {
+            Ok(cores) => cores,
+            Err(error) => return Err(NewError::IntoCores(error)),
+        };
         let ghost handed = cores@;
         proof {
             handed.to_set_ensures();
             handed.map_values(|core: CoreOf<Machine, Tables>| core.index()).to_set_ensures();
         }
-        let mut runners: Vec<LogicalCoreRunner<CoreOf<Machine, Tables>>> = Vec::with_capacity(
-            cores.len(),
-        );
+        let mut runners: Vec<LogicalCoreRunner<CoreOf<Machine, Tables>>> = new_vector();
+        if try_reserve_vector(&mut runners, cores.len()).is_err() {
+            return Err(NewError::OutOfMemory);
+        }
         while !cores.is_empty()
             invariant
                 runners@.len() + cores@.len() == handed.len(),
@@ -1196,11 +1247,16 @@ impl<
             decreases cores@.len(),
         {
             let ghost remaining = cores@;
-            if let Some(core) = cores.pop() {
+            if let Some(core) = pop_vector(&mut cores) {
                 proof {
                     assert(core == remaining[remaining.len() - 1]);
                 }
-                runners.push(LogicalCoreRunner { core, accounted: Ghost(false) });
+                if try_push_vector(
+                    &mut runners,
+                    LogicalCoreRunner { core, accounted: Ghost(false) },
+                ).is_err() {
+                    return Err(NewError::OutOfMemory);
+                }
             }
         }
         proof {
@@ -1238,9 +1294,9 @@ impl<
             }
         }
         let lists = AddressSpaceLists {
-            capabilities: Vec::new(),
-            address_spaces: Vec::new(),
-            destroyed: Vec::new(),
+            capabilities: new_vector(),
+            address_spaces: new_vector(),
+            destroyed: new_vector(),
         };
         let ghost no_address_spaces = listed(lists.capabilities@, lists.address_spaces@);
         proof {

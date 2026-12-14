@@ -1,152 +1,82 @@
-//! Capabilities under their identifiers in the standard library's `BTreeMap`, for any identifier with a total order.
+//! Address space capabilities under `u64` identifiers in a B-tree map, which grows only when memory allows.
 #![no_std]
 
 extern crate alloc;
 
-use alloc::collections::BTreeMap;
-use core::convert::Infallible;
+mod map;
 
+use core::convert::Infallible;
+use core::marker::PhantomData;
+
+use thiserror::Error;
 use vstd::prelude::*;
+use wcontainers_address_space::AddressSpaceCapability;
 use wcontainers_capability_table::{
-    CapabilityConfig, CapabilityTable, CreateError, DuplicateFromError, DuplicateWithinError,
+    CapabilityTable, CreateError, DuplicateFromError, DuplicateWithinError,
 };
+
+use crate::map::BTreeMap;
 
 verus! {
 
-/// Capabilities under their identifiers, held in the standard library's ordered map.
-#[derive(Debug)]
-pub struct BTreeMapTable<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> {
-    ordered: OrderedCapabilities<Identifier, Capability>,
+/// Address space capabilities under their identifiers, in a B-tree map.
+pub struct BTreeMapTable<Capability: AddressSpaceCapability> {
+    capabilities: BTreeMap<Capability>,
+    #[allow(dead_code, reason = "only Verus reads the laws")]
+    laws: CapabilityLaws<Capability>,
 }
 
-/// The map, with the laws its identifiers and capabilities obey.
-#[derive(Debug)]
-struct OrderedCapabilities<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> {
-    capabilities: BTreeMap<Identifier, Capability>,
+// VERUS: no mutable borrow of a field of a type with a type invariant, so the laws are held in a field of their own.
+struct CapabilityLaws<Capability: AddressSpaceCapability> {
+    capability: PhantomData<Capability>,
 }
 
-impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> OrderedCapabilities<
-    Identifier,
-    Capability,
-> {
+impl<Capability: AddressSpaceCapability> CapabilityLaws<Capability> {
     #[verifier::type_invariant]
-    spec fn is_ordered(self) -> bool {
-        &&& vstd::laws_cmp::obeys_cmp::<Identifier>()
-        &&& vstd::laws_cmp::obeys_cmp_concrete_eq::<Identifier>()
-        &&& vstd::pervasive::obeys_clone_eq::<Capability>()
-        &&& forall|capability: Capability| #[trigger] capability.describes(capability)
-        &&& vstd::std_specs::btree::btree_map_inv(&self.capabilities)
-    }
-
-    // VERUS: no mutable borrow of a field of a type with a type invariant, so the map is taken out and put back.
-    fn take(&mut self) -> (capabilities: BTreeMap<Identifier, Capability>)
-        ensures
-            capabilities@ == old(self).capabilities@,
-            vstd::std_specs::btree::btree_map_inv(&capabilities),
-            vstd::laws_cmp::obeys_cmp::<Identifier>(),
-            vstd::laws_cmp::obeys_cmp_concrete_eq::<Identifier>(),
-            vstd::pervasive::obeys_clone_eq::<Capability>(),
-            forall|capability: Capability| #[trigger] capability.describes(capability),
-    {
-        proof {
-            use_type_invariant(&*self);
-        }
-        let mut taken = OrderedCapabilities { capabilities: BTreeMap::new() };
-        core::mem::swap(self, &mut taken);
-        proof {
-            use_type_invariant(&taken);
-        }
-        taken.capabilities
-    }
-
-    fn get(&self, identifier: &Identifier) -> (capability: Option<&Capability>)
-        ensures
-            match capability {
-                Some(capability) => self.capabilities@.contains_key(*identifier) && *capability
-                    == self.capabilities@[*identifier],
-                None => !self.capabilities@.contains_key(*identifier),
-            },
-    {
-        proof {
-            use_type_invariant(self);
-        }
-        self.capabilities.get(identifier)
-    }
-
-    fn duplicate(&self, identifier: &Identifier) -> (duplicate: Option<Capability>)
-        ensures
-            match duplicate {
-                Some(duplicate) => self.capabilities@.contains_key(*identifier) && duplicate
-                    == self.capabilities@[*identifier],
-                None => !self.capabilities@.contains_key(*identifier),
-            },
-    {
-        proof {
-            use_type_invariant(self);
-        }
-        let held = match self.capabilities.get(identifier) {
-            Some(capability) => capability,
-            None => return None,
-        };
-        let duplicate = held.clone();
-        assert(cloned(*held, duplicate));
-        Some(duplicate)
-    }
-
-    /// Inserts the capability under a free identifier, or gives it back when the identifier is taken.
-    fn insert_new(&mut self, identifier: Identifier, capability: Capability) -> (refused: Option<
-        Capability,
-    >)
-        ensures
-            capability.describes(capability),
-            refused is None == !old(self).capabilities@.contains_key(identifier),
-            refused matches Some(returned) ==> returned == capability,
-            final(self).capabilities@ == if refused is None {
-                old(self).capabilities@.insert(identifier, capability)
-            } else {
-                old(self).capabilities@
-            },
-    {
-        proof {
-            use_type_invariant(&*self);
-        }
-        if self.capabilities.contains_key(&identifier) {
-            return Some(capability);
-        }
-        let mut capabilities = self.take();
-        capabilities.insert(identifier, capability);
-        *self = OrderedCapabilities { capabilities };
-        None
-    }
-
-    fn remove(&mut self, identifier: &Identifier)
-        ensures
-            final(self).capabilities@ == old(self).capabilities@.remove(*identifier),
-    {
-        let mut capabilities = self.take();
-        capabilities.remove(identifier);
-        *self = OrderedCapabilities { capabilities };
+    spec fn describes_itself(self) -> bool {
+        forall|capability: Capability| #[trigger] capability.describes(capability)
     }
 }
 
-impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> CapabilityTable<
-    Identifier,
+/// Why a capability could not be placed under its identifier.
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub enum CreateFailure {
+    #[error("no memory is left for the table to place the capability")]
+    OutOfMemory,
+}
+
+/// Why a capability could not be copied under a new identifier of the same table.
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub enum DuplicateWithinFailure {
+    #[error("no memory is left for the table to place the copy")]
+    OutOfMemory,
+}
+
+/// Why a capability of another table could not be copied under a new identifier.
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub enum DuplicateFromFailure {
+    #[error("no memory is left for the table to place the copy from the other table")]
+    OutOfMemory,
+}
+
+impl<Capability: AddressSpaceCapability> CapabilityTable<
+    u64,
     Capability,
     Capability,
     Infallible,
-    Infallible,
-    Infallible,
-    Infallible,
-> for BTreeMapTable<Identifier, Capability> {
-    /// A lawful order on identifiers, a clone that gives an equal capability, and capabilities that describe themselves.
+    CreateFailure,
+    DuplicateWithinFailure,
+    DuplicateFromFailure,
+> for BTreeMapTable<Capability> {
+    /// Capabilities that describe themselves.
     open spec fn type_requirements() -> bool {
-        &&& vstd::laws_cmp::obeys_cmp::<Identifier>()
-        &&& vstd::laws_cmp::obeys_cmp_concrete_eq::<Identifier>()
-        &&& vstd::pervasive::obeys_clone_eq::<Capability>()
-        &&& forall|capability: Capability| #[trigger] capability.describes(capability)
+        forall|capability: Capability| #[trigger] capability.describes(capability)
     }
 
-    open spec fn create_requirements(&self, identifier: Identifier, config: Capability) -> bool {
+    open spec fn create_requirements(&self, identifier: u64, config: Capability) -> bool {
         true
     }
 
@@ -159,29 +89,30 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
         true
     }
 
+    /// Memory can run out whenever the table grows.
     open spec fn create_failure_is_applicable(
         &self,
-        identifier: Identifier,
+        identifier: u64,
         config: Capability,
-        failure: Infallible,
+        failure: CreateFailure,
     ) -> bool {
         true
     }
 
     open spec fn duplicate_within_failure_is_applicable(
         &self,
-        new_identifier: Identifier,
+        new_identifier: u64,
         capability: Capability,
-        failure: Infallible,
+        failure: DuplicateWithinFailure,
     ) -> bool {
         true
     }
 
     open spec fn duplicate_from_failure_is_applicable(
         &self,
-        new_identifier: Identifier,
+        new_identifier: u64,
         capability: Capability,
-        failure: Infallible,
+        failure: DuplicateFromFailure,
     ) -> bool {
         true
     }
@@ -194,7 +125,12 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
     }
 
     fn new(_config: &()) -> (made: Result<Self, Infallible>) {
-        Ok(BTreeMapTable { ordered: OrderedCapabilities { capabilities: BTreeMap::new() } })
+        Ok(
+            BTreeMapTable {
+                capabilities: BTreeMap::new(),
+                laws: CapabilityLaws { capability: PhantomData },
+            },
+        )
     }
 
     /// Nothing runs on this table, so a change has nothing more to ensure.
@@ -202,7 +138,7 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
         true
     }
 
-    /// A duplicate is an equal clone, and the original stays as it was.
+    /// A duplicate is an equal copy, and the original stays as it was.
     open spec fn ensures_on_duplicate(
         capability: Capability,
         kept: Capability,
@@ -211,73 +147,89 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
         kept == capability && copy == capability
     }
 
-    closed spec fn state(&self) -> Map<Identifier, Capability> {
-        self.ordered.capabilities@
+    closed spec fn state(&self) -> Map<u64, Capability> {
+        self.capabilities@
     }
 
-    fn create(&mut self, identifier: Identifier, config: Capability) -> (created: Result<
+    fn create(&mut self, identifier: u64, config: Capability) -> (created: Result<
         (),
-        (CreateError<Infallible>, Capability),
+        (CreateError<CreateFailure>, Capability),
     >) {
-        match self.ordered.insert_new(identifier, config) {
-            None => Ok(()),
-            Some(returned) => Err((CreateError::IdentifierTaken, returned)),
+        proof {
+            use_type_invariant(&self.laws);
+        }
+        if self.capabilities.get(&identifier).is_some() {
+            return Err((CreateError::IdentifierTaken, config));
+        }
+        match self.capabilities.insert(identifier, config) {
+            Ok(_) => {
+                proof {
+                    assert(self.capabilities@.remove(identifier) =~= old(self).capabilities@);
+                }
+                Ok(())
+            },
+            Err(returned) => Err((CreateError::Failed(CreateFailure::OutOfMemory), returned)),
         }
     }
 
-    fn get(&self, identifier: &Identifier) -> (capability: Option<&Capability>) {
-        self.ordered.get(identifier)
+    fn get(&self, identifier: &u64) -> (capability: Option<&Capability>) {
+        self.capabilities.get(identifier)
     }
 
-    fn drop(&mut self, identifier: &Identifier) {
-        self.ordered.remove(identifier);
+    fn drop(&mut self, identifier: &u64) {
+        let _ = self.capabilities.remove(identifier);
+        proof {
+            assert(self.capabilities@ =~= old(self).capabilities@.remove(*identifier));
+        }
     }
 
-    fn duplicate_within(
-        &mut self,
-        identifier: &Identifier,
-        new_identifier: Identifier,
-    ) -> (duplicated: Result<(), DuplicateWithinError<Infallible>>) {
-        match self.ordered.duplicate(identifier) {
-            None => Err(DuplicateWithinError::NothingHeld),
-            Some(duplicate) => {
-                let ghost before = self.ordered.capabilities@;
-                match self.ordered.insert_new(new_identifier, duplicate) {
-                    None => {
-                        proof {
-                            assert(self.ordered.capabilities@ =~= before.insert(
-                                *identifier,
-                                before[*identifier],
-                            ).insert(new_identifier, duplicate));
-                        }
-                        Ok(())
-                    },
-                    Some(_) => Err(DuplicateWithinError::IdentifierTaken),
+    fn duplicate_within(&mut self, identifier: &u64, new_identifier: u64) -> (duplicated: Result<
+        (),
+        DuplicateWithinError<DuplicateWithinFailure>,
+    >) {
+        let copy = match self.capabilities.get(identifier) {
+            Some(held) => held.clone(),
+            None => return Err(DuplicateWithinError::NothingHeld),
+        };
+        if self.capabilities.get(&new_identifier).is_some() {
+            return Err(DuplicateWithinError::IdentifierTaken);
+        }
+        match self.capabilities.insert(new_identifier, copy) {
+            Ok(_) => {
+                proof {
+                    assert(self.capabilities@ =~= old(self).capabilities@.insert(
+                        *identifier,
+                        self.capabilities@[*identifier],
+                    ).insert(new_identifier, self.capabilities@[new_identifier]));
                 }
+                Ok(())
             },
+            Err(_) => Err(DuplicateWithinError::Failed(DuplicateWithinFailure::OutOfMemory)),
         }
     }
 
     fn duplicate_from(
         &mut self,
         other: &mut Self,
-        identifier: &Identifier,
-        new_identifier: Identifier,
-    ) -> (duplicated: Result<(), DuplicateFromError<Infallible>>) {
-        match other.ordered.duplicate(identifier) {
-            None => Err(DuplicateFromError::NothingHeld),
-            Some(duplicate) => {
-                proof {
-                    assert(other.ordered.capabilities@ =~= other.ordered.capabilities@.insert(
-                        *identifier,
-                        other.ordered.capabilities@[*identifier],
-                    ));
-                }
-                match self.ordered.insert_new(new_identifier, duplicate) {
-                    None => Ok(()),
-                    Some(_) => Err(DuplicateFromError::IdentifierTaken),
-                }
-            },
+        identifier: &u64,
+        new_identifier: u64,
+    ) -> (duplicated: Result<(), DuplicateFromError<DuplicateFromFailure>>) {
+        let copy = match other.capabilities.get(identifier) {
+            Some(held) => held.clone(),
+            None => return Err(DuplicateFromError::NothingHeld),
+        };
+        proof {
+            assert(other.capabilities@ =~= other.capabilities@.insert(
+                *identifier,
+                other.capabilities@[*identifier],
+            ));
+        }
+        if self.capabilities.get(&new_identifier).is_some() {
+            return Err(DuplicateFromError::IdentifierTaken);
+        }
+        match self.capabilities.insert(new_identifier, copy) {
+            Ok(_) => Ok(()),
+            Err(_) => Err(DuplicateFromError::Failed(DuplicateFromFailure::OutOfMemory)),
         }
     }
 }

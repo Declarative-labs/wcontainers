@@ -36,6 +36,7 @@ pub trait ByteSource {
                     bytes,
                 ),
             read is Err ==> final(into).write_log_sequence() == old(into).write_log_sequence(),
+        no_unwind
     ;
 }
 

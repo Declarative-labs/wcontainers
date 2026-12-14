@@ -28,6 +28,7 @@ pub trait ByteSink {
     >)
         ensures
             written matches Ok(count) ==> count <= bytes.spec_view_target().length,
+        no_unwind
     ;
 }
 

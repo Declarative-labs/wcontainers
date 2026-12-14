@@ -72,6 +72,7 @@ pub trait CapabilityTable<
             made matches Ok(table) ==> table.state() == Map::<Identifier, Capability>::empty()
                 && table.ensures_on_new(config),
             made matches Err(failure) ==> Self::new_failure_is_applicable(failure),
+        no_unwind
     ;
 
     fn create(&mut self, identifier: Identifier, config: CapabilityConfig) -> (created: Result<
@@ -95,6 +96,7 @@ pub trait CapabilityTable<
                     self,
                 ).create_failure_is_applicable(identifier, config, failure),
             },
+        no_unwind
     ;
 
     fn get(&self, identifier: &Identifier) -> (capability: Option<&Capability>)
@@ -104,12 +106,14 @@ pub trait CapabilityTable<
                     == self.state().index(*identifier),
                 None => !self.state().contains_key(*identifier),
             },
+        no_unwind
     ;
 
     fn drop(&mut self, identifier: &Identifier)
         ensures
             old(self).ensures_on_change(final(self)),
             final(self).state() == old(self).state().remove(*identifier),
+        no_unwind
     ;
 
     fn duplicate_within(
@@ -150,6 +154,7 @@ pub trait CapabilityTable<
                     failure,
                 ),
             },
+        no_unwind
     ;
 
     fn duplicate_from(
@@ -196,6 +201,7 @@ pub trait CapabilityTable<
                     failure,
                 ),
             },
+        no_unwind
     ;
 }
 

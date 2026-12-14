@@ -63,13 +63,16 @@ pub trait LogicalCore<
     fn core_index(&self) -> (core_index: u64)
         ensures
             core_index as wcontainers_address_space::CoreIndex == self.index(),
+        no_unwind
     ;
 
     /// The advertised "type" of this core, which is not expected to be unique.
     type Kind: Clone + Eq + Send + Sync;
 
     #[allow(reviewable::method_without_clause, reason = "a kind is a label that promises nothing")]
-    fn kind(&self) -> Self::Kind;
+    fn kind(&self) -> Self::Kind
+        no_unwind
+    ;
 
     type RunError: Send;
 
@@ -93,6 +96,7 @@ pub trait LogicalCore<
                     ),
                 Err((_, returned)) => returned == input && *final(self) == *old(self),
             },
+        no_unwind
     ;
 
     /// The allocations this core made and ended, in chronological order.
@@ -140,6 +144,7 @@ pub trait LogicalCore<
             allocated is Err ==> final(self).allocation_log_sequence() == old(
                 self,
             ).allocation_log_sequence(),
+        no_unwind
     ;
 
     /// Ends the allocation of a view of this machine's memory that holds all of it.
@@ -159,6 +164,7 @@ pub trait LogicalCore<
                     view.spec_view_target().ownership@,
                 ),
             ),
+        no_unwind
     ;
 
     /// Sets the task's memory capabilities this core reads through, as a context switch does, joining and leaving among the address spaces it is handed.
@@ -184,6 +190,7 @@ pub trait LogicalCore<
                 *memory_capabilities,
             ),
             asks(missing, final(self).translation_lookaside_buffer(), *memory_capabilities),
+        no_unwind
     ;
 
     type ReadOnlyBytes<'memory>: VolatileBytes where Self: 'memory;
@@ -225,6 +232,7 @@ pub trait LogicalCore<
                 length,
                 access,
             ),
+        no_unwind
     ;
 
     /// Lends the bytes from an address for writing, as the chip does by itself for a guest instruction; the copy it goes through may be old.
@@ -262,6 +270,7 @@ pub trait LogicalCore<
                 length,
                 Access::Write,
             ),
+        no_unwind
     ;
 
     /// Takes the memory shards over each address space's ranges out of this core's row of it, dropping its old copies of them.
@@ -315,6 +324,7 @@ pub trait LogicalCore<
                         before.ranges@,
                     )
                 },
+        no_unwind
     ;
 }
 
