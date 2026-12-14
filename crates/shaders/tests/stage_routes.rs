@@ -525,7 +525,13 @@ enum Made<'a> {
     Turned(&'a str, ProvokingVertex, ProvokingVertex),
     /// `vs_line` for `ps_primitive`, which reads its primitive's number (`Stages::primitive_numbered`).
     Numbered,
+    /// `vs_line` for `ps_line` with alpha-antialiased lines (`Stages::antialiased_lines`), into a
+    /// viewport of [`LINE_VIEWPORT`] pixels.
+    Lines,
 }
+
+/// The viewport of the line route's draws, in pixels.
+const LINE_VIEWPORT: [f32; 2] = [64.0, 32.0];
 
 /// What a run gave: each stream output buffer's words and the filled words, where declared, and the
 /// primitives the final draw draws, where there is one.
@@ -598,7 +604,7 @@ fn run(
             None,
         ),
         Made::Culled(vs) => (linked(vs, vertex_key()), None, None),
-        Made::Numbered => (program("vs_line.dxbc", &vertex_key()), None, None),
+        Made::Numbered | Made::Lines => (program("vs_line.dxbc", &vertex_key()), None, None),
     };
     let mut stages = match made {
         Made::Geometry(..) => Stages::new(&mut b, &vs, gs_program.as_ref(), so)?,
@@ -608,10 +614,14 @@ fn run(
             stages.provoking(&mut b, api, drawn)?;
             stages
         }
-        Made::Numbered => {
-            // The pixel program's key as a front makes it: its primitive's number from the stage,
-            // linked past every value either program passes.
-            let plain = program("ps_primitive.dxbc", &VariantKey::default());
+        Made::Numbered | Made::Lines => {
+            // The pixel program's key as a front makes it: its primitive's number from the stage, or
+            // its alpha by the line's coverage, linked past every value either program passes.
+            let (ps, flags) = match made {
+                Made::Lines => ("ps_line", VariantFlags::LINE_COVERAGE),
+                _ => ("ps_primitive", VariantFlags::PRIMITIVE_ID_FROM_STAGE),
+            };
+            let plain = program(&format!("{ps}.dxbc"), &VariantKey::default());
             let location = vs
                 .reflection
                 .outputs
@@ -622,14 +632,17 @@ fn run(
                 .max()
                 .unwrap_or(0);
             let pixel = VariantKey {
-                flags: VariantFlags::PRIMITIVE_ID_FROM_STAGE,
+                flags,
                 linked: LinkedValues {
                     location,
                     clip_distances: 0,
                 },
                 ..Default::default()
             };
-            Stages::primitive_numbered(&mut b, &vs, &pixel)?
+            match made {
+                Made::Lines => Stages::antialiased_lines(&mut b, &vs, &pixel)?,
+                _ => Stages::primitive_numbered(&mut b, &vs, &pixel)?,
+            }
         }
     };
 
@@ -760,35 +773,36 @@ fn run(
             instances: draw.instances,
         },
     };
-    let last = stages.run(
-        &mut b,
-        &StageDraw {
-            vertex_sets: [Some(&vertex_set), None, None, Some(&vertex_helpers)],
-            geometry_sets: [geometry_set.as_ref(), None, None, None],
-            index: index_buffer.as_ref().map(|buffer| StageIndex {
-                buffer,
-                size: index_bytes.as_ref().unwrap().len() as u64,
-                offset: index_offset,
-                format: IndexFormat::U16,
-            }),
-            topology: draw.topology,
-            range,
-            stream_output: so.map(|_| StreamTargets {
-                buffers: std::array::from_fn(|i| {
-                    targets[i].as_ref().map(|(t, size)| BufferRange {
-                        buffer: t,
-                        offset: 0,
-                        size: *size,
-                    })
-                }),
-                filled: BufferRange {
-                    buffer: &filled,
+    let draw_call = &StageDraw {
+        vertex_sets: [Some(&vertex_set), None, None, Some(&vertex_helpers)],
+        geometry_sets: [geometry_set.as_ref(), None, None, None],
+        index: index_buffer.as_ref().map(|buffer| StageIndex {
+            buffer,
+            size: index_bytes.as_ref().unwrap().len() as u64,
+            offset: index_offset,
+            format: IndexFormat::U16,
+        }),
+        topology: draw.topology,
+        range,
+        stream_output: so.map(|_| StreamTargets {
+            buffers: std::array::from_fn(|i| {
+                targets[i].as_ref().map(|(t, size)| BufferRange {
+                    buffer: t,
                     offset: 0,
-                    size: start_bytes.len() as u64,
-                },
+                    size: *size,
+                })
             }),
-        },
-    )?;
+            filled: BufferRange {
+                buffer: &filled,
+                offset: 0,
+                size: start_bytes.len() as u64,
+            },
+        }),
+    };
+    let last = match made {
+        Made::Lines => stages.run_antialiased_lines(&mut b, draw_call, LINE_VIEWPORT)?,
+        _ => stages.run(&mut b, draw_call)?,
+    };
     let streamed = so.map(|_| {
         let words: Vec<Vec<u32>> = targets
             .iter()
@@ -2149,6 +2163,108 @@ fn each_stream_writes_its_own_buffers_and_counts_its_own_primitives() {
                 alike,
                 "gs_streams: buffer {b} word {i}: {w:?}, written {g:#x}"
             );
+        }
+    }
+}
+
+/// The lines of a draw through `vs_line`, each as its two ends, in Direct3D's order.
+fn line_ends(draw: &Draw) -> Vec<[Out; 2]> {
+    let mut lines = Vec::new();
+    for _ in 0..draw.instances {
+        let shaded: Vec<Option<Out>> = (0..draw.count).map(|p| shade_line(draw, p)).collect();
+        let runs: Vec<Vec<Out>> = match strip(draw.topology) {
+            false => shaded
+                .chunks_exact(2)
+                .map(|c| c.iter().map(|v| v.expect("no restart in a list")).collect())
+                .collect(),
+            true => shaded
+                .split(Option::is_none)
+                .map(|run| run.iter().flatten().copied().collect())
+                .collect(),
+        };
+        for run in runs {
+            lines.extend(run.windows(2).map(|w| [w[0], w[1]]));
+        }
+    }
+    lines
+}
+
+#[test]
+fn each_antialiased_line_is_drawn_as_a_rectangle_around_it_with_its_first_vertexs_flat_values() {
+    let [width, height] = LINE_VIEWPORT;
+    let pixels = |p: &[f32; 4]| [p[0] / p[3] * width / 2.0, p[1] / p[3] * height / 2.0];
+    // The rectangle's reach past each end and across the axis, the same for every line.
+    let mut reach: Option<[f32; 2]> = None;
+    for draw in [
+        listed_draw(InputTopology::LineList, 1, 14, 2),
+        listed_draw(InputTopology::LineStrip, 0, 9, 2),
+        Draw {
+            indexed: Some((indices(1, 12, 2, &[5]), 2)),
+            ..listed_draw(InputTopology::LineStrip, 1, 12, 1)
+        },
+    ] {
+        let name = format!("vs_line lines {draw:?}");
+        let ran = run(&draw, Made::Lines, SIZES, START).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let drawn = ran.drawn.expect("a final draw");
+        let lines = line_ends(&draw);
+        assert_eq!(drawn.len(), 2 * lines.len(), "{name}: two triangles a line");
+        for (i, ([a, b], pair)) in lines.iter().zip(drawn.chunks_exact(2)).enumerate() {
+            let corners: Vec<&Out> = pair.iter().flatten().collect();
+            // A line's flat values are its first vertex's.
+            assert!(
+                corners.iter().all(|c| c.ids[0] == a.ids[0]),
+                "{name}: line {i}: {corners:?}"
+            );
+            let (pa, pb) = (pixels(&a.position), pixels(&b.position));
+            let length = ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt();
+            let along = [(pb[0] - pa[0]) / length, (pb[1] - pa[1]) / length];
+            // Each corner's place from the line's first end: along it, and across it.
+            let placed: Vec<[f32; 2]> = corners
+                .iter()
+                .map(|c| {
+                    let p = pixels(&c.position);
+                    let d = [p[0] - pa[0], p[1] - pa[1]];
+                    [
+                        d[0] * along[0] + d[1] * along[1],
+                        d[1] * along[0] - d[0] * along[1],
+                    ]
+                })
+                .collect();
+            let first = placed.iter().map(|p| -p[0]).fold(f32::MIN, f32::max);
+            let past = placed
+                .iter()
+                .map(|p| p[0] - length)
+                .fold(f32::MIN, f32::max);
+            let across = placed.iter().map(|p| p[1].abs()).fold(f32::MIN, f32::max);
+            let near = |x: f32, y: f32| (x - y).abs() <= 1e-3;
+            // Every corner reaches as far past its end, and as far to either side.
+            for p in &placed {
+                let end = if p[0] < length / 2.0 {
+                    -p[0]
+                } else {
+                    p[0] - length
+                };
+                assert!(
+                    near(end, first) && near(p[1].abs(), across),
+                    "{name}: line {i}: {placed:?}"
+                );
+            }
+            assert!(
+                near(first, past) && first > 0.0 && across > 0.0,
+                "{name}: line {i}: {placed:?}"
+            );
+            // The two triangles cover the rectangle: four corners, two at each end, one each side.
+            let mut sides: Vec<(bool, bool)> = placed
+                .iter()
+                .map(|p| (p[0] > length / 2.0, p[1] > 0.0))
+                .collect();
+            sides.sort_unstable();
+            sides.dedup();
+            assert_eq!(sides.len(), 4, "{name}: line {i}: {placed:?}");
+            match reach {
+                Some(r) => assert!(near(r[0], first) && near(r[1], across), "{name}: line {i}"),
+                None => reach = Some([first, across]),
+            }
         }
     }
 }
