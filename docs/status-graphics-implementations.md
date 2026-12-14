@@ -4741,3 +4741,36 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   failures; clippy (the track's packages, shaders, fronts), fmt and wasm32 exit 0 (fmt-shaders' one difference, in
   a test, fixed at 852455788, where shaders, its clippy and fmt pass again). `unsafe` lines per crate identical to
   e379cb309 (9443 in all). No hostile-guest suite exists; none was run.
+
+## The sixty-sixth run (2026-12-14): every helper buffer's usage checked by replay, the warnings bar met, WebGL measured again
+
+- His main: 0aa6cf409 at the start (already merged), 019d0797b before the last commit (merged, b04e10281: his
+  `warnings = deny` lints, two provided `is_empty` methods, his doc repairs). In his repair of the old
+  `crates/gpu/src/reflect.rs` the link reads `crate::LogicOp::Copy`, which this layout does not export; the line keeps
+  `crate::state::LogicOp::Copy`, which resolves. Every owner interface file identical to his main (MEASURED).
+- Usage checked end to end: each stage route of `tests/stage_routes.rs` runs on WebGPU through the trace back end and
+  its calls are replayed on the recording back end, which checks every rule of the interface (each buffer used only as
+  its usage allows among them). `rules_kept` states that nothing but the recording back end's own limits is refused:
+  workgroup memory, a store into a private variable, `arrayLength`, a load past a binding's range, points, lines and
+  indirect draws, dispatches past 512 groups, and the test's own read backs of the helper's buffers. The tessellated
+  draw is drawn as a front draws it (indexed indirect from the tessellator's buffers). A replayed frame now keeps every
+  refused call (`Frame::failures`), and the recording back end names the rules broken (`Recorder::violations`).
+- The stand-in buffer: each unbound stream output buffer binds its own range (WebGPU refuses writable bindings that
+  alias), its stride at least the range's 16 bytes (`stand_in_layout`, `stream_out_ranges`, each stated by a test).
+  A gap of no component is refused; a declaration of more than Direct3D's 512 entries is refused (its byte count
+  cannot overflow), one of 512 taken.
+- Every doc link of the track's packages resolves: under his `warnings = deny` and rustdoc's own lints, 13 packages
+  check with all targets and document with 0 errors (MEASURED at 07b33cd87 and b04e10281).
+- Plants (fresh clones, each alone after a clean baseline): the check's P11, P19, P21, P23, P24, P25 and the usage
+  siblings of helper.rs and tessellate.rs (U01 to U19, T01 to T04): 29 of 29 CAUGHT at 07b33cd87. GeometryReplay's six
+  usage requests (G01 to G06, `stage/replay.rs`) SURVIVE: only the Windows suites run its routes.
+- Mutation (cargo-mutants 27.1.0): helper.rs at 07b33cd87 577 mutants, 471 caught, 12 missed (each `|` made `^`
+  between single-bit flags or the declaration's disjoint packed fields: equal values), 94 unviable, 0 timeouts;
+  trace stream.rs at a21ef92a7 74, 29, 0, 42, 3 (the timeouts hang a replay loop); recording implementation.rs 3, 3,
+  0, 0, 0; WebGL implementation.rs at 7c207b9a7 (its code and tests unchanged to the tip but one doc line) 1377, 1070,
+  162, 132, 13: 44 of the 162 are equal values (25 `|` made `^` between single-bit flags; 17 `|` made `&` and 2
+  deleted fields in the usage of a texture or buffer the back end makes for itself, of which it reads only
+  `TextureUsage::STORAGE` and, of a buffer, `INDEX`, `CAPTURE` and whether any use besides copies is present), 118 open.
+- Open misses, one number: 170 (was 187): WebGL implementation.rs 118 (MEASURED, was 140), GeometryReplay's usage 6
+  (MEASURED, newly planted), helper.rs 0 (was 1), the other areas of earlier runs 45 (not measured again), nir lib.rs 1
+  (not run). C++: 30, not reached.
