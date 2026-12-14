@@ -11,6 +11,38 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-14 (third): the check's non-blocking items; the C caller's misses; four files measured whole
+
+His main is still 0aa6cf409, merged; every interface file of his is byte-identical to it. Evidence:
+d3d/evidence/run-1240/.
+
+- The check's non-blocking items: the dead `renamed` clone in the served exports is removed (the check's S01 now does
+  not apply); the written-file failure test takes its two failure texts from the system itself, not from Linux's
+  errno text. AC2's harness evidence (the attack tests, the fuzzing over the 27-method slice, run-harness.sh) is
+  history only since the slice set's removal: the whole set's hostile, effects, lies and C-caller suites test re-entry.
+- glue_c_caller.rs: each C type is stated by a test (C's `<stdint.h>` widths); an out-pointer past the masks' 32 bits
+  fails generation in one place (`null_answered`), for an optional or a required one, and the scattered `< 32` guards
+  are gone; the kinds a call makes (an array of objects, a bound object) are stated by a made-up test.
+- Loops no mutant can make endless: the declared values' runs (kinds.rs) are built from a sorted set.
+- Code reached by nothing, removed (each shown by a surviving plant first): the served crate's name de-duplication and
+  its `r#` strip (`escaped` appends `_`, never `r#`), the slots' name de-duplication, out_bits' fallbacks, and in
+  glue_write.rs the shape filter of lengths.rs, the absent-shape check, an optional-structure arm and two arms equal to
+  their `_` arm. A checked parameter that no read judges now fails generation (a made-up test reaches it), instead of
+  a check written after the read that nothing reached.
+- Direct3D 12's front links no private item from public docs (4 rustdoc warnings; 0 left in this track's crates).
+- Claims at bbd6995cb (fresh clones, rented ARM64): hand plants 40 of 40 caught by a named test (S01 does not apply);
+  guard plants 22 of 22; two-value plants 0 survived, 0 unreached; cargo-mutants on the run's lines 34 tested, 30
+  caught, 0 missed, 4 unviable; the generator's tests 172+1+3 passed, clippy 0. The bar at 6c76c704e (the generator's
+  test of a returned value is the only later change): as before (CHECKED 68; Direct3D 12's known 4; C caller 0 bad
+  acceptances; IDENTICAL, SAME 5/5; lock file unchanged).
+- With the owner's coming `warnings = deny` (his uncommitted root manifest): `cargo check --all-targets` gives 0
+  warnings over the 68 graphics packages; `cargo doc --no-deps` 67, none in this track's crates (metal 28, gpu 29,
+  shaders 6, graphics-test 4).
+- Backlog (whole file, cargo-mutants: tested, caught, missed, timeouts): glue_c_caller.rs 182, 169, 0, 0 (was 203,
+  174, 16, 0); kinds.rs + glue_served.rs 271, 244, 0, 0 (was 282, 253, 0, 2); first measured: glue_record.rs 248, 238,
+  0, 0; glue_hostile.rs 585, 556, 0, 0; glue_write.rs 394, 354, 12, 1, then 377, 348, 1, 1 after the removals, and the
+  last miss and the timeout's code are closed since (the miss by a test, the timeout's loop removed).
+
 ## Run of 2026-12-14 (second): the check's survivors; Khronos's misses; the spike's slice removed
 
 His main is 0aa6cf409 (the `rejoin` rename), merged; every interface file of his is byte-identical to it. Nothing of
