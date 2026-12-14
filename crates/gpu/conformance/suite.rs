@@ -13426,6 +13426,108 @@ struct Out { @builtin(position) pos: vec4<f32> }
     ok(&mut b);
 }
 
+/// A draw reads the size and layer count of a 2D array of one texel and one layer as WebGPU defines
+/// them (`textureDimensions` 1 by 1, `textureNumLayers` 1), the first draw of its program as any
+/// other. Viewing a texture of one layer as an array takes `TEXTURE_VIEWS`; without it no such view
+/// is made, and there is nothing to read.
+pub fn a_draw_reads_the_layers_of_a_one_layer_array<B: Gpu>(mut b: B) {
+    if !b.caps().features.contains(Features::TEXTURE_VIEWS) {
+        return;
+    }
+    const SIZE: &str = "
+@group(0) @binding(0) var t: texture_2d_array<f32>;
+struct Out { @builtin(position) pos: vec4<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>, @location(1) v: f32) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0));
+}
+@fragment fn fs() -> @location(0) vec4<u32> {
+    return vec4<u32>(textureDimensions(t, 0), textureNumLayers(t), 7u);
+}
+";
+    needs(
+        &b,
+        Format::Rgba8Uint,
+        FormatUse::RENDER | FormatUse::COPY_OUT,
+    );
+    let target = texture(
+        &mut b,
+        Format::Rgba8Uint,
+        (1, 1),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Uint);
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let v = b
+        .create_view(
+            &t,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2Array,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&v),
+        }])
+        .expect("create_binding_set");
+    let p = program(&mut b, SIZE, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(1, 1);
+    let vb = vertex_buffer(&mut b, &column_quads(1, &[(0, 1, 0.0, false)]));
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let draw = DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        )
+    };
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&tv, LoadOp::Clear([0; 4])),
+        &[draw],
+    );
+    let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(1, 1, 1), 4);
+    assert_eq!(got, [1, 1, 1, 7]);
+    ok(&mut b);
+}
+
 /// Draws reading the sizes of texture arrays that each differ from the one before in one dimension.
 pub fn each_draw_reads_each_dimension_of_its_own_texture<B: Gpu>(mut b: B) {
     // Four `rgba8unorm` 2D arrays of (width, height, layers) (3, 2, 2), (4, 2, 2), (4, 3, 2) and (4, 3, 3), each
@@ -17943,6 +18045,11 @@ macro_rules! tests {
         #[test]
         fn a_draw_reads_the_size_of_a_one_texel_texture() {
             $crate::a_draw_reads_the_size_of_a_one_texel_texture($value);
+        }
+
+        #[test]
+        fn a_draw_reads_the_layers_of_a_one_layer_array() {
+            $crate::a_draw_reads_the_layers_of_a_one_layer_array($value);
         }
 
         #[test]

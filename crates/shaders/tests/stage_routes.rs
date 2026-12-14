@@ -528,6 +528,8 @@ enum Made<'a> {
     /// `vs_line` for `ps_line` with alpha-antialiased lines (`Stages::antialiased_lines`), into a
     /// viewport of [`LINE_VIEWPORT`] pixels.
     Lines,
+    /// `vs_line` and `gs_patch`, a geometry shader taking patches of four control points.
+    Patched,
 }
 
 /// The viewport of the line route's draws, in pixels.
@@ -605,9 +607,14 @@ fn run(
         ),
         Made::Culled(vs, so) => (linked(vs, vertex_key()), None, so),
         Made::Numbered | Made::Lines => (program("vs_line.dxbc", &vertex_key()), None, None),
+        Made::Patched => (
+            program("vs_line.dxbc", &vertex_key()),
+            Some(linked("gs_patch", VariantKey::default())),
+            None,
+        ),
     };
     let mut stages = match made {
-        Made::Geometry(..) => Stages::new(&mut b, &vs, gs_program.as_ref(), so)?,
+        Made::Geometry(..) | Made::Patched => Stages::new(&mut b, &vs, gs_program.as_ref(), so)?,
         Made::Culled(_, so) => Stages::culled(&mut b, &vs, so)?,
         Made::Turned(_, api, drawn) => {
             let mut stages = Stages::new(&mut b, &vs, gs_program.as_ref(), None)?;
@@ -817,6 +824,11 @@ fn run(
     let drawn = last.map(|last| {
         assert!(last.tessellated.is_none());
         let layout = stages.vertex_layout().expect("a final draw's layout");
+        // The front draws it with the helper's vertex program.
+        assert!(
+            stages.passthrough().is_some(),
+            "a final draw's vertex program"
+        );
         let numbered = matches!(made, Made::Numbered);
         decode(&mut b, &last, &layout, &last_stage.reflection, numbered)
     });
@@ -2299,4 +2311,47 @@ fn stream_output_beside_cull_distances_writes_every_primitive_before_any_is_drop
         }
         compare_drawn(&name, &culled(&draw), &ran.drawn.expect("a final draw"), 4);
     }
+}
+
+#[test]
+fn a_geometry_shader_takes_patches_without_tessellation_as_lists_of_control_points() {
+    // `gs_patch`: each patch of four becomes a strip through its points 0, 1, 3 and 2, its colour
+    // scaled by a quarter per patch number (modulo 4) plus a quarter.
+    for draw in [
+        listed_draw(InputTopology::PatchList(4), 1, 16, 2),
+        Draw {
+            indexed: Some((indices(2, 12, 3, &[]), 3)),
+            ..listed_draw(InputTopology::PatchList(4), 2, 12, 1)
+        },
+    ] {
+        let name = format!("gs_patch {draw:?}");
+        let mut want = Vec::new();
+        for _ in 0..draw.instances {
+            let shaded: Vec<Out> = (0..draw.count)
+                .map(|p| shade_line(&draw, p).expect("no restart"))
+                .collect();
+            for (primitive, patch) in shaded.chunks_exact(4).enumerate() {
+                let scale = ((primitive % 4) + 1) as f32 * 0.25;
+                let strip: Vec<Out> = (0..4)
+                    .map(|k| {
+                        let v = patch[k ^ (k >> 1)];
+                        let c = v.colour;
+                        Out {
+                            colour: [c[0] * scale, c[1] * scale, c[2] * scale, c[3]],
+                            ..v
+                        }
+                    })
+                    .collect();
+                want.extend(listed(&strip, 3));
+            }
+        }
+        let ran = run(&draw, Made::Patched, SIZES, START).unwrap_or_else(|e| panic!("{name}: {e}"));
+        compare_drawn(&name, &want, &ran.drawn.expect("a final draw"), 1);
+    }
+    // A patch of another size is not the shader's input.
+    let draw = listed_draw(InputTopology::PatchList(3), 0, 12, 1);
+    assert_eq!(
+        run(&draw, Made::Patched, SIZES, START).map(|_| ()),
+        Err(StageError::TopologyMismatch)
+    );
 }
