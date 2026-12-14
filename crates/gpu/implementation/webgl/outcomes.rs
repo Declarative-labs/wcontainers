@@ -97,6 +97,114 @@ fn a_raster_block_is_refused_only_for_a_feature_the_caps_lack() {
     b.caps.features = had;
 }
 
+/// A vertex stream's stride is taken up to `Limits::max_vertex_stride`, WebGL 2's 255 bytes
+/// (`MAX_VERTEX_ATTRIB_STRIDE` of its specification), and refused as invalid one byte past it.
+#[test]
+fn a_vertex_stride_is_taken_up_to_its_limit_and_refused_past_it() {
+    let mut b = recorded();
+    assert_eq!(b.caps().limits.max_vertex_stride, 255);
+    let layout = |stride| {
+        let mut desc = VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        };
+        desc.streams[0] = Some(VertexStream {
+            stride,
+            step: StepMode::Vertex,
+        });
+        desc
+    };
+    assert!(b.create_vertex_layout(&layout(255)).is_ok(), "255 bytes");
+    assert_eq!(
+        b.create_vertex_layout(&layout(256)).err(),
+        Some(GpuError::Invalid("webgl: vertex stride above 255")),
+        "256 bytes"
+    );
+}
+
+/// Ending an occlusion query inside a pass where none runs breaks `end_query`'s rule: the device is
+/// lost, named for that rule, before GL is asked to end a query.
+#[test]
+fn ending_a_query_that_is_not_running_loses_the_device_by_name() {
+    let mut b = recorded();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let target = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
+    let target_view = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    b.begin_pass(&colour_pass(&target_view, None));
+    let ended = calls_of(&mut b, |b| b.end_query());
+    assert_eq!(count(&ended, "end_query("), 0, "{ended:?}");
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    assert_eq!(
+        b.last_log(),
+        "webgl: invalid: end_query with no query running"
+    );
+}
+
+/// A WebGL back end presents into its one canvas (natively it has none, so the test lets this one
+/// present as a browser's does): one surface at a time, which hands out no frame until configured,
+/// takes `rgba8unorm` and `bgra8unorm` only, then hands out a frame to draw into at each
+/// configuration; presenting counts frames; once destroyed the surface's
+/// handle is refused, and a new surface can be made, whose frame the old handle never reaches.
+#[test]
+fn a_canvas_surface_hands_out_frames_of_its_configuration_until_destroyed() {
+    use wcontainers_gpu::Object;
+    let mut b = recorded();
+    assert_eq!(
+        b.create_surface(1).err(),
+        Some(GpuError::Invalid("webgl: the host has no such window")),
+        "natively"
+    );
+    b.presents = true;
+    let s = b.create_surface(1).expect("create_surface");
+    assert_eq!(
+        b.create_surface(2).err(),
+        Some(GpuError::Invalid(
+            "webgl: a back end has one surface, its context's canvas"
+        ))
+    );
+    let unconfigured = Some(GpuError::Invalid("webgl: the surface is not configured"));
+    assert_eq!(b.current_texture(&s).err(), unconfigured);
+    assert_eq!(b.present(&s).err(), unconfigured);
+    assert_eq!(
+        b.configure_surface(&s, Format::Rgba16Float, 2, 2, false)
+            .err(),
+        Some(GpuError::Invalid(
+            "webgl: surfaces take rgba8unorm and bgra8unorm only"
+        ))
+    );
+    for (format, side) in [(Format::Rgba8Unorm, 2), (Format::Bgra8Unorm, 4)] {
+        b.configure_surface(&s, format, side, side, false)
+            .expect("configure_surface");
+        let frame = b.current_texture(&s).expect("current_texture");
+        b.begin_pass(&colour_pass(&frame, None));
+        b.end_pass();
+        b.present(&s).expect("present");
+    }
+    let report = b.frame_report();
+    let two = format!("{}2", crate::FRAME_REPORT);
+    assert!(
+        report == two || report.starts_with(&format!("{two} ")),
+        "{report}"
+    );
+    b.destroy(Object::Surface(s.clone()));
+    let destroyed = Some(GpuError::Invalid("webgl: the surface was destroyed"));
+    assert_eq!(b.current_texture(&s).err(), destroyed);
+    assert_eq!(b.present(&s).err(), destroyed);
+    assert_eq!(
+        b.configure_surface(&s, Format::Rgba8Unorm, 2, 2, false)
+            .err(),
+        destroyed
+    );
+    let again = b
+        .create_surface(3)
+        .expect("a surface after the last was destroyed");
+    b.configure_surface(&again, Format::Rgba8Unorm, 2, 2, false)
+        .expect("configure_surface");
+    assert_eq!(b.current_texture(&s).err(), destroyed);
+    assert!(b.current_texture(&again).is_ok());
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// A timestamp is written only into a timestamp set and outside a pass (`write_timestamp`'s
 /// documentation): into an occlusion set, or inside a pass, it is refused as invalid; into a
 /// timestamp set outside a pass it is written. The system's EGL library (Mesa) has timestamps.
@@ -393,6 +501,127 @@ fn passed_on(
     let mut answer = Ok(());
     let calls = calls_of(b, |b| answer = b.capture_vertices(&call, &targets, false));
     (answer, calls)
+}
+
+/// A capture takes up to `Limits::capture_buffers` targets, one for each output (WebGL 2's four
+/// separate transform feedback attributes): a program writing four values captured into four
+/// targets writes each value into its own, from one point whose attribute is (1, 2, 3, 4).
+#[test]
+fn a_capture_takes_one_target_for_each_output_up_to_its_limit() {
+    const FOUR: &str = "
+struct Out {
+    @builtin(position) p: vec4<f32>,
+    @location(0) a: f32,
+    @location(1) b: f32,
+    @location(2) c: f32,
+    @location(3) d: f32,
+}
+@vertex fn vs(@location(0) v: vec4<f32>) -> Out {
+    return Out(vec4<f32>(0.0, 0.0, 0.0, 1.0), v.x, v.y + 1.0, v.z + 2.0, v.w + 3.0);
+}
+";
+    let mut b = recorded();
+    assert_eq!(b.caps().limits.capture_buffers, 4);
+    let vs = shader(&mut b, FOUR, "vs", ShaderStage::Vertex);
+    let program = b
+        .create_program(&wcontainers_gpu::shader::Program::Render {
+            vertex: &vs,
+            fragment: None,
+        })
+        .expect("create_program");
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    desc.streams[0] = Some(VertexStream {
+        stride: 16,
+        step: StepMode::Vertex,
+    });
+    desc.attributes[0] = Some(VertexAttribute {
+        location: 0,
+        stream: 0,
+        offset: 0,
+        format: VertexFormat::Float32x4,
+    });
+    let layout = b.create_vertex_layout(&desc).expect("create_vertex_layout");
+    let blocks = blocks(&mut b);
+    let attribute: Vec<u8> = [1.0f32, 2.0, 3.0, 4.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let vertices = buffer(&mut b, &attribute, BufferUsage::VERTEX);
+    let outs: Vec<Buffer> = (0..4)
+        .map(|_| {
+            b.create_buffer(&BufferDesc {
+                size: 4,
+                usage: BufferUsage::CAPTURE | BufferUsage::COPY_SRC,
+                intent: MapIntent::Rarely,
+            })
+            .expect("create_buffer")
+        })
+        .collect();
+    let streams = [Some(VertexBinding {
+        buffer: &vertices,
+        offset: 0,
+    })];
+    let viewports = [Viewport {
+        x: 0,
+        y: 0,
+        width: 1.0f32.to_bits(),
+        height: 1.0f32.to_bits(),
+        min_depth: 0.0f32.to_bits(),
+        max_depth: 1.0f32.to_bits(),
+    }];
+    let call = DrawCall {
+        program: &program,
+        blend: &blocks.0,
+        depth_stencil: &blocks.1,
+        raster: &blocks.2,
+        vertex_layout: &layout,
+        bindings: [None; MAX_BINDING_SETS],
+        vertex_buffers: &streams,
+        index: None,
+        topology: Topology::PointList,
+        restart: false,
+        viewports: &viewports,
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 1,
+            first_instance: 0,
+            instances: 1,
+        },
+    };
+    let targets: Vec<_> = outs
+        .iter()
+        .map(|buffer| wcontainers_gpu::resource::BufferRange {
+            buffer,
+            offset: 0,
+            size: 4,
+        })
+        .collect();
+    assert_eq!(b.capture_vertices(&call, &targets, false), Ok(()));
+    let got: Vec<f32> = outs
+        .iter()
+        .map(|o| {
+            let mut word = [0; 4];
+            b.read_back_now(
+                &ReadSource::Buffer {
+                    buffer: o,
+                    offset: 0,
+                    size: 4,
+                },
+                &mut word,
+            )
+            .expect("read_back_now");
+            f32::from_le_bytes(word)
+        })
+        .collect();
+    assert_eq!(got, [1.0, 3.0, 5.0, 7.0]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
 /// A capture whose program variant for a layout GL ES cannot read as stored (`bgra8unorm`) cannot
@@ -2492,6 +2721,32 @@ fn destroying_a_texture_deletes_only_the_framebuffers_drawing_into_it() {
         b.end_pass();
     });
     assert_eq!(count(&next, "gen_framebuffers("), 0, "{next:?}");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A pass into a new target after the target drawn last was destroyed draws into the new one, even
+/// where GL gives its framebuffer the name the destroyed one had (GL ES 3.0 section 4.4.1: deleting
+/// the bound framebuffer binds 0, and the name is free again): two 1 by 1 targets drawn into in
+/// turn, the second destroyed, then a pass into a third clears it to (0, 0, 0, 1).
+#[test]
+fn a_pass_after_the_last_target_is_destroyed_draws_into_its_own_target() {
+    let mut b = recorded();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let first = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
+    let first_view = view(&mut b, &first, Format::Rgba8Unorm, (0, 1));
+    let second = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
+    let second_view = view(&mut b, &second, Format::Rgba8Unorm, (0, 1));
+    for v in [&first_view, &second_view] {
+        b.begin_pass(&colour_pass(v, None));
+        b.end_pass();
+    }
+    b.destroy(wcontainers_gpu::Object::TextureView(second_view));
+    b.destroy(wcontainers_gpu::Object::Texture(second));
+    let third = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
+    let third_view = view(&mut b, &third, Format::Rgba8Unorm, (0, 1));
+    b.begin_pass(&colour_pass(&third_view, None));
+    b.end_pass();
+    assert_eq!(texel(&mut b, &third, 0, false, 4), [0, 0, 0, 255]);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
