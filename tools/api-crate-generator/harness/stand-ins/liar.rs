@@ -159,7 +159,7 @@ const QUERY: u8 = 5;
 const SWAP_CHAIN: u8 = 6;
 const OTHER: u8 = 7;
 
-/// Mapped memory of any length, whose counts lie.
+/// Mapped memory of any length, whose counts lie; it never panics, as the buffer traits' methods promise.
 pub struct LieBytes(Mutex<Vec<u8>>);
 
 impl VolatileBytes for LieBytes {
@@ -167,14 +167,12 @@ impl VolatileBytes for LieBytes {
         if lie(8) { random() } else { self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64 }
     }
     fn read(&self, into: &mut [u8]) -> usize {
-        maybe_panic(128);
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let count = into.len().min(held.len());
         into[..count].copy_from_slice(&held[..count]);
         if lie(8) { random() as usize } else { count }
     }
     fn write(&self, bytes: &[u8]) -> usize {
-        maybe_panic(128);
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let count = bytes.len().min(held.len());
         held[..count].copy_from_slice(&bytes[..count]);

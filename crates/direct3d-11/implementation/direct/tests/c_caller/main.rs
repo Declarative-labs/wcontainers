@@ -198,7 +198,11 @@ fn fuzz_every_table() {
         } else {
             let site =
                 [Site::Method, Site::Drop, Site::Mapped][usize::try_from(roll(3)).unwrap_or(0)];
-            let way = [Way::Panic, Way::Reenter][usize::try_from(roll(2)).unwrap_or(0)];
+            // The bytes a Map lends never panic.
+            let way = match site {
+                Site::Mapped => Way::Reenter,
+                _ => [Way::Panic, Way::Reenter][usize::try_from(roll(2)).unwrap_or(0)],
+            };
             hostile::plan(Some(Lie {
                 site,
                 way,

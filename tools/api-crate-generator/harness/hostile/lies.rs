@@ -18,7 +18,7 @@ use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
 use wcontainers_direct3d_11::structures::{BufferDesc, Texture2DDesc};
 use wcontainers_direct3d_11::{Device as _, DeviceContext as _, Direct3D11 as _, ResourceRef};
-use wcontainers_direct3d_11_hostile::{self as hostile, Driven, Fuzzed, Lie, LyingBytes, Objects, Rng, Site, Way, When, drive, fuzz, make_all};
+use wcontainers_direct3d_11_hostile::{self as hostile, BytesWay, Driven, Fuzzed, Lie, LyingBytes, Objects, Rng, Site, Way, When, drive, fuzz, make_all};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
@@ -183,19 +183,6 @@ fn the_callers_bytes_change_their_length_on_every_call() {
 }
 
 #[test]
-fn the_callers_bytes_panic_at_each_call() {
-    quiet();
-    let before = hostile::live();
-    let objects = world();
-    for at in 0..4 {
-        let driven = within("a drive with panicking bytes", OTHERS_WITHIN, || drive(&objects, &|| LyingBytes::lying(Way::Panic, at)));
-        show(&format!("caller's bytes, panic at call {at}"), driven);
-    }
-    drop(objects);
-    settle("caller's bytes, panic", before);
-}
-
-#[test]
 fn the_callers_bytes_reenter_the_glue() {
     quiet();
     let before = hostile::live();
@@ -206,7 +193,7 @@ fn the_callers_bytes_reenter_the_glue() {
         let _ = drive(&inner, &honest);
     })));
     for at in 0..3 {
-        let driven = within("a drive with re-entering bytes", OTHERS_WITHIN * 5, || drive(&shared, &|| LyingBytes::lying(Way::Reenter, at)));
+        let driven = within("a drive with re-entering bytes", OTHERS_WITHIN * 5, || drive(&shared, &|| LyingBytes::lying(BytesWay::Reenter, at)));
         show(&format!("caller's bytes, re-enter at call {at}"), driven);
     }
     hostile::on_reentry(None);
@@ -223,7 +210,7 @@ fn the_callers_bytes_never_return() {
             256,
             move || {
                 let objects = world();
-                let _ = drive(&objects, &|| LyingBytes::lying(Way::Block, at));
+                let _ = drive(&objects, &|| LyingBytes::lying(BytesWay::Block, at));
             },
             || {
                 let objects = world();
@@ -440,19 +427,10 @@ fn the_bytes_a_map_lends_lie() {
         mapped += within("Maps of lying bytes", OTHERS_WITHIN, || use_mapped(&context, &buffer));
     }
     println!("LIE Map's bytes, lying lengths and contents: {mapped} Maps of 256 succeeded");
-    // Panics.
-    let mut told = 0;
-    for every in [1, 2, 3, 5] {
-        plan(Site::Mapped, Way::Panic, When::Every(every));
-        for _ in 0..16 {
-            let _ = within("Maps of panicking bytes", OTHERS_WITHIN, || use_mapped(&context, &buffer));
-        }
-        told += hostile::lies_told();
-    }
-    println!("LIE Map's bytes, panic: {told} panics told");
+    // The bytes a Map lends never panic: their methods promise not to unwind.
     // Re-entry: the same buffer unmapped and mapped again from inside the bytes' methods.
     let (inner_context, inner_buffer) = (context.clone(), buffer.clone());
-    told = 0;
+    let mut told = 0;
     for every in [1, 2, 3] {
         plan(Site::Mapped, Way::Reenter, When::Every(every));
         let (c, b) = (inner_context.clone(), inner_buffer.clone());
@@ -523,7 +501,11 @@ fn fuzz_every_method() {
             hostile::plan(None);
         } else {
             let site = [Site::Method, Site::Drop, Site::Mapped][lies.below(3)];
-            let way = [Way::Panic, Way::Reenter][lies.below(2)];
+            // The bytes a Map lends never panic.
+            let way = match site {
+                Site::Mapped => Way::Reenter,
+                _ => [Way::Panic, Way::Reenter][lies.below(2)],
+            };
             plan(site, way, When::Every(7 + lies.step() % 500));
         }
         let fuzzed = within("a fuzzing round", OTHERS_WITHIN * 5, || fuzz(&mut objects, &mut rng, round, &seed_resources));

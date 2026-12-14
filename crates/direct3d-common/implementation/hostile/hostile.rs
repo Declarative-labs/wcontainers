@@ -54,6 +54,14 @@ pub enum Way {
     Block,
 }
 
+/// How the caller's bytes lie at their nth call: a call back into the glue, or a call that never returns until the
+/// gate opens. Never a panic: the buffer traits' methods promise not to unwind (`no_unwind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BytesWay {
+    Reenter,
+    Block,
+}
+
 /// When: at the nth call of the site since the plan (from 0), or at every nth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum When {
@@ -398,11 +406,11 @@ fn drain_source<Source: wcontainers_byte_source::ByteSource>(
 
 /// Bytes the caller lends the calling glue, lying in every way a safe implementation can: a length that changes on
 /// every call (the `lengths` in turn), more bytes than the length to a sink, other bytes on every read, counts that
-/// are not what was copied, and at the nth call of any of its methods, a panic, a call back into the glue or a call
-/// that never returns until the gate opens.
+/// are not what was copied, and at the nth call of any of its methods, a call back into the glue or a call that never
+/// returns until the gate opens (`BytesWay`).
 pub struct LyingBytes {
     lengths: Vec<u64>,
-    way: Option<(Way, u64)>,
+    way: Option<(BytesWay, u64)>,
     asked: AtomicU64,
 }
 
@@ -417,7 +425,7 @@ impl LyingBytes {
     }
 
     /// Bytes of a steady length that lie `way` at the call `at` of any of their methods.
-    pub fn lying(way: Way, at: u64) -> LyingBytes {
+    pub fn lying(way: BytesWay, at: u64) -> LyingBytes {
         LyingBytes {
             lengths: vec![64],
             way: Some((way, at)),
@@ -437,9 +445,8 @@ impl LyingBytes {
         {
             TOLD.fetch_add(1, Ordering::SeqCst);
             match way {
-                Way::Panic => panic!("the caller's lying bytes panic (call {n})"),
-                Way::Reenter => reenter(),
-                Way::Block => wait_at_gate(),
+                BytesWay::Reenter => reenter(),
+                BytesWay::Block => wait_at_gate(),
             }
         }
         n

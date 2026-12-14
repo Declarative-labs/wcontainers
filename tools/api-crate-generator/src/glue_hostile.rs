@@ -28,7 +28,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 
-/// Where a lie is told: a method of the API's traits, an object's `Drop`, or the bytes a Map lends.
+/// Where a lie is told: a method of the API's traits, an object's `Drop`, or the bytes a Map lends (never a panic there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
     Method,
@@ -41,6 +41,14 @@ pub enum Site {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     Panic,
+    Reenter,
+    Block,
+}
+
+/// How the caller's bytes lie at their nth call: a call back into the glue, or a call that never returns until the
+/// gate opens. Never a panic: the buffer traits' methods promise not to unwind (`no_unwind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BytesWay {
     Reenter,
     Block,
 }
@@ -94,6 +102,10 @@ fn site_index(site: Site) -> usize {
 
 /// Sets the plan (none: honest) and counts every site from 0 again; a blocking plan makes blocking lies block.
 pub fn plan(lie: Option<Lie>) {
+    assert!(
+        !lie.is_some_and(|lie| lie.site == Site::Mapped && lie.way == Way::Panic),
+        "the bytes a Map lends never panic: their methods promise not to unwind"
+    );
     COUNTS.iter().for_each(|count| count.store(0, Ordering::SeqCst));
     TOLD.store(0, Ordering::SeqCst);
     set_blocking(lie.is_some_and(|lie| lie.way == Way::Block));
@@ -198,6 +210,28 @@ fn lie(site: Site, what: &str) {
     TOLD.fetch_add(1, Ordering::SeqCst);
     match lie.way {
         Way::Panic => panic!("the hostile implementation panics in {what} (call {n} of {site:?})"),
+        Way::Reenter => reenter(),
+        Way::Block => wait_at_gate(),
+    }
+}
+
+/// Tells the plan's lie in the bytes a Map lends when this call is the one it names: a call back into the glue or one
+/// that blocks. Their methods promise not to unwind (`no_unwind`), so `plan` takes no panic there.
+fn lie_in_bytes() {
+    let site = Site::Mapped;
+    let n = COUNTS[site_index(site)].fetch_add(1, Ordering::SeqCst);
+    let Some(lie) = *PLAN.lock().unwrap_or_else(PoisonError::into_inner) else { return };
+    let hit = lie.site == site
+        && match lie.when {
+            When::At(at) => n == at,
+            When::Every(every) => every > 0 && n.is_multiple_of(every),
+        };
+    if !hit {
+        return;
+    }
+    TOLD.fetch_add(1, Ordering::SeqCst);
+    match lie.way {
+        Way::Panic => {}
         Way::Reenter => reenter(),
         Way::Block => wait_at_gate(),
     }
@@ -352,11 +386,11 @@ fn drain_source<Source: wcontainers_byte_source::ByteSource>(source: &mut Source
 
 /// Bytes the caller lends the calling glue, lying in every way a safe implementation can: a length that changes on
 /// every call (the `lengths` in turn), more bytes than the length to a sink, other bytes on every read, counts that
-/// are not what was copied, and at the nth call of any of its methods, a panic, a call back into the glue or a call
-/// that never returns until the gate opens.
+/// are not what was copied, and at the nth call of any of its methods, a call back into the glue or a call that never
+/// returns until the gate opens (`BytesWay`).
 pub struct LyingBytes {
     lengths: Vec<u64>,
-    way: Option<(Way, u64)>,
+    way: Option<(BytesWay, u64)>,
     asked: AtomicU64,
 }
 
@@ -367,7 +401,7 @@ impl LyingBytes {
     }
 
     /// Bytes of a steady length that lie `way` at the call `at` of any of their methods.
-    pub fn lying(way: Way, at: u64) -> LyingBytes {
+    pub fn lying(way: BytesWay, at: u64) -> LyingBytes {
         LyingBytes { lengths: vec![64], way: Some((way, at)), asked: AtomicU64::new(0) }
     }
 
@@ -383,9 +417,8 @@ impl LyingBytes {
         {
             TOLD.fetch_add(1, Ordering::SeqCst);
             match way {
-                Way::Panic => panic!("the caller's lying bytes panic (call {n})"),
-                Way::Reenter => reenter(),
-                Way::Block => wait_at_gate(),
+                BytesWay::Reenter => reenter(),
+                BytesWay::Block => wait_at_gate(),
             }
         }
         n
@@ -452,28 +485,28 @@ impl Default for RecordedBytes {
 
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
     fn len(&self) -> u64 {
-        lie(Site::Mapped, "Mapped::len");
+        lie_in_bytes();
         lying_length(MAPPED_LENGTH as u64)
     }
 
     fn read(&self, into: &mut [u8]) -> usize {
-        lie(Site::Mapped, "Mapped::read");
+        lie_in_bytes();
         into.fill(u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0));
         into.len().saturating_mul(2)
     }
 
     fn write(&self, bytes: &[u8]) -> usize {
-        lie(Site::Mapped, "Mapped::write");
+        lie_in_bytes();
         bytes.len().saturating_add(9)
     }
 
     fn read_to<Sink: wcontainers_byte_sink::ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        lie(Site::Mapped, "Mapped::read_to");
+        lie_in_bytes();
         flood_sink(sink, MAPPED_LENGTH * 3)
     }
 
     fn write_from<Source: wcontainers_byte_source::ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        lie(Site::Mapped, "Mapped::write_from");
+        lie_in_bytes();
         drain_source(source, MAPPED_LENGTH * 3)
     }
 }
