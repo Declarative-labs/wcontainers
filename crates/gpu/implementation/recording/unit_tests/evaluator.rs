@@ -397,6 +397,53 @@ fn endless(x: f32) -> bool {
 @compute @workgroup_size(1) fn numbered(@builtin(global_invocation_id) g: vec3<u32>) {
     out[0] = g.x;
 }
+@compute @workgroup_size(1) fn extracted() {
+    // Zero at run time, so nothing below is folded when the module is made.
+    let k = u32(given.z) - 3u;
+    out[0] = extractBits(0xf0f01234u + k, 4u + k, 8u);
+    out[1] = extractBits(0xf0f01234u + k, 28u + k, 8u);
+    out[2] = extractBits(0x1234u + k, 40u + k, 4u);
+    out[3] = bitcast<u32>(extractBits(0x0f00i + i32(k), 8u + k, 4u));
+    out[4] = bitcast<u32>(extractBits(0x0700i + i32(k), 8u + k, 4u));
+    out[5] = bitcast<u32>(extractBits(-1i + i32(k), k, 32u));
+    out[6] = extractBits(0xabcdu + k, k, k);
+    let v = extractBits(vec2<u32>(0x30u + k, 0x50u), 4u + k, 4u);
+    out[7] = v.x;
+    out[8] = v.y;
+    out[9] = bitcast<u32>(extractBits(0x0f00i + i32(k), 8u + k, k));
+}
+@compute @workgroup_size(1) fn inserted() {
+    let k = u32(given.z) - 3u;
+    out[0] = insertBits(0xffff0000u + k, 0xabu, 4u + k, 8u);
+    out[1] = insertBits(0x1234u + k, 0xfu, 30u + k, 4u);
+    out[2] = insertBits(0x1234u + k, 0xffu, k, k);
+    out[3] = insertBits(k, 0xffffffffu, k, 32u);
+    out[4] = bitcast<u32>(insertBits(-1i + i32(k), 0i, 8u + k, 8u));
+    let v = insertBits(vec2<u32>(k, 0xf0u), vec2<u32>(1u, 2u), 1u + k, 2u);
+    out[5] = v.x;
+    out[6] = v.y;
+    out[7] = insertBits(0x1234u + k, 0xfu, 40u + k, 4u);
+}
+var<private> count: u32 = 2u;
+var<private> pair: vec2<u32>;
+fn bump(by: u32) -> u32 {
+    count = count + by;
+    pair.y = pair.y + 1u;
+    return count;
+}
+@compute @workgroup_size(2) fn privates(@builtin(local_invocation_index) i: u32) {
+    if i == 1u {
+        out[6] = bump(10u);
+        return;
+    }
+    out[0] = count;
+    out[1] = bump(3u);
+    out[2] = bump(4u);
+    out[3] = count;
+    pair.x = 7u;
+    out[4] = pair.x;
+    out[5] = pair.y;
+}
 ";
 
 /// Runs `entry` of [`EDITED`], changed by `edit` after it is checked, over `given` (NaN, infinity,
@@ -599,6 +646,49 @@ fn an_abstract_integer_literal_is_an_i32() {
     let (words, violations) = run_edited("literal", &abstract_five);
     assert_eq!(violations, Vec::<String>::new());
     assert_eq!(words[0], (-15i32) as u32);
+}
+
+/// `extractBits` as WGSL defines it: the field from its offset, cut at the word's end, none past it
+/// or of no bits; a signed field's top bit copied above it; each component of a vector alike.
+#[test]
+fn extract_bits_takes_the_field_wgsl_names() {
+    let (words, violations) = run_edited("extracted", &|_| {});
+    assert_eq!(violations, Vec::<String>::new());
+    assert_eq!(
+        words[..10],
+        [0x23, 0xf, 0, (-1i32) as u32, 7, (-1i32) as u32, 0, 3, 5, 0]
+    );
+}
+
+/// `insertBits` as WGSL defines it: the field's bits from the bottom of the new bits, cut at the
+/// word's end, nothing changed for a field of no bits or past the word; the bits around it kept.
+#[test]
+fn insert_bits_replaces_the_field_wgsl_names() {
+    let (words, violations) = run_edited("inserted", &|_| {});
+    assert_eq!(violations, Vec::<String>::new());
+    assert_eq!(
+        words[..8],
+        [
+            0xffff_0ab0,
+            0xc000_1234,
+            0x1234,
+            0xffff_ffff,
+            0xffff_00ff,
+            2,
+            0xf4,
+            0x1234,
+        ]
+    );
+}
+
+/// A private global starts at its initialiser (or zero) in each invocation, and every function the
+/// invocation calls reads and writes the same one: 2, then 3 and 4 added in a called function, 7
+/// stored into one component, the other bumped twice; the second invocation starts again from 2.
+#[test]
+fn private_globals_belong_to_each_invocation_and_its_functions() {
+    let (words, violations) = run_edited("privates", &|_| {});
+    assert_eq!(violations, Vec::<String>::new());
+    assert_eq!(words[..7], [2, 5, 9, 9, 7, 2, 12]);
 }
 
 /// What a checked module never holds is refused by name when it runs, the device lost: a bitcast to

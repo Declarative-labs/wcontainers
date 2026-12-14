@@ -35,6 +35,9 @@ pub(crate) struct Pointer {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Root {
     Local(Handle<naga::LocalVariable>),
+    /// A global of the private address space: the invocation's own, shared by every function it
+    /// calls.
+    Private(Handle<naga::GlobalVariable>),
     Global(Handle<naga::GlobalVariable>),
 }
 
@@ -115,6 +118,8 @@ pub(crate) struct Invocation<'a> {
     fun: &'a Function,
     args: Vec<Value>,
     locals: Vec<Value>,
+    /// Each global's value where it is private, by its index; an empty composite for any other.
+    privates: &'a mut Vec<Value>,
     cache: Vec<Option<Value>>,
     resources: &'a Bindings<'a>,
     writes: &'a mut Vec<StorageWrite>,
@@ -132,7 +137,28 @@ pub(crate) fn run(
 ) -> Result<Option<Value>, Error> {
     let fun = &module.entry_points[index].function;
     let fun_info = info.get_entry_point(index);
-    invoke(module, info, fun, fun_info, args, resources, writes)
+    let mut privates = Vec::new();
+    for (_, global) in module.global_variables.iter() {
+        privates.push(match (global.space, global.init) {
+            (naga::AddressSpace::Private, Some(init)) => constant(module, init)?,
+            (naga::AddressSpace::Private, None) => zero(module, global.ty)?,
+            _ => Value::Composite(Vec::new()),
+        });
+    }
+    let held = Held {
+        resources,
+        writes,
+        privates: &mut privates,
+    };
+    invoke(module, info, fun, fun_info, args, held)
+}
+
+/// What every function an invocation runs shares: the bound resources, the storage writes so far
+/// and the private globals.
+struct Held<'a, 'b> {
+    resources: &'a Bindings<'b>,
+    writes: &'a mut Vec<StorageWrite>,
+    privates: &'a mut Vec<Value>,
 }
 
 /// Runs one function with its arguments; None when the invocation was discarded.
@@ -142,8 +168,7 @@ fn invoke(
     fun: &Function,
     info: &naga::valid::FunctionInfo,
     args: Vec<Value>,
-    resources: &Bindings<'_>,
-    writes: &mut Vec<StorageWrite>,
+    held: Held<'_, '_>,
 ) -> Result<Option<Value>, Error> {
     let mut inv = Invocation {
         module,
@@ -152,9 +177,10 @@ fn invoke(
         fun,
         args,
         locals: Vec::new(),
+        privates: held.privates,
         cache: vec![None; fun.expressions.len()],
-        resources,
-        writes,
+        resources: held.resources,
+        writes: held.writes,
     };
     for (_, local) in fun.local_variables.iter() {
         let v = match local.init {
@@ -456,14 +482,18 @@ impl Invocation<'_> {
                 }
                 let (module, module_info, resources) =
                     (self.module, self.module_info, self.resources);
+                let held = Held {
+                    resources,
+                    writes: self.writes,
+                    privates: self.privates,
+                };
                 let returned = invoke(
                     module,
                     module_info,
                     &module.functions[function],
                     &module_info[function],
                     args,
-                    resources,
-                    self.writes,
+                    held,
                 )?;
                 let Some(v) = returned else {
                     return Ok(Flow::Kill);
@@ -477,8 +507,9 @@ impl Invocation<'_> {
                 let Value::Pointer(p) = self.eval(pointer)? else {
                     return Err("store through a non-pointer".into());
                 };
-                let local = match p.root {
-                    Root::Local(local) => local,
+                let mut slot = match p.root {
+                    Root::Local(local) => &mut self.locals[local.index()],
+                    Root::Private(g) => &mut self.privates[g.index()],
                     Root::Global(g) => {
                         let var = &self.module.global_variables[g];
                         let naga::AddressSpace::Storage { access } = var.space else {
@@ -510,7 +541,6 @@ impl Invocation<'_> {
                         return Ok(Flow::Next);
                     }
                 };
-                let mut slot = &mut self.locals[local.index()];
                 for &i in &p.path {
                     let Value::Composite(c) = slot else {
                         return Err("store path into a scalar".into());
@@ -573,6 +603,10 @@ impl Invocation<'_> {
             Expression::FunctionArgument(i) => self.args[i as usize].clone(),
             Expression::GlobalVariable(g) => match module.global_variables[g].space {
                 naga::AddressSpace::Handle => Value::Resource(g),
+                naga::AddressSpace::Private => Value::Pointer(Pointer {
+                    root: Root::Private(g),
+                    path: Vec::new(),
+                }),
                 _ => Value::Pointer(Pointer {
                     root: Root::Global(g),
                     path: Vec::new(),
@@ -661,12 +695,23 @@ impl Invocation<'_> {
                 arg,
                 arg1,
                 arg2,
-                ..
+                arg3,
             } => {
                 let a = self.eval(arg)?;
                 let b = arg1.map(|e| self.eval(e)).transpose()?;
                 let c = arg2.map(|e| self.eval(e)).transpose()?;
-                math(fun, &a, b.as_ref(), c.as_ref())?
+                let d = arg3.map(|e| self.eval(e)).transpose()?;
+                let given = |v: &Option<Value>| {
+                    v.clone()
+                        .ok_or_else(|| format!("{fun:?} without each of its arguments"))
+                };
+                match fun {
+                    MathFunction::ExtractBits => extract_bits(&a, &given(&b)?, &given(&c)?)?,
+                    MathFunction::InsertBits => {
+                        insert_bits(&a, &given(&b)?, &given(&c)?, &given(&d)?)?
+                    }
+                    _ => math(fun, &a, b.as_ref(), c.as_ref())?,
+                }
             }
             Expression::As {
                 expr,
@@ -819,47 +864,49 @@ impl Invocation<'_> {
     }
 
     fn load(&self, p: &Pointer) -> Result<Value, Error> {
-        match p.root {
-            Root::Local(l) => {
-                let mut v = &self.locals[l.index()];
-                for &i in &p.path {
-                    let Value::Composite(c) = v else {
-                        return Err("load path into a scalar".into());
-                    };
-                    v = &c[i as usize];
-                }
-                Ok(v.clone())
+        let mut v = match p.root {
+            Root::Local(l) => &self.locals[l.index()],
+            Root::Private(g) => &self.privates[g.index()],
+            Root::Global(g) => return self.load_buffer(g, p),
+        };
+        for &i in &p.path {
+            let Value::Composite(c) = v else {
+                return Err("load path into a scalar".into());
+            };
+            v = &c[i as usize];
+        }
+        Ok(v.clone())
+    }
+
+    /// A load through `p` from storage or uniform buffer `g`.
+    fn load_buffer(&self, g: Handle<naga::GlobalVariable>, p: &Pointer) -> Result<Value, Error> {
+        let var = &self.module.global_variables[g];
+        let b = var.binding.as_ref().ok_or("a buffer without a binding")?;
+        let mut bytes = self.resources.buffer(b.group, b.binding)?;
+        // The invocation's own earlier writes, laid over the bound range.
+        let written;
+        if self
+            .writes
+            .iter()
+            .any(|w| (w.0, w.1) == (b.group, b.binding))
+        {
+            let mut copy = bytes.to_vec();
+            for (_, _, at, w) in self
+                .writes
+                .iter()
+                .filter(|w| (w.0, w.1) == (b.group, b.binding))
+            {
+                copy.get_mut(*at as usize..*at as usize + w.len())
+                    .ok_or("a write past the bound range")?
+                    .copy_from_slice(w);
             }
-            Root::Global(g) => {
-                let var = &self.module.global_variables[g];
-                let b = var.binding.as_ref().ok_or("a buffer without a binding")?;
-                let mut bytes = self.resources.buffer(b.group, b.binding)?;
-                // The invocation's own earlier writes, laid over the bound range.
-                let written;
-                if self
-                    .writes
-                    .iter()
-                    .any(|w| (w.0, w.1) == (b.group, b.binding))
-                {
-                    let mut copy = bytes.to_vec();
-                    for (_, _, at, w) in self
-                        .writes
-                        .iter()
-                        .filter(|w| (w.0, w.1) == (b.group, b.binding))
-                    {
-                        copy.get_mut(*at as usize..*at as usize + w.len())
-                            .ok_or("a write past the bound range")?
-                            .copy_from_slice(w);
-                    }
-                    written = copy;
-                    bytes = &written;
-                }
-                match self.place(p)? {
-                    Place::Typed(ty, at) => read_typed(self.module, ty, bytes, at),
-                    Place::Scalar(kind, at) => read_scalar(kind, bytes, at),
-                    Place::Column(rows, at) => read_vector(rows, bytes, at),
-                }
-            }
+            written = copy;
+            bytes = &written;
+        }
+        match self.place(p)? {
+            Place::Typed(ty, at) => read_typed(self.module, ty, bytes, at),
+            Place::Scalar(kind, at) => read_scalar(kind, bytes, at),
+            Place::Column(rows, at) => read_vector(rows, bytes, at),
         }
     }
 
@@ -1068,6 +1115,51 @@ fn cast(x: &Value, kind: ScalarKind, convert: bool) -> Result<Value, Error> {
             ScalarKind::Uint => Value::U32(b),
             k => return Err(format!("bitcast to {k:?}")),
         }
+    })
+}
+
+/// The first bit and the bit count of the field `offset` and `count` name, as WGSL takes them for
+/// a 32-bit word: the first bit at most 32, the count at most the bits from it to the word's end.
+fn bit_field(offset: &Value, count: &Value) -> Result<(u32, u32), Error> {
+    let first = offset.int()?.clamp(0, 32) as u32;
+    let bits = (count.int()?.clamp(0, 32) as u32).min(32 - first);
+    Ok((first, bits))
+}
+
+/// The word with the `bits` bits from `first` set.
+fn field_mask(first: u32, bits: u32) -> u32 {
+    (((1u64 << bits) - 1) << first) as u32
+}
+
+/// WGSL's `extractBits` of each component of `e`: the field's bits moved to the bottom, the
+/// field's top bit copied above them for a signed integer; 0 for a field of no bits.
+fn extract_bits(e: &Value, offset: &Value, count: &Value) -> Result<Value, Error> {
+    let (first, bits) = bit_field(offset, count)?;
+    map(e, &|x| {
+        Ok(match (x, bits) {
+            (Value::U32(_), 0) => Value::U32(0),
+            (Value::I32(_), 0) => Value::I32(0),
+            (&Value::U32(v), _) => Value::U32((v & field_mask(first, bits)) >> first),
+            (&Value::I32(v), _) => {
+                Value::I32(((v as u32) << (32 - first - bits)) as i32 >> (32 - bits))
+            }
+            (other, _) => return Err(format!("extractBits of {other:?}")),
+        })
+    })
+}
+
+/// WGSL's `insertBits` of each component of `e` and `newbits`: `e` with the field's bits taken from
+/// the bottom bits of `newbits`.
+fn insert_bits(e: &Value, newbits: &Value, offset: &Value, count: &Value) -> Result<Value, Error> {
+    let (first, bits) = bit_field(offset, count)?;
+    let mask = field_mask(first, bits);
+    let insert = |v: u32, n: u32| (v & !mask) | ((u64::from(n) << first) as u32 & mask);
+    zip(e, newbits, &|x, y| {
+        Ok(match (x, y) {
+            (&Value::U32(v), &Value::U32(n)) => Value::U32(insert(v, n)),
+            (&Value::I32(v), &Value::I32(n)) => Value::I32(insert(v as u32, n as u32) as i32),
+            other => return Err(format!("insertBits of {other:?}")),
+        })
     })
 }
 
