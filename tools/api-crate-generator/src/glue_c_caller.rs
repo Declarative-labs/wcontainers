@@ -858,9 +858,10 @@ impl OutKind {
 const OUT_BITS: usize = 32;
 
 /// Each out-pointer of a glued call, one bit per parameter. Read after `null_answered` passed the call, which refuses an
-/// out-pointer past `OUT_BITS`.
+/// out-pointer past `OUT_BITS`, where the bits end.
 fn out_bits(glued: &Glued) -> u32 {
-    glued.parts.iter().enumerate().filter(|(_, (_, part))| is_out_pointer(part)).map(|(position, _)| 1_u32.checked_shl(u32::try_from(position).unwrap_or(u32::MAX)).unwrap_or(0)).sum()
+    let bits = std::iter::successors(Some(1_u32), |bit| bit.checked_shl(1));
+    glued.parts.iter().zip(bits).filter(|((_, part), _)| is_out_pointer(part)).map(|(_, bit)| bit).sum()
 }
 
 /// The out-pointers of an entry through which, passed null, the call goes on, reaches the implementation exactly as a
