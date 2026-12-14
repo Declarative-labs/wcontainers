@@ -1,0 +1,1 @@
+wcontainers_volatile_bytes_conformance::tests!(wcontainers_volatile_bytes_shared_mapping::SharedMapping::new(wcontainers_volatile_bytes_shared_mapping::Mapped::anonymous(u16::MAX as usize).expect("the host maps memory")); VolatileBytesMut: yes; SharedVolatileBytesMut: yes);

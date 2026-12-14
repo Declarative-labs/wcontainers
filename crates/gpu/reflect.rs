@@ -540,7 +540,7 @@ pub const BLEND_CONSTANT_COMPONENTS: usize = 4;
 
 /// The value of [`HelperValue::TargetCombine`]: each half's source factor, destination factor and
 /// operation, the write mask and the logic operation as their discriminants, then the blend constant.
-/// Blending off is `One`, `Zero`, `Add` on both halves; no logic operation is [`LogicOp::Copy`].
+/// Blending off is `One`, `Zero`, `Add` on both halves; no logic operation is [`crate::LogicOp::Copy`].
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TargetCombineValue {

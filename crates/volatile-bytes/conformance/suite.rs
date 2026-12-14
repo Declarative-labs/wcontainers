@@ -282,84 +282,6 @@ pub fn copies_from_another_view<T: VolatileBytesMut>(mut subject: T, mut source:
     }
 }
 
-/// Runs each suite function above as its own test on a value made anew for every test.
-///
-/// List every suite function here, in the order above, and nothing else.
-#[macro_export]
-macro_rules! tests {
-    ($value:expr) => {
-        #[test]
-        fn reads_back_what_was_written() {
-            $crate::reads_back_what_was_written($value);
-        }
-
-        #[test]
-        fn writes_only_the_start() {
-            $crate::writes_only_the_start($value);
-        }
-
-        #[test]
-        fn reads_all_the_bytes_to_a_sink() {
-            $crate::reads_all_the_bytes_to_a_sink($value);
-        }
-
-        #[test]
-        fn writes_all_the_bytes_from_a_source() {
-            $crate::writes_all_the_bytes_from_a_source($value);
-        }
-
-        #[test]
-        fn writes_only_what_a_source_holds() {
-            $crate::writes_only_what_a_source_holds($value);
-        }
-
-        #[test]
-        fn reads_and_writes_at_an_offset_inside() {
-            $crate::reads_and_writes_at_an_offset_inside($value);
-        }
-
-        #[test]
-        fn reads_and_writes_the_last_byte() {
-            $crate::reads_and_writes_the_last_byte($value);
-        }
-
-        #[test]
-        fn reads_and_writes_nothing_at_the_length() {
-            $crate::reads_and_writes_nothing_at_the_length($value);
-        }
-
-        #[test]
-        fn reads_and_writes_what_is_left_of_a_longer_buffer() {
-            $crate::reads_and_writes_what_is_left_of_a_longer_buffer($value);
-        }
-
-        #[test]
-        fn reads_and_writes_nothing_with_an_empty_buffer() {
-            $crate::reads_and_writes_nothing_with_an_empty_buffer($value);
-        }
-
-        #[test]
-        fn writes_at_an_offset_leave_every_other_byte() {
-            $crate::writes_at_an_offset_leave_every_other_byte($value);
-        }
-
-        #[test]
-        fn reads_and_writes_as_from_the_start() {
-            $crate::reads_and_writes_as_from_the_start($value);
-        }
-
-        #[test]
-        fn reads_and_writes_arrays_inside() {
-            $crate::reads_and_writes_arrays_inside($value);
-        }
-
-        #[test]
-        fn copies_from_another_view() {
-            $crate::copies_from_another_view($value, $value);
-        }
-    };
-}
-
 /// Checks that two slices cut the bytes in two at the start, inside and at the end, each a view of its part.
 pub fn slices_the_bytes_from_the_offset<T: SharedVolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
@@ -440,35 +362,168 @@ pub fn splits_off_the_rest_and_takes_it_back_in<T: SharedVolatileBytesMut>(mut s
     }
 }
 
-/// Runs each suite function for bytes that several views may hold as its own test, on values made anew for every test.
+/// Runs each suite function above as its own test on a value made anew for every test.
 ///
-/// List every suite function between the two macros here, in their order, and nothing else.
+/// The tests of `VolatileBytesMut` and of `SharedVolatileBytesMut` run only where the value has that trait.
 #[macro_export]
-macro_rules! shared_tests {
-    ($value:expr) => {
-        #[test]
-        fn slices_the_bytes_from_the_offset() {
-            $crate::slices_the_bytes_from_the_offset($value);
-        }
+macro_rules! tests {
+    (@VolatileBytesMut yes ($value:expr)) => {
+        $crate::tests!(@VolatileBytesMut yes ($value) ($value));
+    };
+    (@VolatileBytesMut yes ($base:expr) ($value:expr)) => {
+        mod volatile_bytes_mut {
+            #[test]
+            fn reads_back_what_was_written() {
+                $crate::reads_back_what_was_written($value);
+            }
 
-        #[test]
-        fn slices_all_the_bytes_as_the_same_view() {
-            $crate::slices_all_the_bytes_as_the_same_view($value);
-        }
+            #[test]
+            fn writes_only_the_start() {
+                $crate::writes_only_the_start($value);
+            }
 
-        #[test]
-        fn takes_a_slice_back_in() {
-            $crate::takes_a_slice_back_in($value);
-        }
+            #[test]
+            fn reads_all_the_bytes_to_a_sink() {
+                $crate::reads_all_the_bytes_to_a_sink($value);
+            }
 
-        #[test]
-        fn copies_overlapping_bytes_of_one_view() {
-            $crate::copies_overlapping_bytes_of_one_view($value);
-        }
+            #[test]
+            fn writes_all_the_bytes_from_a_source() {
+                $crate::writes_all_the_bytes_from_a_source($value);
+            }
 
-        #[test]
-        fn splits_off_the_rest_and_takes_it_back_in() {
-            $crate::splits_off_the_rest_and_takes_it_back_in($value);
+            #[test]
+            fn writes_only_what_a_source_holds() {
+                $crate::writes_only_what_a_source_holds($value);
+            }
+
+            #[test]
+            fn reads_and_writes_at_an_offset_inside() {
+                $crate::reads_and_writes_at_an_offset_inside($value);
+            }
+
+            #[test]
+            fn reads_and_writes_the_last_byte() {
+                $crate::reads_and_writes_the_last_byte($value);
+            }
+
+            #[test]
+            fn reads_and_writes_nothing_at_the_length() {
+                $crate::reads_and_writes_nothing_at_the_length($value);
+            }
+
+            #[test]
+            fn reads_and_writes_what_is_left_of_a_longer_buffer() {
+                $crate::reads_and_writes_what_is_left_of_a_longer_buffer($value);
+            }
+
+            #[test]
+            fn reads_and_writes_nothing_with_an_empty_buffer() {
+                $crate::reads_and_writes_nothing_with_an_empty_buffer($value);
+            }
+
+            #[test]
+            fn writes_at_an_offset_leave_every_other_byte() {
+                $crate::writes_at_an_offset_leave_every_other_byte($value);
+            }
+
+            #[test]
+            fn reads_and_writes_as_from_the_start() {
+                $crate::reads_and_writes_as_from_the_start($value);
+            }
+
+            #[test]
+            fn reads_and_writes_arrays_inside() {
+                $crate::reads_and_writes_arrays_inside($value);
+            }
+
+            #[test]
+            fn copies_from_another_view() {
+                $crate::copies_from_another_view($value, $value);
+            }
         }
+    };
+    (@VolatileBytesMut no ($value:expr)) => {
+        mod volatile_bytes_mut {
+            #[test]
+            fn lacks_volatile_bytes_mut() {
+                struct Probe<T>(::core::marker::PhantomData<T>);
+                impl<T> ::core::clone::Clone for Probe<T> {
+                    fn clone(&self) -> Self {
+                        Probe(::core::marker::PhantomData)
+                    }
+                }
+                struct Implemented;
+                #[allow(dead_code)]
+                impl<T: ::wcontainers_volatile_bytes::VolatileBytesMut> Probe<T> {
+                    fn clone(&self) -> Implemented {
+                        Implemented
+                    }
+                }
+                fn probe_of<T>(_value: &T) -> Probe<T> {
+                    Probe(::core::marker::PhantomData)
+                }
+                let _: Probe<_> = probe_of(&$value).clone();
+            }
+        }
+    };
+    (@SharedVolatileBytesMut yes ($value:expr)) => {
+        $crate::tests!(@SharedVolatileBytesMut yes ($value) ($value));
+    };
+    (@SharedVolatileBytesMut yes ($base:expr) ($value:expr)) => {
+        mod shared_volatile_bytes_mut {
+            #[test]
+            fn slices_the_bytes_from_the_offset() {
+                $crate::slices_the_bytes_from_the_offset($value);
+            }
+
+            #[test]
+            fn slices_all_the_bytes_as_the_same_view() {
+                $crate::slices_all_the_bytes_as_the_same_view($value);
+            }
+
+            #[test]
+            fn takes_a_slice_back_in() {
+                $crate::takes_a_slice_back_in($value);
+            }
+
+            #[test]
+            fn copies_overlapping_bytes_of_one_view() {
+                $crate::copies_overlapping_bytes_of_one_view($value);
+            }
+
+            #[test]
+            fn splits_off_the_rest_and_takes_it_back_in() {
+                $crate::splits_off_the_rest_and_takes_it_back_in($value);
+            }
+        }
+    };
+    (@SharedVolatileBytesMut no ($value:expr)) => {
+        mod shared_volatile_bytes_mut {
+            #[test]
+            fn lacks_shared_volatile_bytes_mut() {
+                struct Probe<T>(::core::marker::PhantomData<T>);
+                impl<T> ::core::clone::Clone for Probe<T> {
+                    fn clone(&self) -> Self {
+                        Probe(::core::marker::PhantomData)
+                    }
+                }
+                struct Implemented;
+                #[allow(dead_code)]
+                impl<T: ::wcontainers_volatile_bytes::SharedVolatileBytesMut> Probe<T> {
+                    fn clone(&self) -> Implemented {
+                        Implemented
+                    }
+                }
+                fn probe_of<T>(_value: &T) -> Probe<T> {
+                    Probe(::core::marker::PhantomData)
+                }
+                let _: Probe<_> = probe_of(&$value).clone();
+            }
+        }
+    };
+    ($value:expr; VolatileBytesMut: $volatile_bytes_mut:ident $(($volatile_bytes_mut_value:expr))?; SharedVolatileBytesMut: $shared_volatile_bytes_mut:ident $(($shared_volatile_bytes_mut_value:expr))?) => {
+        $crate::tests!(@VolatileBytesMut $volatile_bytes_mut ($value) $(($volatile_bytes_mut_value))?);
+        $crate::tests!(@SharedVolatileBytesMut $shared_volatile_bytes_mut ($value) $(($shared_volatile_bytes_mut_value))?);
     };
 }

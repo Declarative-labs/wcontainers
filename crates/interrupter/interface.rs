@@ -45,6 +45,10 @@ pub trait Interrupter: Sized + Send + Sync {
 }
 
 // VERUS: a closure cannot say `no_unwind`, so the callback is a trait whose `call` says it.
+#[allow(
+    reviewable::independent_trait,
+    reason = "it is the callback that `Interrupter::new` is given, it would be an inline closure type, but that cannot say `no_unwind`"
+)]
 pub trait InterruptRequestedCallback: Send + Sync + 'static {
     spec fn call_requirements(&self) -> bool;
 

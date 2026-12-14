@@ -653,153 +653,157 @@ pub fn holds_a_vector_in_a_global<T: WebAssemblyEngine>(mut subject: T) {
 
 /// Runs each suite function above as its own test on a value made anew for every test.
 ///
-/// List every suite function here, in the order above, and nothing else.
+/// The tests of `FunctionTypeBinder` run only where the value has that trait.
 #[macro_export]
 macro_rules! tests {
-    ($value:expr) => {
+    (@FunctionTypeBinder yes ($value:expr)) => {
+        $crate::tests!(@FunctionTypeBinder yes ($value) ($value));
+    };
+    (@FunctionTypeBinder yes ($base:expr) ($value:expr)) => {
+        mod function_type_binder {
+            #[test]
+            fn invokes_a_bound_function() {
+                $crate::invokes_a_bound_function($value);
+            }
+            #[test]
+            fn refuses_to_bind_another_function_type() {
+                $crate::refuses_to_bind_another_function_type($value);
+            }
+            #[test]
+            fn invokes_a_host_function() {
+                $crate::invokes_a_host_function($value);
+            }
+            #[test]
+            fn returns_a_trap_from_an_invocation() {
+                $crate::returns_a_trap_from_an_invocation($value);
+            }
+        }
+    };
+    (@FunctionTypeBinder no ($value:expr)) => {
+        mod function_type_binder {
+            #[test]
+            fn lacks_function_type_binder() {
+                struct Probe<T>(::core::marker::PhantomData<T>);
+                impl<T> ::core::clone::Clone for Probe<T> {
+                    fn clone(&self) -> Self {
+                        Probe(::core::marker::PhantomData)
+                    }
+                }
+                struct Implemented;
+                #[allow(dead_code)]
+                impl<T: ::wcontainers_webassembly_engine::function::FunctionTypeBinder> Probe<T> {
+                    fn clone(&self) -> Implemented {
+                        Implemented
+                    }
+                }
+                fn probe_of<T>(_value: &T) -> Probe<T> {
+                    Probe(::core::marker::PhantomData)
+                }
+                let _: Probe<_> = probe_of(&$value).clone();
+            }
+        }
+    };
+    ($value:expr; FunctionTypeBinder: $function_type_binder:ident $(($function_type_binder_value:expr))?) => {
         #[test]
         fn holds_the_host_context_it_was_given() {
             $crate::holds_the_host_context_it_was_given($value);
         }
-
         #[test]
         fn instantiates_a_module_another_engine_compiled() {
             $crate::instantiates_a_module_another_engine_compiled($value);
         }
-
         #[test]
         fn instantiates_an_empty_module() {
             $crate::instantiates_an_empty_module($value);
         }
-
         #[test]
         fn instantiates_one_module_twice() {
             $crate::instantiates_one_module_twice($value);
         }
-
         #[test]
         fn compiles_a_module_arriving_in_chunks() {
             $crate::compiles_a_module_arriving_in_chunks($value);
         }
-
         #[test]
         fn refuses_bytes_that_are_not_a_module() {
             $crate::refuses_bytes_that_are_not_a_module($value);
         }
-
         #[test]
         fn finds_an_export_by_its_name() {
             $crate::finds_an_export_by_its_name($value);
         }
-
         #[test]
         fn supplies_an_export_for_an_import() {
             $crate::supplies_an_export_for_an_import($value);
         }
-
         #[test]
         fn refuses_a_missing_import() {
             $crate::refuses_a_missing_import($value);
         }
-
-        #[test]
-        fn invokes_a_bound_function() {
-            $crate::invokes_a_bound_function($value);
-        }
-
-        #[test]
-        fn refuses_to_bind_another_function_type() {
-            $crate::refuses_to_bind_another_function_type($value);
-        }
-
-        #[test]
-        fn invokes_a_host_function() {
-            $crate::invokes_a_host_function($value);
-        }
-
         #[test]
         fn allocates_a_zeroed_memory() {
             $crate::allocates_a_zeroed_memory($value);
         }
-
         #[test]
         fn reads_the_bytes_it_wrote() {
             $crate::reads_the_bytes_it_wrote($value);
         }
-
         #[test]
         fn refuses_bytes_outside_a_memory() {
             $crate::refuses_bytes_outside_a_memory($value);
         }
-
         #[test]
         fn grows_a_memory_to_its_maximum() {
             $crate::grows_a_memory_to_its_maximum($value);
         }
-
         #[test]
         fn supplies_an_allocated_memory_for_an_import() {
             $crate::supplies_an_allocated_memory_for_an_import($value);
         }
-
         #[test]
         fn keeps_an_unshared_memory_to_its_engine() {
             $crate::keeps_an_unshared_memory_to_its_engine($value);
         }
-
         #[test]
         fn shares_a_memory_with_another_engine() {
             $crate::shares_a_memory_with_another_engine($value);
         }
-
-        #[test]
-        fn returns_a_trap_from_an_invocation() {
-            $crate::returns_a_trap_from_an_invocation($value);
-        }
-
         #[test]
         fn allocates_a_table_of_null_elements() {
             $crate::allocates_a_table_of_null_elements($value);
         }
-
         #[test]
         fn reads_the_function_it_wrote_into_a_table() {
             $crate::reads_the_function_it_wrote_into_a_table($value);
         }
-
         #[test]
         fn refuses_an_element_outside_a_table() {
             $crate::refuses_an_element_outside_a_table($value);
         }
-
         #[test]
         fn grows_a_table_to_its_maximum() {
             $crate::grows_a_table_to_its_maximum($value);
         }
-
         #[test]
         fn reads_the_value_it_wrote_into_a_global() {
             $crate::reads_the_value_it_wrote_into_a_global($value);
         }
-
         #[test]
         fn refuses_to_write_a_constant_global() {
             $crate::refuses_to_write_a_constant_global($value);
         }
-
         #[test]
         fn refuses_to_write_another_value_type() {
             $crate::refuses_to_write_another_value_type($value);
         }
-
         #[test]
         fn holds_a_function_reference_in_a_global() {
             $crate::holds_a_function_reference_in_a_global($value);
         }
-
         #[test]
         fn holds_a_vector_in_a_global() {
             $crate::holds_a_vector_in_a_global($value);
         }
+        $crate::tests!(@FunctionTypeBinder $function_type_binder ($value) $(($function_type_binder_value))?);
     };
 }

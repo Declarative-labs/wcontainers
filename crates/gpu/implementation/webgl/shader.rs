@@ -116,7 +116,7 @@ pub struct GlslSettings {
     /// top of the picture on both origin routes.
     pub flip_y: bool,
     /// NV_shader_noperspective_interpolation's `noperspective`, which linear values take where the
-    /// context has it; elsewhere they are carried times w ([`linear_by_w`]).
+    /// context has it; elsewhere they are carried times w (`linear_by_w`).
     pub noperspective: bool,
 }
 

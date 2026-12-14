@@ -1,5 +1,8 @@
-//! What the standard library documents for functions that vstd does not describe yet, each assumed and never checked.
 #![no_std]
+#![allow(
+    reviewable::code_not_verified,
+    reason = "every item of this file is a statement about the standard library that is assumed"
+)]
 // TODO: remove this feature once vstd describes `<[T]>::get_disjoint_mut` itself, which ends the need to name the
 // unstable trait `core::slice::GetDisjointMutIndex` here.
 #![feature(get_disjoint_mut_helpers)]
@@ -255,6 +258,7 @@ pub fn try_reserve_vector<T>(vector: &mut Vec<T>, additional: usize) -> (reserve
     vector.try_reserve(additional)
 }
 
+// https://doc.rust-lang.org/alloc/vec/struct.Vec.html#method.push
 const ELEMENTS_IN_ONE_PUSH: usize = 1;
 
 // TODO: remove once vstd describes a fallible push that never unwinds.
@@ -325,6 +329,10 @@ pub fn try_new_box<T>(value: T) -> (made: Result<Box<T>, (AllocError, T)>)
     }
 }
 
+#[allow(
+    reviewable::proof_only_argument,
+    reason = "it wraps `AtomicBool::new` of `vstd::atomic_ghost`, which takes these two arguments"
+)]
 // TODO: remove once vstd describes `AtomicBool::new` of `vstd::atomic_ghost` as never unwinding.
 // It only reinterprets the value: https://github.com/rust-lang/rust/blob/1.99.0/library/core/src/sync/atomic.rs#L555-L559
 // and https://github.com/verus-lang/verus/blob/8cf39addb58a5914106526213deaec0853052174/source/vstd/atomic_ghost.rs#L72-L88

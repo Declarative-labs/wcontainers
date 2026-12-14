@@ -31,8 +31,11 @@ wgpu = { path = "third_party/wgpu" }
 
 # Unsafe code is banned. A crate that must hold some declares its own lints, denies it, and marks each use with its reason.
 [workspace.lints.rust]
+warnings = { level = "deny", priority = -1 }
+# A build without Verus drops specifications, so it calls what only they use unused.
+unused_imports = "allow"
 unsafe_code = "forbid"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(verus_keep_ghost)'] }
 unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
