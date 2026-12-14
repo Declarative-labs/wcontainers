@@ -1,6 +1,7 @@
 //! The stage helper's routes on a WebGPU device (lavapipe on the build machines, decision D6 of the
-//! graphics brief), with what Direct3D 11 writes stated by a model of its rules in this file (it
-//! shares no code with the helper): input
+//! graphics brief), and the replay route a front takes on a back end without compute
+//! (`GeometryReplay`) on the recording back end, with what Direct3D 11 writes stated by a model of
+//! its rules in this file (it shares no code with either route): input
 //! assembly of each topology (a strip's odd triangle listed with its first vertex leading and its
 //! winding kept, `(i, i + 2, i + 1)`; a restart index ending a strip; a triangle strip with adjacency
 //! as the OpenGL table of it lists it, turned to lead with its first vertex), the system values
@@ -24,16 +25,20 @@ use wcontainers_gpu::resource::{
 use wcontainers_gpu::shader::{ShaderStage, StageSet};
 use wcontainers_gpu::slow::SlowPath;
 use wcontainers_gpu::state::{
-    IndexFormat, ProvokingVertex, Topology, VertexFormat, VertexLayoutDesc,
+    IndexFormat, ProvokingVertex, StepMode, Topology, VertexAttribute, VertexFormat,
+    VertexLayoutDesc, VertexStream,
 };
-use wcontainers_gpu::{Gpu, StandaloneGpu, draw::DrawRange, draw::Viewport};
+use wcontainers_gpu::{
+    Gpu, StandaloneGpu, draw::DrawRange, draw::IndexBinding, draw::VertexBinding, draw::Viewport,
+};
 use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 use wcontainers_gpu_trace::{Replay, Traced, TracedConfig};
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::stage::tess;
 use wcontainers_shaders::stage::{
-    DomainSets, FinalDraw, InputTopology, STREAM_BUFFERS, STREAM_FILLED_WORDS, STREAMS, StageDraw,
-    StageError, StageIndex, Stages, StreamOutput, StreamOutputEntry, StreamTargets,
+    DomainSets, FinalDraw, GeometryReplay, InputTopology, ReplayDraw, STREAM_BUFFERS,
+    STREAM_FILLED_WORDS, STREAMS, StageDraw, StageError, StageIndex, Stages, StreamOutput,
+    StreamOutputEntry, StreamTargets,
 };
 use wcontainers_shaders::{ConvertError, Converted, Source, convert};
 
@@ -93,7 +98,7 @@ const REPLAYED_GROUPS: u32 = 512;
 /// was made with allows (`BufferUsage`), which WebGPU's back end does not check. It declares the
 /// WebGPU device's abilities but workgroup memory, which it does not run, so the helper's programs
 /// holding some are refused when made and their dispatches name no program. What it cannot carry out
-/// itself is no broken rule: a program's store into a private variable, `arrayLength`, a load past
+/// itself is no broken rule: `arrayLength`, a load past
 /// a binding's range (the interface lets a back end answer such a load as its API does, and the
 /// dispatches it did not run leave the words such loads follow unwritten), drawing points and lines,
 /// and indirect draws (their arguments' usage checked first); nor a dispatch of more than [`REPLAYED_GROUPS`] groups, which it is made to refuse, its
@@ -128,8 +133,7 @@ fn rules_kept(b: Device, stream: std::path::PathBuf) {
         .violations()
         .iter()
         .filter(|v| {
-            !(v.as_str() == "store into a global that is not a storage buffer"
-                || v.as_str() == "a dispatch of more groups than max_dispatch"
+            !(v.as_str() == "a dispatch of more groups than max_dispatch"
                 || v.as_str() == "indirect draws, which this back end reports absent"
                 || v.starts_with("expression ArrayLength(")
                 || (v.starts_with("read at ") && v.ends_with(" past the bound range"))
@@ -563,7 +567,7 @@ fn streamed(
     (buffers, words)
 }
 
-fn buffer(b: &mut Device, bytes: &[u8], usage: BufferUsage) -> <Device as Gpu>::Buffer {
+fn buffer<B: Gpu>(b: &mut B, bytes: &[u8], usage: BufferUsage) -> B::Buffer {
     let buffer = b
         .create_buffer(&BufferDesc {
             size: bytes.len().next_multiple_of(4) as u64,
@@ -575,7 +579,7 @@ fn buffer(b: &mut Device, bytes: &[u8], usage: BufferUsage) -> <Device as Gpu>::
     buffer
 }
 
-fn read(b: &mut Device, buffer: &<Device as Gpu>::Buffer, size: u64) -> Vec<u32> {
+fn read<B: Gpu>(b: &mut B, buffer: &B::Buffer, size: u64) -> Vec<u32> {
     let mut out = vec![0; size as usize];
     b.read_back_now(
         &ReadSource::Buffer {
@@ -777,31 +781,7 @@ fn run_each(
             stages
         }
         Made::Numbered | Made::Lines | Made::Aliased => {
-            // The pixel program's key as a front makes it: its primitive's number from the stage, or
-            // its alpha by the line's coverage, linked past every value either program passes.
-            let (ps, flags) = match made {
-                Made::Lines => ("ps_line", VariantFlags::LINE_COVERAGE),
-                Made::Aliased => ("ps_line", VariantFlags::LINE_DIAMOND),
-                _ => ("ps_primitive", VariantFlags::PRIMITIVE_ID_FROM_STAGE),
-            };
-            let plain = program(&format!("{ps}.dxbc"), &VariantKey::default());
-            let location = vs
-                .reflection
-                .outputs
-                .iter()
-                .chain(&plain.reflection.inputs)
-                .filter(|v| v.system.is_none())
-                .map(|v| v.location + 1)
-                .max()
-                .unwrap_or(0);
-            let pixel = VariantKey {
-                flags,
-                linked: LinkedValues {
-                    location,
-                    clip_distances: 0,
-                },
-                ..Default::default()
-            };
+            let pixel = pixel_key(made, &vs);
             match made {
                 Made::Lines | Made::Aliased => Stages::antialiased_lines(&mut b, &vs, &pixel)?,
                 _ => Stages::primitive_numbered(&mut b, &vs, &pixel)?,
@@ -997,13 +977,14 @@ fn run_each(
             // The front draws it with the helper's vertex program.
             let passthrough = stages.passthrough().expect("a final draw's vertex program");
             draw_final(&mut b, passthrough, &layout, &last);
-            // The slot after every other: the primitive's number, or a line's coverage values.
-            let last_words = match made {
-                Made::Numbered => 1,
-                Made::Lines => 3,
-                _ => 0,
-            };
-            decode(&mut b, &last, &layout, &last_stage.reflection, last_words)
+            let words = final_words(&mut b, &last, &layout);
+            decode(
+                &words,
+                &last,
+                &layout,
+                &last_stage.reflection,
+                last_words(made),
+            )
         });
         assert_eq!(b.status(), DeviceStatus::Ok);
         each.push(Ran {
@@ -1015,6 +996,419 @@ fn run_each(
     let paths = helper_paths(&mut b);
     rules_kept(b, stream);
     Ok((each, paths))
+}
+
+/// The pixel program's key as a front makes it for `made` (`Numbered`, `Lines` or `Aliased`) after
+/// `vs`: its primitive's number from the stage, or its alpha by the line's coverage, linked past
+/// every value either program passes.
+fn pixel_key(made: Made, vs: &Converted) -> VariantKey {
+    let (ps, flags) = match made {
+        Made::Lines => ("ps_line", VariantFlags::LINE_COVERAGE),
+        Made::Aliased => ("ps_line", VariantFlags::LINE_DIAMOND),
+        _ => ("ps_primitive", VariantFlags::PRIMITIVE_ID_FROM_STAGE),
+    };
+    let plain = program(&format!("{ps}.dxbc"), &VariantKey::default());
+    let location = vs
+        .reflection
+        .outputs
+        .iter()
+        .chain(&plain.reflection.inputs)
+        .filter(|v| v.system.is_none())
+        .map(|v| v.location + 1)
+        .max()
+        .unwrap_or(0);
+    VariantKey {
+        flags,
+        linked: LinkedValues {
+            location,
+            clip_distances: 0,
+        },
+        ..Default::default()
+    }
+}
+
+/// Words of the slot after every other a final draw's records hold: the primitive's number, or a
+/// line's coverage values (its distance across, its distance along, its length).
+fn last_words(made: Made) -> usize {
+    match made {
+        Made::Numbered => 1,
+        Made::Lines => 3,
+        _ => 0,
+    }
+}
+
+/// The route a draw takes: the stage helper (compute, on WebGPU), or the replay route a front takes
+/// on a back end without compute (`GeometryReplay`: the stages captured as transform feedback), run
+/// on the recording back end ([`replay_each`]).
+#[derive(Clone, Copy, Debug)]
+enum Route {
+    Helper,
+    Replay,
+}
+
+/// [`run`] through `route`.
+fn run_on(
+    route: Route,
+    draw: &Draw,
+    made: Made,
+    sizes: [Option<u32>; STREAM_BUFFERS],
+    start: [u32; STREAM_BUFFERS],
+) -> Result<Ran, StageError> {
+    match route {
+        Route::Helper => run(draw, made, sizes, start),
+        Route::Replay => {
+            replay_each(std::slice::from_ref(draw), made, sizes, start).map(|mut r| r.remove(0))
+        }
+    }
+}
+
+/// The vertex buffer's layout as a front declares it for a draw reading vertices as drawn: the
+/// position (three floats) at location 0, the colour (four) at location 1, [`VERTEX_BYTES`] a vertex.
+fn drawn_layout() -> VertexLayoutDesc {
+    let mut layout = VertexLayoutDesc {
+        streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+        attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+    };
+    layout.streams[0] = Some(VertexStream {
+        stride: VERTEX_BYTES,
+        step: StepMode::Vertex,
+    });
+    for (location, offset, format) in [
+        (0, 0, VertexFormat::Float32x3),
+        (1, POSITION_BYTES, VertexFormat::Float32x4),
+    ] {
+        layout.attributes[location as usize] = Some(VertexAttribute {
+            location,
+            stream: 0,
+            offset,
+            format,
+        });
+    }
+    layout
+}
+
+/// As [`run_each`], each of `draws` in turn through one replay route (`GeometryReplay`) made as
+/// `made` says (`Geometry`, `Culled` without stream output, `Numbered`, `Lines` or `Aliased`), as a
+/// front on a back end without compute draws it: the vertex shader's inputs as drawn, its bases from
+/// its helper block. It runs on the recording back end, which checks every rule of the interface as
+/// each call comes (among them that each buffer is used only as the usage it was made with allows),
+/// and must find none broken. What each draw gave; or the first refusal.
+fn replay_each(
+    draws: &[Draw],
+    made: Made,
+    sizes: [Option<u32>; STREAM_BUFFERS],
+    start: [u32; STREAM_BUFFERS],
+) -> Result<Vec<Ran>, StageError> {
+    let mut b = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None })
+        .expect("a recording back end");
+    let key = VariantKey {
+        draw_base: DrawBaseSource::Helpers,
+        ..Default::default()
+    };
+    let replayed = VariantKey {
+        flags: VariantFlags::GEOMETRY_REPLAY,
+        ..Default::default()
+    };
+    let (vs, gs_program, so) = match made {
+        Made::Geometry(gs, so) => (
+            program("vs_geometry.dxbc", &key),
+            (!gs.is_empty()).then(|| linked(gs, replayed)),
+            so,
+        ),
+        Made::Culled(vs, None) => (linked(vs, key), None, None),
+        Made::Numbered | Made::Lines | Made::Aliased => (program("vs_line.dxbc", &key), None, None),
+        _ => unreachable!("no replay route of this test is made so"),
+    };
+    let mut replay = match (made, &gs_program, so) {
+        (Made::Geometry(..), Some(gs), so) => GeometryReplay::new(&mut b, &vs, gs, so)?,
+        (Made::Geometry(..), None, Some(so)) => GeometryReplay::streamed(&mut b, &vs, so)?,
+        (Made::Culled(..), ..) => GeometryReplay::culled(&mut b, &vs)?,
+        (Made::Lines | Made::Aliased, ..) => {
+            GeometryReplay::antialiased_lines(&mut b, &vs, &pixel_key(made, &vs))?
+        }
+        (Made::Numbered, ..) => {
+            GeometryReplay::primitive_numbered(&mut b, &vs, &pixel_key(made, &vs))?
+        }
+        _ => unreachable!("a vertex shader alone is replayed for its stream output"),
+    };
+    let vertices = vertex_bytes();
+    let vertex_buffer = buffer(&mut b, &vertices, BufferUsage::VERTEX);
+    let vertex_layout = b.create_vertex_layout(&drawn_layout()).unwrap();
+    let mut each = Vec::new();
+    for draw in draws {
+        let base = match &draw.indexed {
+            Some((_, base)) => *base,
+            None => draw.first as i32,
+        };
+        let mut helpers = vec![0u8; vs.reflection.helper_size as usize];
+        for h in &vs.reflection.helpers {
+            assert!(matches!(h.value, HelperValue::DrawBase), "{h:?}");
+            let at = h.offset as usize;
+            for (i, w) in [base as u32, draw.first_instance].iter().enumerate() {
+                helpers[at + 4 * i..at + 4 * i + 4].copy_from_slice(&w.to_le_bytes());
+            }
+        }
+        let helper_buffer = buffer(&mut b, &helpers, BufferUsage::UNIFORM);
+        let vertex_helpers = b
+            .create_binding_set(&[BindingEntry {
+                binding: ShaderStage::Vertex.helper_binding(),
+                stages: StageSet::VERTEX,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: &helper_buffer,
+                    offset: 0,
+                    size: helpers.len() as u64,
+                }),
+            }])
+            .unwrap();
+        let constants: Vec<u8> = [SIZE[0], SIZE[1], 0.0, 0.0]
+            .into_iter()
+            .chain(TINT)
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let constant_buffer = buffer(&mut b, &constants, BufferUsage::UNIFORM);
+        let geometry_set = gs_program.as_ref().map(|g| {
+            let entries: Vec<_> = g
+                .reflection
+                .bindings
+                .iter()
+                .map(|r| {
+                    assert_eq!((r.kind, r.register), (SlotKind::Uniform, 0), "{r:?}");
+                    BindingEntry {
+                        binding: r.binding,
+                        stages: StageSet::VERTEX,
+                        resource: BindingResource::UniformBuffer(BufferRange {
+                            buffer: &constant_buffer,
+                            offset: 0,
+                            size: constants.len() as u64,
+                        }),
+                    }
+                })
+                .collect();
+            b.create_binding_set(&entries).unwrap()
+        });
+        // Stream output is written on the host: the buffers and the filled block written and read.
+        let usage = BufferUsage::COPY_DST;
+        let targets: Vec<_> = sizes
+            .iter()
+            .map(|s| s.map(|s| (buffer(&mut b, &vec![0xcd; s as usize], usage), u64::from(s))))
+            .collect();
+        let mut start_words = vec![0u32; STREAM_FILLED_WORDS];
+        start_words[..STREAM_BUFFERS].copy_from_slice(&start);
+        let start_bytes: Vec<u8> = start_words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let filled = buffer(&mut b, &start_bytes, usage);
+        // The indices from the same offset as the helper's, which an index binding takes too.
+        let index_offset = u64::from(b.caps().limits.min_storage_offset_alignment)
+            + index_past_alignment(draw.wide);
+        let index_bytes: Option<Vec<u8>> = draw.indexed.as_ref().map(|(indices, _)| {
+            let mut bytes = vec![0xee; index_offset as usize];
+            for &i in indices {
+                match (draw.wide, i) {
+                    (true, RESTART) => bytes.extend(u32::MAX.to_le_bytes()),
+                    (true, i) => bytes.extend(u32::from(i).to_le_bytes()),
+                    (false, i) => bytes.extend(i.to_le_bytes()),
+                }
+            }
+            bytes.resize(bytes.len().next_multiple_of(4), 0xee);
+            bytes
+        });
+        // The route reads an indexed strip's indices back.
+        let index_buffer = index_bytes
+            .as_ref()
+            .map(|bytes| buffer(&mut b, bytes, BufferUsage::INDEX | BufferUsage::COPY_SRC));
+        let range = match &draw.indexed {
+            Some((_, base_vertex)) => DrawRange::Indexed {
+                first: draw.first,
+                count: draw.count,
+                base_vertex: *base_vertex,
+                first_instance: draw.first_instance,
+                instances: draw.instances,
+            },
+            None => DrawRange::Vertices {
+                first: draw.first,
+                count: draw.count,
+                first_instance: draw.first_instance,
+                instances: draw.instances,
+            },
+        };
+        let replay_draw = ReplayDraw {
+            vertex_sets: [None, None, None, Some(&vertex_helpers)],
+            vertex_layout: &vertex_layout,
+            vertex_buffers: &[Some(VertexBinding {
+                buffer: &vertex_buffer,
+                offset: 0,
+            })],
+            index: index_buffer.as_ref().map(|buffer| IndexBinding {
+                buffer,
+                offset: index_offset,
+                format: if draw.wide {
+                    IndexFormat::U32
+                } else {
+                    IndexFormat::U16
+                },
+            }),
+            immediates: &[],
+            geometry_sets: [geometry_set.as_ref(), None, None, None],
+            topology: draw.topology,
+            range,
+            stream_output: so.map(|_| StreamTargets {
+                buffers: std::array::from_fn(|i| {
+                    targets[i].as_ref().map(|(t, size)| BufferRange {
+                        buffer: t,
+                        offset: 0,
+                        size: *size,
+                    })
+                }),
+                filled: BufferRange {
+                    buffer: &filled,
+                    offset: 0,
+                    size: start_bytes.len() as u64,
+                },
+            }),
+        };
+        let last = match made {
+            Made::Lines => replay.run_antialiased_lines(&mut b, replay_draw, LINE_VIEWPORT)?,
+            Made::Aliased => replay.run_lines(&mut b, replay_draw, &aliased_viewport())?,
+            _ => replay.run(&mut b, replay_draw)?,
+        };
+        let streamed = so.map(|_| {
+            let words: Vec<Vec<u32>> = targets
+                .iter()
+                .map(|t| {
+                    t.as_ref()
+                        .map_or(Vec::new(), |(t, size)| read(&mut b, t, *size))
+                })
+                .collect();
+            (words, read(&mut b, &filled, start_bytes.len() as u64))
+        });
+        let last_stage = gs_program.as_ref().unwrap_or(&vs);
+        let topology = last.as_ref().map(|l| l.topology);
+        let drawn = last.map(|last| {
+            let layout = replay.vertex_layout();
+            let words = probed(&mut b, &last, &layout);
+            decode(
+                &words,
+                &last,
+                &layout,
+                &last_stage.reflection,
+                last_words(made),
+            )
+        });
+        assert_eq!(b.violations(), Vec::<String>::new());
+        each.push(Ran {
+            streamed,
+            drawn,
+            topology,
+        });
+    }
+    replay.destroy(&mut b);
+    assert_eq!(b.violations(), Vec::<String>::new());
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    Ok(each)
+}
+
+/// The words of `last`'s records as a front's draw reads them through `layout` (each attribute a
+/// `Uint32x4`, as a final draw's records are): each vertex captured by a vertex program passing every
+/// attribute on unchanged, read back, and laid out at its attributes' places in records of the
+/// layout's stride (a word no attribute covers is 0).
+fn probed<B: Gpu>(b: &mut B, last: &FinalDraw<B>, layout: &VertexLayoutDesc) -> Vec<u32> {
+    use wcontainers_gpu::draw::DrawCall;
+    use wcontainers_gpu::shader::{Program, ShaderModule};
+    assert_eq!(
+        last.index_offset, None,
+        "a replay's final draw is not indexed"
+    );
+    let attributes: Vec<VertexAttribute> = layout.attributes.iter().flatten().copied().collect();
+    for (i, a) in attributes.iter().enumerate() {
+        assert_eq!((a.location, a.format), (i as u32, VertexFormat::Uint32x4));
+    }
+    let slots = attributes.len();
+    let names: Vec<String> = (0..slots).map(|i| format!("s{i}")).collect();
+    let fields: String = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| format!("@location({i}) @interpolate(flat) {n}: vec4<u32>, "))
+        .collect();
+    let inputs: Vec<String> = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| format!("@location({i}) {n}: vec4<u32>"))
+        .collect();
+    let source = format!(
+        "struct Out {{ @builtin(position) p: vec4<f32>, {fields} }}\n\
+         @vertex fn probe({}) -> Out {{ return Out(vec4<f32>(0.0), {}); }}",
+        inputs.join(", "),
+        names.join(", ")
+    );
+    let module = ShaderModule::from_wgsl(&source, "probe", ShaderStage::Vertex).unwrap();
+    let vertex = b.create_shader(&module).unwrap();
+    let program = b
+        .create_program(&Program::Render {
+            vertex: &vertex,
+            fragment: None,
+        })
+        .unwrap();
+    let vertex_layout = b.create_vertex_layout(layout).unwrap();
+    let (blend, depth_stencil, raster) = draw_states(b);
+    let size = u64::from(last.count) * slots as u64 * 16;
+    let target = b
+        .create_buffer(&BufferDesc {
+            size,
+            usage: BufferUsage::CAPTURE | BufferUsage::COPY_SRC,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    b.capture_vertices(
+        &DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &vertex_layout,
+            bindings: [None; 4],
+            vertex_buffers: &[Some(VertexBinding {
+                buffer: &last.buffer,
+                offset: 0,
+            })],
+            index: None,
+            topology: Topology::PointList,
+            restart: false,
+            viewports: &[Viewport {
+                x: 0,
+                y: 0,
+                width: 16.0f32.to_bits(),
+                height: 16.0f32.to_bits(),
+                min_depth: 0,
+                max_depth: 1.0f32.to_bits(),
+            }],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: last.count,
+                first_instance: 0,
+                instances: 1,
+            },
+        },
+        &[BufferRange {
+            buffer: &target,
+            offset: 0,
+            size,
+        }],
+        false,
+    )
+    .expect("the records captured");
+    let captured = read(b, &target, size);
+    let stride = layout.streams[0].expect("stream 0").stride as usize / 4;
+    let mut words = vec![0; last.count as usize * stride];
+    for (v, record) in captured.chunks_exact(4 * slots).enumerate() {
+        for (a, slot) in attributes.iter().zip(record.chunks_exact(4)) {
+            let at = v * stride + a.offset as usize / 4;
+            words[at..at + 4].copy_from_slice(slot);
+        }
+    }
+    words
 }
 
 /// Where a record holds an output: after the position, a slot for each location the stage writes
@@ -1041,12 +1435,23 @@ fn output_at(
     Some((attribute.offset as usize / 4, usize::from(v.component)))
 }
 
-/// The primitives `last` draws, read back: its records by the layout (the position first, then each
-/// location), listed by its indices where it has them (a restart index ending a strip) and by its
-/// topology, less those lying wholly outside one plane of the clip volume, which draw nothing.
-fn decode(
-    b: &mut Device,
-    last: &FinalDraw<Device>,
+/// The words of `last`'s buffer up to the end of what it draws, read back.
+fn final_words<B: Gpu>(b: &mut B, last: &FinalDraw<B>, layout: &VertexLayoutDesc) -> Vec<u32> {
+    let stride = layout.streams[0].expect("stream 0").stride;
+    let end = match last.index_offset {
+        Some(at) => at + 4 * u64::from(last.count),
+        None => u64::from(last.count) * u64::from(stride),
+    };
+    read(b, &last.buffer, end)
+}
+
+/// The primitives `last` draws, from `words`, its buffer's words: its records by the layout (the
+/// position first, then each location), listed by its indices where it has them (a restart index
+/// ending a strip) and by its topology, less those lying wholly outside one plane of the clip
+/// volume, which draw nothing.
+fn decode<B: Gpu>(
+    words: &[u32],
+    last: &FinalDraw<B>,
     layout: &VertexLayoutDesc,
     reflection: &Reflection,
     last_words: usize,
@@ -1060,11 +1465,6 @@ fn decode(
         last.offset as usize / 4
     });
     let colour = output_at(layout, reflection, "COLOR");
-    let end = match last.index_offset {
-        Some(at) => at + 4 * u64::from(last.count),
-        None => u64::from(last.count) * (stride as u64) * 4,
-    };
-    let words = read(b, &last.buffer, end);
     let places: Vec<Option<usize>> = match last.index_offset {
         Some(at) => words[at as usize / 4..]
             .iter()
@@ -1168,8 +1568,23 @@ fn check(
     sizes: [Option<u32>; STREAM_BUFFERS],
     start: [u32; STREAM_BUFFERS],
 ) {
+    check_on(Route::Helper, name, draw, gs, so, sizes, start);
+}
+
+/// [`check`] through `route`. The replay route draws a vertex shader alone from its capture, each
+/// primitive the draw makes.
+fn check_on(
+    route: Route,
+    name: &str,
+    draw: &Draw,
+    gs: &str,
+    so: &StreamOutput,
+    sizes: [Option<u32>; STREAM_BUFFERS],
+    start: [u32; STREAM_BUFFERS],
+) {
+    let name = &format!("{route:?} {name}");
     let (want, want_filled) = streamed(draw, gs, so, sizes, start);
-    let ran = run(draw, Made::Geometry(gs, Some(so)), sizes, start)
+    let ran = run_on(route, draw, Made::Geometry(gs, Some(so)), sizes, start)
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     let (got, got_filled) = ran.streamed.expect("stream output");
     assert_eq!(got_filled, want_filled, "{name}: filled words");
@@ -1187,20 +1602,26 @@ fn check(
             );
         }
     }
-    match (gs.is_empty(), ran.drawn) {
-        (true, drawn) => assert!(
+    match (gs.is_empty(), route, ran.drawn) {
+        (true, Route::Helper, drawn) => assert!(
             drawn.is_none(),
             "{name}: a vertex shader alone is drawn by the front"
         ),
-        (false, drawn) => compare_drawn(name, &made(draw, gs), &drawn.expect("a final draw"), 4),
+        (_, _, drawn) => compare_drawn(name, &made(draw, gs), &drawn.expect("a final draw"), 4),
     }
 }
 
 /// Runs a case through a geometry shader with no stream output and compares the primitives drawn
 /// with the model's.
 fn check_drawn(name: &str, draw: &Draw, gs: &str) {
-    let ran =
-        run(draw, Made::Geometry(gs, None), SIZES, START).unwrap_or_else(|e| panic!("{name}: {e}"));
+    check_drawn_on(Route::Helper, name, draw, gs);
+}
+
+/// [`check_drawn`] through `route`.
+fn check_drawn_on(route: Route, name: &str, draw: &Draw, gs: &str) {
+    let name = &format!("{route:?} {name}");
+    let ran = run_on(route, draw, Made::Geometry(gs, None), SIZES, START)
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
     assert!(ran.streamed.is_none());
     compare_drawn(name, &made(draw, gs), &ran.drawn.expect("a final draw"), 4);
 }
@@ -1415,11 +1836,13 @@ fn draws_whose_topology_is_not_the_shaders_input_are_refused_as_direct3d_draws_n
         ("gs_cut", InputTopology::PatchList(4)),
     ] {
         let draw = listed_draw(topology, 0, 12, 1);
-        assert_eq!(
-            run(&draw, Made::Geometry(gs, Some(&so)), SIZES, START).map(|_| ()),
-            Err(StageError::TopologyMismatch),
-            "{gs} {topology:?}"
-        );
+        for route in [Route::Helper, Route::Replay] {
+            assert_eq!(
+                run_on(route, &draw, Made::Geometry(gs, Some(&so)), SIZES, START).map(|_| ()),
+                Err(StageError::TopologyMismatch),
+                "{route:?} {gs} {topology:?}"
+            );
+        }
     }
     // Without a geometry shader, patches reach no stage that takes them.
     let draw = listed_draw(InputTopology::PatchList(3), 0, 12, 1);
@@ -1568,6 +1991,20 @@ fn cull_distances_drop_the_primitives_direct3d_drops() {
         let ran = ran.remove(0);
         compare_drawn(&name, &culled(draw), &ran.drawn.expect("a final draw"), 4);
         assert_eq!(paths, [SlowPath::CullDistanceAsGeometry], "{name}");
+        let ran = run_on(
+            Route::Replay,
+            draw,
+            Made::Culled("vs_cull", None),
+            SIZES,
+            START,
+        )
+        .unwrap_or_else(|e| panic!("replayed {name}: {e}"));
+        compare_drawn(
+            &format!("replayed {name}"),
+            &culled(draw),
+            &ran.drawn.expect("a final draw"),
+            4,
+        );
     }
 }
 
@@ -1652,6 +2089,107 @@ fn a_draw_of_no_whole_primitive_or_no_instance_makes_nothing() {
         start[..STREAM_BUFFERS].copy_from_slice(&START);
         assert_eq!(filled, start, "{name}");
         assert!(words.iter().flatten().all(|&w| w == UNWRITTEN), "{name}");
+    }
+}
+
+#[test]
+fn the_replay_route_streams_out_and_draws_what_direct3d_lists() {
+    // As the helper's cases, on the replay route a front takes without compute; it refuses strips
+    // with adjacency by name, whose own test follows.
+    let so = declaration();
+    let indexed = |topology, first, count, base, cuts: &[u32], instances, wide| Draw {
+        indexed: Some((indices(first, count, base, cuts), base)),
+        wide,
+        ..listed_draw(topology, first, count, instances)
+    };
+    let cases: Vec<(&str, Draw)> = vec![
+        ("gs_quads", listed_draw(InputTopology::PointList, 3, 7, 2)),
+        ("gs_points", listed_draw(InputTopology::PointList, 0, 12, 1)),
+        ("gs_cut", listed_draw(InputTopology::TriangleList, 3, 9, 2)),
+        ("gs_cut", listed_draw(InputTopology::TriangleStrip, 2, 8, 2)),
+        (
+            "gs_instances",
+            listed_draw(InputTopology::TriangleList, 0, 6, 2),
+        ),
+        ("gs_lines", listed_draw(InputTopology::LineList, 1, 6, 2)),
+        ("gs_lines", listed_draw(InputTopology::LineStrip, 0, 5, 1)),
+        (
+            "gs_adjacent",
+            listed_draw(InputTopology::TriangleListAdjacency, 2, 12, 2),
+        ),
+        (
+            "gs_line_adjacent",
+            listed_draw(InputTopology::LineListAdjacency, 1, 8, 1),
+        ),
+        (
+            "gs_numbered",
+            listed_draw(InputTopology::TriangleStrip, 1, 6, 2),
+        ),
+        (
+            "gs_cut",
+            indexed(InputTopology::TriangleStrip, 3, 12, 3, &[5], 2, false),
+        ),
+        (
+            "gs_quads",
+            indexed(InputTopology::PointList, 3, 9, 5, &[], 2, true),
+        ),
+        // A vertex shader alone, captured for its stream output and drawn from the capture.
+        ("", listed_draw(InputTopology::TriangleList, 0, 9, 2)),
+        ("", listed_draw(InputTopology::LineStrip, 1, 6, 1)),
+        (
+            "",
+            indexed(InputTopology::TriangleStrip, 1, 11, 2, &[5], 2, false),
+        ),
+    ];
+    for (gs, draw) in &cases {
+        check_on(
+            Route::Replay,
+            &format!("{gs} {draw:?}"),
+            draw,
+            gs,
+            &so,
+            SIZES,
+            START,
+        );
+    }
+    // Room for seven of the twelve triangles in buffer 1: none written past them, all counted.
+    let sizes = [Some(36 * 64), Some(40 + 20 * 3 * 7 + 8), None, None];
+    let draw = listed_draw(InputTopology::PointList, 0, 6, 1);
+    check_on(
+        Route::Replay,
+        "gs_quads past buffer 1",
+        &draw,
+        "gs_quads",
+        &so,
+        sizes,
+        START,
+    );
+    for (gs, draw) in [
+        (
+            "gs_clip",
+            listed_draw(InputTopology::TriangleList, 3, 21, 2),
+        ),
+        (
+            "gs_cut",
+            listed_draw(InputTopology::TriangleStrip, 0, VERTICES, 1),
+        ),
+    ] {
+        check_drawn_on(Route::Replay, &format!("{gs} {draw:?}"), &draw, gs);
+    }
+}
+
+#[test]
+fn the_replay_route_refuses_strips_with_adjacency_by_name() {
+    for (gs, topology) in [
+        ("gs_adjacent", InputTopology::TriangleStripAdjacency),
+        ("gs_line_adjacent", InputTopology::LineStripAdjacency),
+    ] {
+        let draw = listed_draw(topology, 0, 12, 1);
+        assert_eq!(
+            run_on(Route::Replay, &draw, Made::Geometry(gs, None), SIZES, START).map(|_| ()),
+            Err(StageError::Unsupported("GeometryReplayAdjacentStrip")),
+            "{gs}"
+        );
     }
 }
 
@@ -2032,22 +2570,27 @@ fn each_vertex_of_a_primitive_carries_its_number_to_a_pixel_shader_reading_it() 
             ..listed_draw(InputTopology::TriangleStrip, 2, 16, 2)
         },
     ] {
-        let name = format!("vs_line numbered {draw:?}");
-        let ran =
-            run(&draw, Made::Numbered, SIZES, START).unwrap_or_else(|e| panic!("{name}: {e}"));
-        compare_drawn(
-            &name,
-            &numbered(&draw),
-            &ran.drawn.expect("a final draw"),
-            2,
-        );
+        for route in [Route::Helper, Route::Replay] {
+            let name = format!("{route:?} vs_line numbered {draw:?}");
+            let ran = run_on(route, &draw, Made::Numbered, SIZES, START)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            compare_drawn(
+                &name,
+                &numbered(&draw),
+                &ran.drawn.expect("a final draw"),
+                2,
+            );
+        }
     }
     // Adjacency is refused by name: Direct3D numbers its primitives without the adjacent vertices.
     let draw = listed_draw(InputTopology::TriangleListAdjacency, 0, 12, 1);
-    assert_eq!(
-        run(&draw, Made::Numbered, SIZES, START).map(|_| ()),
-        Err(StageError::Unsupported("PrimitiveIdAdjacency"))
-    );
+    for route in [Route::Helper, Route::Replay] {
+        assert_eq!(
+            run_on(route, &draw, Made::Numbered, SIZES, START).map(|_| ()),
+            Err(StageError::Unsupported("PrimitiveIdAdjacency")),
+            "{route:?}"
+        );
+    }
 }
 
 /// A point the domain stage writes (`Streamed` of `tessellation.hlsl`): its location in the domain
@@ -2301,7 +2844,8 @@ fn tessellate(t: &Tessellate) -> Tessellated {
             let layout = stages.vertex_layout().expect("a final draw's layout");
             let passthrough = stages.passthrough().expect("a final draw's vertex program");
             draw_final(&mut b, passthrough, &layout, last);
-            decode(&mut b, last, &layout, &last_stage.reflection, 0)
+            let words = final_words(&mut b, last, &layout);
+            decode(&words, last, &layout, &last_stage.reflection, 0)
         });
     assert_eq!(b.status(), DeviceStatus::Ok);
     let paths = helper_paths(&mut b);
@@ -2828,16 +3372,20 @@ fn each_antialiased_line_is_drawn_as_a_rectangle_around_it_with_its_first_vertex
     let pixels = |p: &[f32; 4]| [p[0] / p[3] * width / 2.0, p[1] / p[3] * height / 2.0];
     // The rectangle's reach past each end and across the axis, the same for every line.
     let mut reach: Option<[f32; 2]> = None;
-    for draw in [
+    for (route, draw) in [
         listed_draw(InputTopology::LineList, 1, 14, 2),
         listed_draw(InputTopology::LineStrip, 0, 9, 2),
         Draw {
             indexed: Some((indices(1, 12, 2, &[5]), 2)),
             ..listed_draw(InputTopology::LineStrip, 1, 12, 1)
         },
-    ] {
-        let name = format!("vs_line lines {draw:?}");
-        let ran = run(&draw, Made::Lines, SIZES, START).unwrap_or_else(|e| panic!("{name}: {e}"));
+    ]
+    .into_iter()
+    .flat_map(|draw| [Route::Helper, Route::Replay].map(|route| (route, draw.clone())))
+    {
+        let name = format!("{route:?} vs_line lines {draw:?}");
+        let ran = run_on(route, &draw, Made::Lines, SIZES, START)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
         let drawn = ran.drawn.expect("a final draw");
         let lines = line_ends(&draw);
         assert_eq!(drawn.len(), 2 * lines.len(), "{name}: two triangles a line");
@@ -3128,9 +3676,14 @@ fn aliased_lines_are_drawn_as_two_triangles_with_the_first_vertexs_flat_values()
     for draw in [
         listed_draw(InputTopology::LineList, 1, 14, 2),
         listed_draw(InputTopology::LineStrip, 0, 9, 1),
-    ] {
-        let name = format!("vs_line aliased {draw:?}");
-        let ran = run(&draw, Made::Aliased, SIZES, START).unwrap_or_else(|e| panic!("{name}: {e}"));
+    ]
+    .into_iter()
+    .flat_map(|draw| [Route::Helper, Route::Replay].map(|route| (route, draw.clone())))
+    {
+        let (route, draw) = draw;
+        let name = format!("{route:?} vs_line aliased {draw:?}");
+        let ran = run_on(route, &draw, Made::Aliased, SIZES, START)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
         let drawn = ran.drawn.expect("a final draw");
         let lines = line_ends(&draw);
         assert_eq!(drawn.len(), 2 * lines.len(), "{name}: two triangles a line");
@@ -3151,11 +3704,13 @@ fn the_line_route_takes_lines_alone() {
         (Made::Aliased, InputTopology::TriangleStrip),
     ] {
         let draw = listed_draw(topology, 0, 12, 1);
-        assert_eq!(
-            run(&draw, made, SIZES, START).map(|_| ()),
-            Err(StageError::Unsupported("AntialiasedLinesTopology")),
-            "{topology:?}"
-        );
+        for route in [Route::Helper, Route::Replay] {
+            assert_eq!(
+                run_on(route, &draw, made, SIZES, START).map(|_| ()),
+                Err(StageError::Unsupported("AntialiasedLinesTopology")),
+                "{route:?} {topology:?}"
+            );
+        }
     }
 }
 
@@ -3340,24 +3895,18 @@ fn a_tessellated_draw_takes_patches() {
 /// Draws `last` as a front draws it, with the helper's vertex program and a pixel program writing a
 /// colour, into a target of 16 by 16 pixels: the device takes the draw (its buffer as vertex stream
 /// and index buffer, by the layout) without an error.
-fn draw_final(
-    b: &mut Device,
+fn draw_final<B: Gpu>(
+    b: &mut B,
     passthrough: &wcontainers_gpu::shader::ShaderModule,
     layout: &VertexLayoutDesc,
-    last: &FinalDraw<Device>,
+    last: &FinalDraw<B>,
 ) {
-    use wcontainers_gpu::draw::{
-        ColorAttachment, DrawCall, IndexBinding, LoadOp, PassDesc, StoreOp, VertexBinding,
-    };
+    use wcontainers_gpu::draw::{ColorAttachment, DrawCall, LoadOp, PassDesc, StoreOp};
     use wcontainers_gpu::format::Format;
     use wcontainers_gpu::resource::{
         TextureDesc, TextureDimension, TextureUsage, TextureViewDesc, ViewDimension,
     };
     use wcontainers_gpu::shader::{Program, ShaderModule};
-    use wcontainers_gpu::state::{
-        BlendDesc, ColorWrites, CullMode, DepthStencilDesc, FillMode, FrontFace, RasterDesc,
-        RenderTargetBlend,
-    };
     const SIDE: u32 = 16;
     let vertex = b.create_shader(passthrough).unwrap();
     let pixel = ShaderModule::from_wgsl(
@@ -3374,43 +3923,7 @@ fn draw_final(
         })
         .unwrap();
     let vertex_layout = b.create_vertex_layout(layout).unwrap();
-    let blend = b
-        .create_blend(&BlendDesc {
-            targets: [RenderTargetBlend {
-                blend: None,
-                writes: ColorWrites::all(),
-            }; 8],
-            same_for_all: true,
-            alpha_to_coverage: false,
-            logic_op: None,
-        })
-        .unwrap();
-    let depth_stencil = b
-        .create_depth_stencil(&DepthStencilDesc {
-            depth_compare: None,
-            depth_write: false,
-            stencil: None,
-            stencil_read_mask: [0xff; 2],
-            stencil_write_mask: [0xff; 2],
-            depth_bounds: None,
-        })
-        .unwrap();
-    let raster = b
-        .create_raster(&RasterDesc {
-            fill: FillMode::Solid,
-            cull: CullMode::None,
-            front: FrontFace::Clockwise,
-            depth_bias: 0,
-            depth_bias_slope: 0,
-            depth_bias_clamp: 0,
-            depth_clip: true,
-            scissor: false,
-            line_width: 1.0f32.to_bits(),
-            provoking: ProvokingVertex::First,
-            depth_minus_one: false,
-            sample_mask: !0,
-        })
-        .unwrap();
+    let (blend, depth_stencil, raster) = draw_states(b);
     let target = b
         .create_texture(&TextureDesc {
             dimension: TextureDimension::D2,
@@ -3518,4 +4031,51 @@ fn draw_final(
     b.end_pass();
     let _ = b.submit();
     assert_eq!(b.status(), DeviceStatus::Ok, "the final draw drawn");
+}
+
+/// The states of a draw that writes every colour, tests no depth, culls nothing and takes flat
+/// values from the first vertex.
+fn draw_states<B: Gpu>(b: &mut B) -> (B::Blend, B::DepthStencil, B::Raster) {
+    use wcontainers_gpu::state::{
+        BlendDesc, ColorWrites, CullMode, DepthStencilDesc, FillMode, FrontFace, RasterDesc,
+        RenderTargetBlend,
+    };
+    let blend = b
+        .create_blend(&BlendDesc {
+            targets: [RenderTargetBlend {
+                blend: None,
+                writes: ColorWrites::all(),
+            }; 8],
+            same_for_all: true,
+            alpha_to_coverage: false,
+            logic_op: None,
+        })
+        .unwrap();
+    let depth_stencil = b
+        .create_depth_stencil(&DepthStencilDesc {
+            depth_compare: None,
+            depth_write: false,
+            stencil: None,
+            stencil_read_mask: [0xff; 2],
+            stencil_write_mask: [0xff; 2],
+            depth_bounds: None,
+        })
+        .unwrap();
+    let raster = b
+        .create_raster(&RasterDesc {
+            fill: FillMode::Solid,
+            cull: CullMode::None,
+            front: FrontFace::Clockwise,
+            depth_bias: 0,
+            depth_bias_slope: 0,
+            depth_bias_clamp: 0,
+            depth_clip: true,
+            scissor: false,
+            line_width: 1.0f32.to_bits(),
+            provoking: ProvokingVertex::First,
+            depth_minus_one: false,
+            sample_mask: !0,
+        })
+        .unwrap();
+    (blend, depth_stencil, raster)
 }
