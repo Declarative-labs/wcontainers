@@ -4400,6 +4400,7 @@ version = "0.1.0"
 dependencies = [
  "naga",
  "raw-window-handle",
+ "thiserror",
 ]
 
 [[package]]
@@ -4703,6 +4704,9 @@ dependencies = [
 [[package]]
 name = "wcontainers-shader-converters"
 version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "wcontainers-shader-converters-conformance"

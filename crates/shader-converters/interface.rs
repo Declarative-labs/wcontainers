@@ -2,6 +2,8 @@
 //!
 //! Each function gives back the buffers it wrote.
 
+use thiserror::Error;
+
 /// One function of the converters' boundary, `name(data, size, flags, slots) -> status` in `cpp/boundary.h`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Function {
@@ -20,13 +22,15 @@ pub enum Function {
 }
 
 /// The reason a call gave nothing.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Error)]
 pub enum Failure {
     /// The converter refused the shader, with its reason.
+    #[error("the converter refused the shader: {0}")]
     Refused(String),
     /// The converter's run ended before it returned, as the reason says.
     ///
     /// It ends by a trap, a memory bound or an instruction bound.
+    #[error("the converter's run ended before it returned: {0}")]
     Ended(String),
 }
 
