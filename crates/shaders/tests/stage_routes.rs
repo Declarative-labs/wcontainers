@@ -864,8 +864,13 @@ fn run(
             stages.passthrough().is_some(),
             "a final draw's vertex program"
         );
-        let numbered = matches!(made, Made::Numbered);
-        decode(&mut b, &last, &layout, &last_stage.reflection, numbered)
+        // The slot after every other: the primitive's number, or a line's coverage values.
+        let last_words = match made {
+            Made::Numbered => 1,
+            Made::Lines => 3,
+            _ => 0,
+        };
+        decode(&mut b, &last, &layout, &last_stage.reflection, last_words)
     });
     assert_eq!(b.status(), DeviceStatus::Ok);
     Ok(Ran { streamed, drawn })
@@ -903,13 +908,13 @@ fn decode(
     last: &FinalDraw<Device>,
     layout: &VertexLayoutDesc,
     reflection: &Reflection,
-    numbered: bool,
+    last_words: usize,
 ) -> Vec<Vec<Out>> {
     let stride = layout.streams[0].expect("stream 0").stride as usize / 4;
-    // The four numbers, or `vs_line`'s vertex number and, in the slot after every other, the
-    // primitive's number.
+    // The four numbers, or `vs_line`'s vertex number and `last_words` words of the slot after every
+    // other.
     let ids = output_at(layout, reflection, "TEXCOORD").or(output_at(layout, reflection, "ID"));
-    let number = numbered.then(|| {
+    let number = (last_words > 0).then(|| {
         let last = layout.attributes.iter().flatten().last().expect("a slot");
         last.offset as usize / 4
     });
@@ -941,8 +946,8 @@ fn decode(
                 Some(at) => [
                     record[ids.expect("ID").0 + ids.expect("ID").1],
                     record[at],
-                    0,
-                    0,
+                    if last_words > 1 { record[at + 1] } else { 0 },
+                    if last_words > 2 { record[at + 2] } else { 0 },
                 ],
                 None => numbers(ids, 4),
             },
@@ -1943,7 +1948,7 @@ fn tessellated_with(
     let last_stage = geometry.as_ref().unwrap_or(&domain);
     let drawn = last.filter(|l| l.tessellated.is_none()).map(|last| {
         let layout = stages.vertex_layout().expect("a final draw's layout");
-        decode(&mut b, &last, &layout, &last_stage.reflection, false)
+        decode(&mut b, &last, &layout, &last_stage.reflection, 0)
     });
     assert_eq!(b.status(), DeviceStatus::Ok);
     (streamed_words, drawn)
@@ -2302,6 +2307,17 @@ fn each_antialiased_line_is_drawn_as_a_rectangle_around_it_with_its_first_vertex
                 near(first, past) && first > 0.0 && across > 0.0,
                 "{name}: line {i}: {placed:?}"
             );
+            // Each corner's coverage slot: its distance from the line's axis, its distance along the
+            // line from the first end, and the line's length, in pixels.
+            for (c, p) in corners.iter().zip(&placed) {
+                let coverage = [c.ids[1], c.ids[2], c.ids[3]].map(f32::from_bits);
+                assert!(
+                    near(coverage[0].abs(), p[1].abs())
+                        && near(coverage[1], p[0])
+                        && near(coverage[2], length),
+                    "{name}: line {i}: coverage {coverage:?} at {p:?}, length {length}"
+                );
+            }
             // The two triangles cover the rectangle: four corners, two at each end, one each side.
             let mut sides: Vec<(bool, bool)> = placed
                 .iter()
@@ -2703,4 +2719,39 @@ fn eight_bit_indices_are_refused_by_name() {
         got.map(|_| ()),
         Err(StageError::Unsupported("StageIndexU8"))
     );
+}
+
+#[test]
+fn a_tessellated_draw_takes_patches() {
+    // A hull shader reads patches: a draw of another topology gives it nothing it takes.
+    let mut b = device();
+    let plain = VariantKey::default();
+    let vs = program("vs_patch.dxbc", &plain);
+    let hull = program("hs_tri_integer_ccw.dxbc", &plain);
+    let domain = program("ds_tri.dxbc", &plain);
+    let mut stages = Stages::tessellated(&mut b, &vs, &hull, &domain).unwrap();
+    for topology in [
+        InputTopology::TriangleList,
+        InputTopology::PointList,
+        InputTopology::LineStrip,
+    ] {
+        let draw = StageDraw {
+            vertex_sets: [None; 4],
+            geometry_sets: [None; 4],
+            index: None,
+            topology,
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 6,
+                first_instance: 0,
+                instances: 1,
+            },
+            stream_output: None,
+        };
+        assert_eq!(
+            stages.run(&mut b, &draw).map(|_| ()),
+            Err(StageError::TopologyMismatch),
+            "{topology:?}"
+        );
+    }
 }
