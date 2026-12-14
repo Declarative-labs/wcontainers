@@ -4,7 +4,7 @@
 //! [--dll <name>=<path>]... [<scene>...]` copies the scene programs (gt-d3d11, gt-d3d12, from this program's directory) into
 //! `<out-dir>\bin` with each `--dll` beside them under its name (`--dll d3d11.dll=<path>` puts a
 //! replacement d3d11.dll there), runs every scene (or the named ones) in its own process, and checks
-//! each output against the stored references (crates/graphics-test/references/<api>)
+//! each output against the stored references (`crates/graphics-test/references/<api>`)
 //! within its allowance (see check.rs). It prints one line per output, `pass`, `FAIL` or `absent`
 //! (the implementation reports what the output needs as unsupported, which is not a failure), then
 //! a count, and exits 1 if any fails. `--level` caps the Direct3D 11 feature level the scene
@@ -12,7 +12,7 @@
 //! replacement's name from anywhere but `<out-dir>\bin`, and a scene name no program has, notes a
 //! replacement no scene loaded (other libraries given are only copied), and reports whether the stored shader corpus matches this build.
 //!
-//! `gt-run frames <reference-dir> <run-dir>` checks a real program's frames (frame-<n>.png) against
+//! `gt-run frames <reference-dir> <run-dir>` checks a real program's frames (`frame-<n>.png`) against
 //! its references within their allowances; `gt-run frames --record [--ignore <x>,<y>,<w>,<h>]...
 //! <reference-dir> <run-dir>...` stores the first run's frames as the references, with allowances
 //! from the other runs and the rectangles left out (see `Allowance::from_repeats`).

@@ -24,8 +24,7 @@ fn owned(length: usize) -> PointerBytes {
     PointerBytes::new(config)
 }
 
-wcontainers_volatile_bytes_conformance::tests!(owned(u16::MAX as usize));
-wcontainers_volatile_bytes_conformance::shared_tests!(owned(u16::MAX as usize));
+wcontainers_volatile_bytes_conformance::tests!(crate::owned(u16::MAX as usize); VolatileBytesMut: yes; SharedVolatileBytesMut: yes);
 
 /// Checks that a debug build stops a caller that asks past the end, before any byte is copied.
 #[cfg(debug_assertions)]

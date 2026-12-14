@@ -76,7 +76,7 @@ impl Operation {
         )
     }
 
-    /// The i32 the hook receives: the bytes of a [`Code`], lowest first.
+    /// The i32 the hook receives: the bytes of a `Code`, lowest first.
     pub fn encode(self, size: u8) -> i32 {
         use Operation as O;
         let rounding = |r: Rounding| ROUNDINGS.iter().position(|&x| x == r).unwrap() as u8;

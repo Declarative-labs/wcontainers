@@ -1,6 +1,6 @@
 //! Runs a job's command on the desktop "wc-rig" of the logged-in user's session, where windows and
 //! swap chains work but nothing shows on the user's screen. Started by the scheduled task
-//! wc-desktop (interactive, so in that session) as `gt-desktop <dir>`: <dir> holds command.txt (a
+//! wc-desktop (interactive, so in that session) as `gt-desktop <dir>`: `<dir>` holds command.txt (a
 //! cmd.exe command line), directory.txt (where it runs) and environment.txt (NAME=VALUE lines,
 //! its whole environment). Writes the command's standard output to out.log and standard error to
 //! err.log, then its exit code to exit.txt (125 and the reason in err.log when the launcher itself

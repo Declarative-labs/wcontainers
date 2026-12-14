@@ -843,7 +843,7 @@ fn enter<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
 }
 
 /// `maskmovdqu`: the bytes of the first register whose byte in the second has its top bit set, stored at
-/// [rdi]. The CPU checks the 16 bytes whatever the mask, the upper 8 first; each half's address wraps by
+/// `[rdi]`. The CPU checks the 16 bytes whatever the mask, the upper 8 first; each half's address wraps by
 /// itself under an address-size prefix, so the halves are stored apart.
 fn masked_store<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
     let ins = &i.iced;

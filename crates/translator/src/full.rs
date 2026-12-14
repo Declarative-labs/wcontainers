@@ -142,7 +142,7 @@ impl<G: Guest> Planned<'_, G> {
     }
 
     /// The pieces `group` of the table's (by their order), each with its loop pieces, emitted for a module that
-    /// holds that group alone: the table's pieces take the function indices from [`F_FIRST_PIECE`] in order,
+    /// holds that group alone: the table's pieces take the function indices from [`Layout::F_FIRST_PIECE`] in order,
     /// then the loop pieces follow in order. Code outside the group is reached through the lookup.
     pub(crate) fn emit(&self, group: std::ops::Range<usize>) -> Vec<Unit> {
         let code = self.finder.code;

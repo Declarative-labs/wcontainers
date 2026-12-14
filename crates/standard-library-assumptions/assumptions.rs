@@ -1,5 +1,8 @@
-//! What the standard library documents for functions that vstd does not describe yet, each assumed and never checked.
 #![no_std]
+#![allow(
+    reviewable::code_not_verified,
+    reason = "every item of this file is a statement about the standard library that is assumed"
+)]
 // TODO: remove this feature once vstd describes `<[T]>::get_disjoint_mut` itself, which ends the need to name the
 // unstable trait `core::slice::GetDisjointMutIndex` here.
 #![feature(get_disjoint_mut_helpers)]
@@ -255,6 +258,7 @@ pub fn try_reserve_vector<T>(vector: &mut Vec<T>, additional: usize) -> (reserve
     vector.try_reserve(additional)
 }
 
+// https://doc.rust-lang.org/alloc/vec/struct.Vec.html#method.push
 const ELEMENTS_IN_ONE_PUSH: usize = 1;
 
 // TODO: remove once vstd describes a fallible push that never unwinds.

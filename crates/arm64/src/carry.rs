@@ -1,5 +1,5 @@
 //! The host code of every route (docs/native.md sections 3.2 to 3.4 and 4): the withheld registers and their
-//! stand-ins, [`access`] as the one place a guest access is emitted, and each route's sequence with its
+//! stand-ins, `access` as the one place a guest access is emitted, and each route's sequence with its
 //! position map.
 
 use std::mem::offset_of;

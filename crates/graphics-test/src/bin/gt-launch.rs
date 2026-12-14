@@ -6,7 +6,7 @@
 //! is changed (exceptions go to them as they would without a debugger, a closed invalid handle is
 //! not raised, as without one, and the debug heap stays off); with `-` it is not debugged at all.
 //! Writes `<library> from <path>` per library and place a process first loaded it from (`<library>
-//! from not loaded` if none) to <report> and exits with the program's exit code (2 if it could not
+//! from not loaded` if none) to `<report>` and exits with the program's exit code (2 if it could not
 //! start).
 
 fn main() {

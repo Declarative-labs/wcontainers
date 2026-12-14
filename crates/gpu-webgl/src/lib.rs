@@ -322,7 +322,7 @@ impl Applied {
 }
 
 /// The back end fronts build on: [`Gl`], or with the `record` feature [`Gl`] recording every call
-/// into a stream file ([`trace::Traced`]).
+/// into a stream file (`trace::Traced`).
 #[cfg(not(feature = "record"))]
 pub type WebGl = Gl;
 #[cfg(feature = "record")]

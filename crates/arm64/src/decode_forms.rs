@@ -1,6 +1,6 @@
 //! Decoding by Arm's own forms: the form a word belongs to names the instruction, and its fields give the
 //! operands. Used for every family `yaxpeax-arm` leaves out or gets wrong; the rest goes through
-//! [`crate::decode`]'s first path.
+//! [`crate::decode()`]'s first path.
 
 use crate::CACHE_TYPE;
 use crate::forms::Form;

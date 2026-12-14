@@ -1,0 +1,1 @@
+wcontainers_clock_conformance::tests!(<wcontainers_clock_seeded::SeededClock as wcontainers_clock::StandaloneClock>::new(wcontainers_clock_seeded::SeededClockConfig { seed: u64::MIN }); StandaloneClock: yes);
