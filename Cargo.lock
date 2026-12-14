@@ -3672,6 +3672,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-guest-code-translator"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-precise-instruction-set",
+ "wcontainers-processor-architecture",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-guest-cpu"
 version = "0.1.0"
 dependencies = [
