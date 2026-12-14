@@ -95,8 +95,8 @@ const REPLAYED_GROUPS: u32 = 512;
 /// holding some are refused when made and their dispatches name no program. What it cannot carry out
 /// itself is no broken rule: a program's store into a private variable, `arrayLength`, a load past
 /// a binding's range (the interface lets a back end answer such a load as its API does, and the
-/// dispatches it did not run leave the words such loads follow unwritten), and drawing points and
-/// lines; nor a dispatch of more than [`REPLAYED_GROUPS`] groups, which it is made to refuse, its
+/// dispatches it did not run leave the words such loads follow unwritten), drawing points and lines,
+/// and indirect draws (their arguments' usage checked first); nor a dispatch of more than [`REPLAYED_GROUPS`] groups, which it is made to refuse, its
 /// binding sets checked when made. Nor are this file's own read backs of the helper's buffers, which
 /// the helper makes without `COPY_SRC` as nothing of a front's reads them back. The calls it then
 /// refuses for the device being lost are left out with them.
@@ -130,6 +130,7 @@ fn rules_kept(b: Device, stream: std::path::PathBuf) {
         .filter(|v| {
             !(v.as_str() == "store into a global that is not a storage buffer"
                 || v.as_str() == "a dispatch of more groups than max_dispatch"
+                || v.as_str() == "indirect draws, which this back end reports absent"
                 || v.starts_with("expression ArrayLength(")
                 || (v.starts_with("read at ") && v.ends_with(" past the bound range"))
                 || v.ends_with(" is not drawn by the recording back end yet")
@@ -2276,6 +2277,23 @@ fn tessellate(t: &Tessellate) -> Tessellated {
         );
         (words[header as usize..].to_vec(), arguments)
     });
+    if let Some(last) = last.as_ref().filter(|l| l.tessellated.is_some()) {
+        // Drawn as a front draws it: an indexed indirect draw of the tessellator's indices and
+        // arguments, here through a program placing every point at the origin.
+        let points = wcontainers_gpu::shader::ShaderModule::from_wgsl(
+            "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+                 return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+             }",
+            "vs",
+            ShaderStage::Vertex,
+        )
+        .unwrap();
+        let layout = VertexLayoutDesc {
+            streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+            attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+        };
+        draw_final(&mut b, &points, &layout, last);
+    }
     let drawn = last
         .as_ref()
         .filter(|l| l.tessellated.is_none())
@@ -3450,6 +3468,23 @@ fn draw_final(
             instances: 1,
         },
     };
+    // A tessellated draw takes no vertex buffer: its indices from the start of the tessellator's
+    // index words, its counts from its arguments.
+    let streams = [Some(VertexBinding {
+        buffer: &last.buffer,
+        offset: 0,
+    })];
+    let (vertex_buffers, index_offset, range) = match &last.tessellated {
+        Some(t) => (
+            &[][..],
+            Some(0),
+            DrawRange::IndexedIndirect {
+                args: &t.arguments,
+                offset: 0,
+            },
+        ),
+        None => (&streams[..], last.index_offset, range),
+    };
     b.draw(&DrawCall {
         program: &program,
         blend: &blend,
@@ -3457,11 +3492,8 @@ fn draw_final(
         raster: &raster,
         vertex_layout: &vertex_layout,
         bindings: [None; 4],
-        vertex_buffers: &[Some(VertexBinding {
-            buffer: &last.buffer,
-            offset: 0,
-        })],
-        index: last.index_offset.map(|offset| IndexBinding {
+        vertex_buffers,
+        index: index_offset.map(|offset| IndexBinding {
             buffer: &last.buffer,
             offset,
             format: IndexFormat::U32,
