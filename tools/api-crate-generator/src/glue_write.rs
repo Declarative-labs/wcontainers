@@ -701,14 +701,12 @@ impl Writer<'_, '_> {
         }
         // Descriptions past the header's ranges are refused where they are read (above); a checked parameter no read
         // judges fails generation, so that none is left unjudged.
-        for exception in self.g.exceptions() {
-            if let Exception::Checked { method: m, param, .. } = exception
-                && *m == place
-                && let Some((name, _)) = glued.parts.iter().find(|(n, _)| *n == names::value_name(param))
-                && !judged_early.contains(name)
-            {
-                self.failures.borrow_mut().push(format!("CHECKED {place}({param}): no read of its form judges it"));
-            }
+        let checked = self.g.exceptions().filter_map(|exception| match exception {
+            Exception::Checked { method: m, param, .. } if *m == place => Some(*param),
+            _ => None,
+        });
+        for param in checked.filter(|param| !judged_early.contains(&names::value_name(param))) {
+            self.failures.borrow_mut().push(format!("CHECKED {place}({param}): no read of its form judges it"));
         }
         // Memory lent until a later call: the subresource is held busy before the implementation is asked, so that no
         // second Map of it comes between; a call that ends the lending writes our copy back first.
@@ -2527,7 +2525,8 @@ mod checked_tests {
         ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
     };
 
-    /// A checked parameter of a form no read judges fails generation, naming its place: it is never left unjudged.
+    /// A checked parameter of a form no read judges fails generation, naming its place: it is never left unjudged. A
+    /// line of another method fails nothing here.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_checked_parameter_no_read_judges_fails_generation() {
@@ -2539,6 +2538,9 @@ mod checked_tests {
             let glued = Glued { parts: vec![("value".to_string(), part)], ranges: Vec::new(), status: false, returned: None, not_yet: None, returns_pointer: false };
             let _ = writer.serving_entry("set", &method, &glued, None, "Top", "IA::Set");
             assert_eq!(*writer.failures.borrow(), vec!["CHECKED IA::Set(Value): no read of its form judges it".to_string()]);
+            writer.failures.borrow_mut().clear();
+            let _ = writer.serving_entry("set", &method, &glued, None, "Top", "IA::Other");
+            assert_eq!(*writer.failures.borrow(), Vec::<String>::new(), "a line of another method is not this one's");
         });
     }
 }
