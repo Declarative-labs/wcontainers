@@ -519,7 +519,7 @@ const INDEX_PAST_ALIGNMENT: u64 = 6;
 #[derive(Clone, Copy)]
 enum Made<'a> {
     Geometry(&'a str, Option<&'a StreamOutput>),
-    Culled(&'a str),
+    Culled(&'a str, Option<&'a StreamOutput>),
     /// A geometry shader's primitives drawn with flat values from the vertex the API names (the
     /// first) by a final draw taking them from the vertex the second names (`Stages::provoking`).
     Turned(&'a str, ProvokingVertex, ProvokingVertex),
@@ -603,12 +603,12 @@ fn run(
             Some(linked(gs, VariantKey::default())),
             None,
         ),
-        Made::Culled(vs) => (linked(vs, vertex_key()), None, None),
+        Made::Culled(vs, so) => (linked(vs, vertex_key()), None, so),
         Made::Numbered | Made::Lines => (program("vs_line.dxbc", &vertex_key()), None, None),
     };
     let mut stages = match made {
         Made::Geometry(..) => Stages::new(&mut b, &vs, gs_program.as_ref(), so)?,
-        Made::Culled(_) => Stages::culled(&mut b, &vs, None)?,
+        Made::Culled(_, so) => Stages::culled(&mut b, &vs, so)?,
         Made::Turned(_, api, drawn) => {
             let mut stages = Stages::new(&mut b, &vs, gs_program.as_ref(), None)?;
             stages.provoking(&mut b, api, drawn)?;
@@ -1357,7 +1357,7 @@ fn cull_distances_drop_the_primitives_direct3d_drops() {
     ];
     for draw in &cases {
         let name = format!("vs_cull {draw:?}");
-        let ran = run(draw, Made::Culled("vs_cull"), SIZES, START)
+        let ran = run(draw, Made::Culled("vs_cull", None), SIZES, START)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         compare_drawn(&name, &culled(draw), &ran.drawn.expect("a final draw"), 4);
     }
@@ -1379,7 +1379,7 @@ fn adjacency_without_a_geometry_shader_is_refused_by_name() {
             "{topology:?}"
         );
         assert_eq!(
-            run(&draw, Made::Culled("vs_cull"), SIZES, START).map(|_| ()),
+            run(&draw, Made::Culled("vs_cull", None), SIZES, START).map(|_| ()),
             Err(StageError::Unsupported("CullDistanceAdjacency")),
             "{topology:?}"
         );
@@ -2266,5 +2266,37 @@ fn each_antialiased_line_is_drawn_as_a_rectangle_around_it_with_its_first_vertex
                 None => reach = Some([first, across]),
             }
         }
+    }
+}
+
+#[test]
+fn stream_output_beside_cull_distances_writes_every_primitive_before_any_is_dropped() {
+    // Direct3D streams a vertex shader's primitives out before the rasteriser drops any by its cull
+    // distances; the final draw draws those it keeps.
+    let so = declaration();
+    for draw in [
+        listed_draw(InputTopology::TriangleList, 3, 24, 2),
+        listed_draw(InputTopology::LineStrip, 0, 9, 1),
+        Draw {
+            indexed: Some((indices(2, 15, 4, &[6]), 4)),
+            ..listed_draw(InputTopology::TriangleStrip, 2, 15, 2)
+        },
+    ] {
+        let name = format!("vs_cull streamed {draw:?}");
+        let (want, want_filled) = streamed(&draw, "", &so, SIZES, START);
+        let ran = run(&draw, Made::Culled("vs_cull", Some(&so)), SIZES, START)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (got, got_filled) = ran.streamed.expect("stream output");
+        assert_eq!(got_filled, want_filled, "{name}: filled words");
+        for (b, (want, got)) in want.iter().zip(&got).enumerate() {
+            for (i, (w, g)) in want.iter().zip(got).enumerate() {
+                let alike = match *w {
+                    Word::Number(n) => n == *g,
+                    Word::Float(f) => (f - f32::from_bits(*g)).abs() <= ROUNDING,
+                };
+                assert!(alike, "{name}: buffer {b} word {i}: {w:?}, written {g:#x}");
+            }
+        }
+        compare_drawn(&name, &culled(&draw), &ran.drawn.expect("a final draw"), 4);
     }
 }
