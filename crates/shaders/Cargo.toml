@@ -46,7 +46,7 @@ naga = { workspace = true, features = ["wgsl-in", "glsl-out", "hlsl-out", "msl-o
 # tests/corpus.rs: GLSL ES as the WebGL 2 back end writes it.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 wcontainers-gpu-webgl = { path = "../gpu/implementation/webgl" }
-# src/stage/helper/tests.rs: the domain stage's compute form on a WebGPU device.
+# src/stage/helper/tests.rs and tests/stage_routes.rs: the stage helper on a WebGPU device.
 wcontainers-gpu-webgpu = { path = "../gpu/implementation/webgpu" }
 wgpu = "30.0.2"
 
