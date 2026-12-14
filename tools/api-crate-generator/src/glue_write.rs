@@ -47,12 +47,8 @@ impl Writer<'_, '_> {
         for member in self.chain(interface_key) {
             let trait_name = &self.g.trait_names[&member];
             let kept: BTreeSet<&str> = self.g.read.interfaces[&member].methods.iter().map(|m| m.name.as_str()).collect();
-            let mut seen = BTreeSet::new();
             for method in self.g.all_methods.get(&member).into_iter().flatten() {
-                let mut name = format!("{}_{}", snake(trait_name), snake(&method.name));
-                while !seen.insert(name.clone()) {
-                    name.push('_');
-                }
+                let name = format!("{}_{}", snake(trait_name), snake(&method.name));
                 let glued = if kept.contains(method.name.as_str()) {
                     match self.glue_of(method, &format!("{}::{}", member.1, method.name)) {
                         Ok(glued) => Some(glued),
