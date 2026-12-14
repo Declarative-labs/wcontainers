@@ -346,6 +346,7 @@ fn operators_give_what_wgsl_defines() {
 const EDITED: &str = "
 @group(0) @binding(0) var<storage, read_write> out: array<u32>;
 @group(0) @binding(1) var<storage, read> given: vec4<f32>;
+@group(0) @binding(2) var<storage, read_write> signed_out: array<i32>;
 @group(0) @binding(32) var probe_texture: texture_2d<f32>;
 
 fn not_number(x: f32) -> bool {
@@ -371,6 +372,15 @@ fn endless(x: f32) -> bool {
     out[8] = u32(two.x);
     out[9] = u32(two.y);
 }
+@compute @workgroup_size(1) fn signed_store() {
+    signed_out[0] = i32(given.z) * -7i;
+    signed_out[1] = -i32(given.z);
+}
+@compute @workgroup_size(1) fn absolute() {
+    out[0] = bitcast<u32>(abs(given.z * -1.5));
+    out[1] = bitcast<u32>(abs(i32(given.z) * -2i));
+    out[2] = bitcast<u32>(abs(given.z));
+}
 @compute @workgroup_size(1) fn literal() {
     out[0] = bitcast<u32>(i32(given.z) * -5i);
 }
@@ -390,7 +400,8 @@ fn endless(x: f32) -> bool {
 ";
 
 /// Runs `entry` of [`EDITED`], changed by `edit` after it is checked, over `given` (NaN, infinity,
-/// 3, negative infinity): the ten words it writes and the violations recorded.
+/// 3, negative infinity): the ten words it writes to `out` then the two to `signed_out`, and the
+/// violations recorded.
 fn run_edited(entry: &str, edit: &dyn Fn(&mut naga::Module)) -> (Vec<u32>, Vec<String>) {
     let mut r = full();
     let make = |r: &mut Recorder, size: u64| {
@@ -406,6 +417,7 @@ fn run_edited(entry: &str, edit: &dyn Fn(&mut naga::Module)) -> (Vec<u32>, Vec<S
     };
     let out = make(&mut r, 40);
     let given = make(&mut r, 16);
+    let signed = make(&mut r, 8);
     let values = [f32::NAN, f32::INFINITY, 3.0, f32::NEG_INFINITY];
     let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
     r.write_buffer(&given, 0, &bytes, WriteMode::Ordered);
@@ -454,6 +466,7 @@ fn run_edited(entry: &str, edit: &dyn Fn(&mut naga::Module)) -> (Vec<u32>, Vec<S
         .create_binding_set(&[
             entry_of(0, storage(&out, 40, true)),
             entry_of(1, storage(&given, 16, false)),
+            entry_of(2, storage(&signed, 8, true)),
             entry_of(32, BindingResource::Texture(&view)),
         ])
         .unwrap();
@@ -482,16 +495,18 @@ fn run_edited(entry: &str, edit: &dyn Fn(&mut naga::Module)) -> (Vec<u32>, Vec<S
         groups: DispatchGroups::Direct([1, 1, 1]),
     });
     let violations = r.violations.clone();
-    let mut got = vec![0; 40];
-    r.read_back_now(
-        &ReadSource::Buffer {
-            buffer: &out,
-            offset: 0,
-            size: 40,
-        },
-        &mut got,
-    )
-    .unwrap();
+    let mut got = vec![0; 48];
+    for (buffer, at, size) in [(&out, 0, 40), (&signed, 40, 8)] {
+        r.read_back_now(
+            &ReadSource::Buffer {
+                buffer,
+                offset: 0,
+                size,
+            },
+            &mut got[at..at + size as usize],
+        )
+        .unwrap();
+    }
     let words = got
         .as_chunks::<4>()
         .0
@@ -550,7 +565,24 @@ fn is_nan_and_is_inf_give_each_components_class() {
     let (words, violations) = run_edited("classes", &classify);
     assert_eq!(violations, Vec::<String>::new());
     // NaN, infinity, 3, negative infinity; then (NaN, 3).
-    assert_eq!(words, [1, 0, 0, 0, 0, 1, 0, 1, 1, 0]);
+    assert_eq!(words[..10], [1, 0, 0, 0, 0, 1, 0, 1, 1, 0]);
+}
+
+/// A signed integer stored into a buffer of `i32` is held as its two's complement bits: 3 times -7,
+/// and -3.
+#[test]
+fn a_signed_store_holds_twos_complement_bits() {
+    let (words, violations) = run_edited("signed_store", &|_| {});
+    assert_eq!(violations, Vec::<String>::new());
+    assert_eq!(words[10..], [(-21i32) as u32, (-3i32) as u32]);
+}
+
+/// `abs` gives each value's magnitude: of 3 times -1.5, of 3 times -2, and of 3 itself.
+#[test]
+fn abs_gives_the_magnitude() {
+    let (words, violations) = run_edited("absolute", &|_| {});
+    assert_eq!(violations, Vec::<String>::new());
+    assert_eq!(words[..3], [4.5f32.to_bits(), 6, 3.0f32.to_bits()]);
 }
 
 /// WGSL's abstract integers are `i32` where a type is needed: a literal of one (as a module
