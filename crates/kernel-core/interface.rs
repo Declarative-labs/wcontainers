@@ -637,7 +637,7 @@ pub enum NewError<IntoCoresError> {
     OutOfMemory,
 }
 
-/// Why the address spaces under several capabilities could not be borrowed at once.
+/// The reason that `address_spaces_mut` could not borrow the address spaces of several capabilities at once.
 #[derive(Debug, Error)]
 #[verifier::external_derive]
 pub enum AddressSpacesMutError {

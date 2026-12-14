@@ -17,7 +17,6 @@ use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
-/// A sink of bytes.
 pub trait ByteSink {
     type Error;
 

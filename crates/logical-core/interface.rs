@@ -15,7 +15,7 @@ use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 verus! {
 
-/// One "logical core", defined as: a unit of execution that runs one task at a time and keeps copies of the memory shards it reads.
+/// A unit of execution that runs one task at a time and keeps copies of the memory shards it reads.
 pub trait LogicalCore<
     Memory: wcontainers_memory::Memory,
     MemoryCapabilities: MemoryCapabilityTable<Memory>,

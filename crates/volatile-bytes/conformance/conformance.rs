@@ -434,7 +434,7 @@ pub fn splits_off_the_rest_and_takes_it_back_in<T: SharedVolatileBytesMut>(mut s
         assert_eq!((subject.len(), rest.len()), (offset_of(offset), offset_of(length - offset)), "{offset}");
         assert_eq!(read_all(&subject, offset), expected[..offset], "{offset}");
         assert_eq!(read_all(&rest, length - offset), expected[offset..], "{offset}");
-        subject.unsplit(rest);
+        subject.rejoin(rest);
         assert_eq!(subject.len(), offset_of(length), "{offset}");
         assert_eq!(read_all(&subject, length), expected, "{offset}");
     }

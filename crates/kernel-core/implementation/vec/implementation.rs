@@ -462,7 +462,7 @@ struct AddressSpaceLists<Capability, Space> {
 
 /// Why the kernel core could not make an address space.
 pub enum CreateAddressSpaceError {
-    Memory(MemoryError),
+    Memory(OutOfMemory),
     CapabilityGivenBefore,
     ListOutOfMemory,
 }
@@ -1334,7 +1334,7 @@ impl<
                 }
                 Ok(Task { memory_capabilities: table, saved_processor_state: None })
             },
-            Err(_) => Err(OutOfMemory),
+            Err(error) => Err(error),
         }
     }
 }

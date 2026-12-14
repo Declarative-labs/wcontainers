@@ -11469,7 +11469,6 @@ restates_name = "The paragraph only says again what the name and the declaration
 "struct\tDrawing\tstruct Drawing<B: Backend> {\tDraws coloured triangles in a pass, cell by cell." = { answer = "adds_information", confidence = 0.9003709795511883, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tDrawn\tpub struct Drawn {\tWhat a draw left: each colour target's texels (four 32-bit components each), the depth target's, and each storage block's bytes." = { answer = "adds_information", confidence = 0.921614581880304, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tDrawnOutputs\tstruct DrawnOutputs {\tA vertex program's outputs as the stage helper's records hold them when it draws them itself: the located values (location, kind, binding) in location order, and its clip and cull distances." = { answer = "adds_information", confidence = 0.9331945060363414, model = "perplexity/pplx-decider-v1.2-20261016" }
-"struct\tDroppedMemoryShardIdentifier\tpub struct DroppedMemoryShardIdentifier {\tAn identifier to represent a memory shard being dropped at a point in time." = { answer = "restates_name", confidence = 0.6005959813426698, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tDxilView\tpub struct DxilView {\tA shader resource view or unordered access view of a DXIL module's resource list (`dx.resources`; `DXIL.rst`, \"Resources\")." = { answer = "adds_information", confidence = 0.9055998673981036, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tDxilViews\tpub struct DxilViews {\tThe two view lists of a DXIL module's resource list, each in its order: `None` for a list the resource list lacks or one holding a view whose fields cannot be read." = { answer = "adds_information", confidence = 0.9657007313042274, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tDynamic\tstruct Dynamic {\tOne use of an element picked at run time: the image expression using it, rewritten as a call." = { answer = "adds_information", confidence = 0.9549904747436152, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -12093,8 +12092,6 @@ restates_name = "The paragraph only says again what the name and the declaration
 "trait\tBehaviorSource\tpub trait BehaviorSource {\tSomething whose behavior can be measured one instruction at a time, such as a live chip or a recording of one." = { answer = "adds_information", confidence = 0.9510576556435256, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tBits\ttrait Bits: Float + FloatConvert<Half> + FloatConvert<Single> + FloatConvert<Double> {\tThe raw bits of a format's parts." = { answer = "adds_information", confidence = 0.13272761068842565, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "trait\tBits\ttrait Bits: Float + FloatConvert<Quad> {\tThe raw bits of a format's parts." = { answer = "adds_information", confidence = 0.30701458525294645, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
-"trait\tByteSink\tpub trait ByteSink {\tA sink of bytes." = { answer = "restates_name", confidence = 0.9481330788570412, model = "perplexity/pplx-decider-v1.2-20261016" }
-"trait\tByteSource\tpub trait ByteSource {\tA source of bytes." = { answer = "restates_name", confidence = 0.9193896521171578, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tCallableOnce\ttrait CallableOnce: Send + Sync {\tThe boxed form the interrupter keeps, as in the crate." = { answer = "adds_information", confidence = 0.4625895355014451, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "trait\tChannel\tpub trait Channel<M: Message> {\tA carrier of messages from a writer to a reader." = { answer = "adds_information", confidence = 0.5981933623568876, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tChannelReader\tpub trait ChannelReader<M: Message> {\tThe operations of a channel that lend its messages to a reader." = { answer = "restates_name", confidence = 0.356486586765806, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
@@ -12124,7 +12121,6 @@ restates_name = "The paragraph only says again what the name and the declaration
 "trait\tMachine\tpub trait Machine {\tOne CPU's part of the runner." = { answer = "adds_information", confidence = 0.8202830801074705, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tMachine\tpub trait Machine<MemoryCapabilities: MemoryCapabilityTable<Self::Memory>>: MachineOwned {\tA physical machine that is assumed to hold exclusive ownership over its components." = { answer = "adds_information", confidence = 0.6081436855625817, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tMachineOwned\tpub trait MachineOwned {\tSomething that belongs to exactly one machine." = { answer = "adds_information", confidence = 0.07988607505514267, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
-"trait\tMemory\tpub trait Memory: MachineOwned + Sync {\tThe memory of a machine." = { answer = "restates_name", confidence = 0.539477522244842, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tMemoryCapabilityTable\tpub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwned + CapabilityTable<\tA task's memory capabilities: the capabilities of the address spaces it holds, under the virtual addresses they start at." = { answer = "adds_information", confidence = 0.7125845210159834, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tMemorySpace\tpub trait MemorySpace: Sized {\tAn address space, shared by everyone who runs on it: every address is all zeros and allows nothing until it is written or given permissions." = { answer = "adds_information", confidence = 0.9367660570346156, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tMemoryStore\tpub trait MemoryStore {\tThe part of an engine's [store](https://webassembly.github.io/spec/core/exec/runtime.html#store) that holds its [memory instances](https://webassembly.github.io/spec/core/exec/runtime.html#memory-instances)." = { answer = "adds_information", confidence = 0.9899334817406932, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -13426,9 +13422,7 @@ other = 'Neither a noun phrase nor a clause, such as "Used for parsing."'
 "A shared memory that belongs to no engine, so that it can be sent to another thread." = { answer = "noun_phrase", confidence = 0.8483924084376003, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A shared resource: its copies, the contents last copied between them and its handles." = { answer = "noun_phrase", confidence = 0.9067263688548146, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A signature element's fields of every form; alone, the `ISGN`/`OSGN` form." = { answer = "noun_phrase", confidence = 0.9170124538448536, model = "perplexity/pplx-decider-v1.2-20261016" }
-"A sink of bytes." = { answer = "noun_phrase", confidence = 0.9770188253279748, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A slow path of the native output that translating alone can count, per site (docs/native.md section 3.7)." = { answer = "noun_phrase", confidence = 0.8575474073247932, model = "perplexity/pplx-decider-v1.2-20261016" }
-"A source of bytes." = { answer = "noun_phrase", confidence = 0.9731070735630236, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A stage of the programs run here." = { answer = "noun_phrase", confidence = 0.9093176479948396, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A stage value the reflection takes, by its index among the [`GeometryValue`]s." = { answer = "noun_phrase", confidence = 0.9278216791573553, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A stage value's interpolation qualifier (`enum wc_glsl_interpolation`)." = { answer = "noun_phrase", confidence = 0.9672241244668158, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -13515,7 +13509,6 @@ other = 'Neither a noun phrase nor a clause, such as "Used for parsing."'
 "An exact occlusion count, the value of `D3D12_QUERY_TYPE_OCCLUSION`." = { answer = "noun_phrase", confidence = 0.9709086291628528, model = "perplexity/pplx-decider-v1.2-20261016" }
 "An executor that can watch one thread and not its siblings." = { answer = "noun_phrase", confidence = 0.9403266352958276, model = "perplexity/pplx-decider-v1.2-20261016" }
 "An f32 to integer conversion: the integer's kind and the vector size." = { answer = "noun_phrase", confidence = 0.8850356379532761, model = "perplexity/pplx-decider-v1.2-20261016" }
-"An identifier to represent a memory shard being dropped at a point in time." = { answer = "noun_phrase", confidence = 0.7421695998234238, model = "perplexity/pplx-decider-v1.2-20261016" }
 "An image's contents and shape." = { answer = "noun_phrase", confidence = 0.9748531250610296, model = "perplexity/pplx-decider-v1.2-20261016" }
 "An immutable block, made once per distinct value." = { answer = "noun_phrase", confidence = 0.8709857907822255, model = "perplexity/pplx-decider-v1.2-20261016" }
 "An index on the way into a variable." = { answer = "noun_phrase", confidence = 0.9216944396255808, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -13885,7 +13878,6 @@ other = 'Neither a noun phrase nor a clause, such as "Used for parsing."'
 "The logical core type of a machine's processor." = { answer = "noun_phrase", confidence = 0.9685973715487592, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The machine's memory and the address spaces made from it." = { answer = "noun_phrase", confidence = 0.9053148580576528, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The memory formats, and the register itself." = { answer = "noun_phrase", confidence = 0.825095318134066, model = "perplexity/pplx-decider-v1.2-20261016" }
-"The memory of a machine." = { answer = "noun_phrase", confidence = 0.9236620362691936, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The model's arithmetic kinds, as x86 does them." = { answer = "noun_phrase", confidence = 0.5642478990205436, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The null resources made so far." = { answer = "noun_phrase", confidence = 0.6753819051468837, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The number of times that each written message arrives." = { answer = "noun_phrase", confidence = 0.8324735741452713, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -14513,7 +14505,7 @@ add_window_of = { answer = "first_word", confidence = 0.9843325518088256, model 
 add_with = { answer = "first_word", confidence = 0.9841730725955778, model = "perplexity/pplx-decider-v1.2-20261016" }
 address = { answer = "no_verb", confidence = 0.6068794032525664, model = "perplexity/pplx-decider-v1.2-20261016" }
 address_space = { answer = "no_verb", confidence = 0.8353262978190775, model = "perplexity/pplx-decider-v1.2-20261016" }
-address_spaces_mut = { answer = "no_verb", confidence = 0.32972770505143956, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+address_spaces_mut = { answer = "no_verb", confidence = 0.32972770505143956, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true, disputed = "it follows the standard library's names for a getter that borrows mutably, as in values_mut: it names the value it returns" }
 address_words = { answer = "no_verb", confidence = 0.5678557994536497, model = "perplexity/pplx-decider-v1.2-20261016" }
 adjacency = { answer = "no_verb", confidence = 0.9864775950994676, model = "perplexity/pplx-decider-v1.2-20261016" }
 adjacency_dropped = { answer = "later_word", confidence = 0.9740886329233742, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -14609,7 +14601,7 @@ array = { answer = "no_verb", confidence = 0.9360649649732746, model = "perplexi
 array_of = { answer = "no_verb", confidence = 0.9238727184795766, model = "perplexity/pplx-decider-v1.2-20261016" }
 arrays = { answer = "no_verb", confidence = 0.9582044121066252, model = "perplexity/pplx-decider-v1.2-20261016" }
 as_bytes = { answer = "first_word", confidence = 0.7054364193333946, model = "perplexity/pplx-decider-v1.2-20261016" }
-as_capability = { answer = "no_verb", confidence = 0.3212120519779859, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+as_capability = { answer = "no_verb", confidence = 0.3212120519779859, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true, disputed = "as_ is the standard library's prefix of a borrowed conversion, as in as_str: it names the value it returns" }
 as_declared = { answer = "later_word", confidence = 0.7741283999500432, model = "perplexity/pplx-decider-v1.2-20261016" }
 as_dxgi10 = { answer = "first_word", confidence = 0.43248358915238255, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 as_kind = { answer = "first_word", confidence = 0.2512352422818883, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
@@ -17273,11 +17265,11 @@ pointer_of = { answer = "no_verb", confidence = 0.8919125446281758, model = "per
 pointer_pieces = { answer = "no_verb", confidence = 0.9366428606627836, model = "perplexity/pplx-decider-v1.2-20261016" }
 points = { answer = "no_verb", confidence = 0.8133133411318335, model = "perplexity/pplx-decider-v1.2-20261016" }
 points_sized_by_the_program = { answer = "later_word", confidence = 0.4176269660188932, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
-poll_delivered = { answer = "later_word", confidence = 0.7713044999949056, model = "perplexity/pplx-decider-v1.2-20261016" }
+poll_delivered = { answer = "later_word", confidence = 0.7713044999949056, model = "perplexity/pplx-decider-v1.2-20261016", disputed = "poll is the verb and it comes first: poll_ is the standard library's prefix of a step that may not be ready, as in AsyncIterator::poll_next" }
 poll_lost = { answer = "later_word", confidence = 0.15066281818947397, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
-poll_readable = { answer = "first_word", confidence = 0.31453391529066094, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+poll_readable = { answer = "first_word", confidence = 0.31453391529066094, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true, disputed = "poll is the verb and it comes first: poll_ is the standard library's prefix of a step that may not be ready, as in AsyncIterator::poll_next" }
 poll_removed = { answer = "later_word", confidence = 0.9102059426359156, model = "perplexity/pplx-decider-v1.2-20261016" }
-poll_writable = { answer = "first_word", confidence = 0.29560570920779117, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+poll_writable = { answer = "first_word", confidence = 0.29560570920779117, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true, disputed = "poll is the verb and it comes first: poll_ is the standard library's prefix of a step that may not be ready, as in AsyncIterator::poll_next" }
 polygon_mode = { answer = "no_verb", confidence = 0.9742630634196756, model = "perplexity/pplx-decider-v1.2-20261016" }
 polygon_offset_clamp = { answer = "later_word", confidence = 0.5066234079534336, model = "perplexity/pplx-decider-v1.2-20261016" }
 polygons_filled_with_lines = { answer = "later_word", confidence = 0.7274182957078098, model = "perplexity/pplx-decider-v1.2-20261016" }
