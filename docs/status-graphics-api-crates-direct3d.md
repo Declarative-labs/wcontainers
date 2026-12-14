@@ -11,6 +11,32 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-14: every planned lie stated by an assertion; one place per lookup
+
+His main is b2c3450ba, already merged (his UDP commit badf629ac did not load: crates/internet-protocol-address is not
+committed; it has since left his main). Every interface file of his is byte-identical to it. Evidence:
+d3d/evidence/run-1237/.
+
+- B1: a test calls each of the five methods of the bytes a Map lends directly and states that `At(n)` is told inside
+  the nth of them. B2: a lying plan of bytes, then an honest plan, a plan of the methods or a plan of two lies, tells
+  no lie in the bytes; a plan of bytes ends a plan of the drops.
+- Every lies and effects test starts honest within 10 s (no lie, no re-entry, no lie of identity, nothing blocked),
+  asserted: a test that failed while a blocking lie was planned no longer leaves the next one blocked.
+- The two exact-call tests are a program of their own (tests/planned.rs), so a lie that makes a drive never return
+  cannot keep them from running; `due` is tested in each hostile crate itself.
+- The faces of a kind are found in one place (`face_keys`), seven lookups replaced; a table entry is a text (empty
+  where it fails generation); a parameter's text form is one match; an object handed out names its own row; the
+  driver's methods and exports share one path (`drive_one`) and a maker takes the driven call made once; the kept
+  count, the newtype value, a method's refusal, another library's export and an export's trait signature are each one
+  function, used at every place that did the same.
+- The terse texts of nir's and shaders' error cases say when each happens.
+- Plants: hand plants 47 of 47 caught by a named assertion (none by a time limit); guard and pattern plants over the
+  run's lines 32 of 32; two-value argument plants 125 caught, 0 survived, 0 unreached; cargo-mutants over the run's
+  lines 103 tested, 90 caught, 0 missed, 13 unviable. Bar at 4fa1d7bf5 as before (CHECKED 68; Direct3D 12's known 4).
+- Backlog (whole file, cargo-mutants: tested, caught, missed, timeouts): glue_call.rs 223, 205, 0, 0 (was 4 missed);
+  emit.rs 642, 596, 0, 2, 44 unviable (was 643, 598, 2, 1): the two timeouts left are `pointee` -> None and the
+  slice's `delete !`.
+
 ## Run of 2026-12-13 (third): buffer doubles that never panic; patterns planted
 
 His main is still b2c3450ba, already merged; every interface file of his is byte-identical to it. Evidence:
