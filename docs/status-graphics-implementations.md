@@ -4676,3 +4676,26 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   failures above; clippy (the track's packages, shaders, converters, fronts), fmt and wasm32 exit 0; Cargo.lock
   164d5d82ff35348b before and after (the run added `thiserror` to seven packages' dependency lists). `unsafe` lines
   per crate identical to c36df1af3 (9443 in all). No hostile-guest suite exists; none was run.
+
+## The sixty-fourth run (2026-12-14): the check's four blocking items, the stage helper's routes on Linux, sibling arm plants
+
+- His main is b2c3450ba (fetched at the start and the end; the UDP commit badf629ac is no longer on it), merged; every
+  owner interface file, AGENTS.md, volatile-bytes, channel and standard-library-assumptions identical to it.
+- Blocking items, each with a test stating the right value and the check's plant CAUGHT (fresh clones): stencil
+  operations at 0 and 255 (R11, R13, R14, R15 and every arm made its neighbour, T1 to T8); a capture at a
+  `capture_components` of exactly a `vec2` and a `u32` taken (R07); a frame latency of 16 taken and 17 refused (D05);
+  error texts stated (S01, H03). H01 survives and is equivalent: `index_words` binds from any aligned place at or
+  below the offset and passes the rest of the offset.
+- `crates/shaders/tests/stage_routes.rs` (Linux, WebGPU on lavapipe) states every route of the stage helper by a
+  model of Direct3D 11's rules sharing no code with it: input assembly of each topology (adjacency included, strips
+  restarting), the geometry shaders of `geometry.hlsl`, stream output to four buffers and four streams with gaps,
+  strides, room and statistics, the primitives each final draw draws (drawn on the device), cull and clip
+  distances, flat values from the other end, primitive numbers, antialiased and aliased lines, patches into a
+  geometry shader, 16- and 32-bit indices, a vertex shader writing storage, isoline tessellation with stream output,
+  a geometry shader or cull distances after it, and the refusals by name.
+- Mutation (cargo-mutants 27.1.0): helper.rs 549 mutants, 391 caught, 73 missed, 85 unviable, 0 timeouts (subset
+  run at 3f71c67ea, its 83 survivors run again with the whole shaders suite at 830a004cc); draw.rs 920/880/11/29/0
+  and program.rs 304/274/1/27/2 and container.rs 172/160/1/10/1 at 3f71c67ea, every miss equivalent as before.
+- Sibling plants (each arm of a match without a wildcard made its neighbour's): 69 rerun at 830a004cc, 54 caught,
+  15 survive (H01, Bpr027 and Bpr031 equivalent; 12 open).
+- The hostile doubles' bytes no longer panic inside a buffer method (generator and the four generated crates).
