@@ -643,12 +643,17 @@ impl Invocation<'_> {
                 }
             }
             Expression::Relational { fun, argument } => {
-                let v = self.eval(argument)?.components();
+                let a = self.eval(argument)?;
+                let v = a.components();
                 let t = v.iter().filter(|b| **b == Value::Bool(true)).count();
                 match fun {
                     RelationalFunction::All => Value::Bool(t == v.len()),
                     RelationalFunction::Any => Value::Bool(t > 0),
-                    other => return Err(format!("relational {other:?}")),
+                    // Each component's IEEE 754 class (SPIR-V's OpIsNan and OpIsInf).
+                    RelationalFunction::IsNan => map(&a, &|x| Ok(Value::Bool(x.f32()?.is_nan())))?,
+                    RelationalFunction::IsInf => {
+                        map(&a, &|x| Ok(Value::Bool(x.f32()?.is_infinite())))?
+                    }
                 }
             }
             Expression::Math {

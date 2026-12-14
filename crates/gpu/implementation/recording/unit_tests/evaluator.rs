@@ -342,3 +342,295 @@ fn operators_give_what_wgsl_defines() {
         assert_eq!(g, w, "word {k}");
     }
 }
+
+const EDITED: &str = "
+@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+@group(0) @binding(1) var<storage, read> given: vec4<f32>;
+@group(0) @binding(32) var probe_texture: texture_2d<f32>;
+
+fn not_number(x: f32) -> bool {
+    return x != x;
+}
+fn not_numbers(x: vec2<f32>) -> vec2<bool> {
+    return x != x;
+}
+fn endless(x: f32) -> bool {
+    return x != x;
+}
+@compute @workgroup_size(1) fn classes() {
+    let g = given;
+    out[0] = u32(not_number(g.x));
+    out[1] = u32(not_number(g.y));
+    out[2] = u32(not_number(g.z));
+    out[3] = u32(not_number(g.w));
+    out[4] = u32(endless(g.x));
+    out[5] = u32(endless(g.y));
+    out[6] = u32(endless(g.z));
+    out[7] = u32(endless(g.w));
+    let two = not_numbers(vec2<f32>(g.x, g.z));
+    out[8] = u32(two.x);
+    out[9] = u32(two.y);
+}
+@compute @workgroup_size(1) fn literal() {
+    out[0] = bitcast<u32>(i32(given.z) * -5i);
+}
+@compute @workgroup_size(1) fn reinterpret() {
+    out[0] = bitcast<u32>(bitcast<i32>(given.z));
+}
+@compute @workgroup_size(1) fn texel() {
+    out[0] = bitcast<u32>(textureLoad(probe_texture, vec2<i32>(0, 0), 0).x);
+}
+@compute @workgroup_size(1) fn unset() {
+    var z: i32;
+    out[0] = bitcast<u32>(z);
+}
+@compute @workgroup_size(1) fn numbered(@builtin(global_invocation_id) g: vec3<u32>) {
+    out[0] = g.x;
+}
+";
+
+/// Runs `entry` of [`EDITED`], changed by `edit` after it is checked, over `given` (NaN, infinity,
+/// 3, negative infinity): the ten words it writes and the violations recorded.
+fn run_edited(entry: &str, edit: &dyn Fn(&mut naga::Module)) -> (Vec<u32>, Vec<String>) {
+    let mut r = full();
+    let make = |r: &mut Recorder, size: u64| {
+        r.create_buffer(&BufferDesc {
+            size,
+            usage: BufferUsage::STORAGE
+                | BufferUsage::COPY_SRC
+                | BufferUsage::COPY_DST
+                | BufferUsage::READ_BACK,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap()
+    };
+    let out = make(&mut r, 40);
+    let given = make(&mut r, 16);
+    let values = [f32::NAN, f32::INFINITY, 3.0, f32::NEG_INFINITY];
+    let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+    r.write_buffer(&given, 0, &bytes, WriteMode::Ordered);
+    let texture = r
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap();
+    let view = r
+        .create_view(
+            &texture,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .unwrap();
+    let storage = |buffer, size, writable| BindingResource::StorageBuffer {
+        range: BufferRange {
+            buffer,
+            offset: 0,
+            size,
+        },
+        writable,
+    };
+    let entry_of = |binding: u32, resource| BindingEntry {
+        binding,
+        stages: StageSet::COMPUTE,
+        resource,
+    };
+    let set = r
+        .create_binding_set(&[
+            entry_of(0, storage(&out, 40, true)),
+            entry_of(1, storage(&given, 16, false)),
+            entry_of(32, BindingResource::Texture(&view)),
+        ])
+        .unwrap();
+    let mut module = naga::front::wgsl::parse_str(EDITED).unwrap();
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .unwrap();
+    edit(&mut module);
+    let shader = r
+        .create_shader(&ShaderModule {
+            module,
+            info,
+            entry_point: entry.into(),
+            stage: ShaderStage::Compute,
+            key: *blake3::hash(entry.as_bytes()).as_bytes(),
+        })
+        .unwrap();
+    let program = r.create_program(&Program::Compute(&shader)).unwrap();
+    let _ = r.dispatch(&DispatchCall {
+        program: &program,
+        bindings: [Some(&set), None, None, None],
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    });
+    let violations = r.violations.clone();
+    let mut got = vec![0; 40];
+    r.read_back_now(
+        &ReadSource::Buffer {
+            buffer: &out,
+            offset: 0,
+            size: 40,
+        },
+        &mut got,
+    )
+    .unwrap();
+    let words = got
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
+        .collect();
+    (words, violations)
+}
+
+/// The function `name` of a module.
+fn function<'m>(m: &'m mut naga::Module, name: &str) -> &'m mut naga::Function {
+    m.functions
+        .iter_mut()
+        .map(|(_, f)| f)
+        .find(|f| f.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("{name}"))
+}
+
+/// The entry point `name`'s function.
+fn entry_function<'m>(m: &'m mut naga::Module, name: &str) -> &'m mut naga::Function {
+    &mut m
+        .entry_points
+        .iter_mut()
+        .find(|e| e.name == name)
+        .unwrap_or_else(|| panic!("{name}"))
+        .function
+}
+
+/// SPIR-V's `OpIsNan` and `OpIsInf` (naga's relational `IsNan` and `IsInf`, which WGSL does not
+/// spell: `x != x` changed to them here) give each component's IEEE 754 class: NaN alone is not a
+/// number, the two infinities alone are infinite.
+#[test]
+fn is_nan_and_is_inf_give_each_components_class() {
+    let classify = |m: &mut naga::Module| {
+        for (name, fun) in [
+            ("not_number", naga::RelationalFunction::IsNan),
+            ("not_numbers", naga::RelationalFunction::IsNan),
+            ("endless", naga::RelationalFunction::IsInf),
+        ] {
+            let f = function(m, name);
+            for (_, e) in f.expressions.iter_mut() {
+                if let naga::Expression::Binary {
+                    op: naga::BinaryOperator::NotEqual,
+                    left,
+                    ..
+                } = *e
+                {
+                    *e = naga::Expression::Relational {
+                        fun,
+                        argument: left,
+                    };
+                }
+            }
+        }
+    };
+    let (words, violations) = run_edited("classes", &classify);
+    assert_eq!(violations, Vec::<String>::new());
+    // NaN, infinity, 3, negative infinity; then (NaN, 3).
+    assert_eq!(words, [1, 0, 0, 0, 0, 1, 0, 1, 1, 0]);
+}
+
+/// WGSL's abstract integers are `i32` where a type is needed: a literal of one (as a module
+/// changed after it was checked may hold) multiplies as `i32` does (3 times -5).
+#[test]
+fn an_abstract_integer_literal_is_an_i32() {
+    let abstract_five = |m: &mut naga::Module| {
+        for (_, e) in entry_function(m, "literal").expressions.iter_mut() {
+            if let naga::Expression::Literal(naga::Literal::I32(v)) = *e {
+                *e = naga::Expression::Literal(naga::Literal::AbstractInt(i64::from(v)));
+            }
+        }
+    };
+    let (words, violations) = run_edited("literal", &abstract_five);
+    assert_eq!(violations, Vec::<String>::new());
+    assert_eq!(words[0], (-15i32) as u32);
+}
+
+/// What a checked module never holds is refused by name when it runs, the device lost: a bitcast to
+/// `bool`, a texel load from a value that is no texture (its coordinates), the zero value of an
+/// abstract integer, and a compute input this back end does not make.
+#[test]
+fn what_a_checked_module_never_holds_is_refused_by_name() {
+    let to_bool = |m: &mut naga::Module| {
+        for (_, e) in entry_function(m, "reinterpret").expressions.iter_mut() {
+            if let naga::Expression::As {
+                kind: naga::ScalarKind::Sint,
+                convert: None,
+                expr,
+            } = *e
+            {
+                *e = naga::Expression::As {
+                    kind: naga::ScalarKind::Bool,
+                    convert: None,
+                    expr,
+                };
+            }
+        }
+    };
+    assert_eq!(run_edited("reinterpret", &to_bool).1, ["bitcast to Bool"]);
+    let from_coordinates = |m: &mut naga::Module| {
+        for (_, e) in entry_function(m, "texel").expressions.iter_mut() {
+            if let naga::Expression::ImageLoad {
+                ref mut image,
+                coordinate,
+                ..
+            } = *e
+            {
+                *image = coordinate;
+            }
+        }
+    };
+    assert_eq!(
+        run_edited("texel", &from_coordinates).1,
+        ["load from Vector { size: Bi, scalar: Scalar { kind: Sint, width: 4 } }"]
+    );
+    let abstract_zero = |m: &mut naga::Module| {
+        let ty = m.types.insert(
+            naga::Type {
+                name: None,
+                inner: naga::TypeInner::Scalar(naga::Scalar::ABSTRACT_INT),
+            },
+            naga::Span::UNDEFINED,
+        );
+        let f = entry_function(m, "unset");
+        for (_, local) in f.local_variables.iter_mut() {
+            local.ty = ty;
+            local.init = None;
+        }
+    };
+    assert_eq!(
+        run_edited("unset", &abstract_zero).1,
+        ["scalar kind AbstractInt"]
+    );
+    let subgroup = |m: &mut naga::Module| {
+        entry_function(m, "numbered").arguments[0].binding =
+            Some(naga::Binding::BuiltIn(naga::BuiltIn::SubgroupSize));
+    };
+    assert_eq!(
+        run_edited("numbered", &subgroup).1,
+        ["compute input BuiltIn(SubgroupSize)"]
+    );
+}

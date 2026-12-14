@@ -46,6 +46,14 @@ struct Plain { @builtin(position) p: vec4<f32>, @location(0) v: f32 }
 @fragment fn implicit() -> @location(0) vec4<f32> {
     return textureSample(t, s, vec2<f32>(0.5));
 }
+@fragment fn biased() -> @location(0) vec4<f32> {
+    return vec4<f32>(
+        textureSampleBias(t, s, vec2<f32>(0.3, 0.5), 1.0).r,
+        textureSampleBias(t, s, vec2<f32>(0.3, 0.5), -1.0).r,
+        0.0,
+        1.0,
+    );
+}
 @group(0) @binding(33) var ti: texture_2d<i32>;
 @fragment fn signed() -> @location(0) vec4<f32> {
     return vec4<f32>(textureLoad(ti, vec2<i32>(0, 0), 0));
@@ -882,6 +890,67 @@ fn a_program_run_per_sample_runs_at_covered_samples_alone() {
     s.healthy();
     let planes = texture_bytes(&s.r, s.color).unwrap();
     assert_eq!(planes, [[0; 4], [0; 4], [255; 4], [0; 4]].concat());
+}
+
+/// A sample's bias moves its level of detail, and so its filter (Vulkan's selection: minification
+/// past level 0, magnification at or below it). Drawn into one pixel over a texture of four texels
+/// (one level, red 0, 255, 0, 255) its base level is 0: bias 1 minifies, by a linear filter (at 0.3
+/// it weighs texel 0 by 0.3 and texel 1 by 0.7: 0.7); bias -1 magnifies, by the nearest texel
+/// (texel 1: 1).
+#[test]
+fn a_samples_bias_moves_its_level_and_so_its_filter() {
+    let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let image = filled(
+        &mut s.r,
+        texture_desc(TextureDimension::D2, Format::Rgba8Unorm, (4, 1, 1), 1),
+        &[[0, 0, 0, 255], [255, 0, 0, 255]].concat().repeat(2),
+        view_desc(Format::Rgba8Unorm, ViewDimension::D2, 1, 1),
+    );
+    let minify_linear = sampler(&mut s.r, Filter::Linear, Filter::Nearest);
+    let set =
+        s.r.create_binding_set(&[
+            entry(32, BindingResource::Texture(&image)),
+            entry(16, BindingResource::Sampler(&minify_linear)),
+        ])
+        .unwrap();
+    let p = s.program("direct", "biased");
+    s.draw(&p, Some(&set));
+    s.healthy();
+    let got = s.texel(0, 0);
+    let want = [0.7, 1.0, 0.0, 1.0];
+    for (g, w) in got.iter().zip(want) {
+        assert!((f64::from(*g) - w).abs() < CLOSE, "{got:?}");
+    }
+}
+
+/// A program taking a built-in this back end does not make is refused when it runs, by name: a
+/// vertex input other than the vertex and instance numbers, and a fragment input other than the
+/// position, facing, sample number and mask (a module changed after it was checked).
+#[test]
+fn a_built_in_input_this_back_end_does_not_make_is_refused() {
+    let as_built_in = |entry: &'static str, built_in: naga::BuiltIn| {
+        move |m: &mut naga::Module| {
+            for ep in m.entry_points.iter_mut().filter(|e| e.name == entry) {
+                ep.function.arguments[0].binding = Some(naga::Binding::BuiltIn(built_in));
+            }
+        }
+    };
+    let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let p = s.program_edited(
+        "direct",
+        "white",
+        &as_built_in("direct", naga::BuiltIn::BaseInstance),
+    );
+    s.draw(&p, None);
+    assert_eq!(s.r.violations, ["vertex input BaseInstance"]);
+    let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let p = s.program_edited(
+        "plain",
+        "value",
+        &as_built_in("value", naga::BuiltIn::PrimitiveIndex),
+    );
+    s.draw(&p, None);
+    assert_eq!(s.r.violations, ["fragment input PrimitiveIndex"]);
 }
 
 /// A sample with an implicit level of detail over a view of several levels needs derivatives,
