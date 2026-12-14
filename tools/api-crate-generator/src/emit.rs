@@ -2278,38 +2278,33 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             let folder = out.join("crates").join(spec.folder);
             report.push_str(&glue::write_direct(&writer, api, &folder)?);
         }
+        // The APIs with a top-level trait (all but COM), each of which has a recorder, a hostile set and a suite.
+        let topped: Vec<(usize, &&Api)> = apis.iter().enumerate().filter(|(_, spec)| spec.top_trait.is_some()).collect();
         // The whole APIs' recorders, which stand for the system in the hostile tests on any machine.
-        for (api, spec) in apis.iter().enumerate().skip(1) {
-            if spec.top_trait.is_some() {
-                let folder = out.join("crates").join(spec.folder);
-                report.push_str(&glue::write_recorder(&writer, api, &folder)?);
-                // The served form, which an implementation of our own implements by what it serves.
-                report.push_str(&glue::write_served(&writer, api, &folder)?);
-            }
-        }
-        if let Some(position) = apis.iter().position(|api| api.folder == "direct3d-11") {
-            let tests = out.join("crates").join(apis[position].folder).join("implementation").join("recorder").join("tests");
-            std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
-            for (name, text) in RECORDER_TESTS {
-                // A file whose tests share the recorders' logs and the counts of objects alive declares the guard
-                // `serial`, and each of its tests runs alone (src/glue_write.rs `serialized`).
-                let text = if text.contains(SERIAL_GUARD) { glue::serialized(text) } else { (*text).to_string() };
-                std::fs::write(tests.join(name), text).map_err(|error| format!("{name}: {error}"))?;
+        for &(api, spec) in &topped {
+            let folder = out.join("crates").join(spec.folder);
+            report.push_str(&glue::write_recorder(&writer, api, &folder)?);
+            // The served form, which an implementation of our own implements by what it serves.
+            report.push_str(&glue::write_served(&writer, api, &folder)?);
+            // Direct3D 11's recorder carries the hand-written tests of the recorders.
+            if spec.folder == "direct3d-11" {
+                let tests = folder.join("implementation").join("recorder").join("tests");
+                std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
+                for (name, text) in RECORDER_TESTS {
+                    // A file whose tests share the recorders' logs and the counts of objects alive declares the guard
+                    // `serial`, and each of its tests runs alone (src/glue_write.rs `serialized`).
+                    let text = if text.contains(SERIAL_GUARD) { glue::serialized(text) } else { (*text).to_string() };
+                    std::fs::write(tests.join(name), text).map_err(|error| format!("{name}: {error}"))?;
+                }
             }
         }
         // The hostile implementation set and its driver (src/glue_hostile.rs).
-        for (api, spec) in apis.iter().enumerate().skip(1) {
-            if spec.top_trait.is_some() {
-                let folder = out.join("crates").join(spec.folder);
-                report.push_str(&glue::write_hostile(&writer, api, &folder)?);
-            }
+        for &(api, spec) in &topped {
+            report.push_str(&glue::write_hostile(&writer, api, &out.join("crates").join(spec.folder))?);
         }
         // Each API's conformance suite, run by every implementation of the set (src/glue_hostile.rs).
-        for (api, spec) in apis.iter().enumerate().skip(1) {
-            if spec.top_trait.is_some() {
-                let folder = out.join("crates").join(spec.folder);
-                report.push_str(&glue::write_suite(&writer, api, &folder)?);
-            }
+        for &(api, spec) in &topped {
+            report.push_str(&glue::write_suite(&writer, api, &out.join("crates").join(spec.folder))?);
         }
         // The hostile C caller over every table and export (src/glue_c_caller.rs).
         report.push_str(&glue::write_c_caller(&writer, &out.join("crates"))?);

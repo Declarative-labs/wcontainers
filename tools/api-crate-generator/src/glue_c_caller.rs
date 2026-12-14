@@ -1192,14 +1192,10 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
             dev.push(format!("{} = {{ path = \"../../../{}\" }}", package(spec), spec.folder));
         }
     }
-    // The recorders the comparing sweep serves (`recorder_exports`) and whose logs it reads (`recorders_asked`).
+    // Every recorder: those the comparing sweep serves (`recorder_exports`) and whose logs it reads (`recorders_asked`),
+    // Direct3D 11's own, and DXGI's, whose factory the exact tests reach through DXGI's serving glue.
     for spec in g.apis.iter().filter(|spec| spec.top_trait.is_some()) {
         dev.push(format!("{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(spec), spec.folder));
-    }
-    dev.push(format!("{}-recorder = {{ path = \"../recorder\" }}", package(g.apis[d3d11])));
-    // The DXGI recorder, whose factory the exact tests reach through DXGI's serving glue.
-    if let Some(dxgi) = g.apis.iter().find(|spec| spec.folder == "directx-graphics-infrastructure") {
-        dev.push(format!("{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(dxgi), dxgi.folder));
     }
     let tests = "\n[[test]]\nname = \"c_caller\"\npath = \"tests/c_caller/main.rs\"\nrequired-features = [\"c-caller\"]\n\n[[test]]\nname = \"exact\"\npath = \"tests/exact/main.rs\"\nrequired-features = [\"c-caller\"]\n";
     let section = format!(
