@@ -367,7 +367,7 @@ impl Drawing {
     }
 
     fn refused(&mut self, violation: &str) {
-        assert_eq!(self.r.violations, [violation]);
+        assert_eq!(self.r.violations(), [violation]);
         assert_eq!(self.r.status(), DeviceStatus::Lost(LossReason::Error));
     }
 }
@@ -412,7 +412,7 @@ fn texture_copies_and_buffer_clears_happen_outside_a_pass() {
     d.r.copy_texture(&region(&other), &region(&d.target), extent(2));
     d.r.clear_buffer(&b, 0, 16, &[0]);
     assert_eq!(
-        d.r.violations,
+        d.r.violations(),
         ["copy_texture inside a pass", "clear_buffer inside a pass"]
     );
 
