@@ -403,6 +403,12 @@ fn a_stream_declaration_direct3d_refuses_is_refused() {
     let declaration = Err(StageError::Declaration);
     // A buffer past the fourth.
     assert_eq!(refused(&|so| so.entries[2].slot = 4, 2), declaration);
+    // More entries than Direct3D's 512, gaps of the most components among them: 508 gaps more.
+    let gap = so_entry(0, None, 0, 0, u8::MAX, 0);
+    assert_eq!(
+        refused(&|so| so.entries.extend(vec![gap.clone(); 508]), 2),
+        declaration
+    );
     // No component, in a value and in a gap.
     assert_eq!(
         refused(&|so| so.entries[2].component_count = 0, 2),
@@ -460,6 +466,19 @@ fn a_stream_declaration_direct3d_refuses_is_refused() {
         ),
         Err(StageError::Unsupported("StreamOutputSystemValue"))
     );
+}
+
+/// A declaration of 512 entries, Direct3D's most, is taken: here 507 gaps of the most components
+/// after [`declared`]'s five, which buffer 0 then packs.
+#[test]
+fn a_stream_declaration_of_direct3ds_most_entries_is_taken() {
+    let mut so = declared();
+    so.entries
+        .extend(vec![so_entry(0, None, 0, 0, u8::MAX, 0); 507]);
+    let got = stream_declaration(&so, &outputs(), 2).unwrap();
+    assert_eq!(got.entries.len(), 4);
+    // 44 bytes as before, then 507 gaps of 255 words.
+    assert_eq!(got.strides, [44 + 507 * 255 * 4, 16, 0, 4]);
 }
 
 /// The stream output program's table holds 64 elements: a declaration of 64 is taken, one of 65

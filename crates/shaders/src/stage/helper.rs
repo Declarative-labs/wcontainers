@@ -551,6 +551,9 @@ struct StreamEntry {
 
 /// The elements its table holds.
 const STREAM_ENTRIES: usize = 64;
+/// The most entries, gaps among them, a Direct3D declaration holds (`D3D11_SO_STREAM_COUNT` times
+/// `D3D11_SO_OUTPUT_COMPONENT_COUNT`).
+const DECLARATION_ENTRIES: usize = 4 * 128;
 /// The words of an element the helper writes.
 const ENTRY_WORDS: usize = word_at(offset_of!(StreamEntry, pad));
 const PACKED_FIRST_SHIFT: u32 = u8::BITS;
@@ -2284,6 +2287,9 @@ pub(super) fn stream_declaration(
     outputs: &[StageValue],
     streams: u32,
 ) -> Result<StreamDeclaration, StageError> {
+    if so.entries.len() > DECLARATION_ENTRIES {
+        return Err(StageError::Declaration);
+    }
     let locations = super::locations(outputs);
     let mut ends = [0u32; STREAM_BUFFERS];
     let mut entries = Vec::new();
