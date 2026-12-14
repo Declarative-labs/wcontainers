@@ -1001,19 +1001,23 @@ impl<
     }
 
     fn run<
-        ProcessorState,
+        Architecture: wcontainers_processor_architecture::ProcessorArchitecture,
         ProcessorException,
         RunError,
         Flag: wcontainers_interrupter::InterruptFlag,
-        Run: Execution<ProcessorState, ProcessorException, RunError, Machine::Memory, Flag>,
-    >(&mut self, task: &mut Task<Tables, ProcessorState>, execution: Run) -> (ran: Result<
-        Stop<ProcessorException, Flag::InterruptReceipt>,
-        RunError,
-    >) {
+        Run: Execution<Architecture, ProcessorException, RunError, Machine::Memory, Flag>,
+        PreciseSet: wcontainers_precise_instruction_set::PreciseInstructionSet<Architecture>,
+    >(
+        &mut self,
+        task: &mut Task<Tables, Architecture::ProcessorState>,
+        execution: Run,
+        precise_instruction_set: &PreciseSet,
+    ) -> (ran: Result<Stop<ProcessorException, Flag::InterruptReceipt>, RunError>) {
         let ran = match &mut task.saved_processor_state {
             Some(processor_state) => execution.run(
                 &mut self.core,
                 &task.memory_capabilities,
+                precise_instruction_set,
                 processor_state,
             ),
             None => vstd::pervasive::unreached(),

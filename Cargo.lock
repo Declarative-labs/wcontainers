@@ -3690,6 +3690,8 @@ dependencies = [
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-precise-instruction-set",
+ "wcontainers-processor-architecture",
 ]
 
 [[package]]
@@ -3767,7 +3769,9 @@ dependencies = [
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-precise-instruction-set",
  "wcontainers-processor",
+ "wcontainers-processor-architecture",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3788,7 +3792,9 @@ dependencies = [
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-precise-instruction-set",
  "wcontainers-processor",
+ "wcontainers-processor-architecture",
  "wcontainers-standard-library-assumptions",
  "wcontainers-volatile-bytes",
 ]
@@ -3913,6 +3919,7 @@ dependencies = [
 name = "wcontainers-precise-instruction-set"
 version = "0.1.0"
 dependencies = [
+ "vstd",
  "wcontainers-processor-architecture",
 ]
 
@@ -3996,6 +4003,7 @@ name = "wcontainers-processor-architecture"
 version = "0.1.0"
 dependencies = [
  "rangemap",
+ "vstd",
 ]
 
 [[package]]
