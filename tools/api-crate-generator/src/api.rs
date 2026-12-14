@@ -814,48 +814,6 @@ const DIRECT3D_11_EFFECTS: &[Effects] = &[
     Effects { interfaces: &["D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain"], why: "make a device (and a swap chain); a module is refused (rows), single threading cleared and the debug layer refused (special values)" },
 ];
 
-/// The spike's slice of DXGI (SPIKE.md): a surface's description, and a swap chain's Present and GetBuffer.
-pub const DIRECTX_GRAPHICS_INFRASTRUCTURE_SLICE: Api = Api {
-    only: &["IDXGISurface::GetDesc", "IDXGISwapChain::Present", "IDXGISwapChain::GetBuffer"],
-    library: None,
-    ..DIRECTX_GRAPHICS_INFRASTRUCTURE
-};
-
-/// The spike's slice of Direct3D 11 (SPIKE.md), 24 methods and exports.
-pub const DIRECT3D_11_SLICE: Api = Api {
-    only: &[
-        "D3D11CreateDevice",
-        "D3D11CreateDeviceAndSwapChain",
-        "ID3D11DeviceChild::GetDevice",
-        "ID3D11DeviceChild::SetPrivateDataInterface",
-        "ID3D11Device::CreateBuffer",
-        "ID3D11Device::CreateTexture2D",
-        "ID3D11Device::CreateUnorderedAccessView",
-        "ID3D11Device::CreateRenderTargetView",
-        "ID3D11Device::CreateDepthStencilView",
-        "ID3D11Device::CreateQuery",
-        "ID3D11Device::GetImmediateContext",
-        "ID3D11Resource::GetType",
-        "ID3D11Buffer::GetDesc",
-        "ID3D11Texture2D::GetDesc",
-        "ID3D11Query::GetDesc",
-        "ID3D11Asynchronous::GetDataSize",
-        "ID3D11DeviceContext::Draw",
-        "ID3D11DeviceContext::Map",
-        "ID3D11DeviceContext::Unmap",
-        "ID3D11DeviceContext::IASetVertexBuffers",
-        "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews",
-        "ID3D11DeviceContext::Begin",
-        "ID3D11DeviceContext::End",
-        "ID3D11DeviceContext::GetData",
-        // Not of the spike's 27: the calling glue turns on the system's multithread protection with it.
-        "ID3D11Multithread::SetMultithreadProtected",
-    ],
-    faces: &[("ID3D11DeviceContext", &["ID3D11Multithread"]), ("ID3D11Texture2D", &["IDXGISurface"])],
-    every_kind: &[],
-    ..DIRECT3D_11
-};
-
 /// The library d3d12.dll (AC6, NEEDED-FROM-API-CRATES.md D3): its trait layer first; the shader compiler's reflection
 /// (d3dcompiler_47.dll) left out as for Direct3D 11.
 pub const DIRECT3D_12: Api = Api {
@@ -1070,10 +1028,6 @@ pub const SETS: &[(&str, &[&Api])] = &[
     ("direct3d-12", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_12]),
     // Every Direct3D API with both glues, one generation (one COM crate holds the plain data all of them name).
     ("direct3d-glue", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12]),
-    (
-        "direct3d-11-slice",
-        &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE_SLICE, &DIRECT3D_11_SLICE],
-    ),
 ];
 
 /// The interfaces whose entries the hostile C caller of the whole APIs' glue set can never reach, each with why: no
@@ -1094,15 +1048,7 @@ pub const LIMITS_NOT_SWEPT: &[(&str, &str)] = &[
     ("ID3D12GraphicsCommandList::ClearRenderTargetView", "the descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptor"),
 ];
 
-/// The same for the spike's slice: its methods make devices, contexts, buffers, textures, views, queries and swap
-/// chains only, and its faces leave out the resources' destruction notifier.
-pub const UNREACHABLE_IN_SLICE: &[(&str, &str)] = &[
-    ("ID3DBlob", "no method of the slice hands out a blob (nor of the whole set: see UNREACHABLE_IN_WHOLE)"),
-    ("ID3DDestructionNotifier", "the slice's resources answer no destruction notifier: its faces are the spike's (Multithread on the context, DXGI's surface on a 2D texture)"),
-    ("IDXGIAdapter", "the slice takes an adapter only into D3D11CreateDevice; no method of it hands one out, and its device answers no IDXGIDevice (the spike's faces)"),
-];
-
-/// Whether a set's direct crates are written: a slice's, and the whole APIs' glue set.
+/// Whether a set's direct crates are written: the whole APIs' glue sets.
 pub fn writes_glue(name: &str) -> bool {
     name != "direct3d-11" && name != "direct3d-12"
 }

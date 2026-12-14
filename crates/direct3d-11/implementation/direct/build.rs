@@ -1,8 +1,8 @@
 //! Builds the direct crate's C tests, only under the `c-caller` feature (the suite's job turns it on; every other build
 //! compiles no C): the generated hostile C caller (tests/c_caller/caller.c) and, for a whole API, the exactly sized
 //! caller and stand-in system (tests/exact/exact.c). The archive is linked into the test programs only. With
-//! STAND_INS_ASAN set, the C is built with AddressSanitizer too (clang, as the harness's stand-ins are), to link with
-//! the Rust toolchain's AddressSanitizer runtime.
+//! STAND_INS_ASAN set, the C is built with AddressSanitizer too (clang), to link with the Rust toolchain's
+//! AddressSanitizer runtime.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");

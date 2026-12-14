@@ -1712,6 +1712,20 @@ impl Writer<'_, '_> {
         makers
     }
 
+    /// The methods the rows of the APIs `in_reach` keep from the system (src/api.rs `not_called`), each once, in the rows'
+    /// order: those the set carries only, a row of a method a slice cut keeping nothing from this set's system.
+    fn never_reached(&self, in_reach: &BTreeSet<usize>) -> Vec<&'static str> {
+        let mut never: Vec<&'static str> = Vec::new();
+        for &a in in_reach {
+            for pin in self.g.apis[a].pins.iter().filter(|pin| self.g.text_path(pin.method).is_some()) {
+                if matches!(pin.hold, crate::api::Hold::NotCalled { .. }) && !never.contains(&pin.method) {
+                    never.push(pin.method);
+                }
+            }
+        }
+        never
+    }
+
     /// Adds one method of a kind, or one export, to the driver: its driven call and its fuzzed call where every argument
     /// can be made, and the makers of what it hands out over that same driven call (`makers_of`).
     #[allow(clippy::too_many_arguments, reason = "the call's own parts and where they go")]
@@ -1838,15 +1852,7 @@ impl Writer<'_, '_> {
             }
         }
         let _ = writeln!(text, "/// Each effects judgment of the APIs in reach (src/api.rs `effects`): the interfaces (or exports) judged together, and\n/// the judgment.\npub const EFFECTS: &[(&[&str], &str)] = &[\n{}\n];\n", groups.join("\n"));
-        let mut never: Vec<String> = Vec::new();
-        for &a in &in_reach {
-            for pin in g.apis[a].pins {
-                if matches!(pin.hold, crate::api::Hold::NotCalled { .. }) && !never.contains(&pin.method.to_string()) {
-                    never.push(pin.method.to_string());
-                }
-            }
-        }
-        let never_listed: Vec<String> = never.iter().map(|place| format!("    {},", self.text_constant(place))).collect();
+        let never_listed: Vec<String> = self.never_reached(&in_reach).iter().map(|place| format!("    {},", self.text_constant(place))).collect();
         let _ = writeln!(text, "/// The methods the rows keep from the system (never called): none reaches an implementation.\npub const NEVER_REACHED: &[&str] = &[\n{}\n];\n", never_listed.join("\n"));
         // The fuzzer: each method a function of random arguments, picked at random; objects dropped and made again.
         for (index, (place, prelude, call)) in fuzzed.iter().enumerate() {
@@ -4249,6 +4255,36 @@ mod maker_tests {
             }
             assert!(!kinds.is_empty() && writer.failures.borrow().is_empty());
         });
+    }
+
+    /// A row keeps from the system only a method the set carries, each once: the whole set's DXGI and Direct3D 11 rows
+    /// are all listed, and with Direct3D 11 cut to one method, its rows are left out while DXGI's stay.
+    ///
+    /// Made up: Direct3D 11 cut to `ID3D11Buffer::GetDesc` (src/api.rs `only`); DXGI with one row twice.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_row_keeps_from_the_system_only_a_method_the_set_carries() {
+        use crate::api::{Api, DIRECT3D_11};
+        const CUT: Api = Api { only: &["ID3D11Buffer::GetDesc"], ..DIRECT3D_11 };
+        let never = |apis: &[&Api]| {
+            let mut found = Vec::new();
+            with_writer_of(apis, |writer| {
+                let in_reach: std::collections::BTreeSet<usize> = (0..apis.len()).collect();
+                found = writer.never_reached(&in_reach);
+            });
+            found
+        };
+        let whole = never(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11]);
+        let cut = never(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &CUT]);
+        let not_called = |api: &Api| -> Vec<&'static str> { api.pins.iter().filter(|pin| matches!(pin.hold, crate::api::Hold::NotCalled { .. })).map(|pin| pin.method).collect() };
+        let dxgi = not_called(&DIRECTX_GRAPHICS_INFRASTRUCTURE);
+        assert!(dxgi.contains(&"IDXGIDevice2::OfferResources") && not_called(&DIRECT3D_11).contains(&"ID3D11Device1::CreateDeferredContext1"));
+        assert_eq!(whole, [dxgi.clone(), not_called(&DIRECT3D_11)].concat());
+        assert_eq!(cut, dxgi);
+        // A method two rows keep is listed once.
+        const OFFERED: crate::api::Pin = crate::api::Pin { method: "IDXGIDevice2::OfferResources", relies: &[], hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" };
+        const DOUBLED: Api = Api { pins: &[OFFERED, OFFERED], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
+        assert_eq!(never(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DOUBLED, &CUT]), ["IDXGIDevice2::OfferResources"]);
     }
 }
 

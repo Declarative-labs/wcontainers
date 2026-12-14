@@ -1,7 +1,7 @@
 //! Builds the direct crate's C test, only under the `c-caller` feature (every other build compiles no C): the descriptor
 //! line's caller of the serving glue and stand-in system (tests/descriptors/descriptors.c). The archive is linked into the
-//! test programs only. With STAND_INS_ASAN set, the C is built with AddressSanitizer too (clang, as the harness's
-//! stand-ins are), to link with the Rust toolchain's AddressSanitizer runtime.
+//! test programs only. With STAND_INS_ASAN set, the C is built with AddressSanitizer too (clang), to link with the Rust
+//! toolchain's AddressSanitizer runtime.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");

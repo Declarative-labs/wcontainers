@@ -676,6 +676,13 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
             }
         }
     }
+    // Every row names a method or an export of the metadata read (a set's slice may cut it; a misspelt name is stale).
+    for pin in g.apis.iter().flat_map(|api| api.pins.iter()) {
+        let known = g.all_methods.iter().any(|(k, methods)| methods.iter().any(|m| format!("{}::{}", k.1, m.name) == pin.method)) || g.read.functions.values().any(|f| f.name == pin.method);
+        if !known {
+            classifier.fail(format!("STALE ROW: {} names no method of the metadata read", pin.method));
+        }
+    }
     // Every interface and export carried has its effects judged, by its own API.
     let mut effect_lines = String::new();
     let mut judged_interfaces: BTreeMap<&str, usize> = BTreeMap::new();
@@ -1094,7 +1101,8 @@ mod failure_tests {
     /// A made-up d3dcommon with stale judgments and effects.
     ///
     /// Its judgments name a type and a method the metadata does not hold, beside a real enumeration and a real export of
-    /// COM; its effects judge a blob twice, an interface that does not exist, and IUnknown, which is COM's.
+    /// COM; its effects judge a blob twice, an interface that does not exist, and IUnknown, which is COM's; its rows name
+    /// a real method of the blob, one the metadata does not hold, and a real export of COM.
     const STALE: crate::api::Api = crate::api::Api {
         judged: &[
             crate::api::Judged { enumerations: &["D3D_DRIVER_TYPE", "NOT_AN_ENUMERATION"], values: crate::api::Values::Any, why: "made up" },
@@ -1104,10 +1112,15 @@ mod failure_tests {
             crate::api::Effects { interfaces: &["ID3DBlob", "ID3DDestructionNotifier"], why: "made up" },
             crate::api::Effects { interfaces: &["ID3DBlob", "ID3DNothing", "IUnknown"], why: "made up" },
         ],
+        pins: &[
+            crate::api::Pin { method: "ID3DBlob::GetBufferSize", relies: &[], hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" },
+            crate::api::Pin { method: "ID3DBlob::Nothing", relies: &[], hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" },
+            crate::api::Pin { method: "CoCreateInstance", relies: &[], hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" },
+        ],
         ..crate::api::DIRECT3D_COMMON
     };
 
-    /// The classification fails on each stale judgment and each stale or twice-judged effect, and on nothing else.
+    /// The classification fails on each stale judgment, row and effect and each twice-judged effect, and on nothing else.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn stale_judgments_and_effects_fail_the_classification() {
@@ -1122,6 +1135,7 @@ mod failure_tests {
             "STALE EFFECTS: direct3d-common judges IUnknown, which is no interface or export of its metadata",
             "STALE JUDGMENT: ID3DBlob::Nothing(x) names no method of the metadata read",
             "STALE JUDGMENT: NOT_AN_ENUMERATION is no enumeration of the metadata read",
+            "STALE ROW: ID3DBlob::Nothing names no method of the metadata read",
         ];
         assert_eq!(answer, Some(format!("({}):\n  {}", failures.len(), failures.join("\n  "))));
     }

@@ -1006,9 +1006,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let plan = Plan { interfaces, index };
     let Caller { c, exports, called, case_names, reach, null_answered, checked, riids, optional_outs, glued, compared, limits, .. } = writer.c_caller(&plan)?;
     // The interfaces no object the caller can hold answers must be exactly those src/api.rs names, each with its reason.
-    // The spike's slice is Direct3D 11 cut down; Direct3D 12 is cut to what its users call, a set of its own kind.
-    let sliced = g.apis.iter().any(|api| api.folder == "direct3d-11" && !api.only.is_empty());
-    let listed: &[(&str, &str)] = if sliced { crate::api::UNREACHABLE_IN_SLICE } else { crate::api::UNREACHABLE_IN_WHOLE };
+    let listed: &[(&str, &str)] = crate::api::UNREACHABLE_IN_WHOLE;
     let listed_names: BTreeSet<String> = listed.iter().map(|(name, _)| (*name).to_string()).collect();
     if listed_names != reach.unreachable_interfaces {
         return Err(format!(
@@ -1034,15 +1032,12 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     std::fs::write(direct.join("build.rs"), include_str!("../harness/c-caller/build.rs")).map_err(|error| error.to_string())?;
     let main = super::write::serialized(include_str!("../harness/c-caller/c_caller.rs")).replace("use wcontainers_direct3d_11_direct_c_caller::", "mod caller;\n\nuse caller::");
     std::fs::write(folder.join("main.rs"), main).map_err(|error| error.to_string())?;
-    // The exactly sized C caller and stand-in system (tests/exact), for the whole API: they need every shape's rules and
-    // the reference (lengths_reference.rs), which a slice does not have.
-    let sliced_here = !g.apis[d3d11].only.is_empty();
-    if !sliced_here {
-        let exact = direct.join("tests").join("exact");
-        std::fs::create_dir_all(&exact).map_err(|error| format!("{}: {error}", exact.display()))?;
-        std::fs::write(exact.join("exact.c"), include_str!("../templates/direct3d-11-direct/exact.c")).map_err(|error| error.to_string())?;
-        std::fs::write(exact.join("main.rs"), format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/exact.rs"))).map_err(|error| error.to_string())?;
-    }
+    // The exactly sized C caller and stand-in system (tests/exact): they need every shape's rules and the reference
+    // (lengths_reference.rs).
+    let exact = direct.join("tests").join("exact");
+    std::fs::create_dir_all(&exact).map_err(|error| format!("{}: {error}", exact.display()))?;
+    std::fs::write(exact.join("exact.c"), include_str!("../templates/direct3d-11-direct/exact.c")).map_err(|error| error.to_string())?;
+    std::fs::write(exact.join("main.rs"), format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/exact.rs"))).map_err(|error| error.to_string())?;
     // lib.rs: the one entry into C, and the exports of the hostile implementation in C's order.
     let mut lib = String::new();
     let _ = writeln!(lib, "//! {HEADER}\n//!\n//! The hostile C caller (src/glue_c_caller.rs): caller.c calls every entry of every table and every export with raw");
@@ -1201,17 +1196,12 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     for spec in g.apis.iter().filter(|spec| spec.top_trait.is_some()) {
         dev.push(format!("{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(spec), spec.folder));
     }
-    if !sliced_here {
-        dev.push(format!("{}-recorder = {{ path = \"../recorder\" }}", package(g.apis[d3d11])));
-        // The DXGI recorder, whose factory the exact tests reach through DXGI's serving glue.
-        if let Some(dxgi) = g.apis.iter().find(|spec| spec.folder == "directx-graphics-infrastructure") {
-            dev.push(format!("{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(dxgi), dxgi.folder));
-        }
+    dev.push(format!("{}-recorder = {{ path = \"../recorder\" }}", package(g.apis[d3d11])));
+    // The DXGI recorder, whose factory the exact tests reach through DXGI's serving glue.
+    if let Some(dxgi) = g.apis.iter().find(|spec| spec.folder == "directx-graphics-infrastructure") {
+        dev.push(format!("{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(dxgi), dxgi.folder));
     }
-    let mut tests = String::from("\n[[test]]\nname = \"c_caller\"\npath = \"tests/c_caller/main.rs\"\nrequired-features = [\"c-caller\"]\n");
-    if !sliced_here {
-        tests.push_str("\n[[test]]\nname = \"exact\"\npath = \"tests/exact/main.rs\"\nrequired-features = [\"c-caller\"]\n");
-    }
+    let tests = "\n[[test]]\nname = \"c_caller\"\npath = \"tests/c_caller/main.rs\"\nrequired-features = [\"c-caller\"]\n\n[[test]]\nname = \"exact\"\npath = \"tests/exact/main.rs\"\nrequired-features = [\"c-caller\"]\n";
     let section = format!(
         "\n[features]\n# The C tests (tests/c_caller, tests/exact): build.rs compiles their C only with this feature, which the suite's job\n# turns on; COM's shadow memory is then exactly the length lent.\nc-caller = [\"dep:cc\", \"wcontainers-component-object-model-direct/exact-shadow\"]\n\n[build-dependencies]\ncc = {{ version = \"1\", optional = true }}\n{tests}"
     );

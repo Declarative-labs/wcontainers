@@ -18,30 +18,6 @@ mod glue;
 #[path = "kinds.rs"]
 mod kinds;
 
-/// The spike's harness, ported to the generated glue: hand-written beside the generator, copied beside the slice's
-/// Direct3D 11 glue as a test-only package.
-const HARNESS: &[(&str, &str)] = &[
-    ("Cargo.toml", include_str!("../harness/stand-ins/Cargo.toml")),
-    ("build.rs", include_str!("../harness/stand-ins/build.rs")),
-    ("lib.rs", include_str!("../harness/stand-ins/lib.rs")),
-    ("front.rs", include_str!("../harness/stand-ins/front.rs")),
-    ("liar.rs", include_str!("../harness/stand-ins/liar.rs")),
-    ("tests/game.rs", include_str!("../harness/stand-ins/tests/game.rs")),
-    ("tests/attack_c.rs", include_str!("../harness/stand-ins/tests/attack_c.rs")),
-    ("tests/attack_table.rs", include_str!("../harness/stand-ins/tests/attack_table.rs")),
-    ("tests/check2_c.rs", include_str!("../harness/stand-ins/tests/check2_c.rs")),
-    ("tests/fuzz.rs", include_str!("../harness/stand-ins/tests/fuzz.rs")),
-    ("tests/measure.rs", include_str!("../harness/stand-ins/tests/measure.rs")),
-    ("tests/undo.rs", include_str!("../harness/stand-ins/tests/undo.rs")),
-    ("tests/copy.rs", include_str!("../harness/stand-ins/tests/copy.rs")),
-    ("c/d3d11_slice.h", include_str!("../harness/stand-ins/c/d3d11_slice.h")),
-    ("c/fake_d3d11.c", include_str!("../harness/stand-ins/c/fake_d3d11.c")),
-    ("c/game.c", include_str!("../harness/stand-ins/c/game.c")),
-    ("c/attack.c", include_str!("../harness/stand-ins/c/attack.c")),
-    ("c/check2.c", include_str!("../harness/stand-ins/c/check2.c")),
-    ("c/fuzz.c", include_str!("../harness/stand-ins/c/fuzz.c")),
-];
-
 /// The hostile tests of the whole APIs' rows and the safe-Rust probes, hand-written beside the generator, copied beside
 /// Direct3D 11's recorder (they reach it through both glues).
 const RECORDER_TESTS: &[(&str, &str)] = &[("hostile.rs", include_str!("../harness/whole/hostile.rs")), ("system.rs", include_str!("../harness/whole/system.rs")), ("lending.rs", include_str!("../harness/whole/lending.rs")), ("handed_out.rs", include_str!("../harness/whole/handed_out.rs"))];
@@ -2292,9 +2268,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
     let classified = kinds::classify(&generator)?;
     let kinds_report = classified.report.clone();
     *generator.classified.borrow_mut() = Some(classified);
-    // The glue: each API's direct crate, for a slice and for the whole APIs (AC3).
-    // The spike's slice is Direct3D 11 cut down; Direct3D 12 is cut to what its users call, a set of its own kind.
-    let sliced = apis.iter().any(|api| api.folder == "direct3d-11" && !api.only.is_empty());
+    // The glue: each API's direct crate (AC3); Direct3D 12 is cut to what its users call.
     let mut failures: Vec<String> = Vec::new();
     if writes_glue {
         let writer = glue::Writer::new(&generator);
@@ -2305,27 +2279,25 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             report.push_str(&glue::write_direct(&writer, api, &folder)?);
         }
         // The whole APIs' recorders, which stand for the system in the hostile tests on any machine.
-        if !sliced {
-            for (api, spec) in apis.iter().enumerate().skip(1) {
-                if spec.top_trait.is_some() {
-                    let folder = out.join("crates").join(spec.folder);
-                    report.push_str(&glue::write_recorder(&writer, api, &folder)?);
-                    // The served form, which an implementation of our own implements by what it serves.
-                    report.push_str(&glue::write_served(&writer, api, &folder)?);
-                }
-            }
-            if let Some(position) = apis.iter().position(|api| api.folder == "direct3d-11") {
-                let tests = out.join("crates").join(apis[position].folder).join("implementation").join("recorder").join("tests");
-                std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
-                for (name, text) in RECORDER_TESTS {
-                    // A file whose tests share the recorders' logs and the counts of objects alive declares the guard
-                    // `serial`, and each of its tests runs alone (src/glue_write.rs `serialized`).
-                    let text = if text.contains(SERIAL_GUARD) { glue::serialized(text) } else { (*text).to_string() };
-                    std::fs::write(tests.join(name), text).map_err(|error| format!("{name}: {error}"))?;
-                }
+        for (api, spec) in apis.iter().enumerate().skip(1) {
+            if spec.top_trait.is_some() {
+                let folder = out.join("crates").join(spec.folder);
+                report.push_str(&glue::write_recorder(&writer, api, &folder)?);
+                // The served form, which an implementation of our own implements by what it serves.
+                report.push_str(&glue::write_served(&writer, api, &folder)?);
             }
         }
-        // The hostile implementation set and its driver (src/glue_hostile.rs), for a slice and for the whole APIs.
+        if let Some(position) = apis.iter().position(|api| api.folder == "direct3d-11") {
+            let tests = out.join("crates").join(apis[position].folder).join("implementation").join("recorder").join("tests");
+            std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
+            for (name, text) in RECORDER_TESTS {
+                // A file whose tests share the recorders' logs and the counts of objects alive declares the guard
+                // `serial`, and each of its tests runs alone (src/glue_write.rs `serialized`).
+                let text = if text.contains(SERIAL_GUARD) { glue::serialized(text) } else { (*text).to_string() };
+                std::fs::write(tests.join(name), text).map_err(|error| format!("{name}: {error}"))?;
+            }
+        }
+        // The hostile implementation set and its driver (src/glue_hostile.rs).
         for (api, spec) in apis.iter().enumerate().skip(1) {
             if spec.top_trait.is_some() {
                 let folder = out.join("crates").join(spec.folder);
@@ -2341,27 +2313,6 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         }
         // The hostile C caller over every table and export (src/glue_c_caller.rs).
         report.push_str(&glue::write_c_caller(&writer, &out.join("crates"))?);
-        // The pass-through test and the spike's harness, hand-written for the slice, go with its Direct3D 11 glue.
-        if sliced && let Some(position) = apis.iter().position(|api| api.folder == "direct3d-11") {
-            let direct = out.join("crates").join(apis[position].folder).join("implementation").join("direct");
-            std::fs::create_dir_all(direct.join("tests")).map_err(|error| error.to_string())?;
-            std::fs::write(direct.join("tests").join("round_trip.rs"), include_str!("../harness/round_trip.rs")).map_err(|error| error.to_string())?;
-            // The spike's harness, ported: the fake system and C programs, the front and the liar, and their tests.
-            for (name, text) in HARNESS {
-                let path = direct.join("harness").join(name);
-                std::fs::create_dir_all(path.parent().unwrap_or(&direct)).map_err(|error| error.to_string())?;
-                std::fs::write(&path, text).map_err(|error| format!("{name}: {error}"))?;
-            }
-            let manifest = direct.join("Cargo.toml");
-            let text = std::fs::read_to_string(&manifest).map_err(|error| error.to_string())?;
-            let dev = [
-                "wcontainers-volatile-bytes = { path = \"../../../volatile-bytes\" }",
-                "wcontainers-direct3d-common = { path = \"../../../direct3d-common\" }",
-                "wcontainers-directx-graphics-infrastructure = { path = \"../../../directx-graphics-infrastructure\" }",
-            ]
-            .map(String::from);
-            std::fs::write(&manifest, with_dev_dependencies(&text, &dev)).map_err(|error| error.to_string())?;
-        }
         let mut glued = writer.glued.borrow().clone();
         glued.sort();
         let _ = writeln!(report, "GLUED {} (the serving glue's entry or export calls the implementation): {}", glued.len(), glued.join(", "));
@@ -3294,23 +3245,6 @@ mod version_and_slice_tests {
         g.read.records.get_mut(&protection).expect("the union").fields.push(field("object", &object));
         g.generic_memo.borrow_mut().clear();
         assert!(g.type_generic(&union_type, &holder), "a union holding an object");
-    }
-
-    /// The slice's pass-through test and harness go with Direct3D 11's direct crate alone.
-    ///
-    /// They are written before the completeness check, which the slice set fails today (its report names 17 methods of
-    /// no named text), so only where they go is stated.
-    #[test]
-    #[ignore = "needs GAC_WINMD"]
-    fn the_slices_round_trip_goes_with_direct3d_11_alone() {
-        let index = index();
-        let apis = crate::api::by_name("direct3d-11-slice").expect("the slice");
-        let out = std::env::temp_dir().join(format!("gac-slice-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&out);
-        let _ = super::generate_over(super::read_of(&index, apis), apis, &out, true);
-        let written: Vec<bool> = apis.iter().map(|api| out.join("crates").join(api.folder).join("implementation/direct/tests/round_trip.rs").exists()).collect();
-        let _ = std::fs::remove_dir_all(&out);
-        assert_eq!(written, [false, false, false, true], "the round trip goes with Direct3D 11's glue alone");
     }
 }
 
