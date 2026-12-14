@@ -14,5 +14,6 @@ verify = true
 
 # An assumed statement is written by Verus as an unsafe function, so each one is marked where it stands.
 [lints.rust]
+warnings = { level = "deny", priority = -1 }
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
