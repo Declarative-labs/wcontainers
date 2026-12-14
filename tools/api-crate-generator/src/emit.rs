@@ -2534,6 +2534,51 @@ mod failing_generation_tests {
         );
     }
 
+    /// Generation fails where a file of the glue cannot be written, at each writer, with the failure the writer gives.
+    ///
+    /// Made up: the `direct3d-11-glue` set written where one path it writes is already taken, a file where a folder goes
+    /// or a folder where a file goes: Direct3D common's recorder, served form and hostile set, Direct3D 11's suite, and
+    /// the exact C caller's folder and its two files.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn generation_fails_where_a_file_of_the_glue_cannot_be_written() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11-glue").expect("the set");
+        let exists = "File exists (os error 17)";
+        let is_folder = "Is a directory (os error 21)";
+        let exact = "crates/direct3d-11/implementation/direct/tests/exact";
+        // (the path taken, whether by a folder, and the failure's text after the path where the writer names it)
+        let cases = [
+            ("crates/direct3d-common/implementation/recorder", false, Some(exists)),
+            ("crates/direct3d-common/implementation/served", false, Some(exists)),
+            ("crates/direct3d-common/implementation/hostile", false, Some(exists)),
+            ("crates/direct3d-11/conformance", false, None),
+            (exact, false, Some(exists)),
+            ("crates/direct3d-11/implementation/direct/tests/exact/exact.c", true, None),
+            ("crates/direct3d-11/implementation/direct/tests/exact/main.rs", true, None),
+        ];
+        for (at, (taken, by_folder, named)) in cases.into_iter().enumerate() {
+            let out = std::env::temp_dir().join(format!("gac-taken-{}-{at}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&out);
+            let path = out.join(taken);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("the parent made");
+            if by_folder {
+                std::fs::create_dir_all(&path).expect("the folder made");
+            } else {
+                std::fs::write(&path, "").expect("the file made");
+            }
+            let answer = super::generate(&index, apis, &out, true);
+            let _ = std::fs::remove_dir_all(&out);
+            let wanted = match named {
+                Some(text) => format!("{}: {text}", path.display()),
+                None if by_folder => is_folder.to_string(),
+                None => exists.to_string(),
+            };
+            assert_eq!(answer, Err(wanted), "{taken}");
+        }
+    }
+
     /// Generation fails on a chain of interface versions that branches, naming both newest versions.
     ///
     /// Made up from the Direct3D 11 set: ID3D11Device5's base is moved from ID3D11Device4 to ID3D11Device3, so that both
