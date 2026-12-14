@@ -1088,4 +1088,52 @@ mod tests {
         assert_eq!(only.words(), 3);
         assert_eq!(only.operand_indices(), Some((2, 2)));
     }
+
+    /// Each system value a signature names is Direct3D's `D3D_NAME` of it (d3dcommon.h): position
+    /// 1, clip and cull distances 2 and 3, render target and viewport array index 4 and 5, vertex,
+    /// primitive and instance id 6 to 8, front face 9, sample index 10, depth 65, coverage 66, depth
+    /// greater and less equal 67 and 68, stencil reference 69; the values no signature names have
+    /// none.
+    #[test]
+    fn system_values_name_direct3ds_codes() {
+        let named = [
+            (SystemValue::Position, 1),
+            (SystemValue::ClipDistance, 2),
+            (SystemValue::CullDistance, 3),
+            (SystemValue::RenderTargetArrayIndex, 4),
+            (SystemValue::ViewportArrayIndex, 5),
+            (SystemValue::VertexId, 6),
+            (SystemValue::PrimitiveId, 7),
+            (SystemValue::InstanceId, 8),
+            (SystemValue::FrontFacing, 9),
+            (SystemValue::SampleIndex, 10),
+            (SystemValue::Depth, 65),
+            (SystemValue::Coverage, 66),
+            (SystemValue::DepthGreaterEqual, 67),
+            (SystemValue::DepthLessEqual, 68),
+            (SystemValue::StencilRef, 69),
+        ];
+        for (system, code) in named {
+            assert_eq!(system_name(system), Some(code), "{system:?}");
+        }
+        for system in [
+            SystemValue::BaseVertex,
+            SystemValue::BaseInstance,
+            SystemValue::DrawIndex,
+            SystemValue::Target(0),
+        ] {
+            assert_eq!(system_name(system), None, "{system:?}");
+        }
+    }
+
+    /// A signature chunk too short for its header is one malformed element, not an empty
+    /// signature; a chunk of no signature's tag has no elements.
+    #[test]
+    fn a_signature_shorter_than_its_header_is_malformed() {
+        for tag in [ISGN, OSGN, OSG5, ISG1, OSG1] {
+            let got: Vec<_> = signature_elements(&[0u8; 4], tag).collect();
+            assert_eq!(got, [Err(Malformed)], "{tag:?}");
+        }
+        assert_eq!(signature_elements(&[0u8; 4], *b"SHEX").count(), 0);
+    }
 }

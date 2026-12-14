@@ -411,3 +411,20 @@ fn each_error_says_why() {
         assert_eq!(text, want);
     }
 }
+
+/// The content key names the kind of the source bytes beside them: the same bytes as DXBC, DXIL
+/// and SPIR-V are three sources, converted apart, with three keys.
+#[test]
+fn the_same_bytes_of_three_kinds_have_three_keys() {
+    let words = [0x0723_0203u32, 1, 2, 3];
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let variant = wcontainers_gpu::reflect::VariantKey::default();
+    let keys: std::collections::BTreeSet<_> = [
+        cache::shader_key(Source::Dxbc(&bytes), &variant),
+        cache::shader_key(Source::Dxil(&bytes), &variant),
+        cache::shader_key(Source::SpirV(&words), &variant),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(keys.len(), 3);
+}

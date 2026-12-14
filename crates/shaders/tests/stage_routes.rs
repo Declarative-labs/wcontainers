@@ -2662,3 +2662,45 @@ fn a_tessellated_draw_alone_draws_the_tessellators_indices_indirectly() {
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+#[test]
+fn eight_bit_indices_are_refused_by_name() {
+    // Direct3D's index buffers hold 16- or 32-bit indices; the helper reads whole words and names
+    // an 8-bit format (OpenGL's) it does not take.
+    let mut b = device();
+    let vs = program("vs_geometry.dxbc", &vertex_key());
+    let gs = linked("gs_cut", VariantKey::default());
+    let so = declaration();
+    let mut stages = Stages::new(&mut b, &vs, Some(&gs), Some(&so)).unwrap();
+    let indices = buffer(
+        &mut b,
+        &[0u8; 64],
+        BufferUsage::INDEX | BufferUsage::STORAGE,
+    );
+    let got = stages.run(
+        &mut b,
+        &StageDraw {
+            vertex_sets: [None; 4],
+            geometry_sets: [None; 4],
+            index: Some(StageIndex {
+                buffer: &indices,
+                size: 64,
+                offset: 0,
+                format: IndexFormat::U8,
+            }),
+            topology: InputTopology::TriangleList,
+            range: DrawRange::Indexed {
+                first: 0,
+                count: 9,
+                base_vertex: 0,
+                first_instance: 0,
+                instances: 1,
+            },
+            stream_output: None,
+        },
+    );
+    assert_eq!(
+        got.map(|_| ()),
+        Err(StageError::Unsupported("StageIndexU8"))
+    );
+}
