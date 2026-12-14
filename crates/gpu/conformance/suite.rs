@@ -3652,6 +3652,155 @@ pub fn occlusion_queries_answer_whether_samples_passed<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A draw writes every colour target up to the limit: as many 1 by 1 `rgba8unorm` targets as
+/// `Limits::color_targets` and `Limits::color_bytes_per_sample` allow, target `i` written red
+/// `16 (i + 1)` and alpha 255 by one draw, each read back as written.
+pub fn a_draw_writes_every_colour_target_up_to_the_limit<B: Gpu>(mut b: B) {
+    let f = Format::Rgba8Unorm;
+    needs(&b, f, FormatUse::RENDER | FormatUse::COPY_OUT);
+    let limits = b.caps().limits;
+    let n = (limits.color_targets.min(limits.color_bytes_per_sample / 4) as usize)
+        .min(MAX_COLOR_TARGETS);
+    let red = |i: usize| 16 * (i as u8 + 1);
+    let fields: String = (0..n)
+        .map(|i| format!("@location({i}) c{i}: vec4<f32>, "))
+        .collect();
+    let values: Vec<String> = (0..n)
+        .map(|i| format!("vec4<f32>({:?}, 0.0, 0.0, 1.0)", f32::from(red(i)) / 255.0))
+        .collect();
+    let source = format!(
+        "struct Out {{ {fields} }}
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(p, 0.5, 1.0);
+}}
+@fragment fn fs() -> Out {{
+    return Out({});
+}}
+",
+        values.join(", ")
+    );
+    let targets: Vec<(B::Texture, B::TextureView)> = (0..n)
+        .map(|_| {
+            let t = texture(
+                &mut b,
+                f,
+                (1, 1),
+                1,
+                1,
+                TextureUsage::RENDER | TextureUsage::COPY_SRC,
+            );
+            let v = view(&mut b, &t, f);
+            (t, v)
+        })
+        .collect();
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    for (i, (_, v)) in targets.iter().enumerate() {
+        pass.colors[i] = Some(ColorAttachment {
+            view: v,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear([0; 4]),
+            store: StoreOp::Store,
+        });
+    }
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, &source, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(1, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    pass_of(
+        &mut b,
+        &pass,
+        &[call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        )],
+    );
+    for (i, (t, _)) in targets.iter().enumerate() {
+        let got = read_texture(&mut b, region(t, 0, 0, 0, 0), extent(1, 1, 1), 4);
+        assert_eq!(got, [red(i), 0, 0, 255], "target {i} of {n}");
+    }
+    ok(&mut b);
+}
+
+/// A query used again before the read back of its first result is finished keeps both results
+/// apart: query 0 of a pass drawing a quad on screen is read by `read_queries`, then query 0 of a
+/// second pass drawing nothing is read again; the first read back answers non-zero, the second
+/// zero.
+pub fn a_query_used_again_before_its_read_back_finishes_keeps_each_result<B: Gpu>(mut b: B) {
+    const N: u32 = 4;
+    let (_t, v) = rgba8_target(&mut b, N);
+    let vb = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = b
+        .create_raster(&raster_desc(any_provoking(&b)))
+        .expect("create_raster");
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let set = b
+        .create_query_set(QueryKind::OcclusionAny, 1)
+        .expect("create_query_set");
+    let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+    pass.occlusion = Some(&set);
+    let mut reads = Vec::new();
+    for drawn in [true, false] {
+        b.begin_pass(&pass);
+        b.begin_query(0);
+        if drawn {
+            b.draw(&call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            ));
+        }
+        b.end_query();
+        b.end_pass();
+        reads.push(b.read_queries(&set, 0, 1).expect("read_queries"));
+    }
+    b.submit();
+    let answers: Vec<bool> = reads
+        .into_iter()
+        .map(|rb| {
+            b.wait_read(&rb);
+            let mut out = [0u8; 8];
+            b.finish_read(rb, &mut out);
+            u64::from_le_bytes(out) != 0
+        })
+        .collect();
+    assert_eq!(answers, [true, false]);
+    ok(&mut b);
+}
+
 /// The occlusion counter's count on the back end: a quad over 37 by 21 pixels of a 40 by 24 target
 /// (sizes no workgroup divides), with one sample and four, through `end` and through `end_into` (a
 /// back end that computes sums it on the GPU and copies it; the default reads back). With indirect
@@ -13633,6 +13782,246 @@ struct Out { @builtin(position) pos: vec4<f32> }
     ok(&mut b);
 }
 
+/// A view from level 1 reads its sizes from that level on: of a 3D texture, its depth halved with
+/// its width and height; of a 2D array, its layers kept.
+pub fn a_view_from_a_later_level_reads_that_levels_dimensions<B: Gpu>(mut b: B) {
+    // A 3D `rgba8unorm` texture of 8 by 4 by 4 and a 2D array of 8 by 6 with 3 layers, each of three
+    // levels, read through views of levels 1 and 2 (of every layer, which needs no
+    // `TEXTURE_VIEWS`). WebGPU's `textureDimensions` at a view's level 0 is the texture's level 1:
+    // (4, 2, 2) and (4, 3); at its level 1, the texture's level 2: width 2, height 1. The first draw
+    // writes (4, 2, 2, 2), the second (4, 3, 3, 1): the array's sizes, its layers, then its height
+    // at the view's level 1.
+    const READ: &str = "
+@group(0) @binding(0) var t3: texture_3d<f32>;
+@group(0) @binding(1) var ta: texture_2d_array<f32>;
+struct Out { @builtin(position) pos: vec4<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>, @location(1) v: f32) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0));
+}
+@fragment fn volume() -> @location(0) vec4<u32> {
+    return vec4<u32>(textureDimensions(t3, 0), textureDimensions(t3, 1).x);
+}
+@fragment fn layers() -> @location(0) vec4<u32> {
+    return vec4<u32>(textureDimensions(ta, 0), textureNumLayers(ta), textureDimensions(ta, 1).y);
+}
+";
+    needs(
+        &b,
+        Format::Rgba8Uint,
+        FormatUse::RENDER | FormatUse::COPY_OUT,
+    );
+    let target = texture(
+        &mut b,
+        Format::Rgba8Uint,
+        (2, 1),
+        1,
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+    );
+    let tv = view(&mut b, &target, Format::Rgba8Uint);
+    let volume = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D3,
+            format: Format::Rgba8Unorm,
+            width: 8,
+            height: 4,
+            depth_or_layers: 4,
+            mip_levels: 3,
+            samples: 1,
+            usage: TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let array = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        (8, 6),
+        3,
+        3,
+        TextureUsage::SAMPLE,
+    );
+    let later = |dimension, base_layer, layer_count| TextureViewDesc {
+        format: Format::Rgba8Unorm,
+        dimension,
+        base_mip: 1,
+        mip_count: 2,
+        base_layer,
+        layer_count,
+        stencil: false,
+    };
+    let vv = b
+        .create_view(&volume, &later(ViewDimension::D3, 0, 1))
+        .expect("create_view");
+    let va = b
+        .create_view(&array, &later(ViewDimension::D2Array, 0, 3))
+        .expect("create_view");
+    let set = |b: &mut B, binding, v| {
+        b.create_binding_set(&[BindingEntry {
+            binding,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(v),
+        }])
+        .expect("create_binding_set")
+    };
+    let sets = [set(&mut b, 0, &vv), set(&mut b, 1, &va)];
+    let programs = [
+        program(&mut b, READ, "vs", "volume"),
+        program(&mut b, READ, "vs", "layers"),
+    ];
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    let vp = viewport(2, 1);
+    let vb = vertex_buffer(
+        &mut b,
+        &column_quads(2, &[(0, 1, 0.0, false), (1, 2, 0.0, false)]),
+    );
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let calls: Vec<_> = sets
+        .iter()
+        .zip(&programs)
+        .enumerate()
+        .map(|(i, (set, p))| DrawCall {
+            bindings: [Some(set), None, None, None],
+            ..call(
+                p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(4 * i as u32, 4),
+            )
+        })
+        .collect();
+    pass_of(&mut b, &color_pass::<B>(&tv, LoadOp::Clear([0; 4])), &calls);
+    let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(2, 1, 1), 4);
+    assert_eq!(got, [4, 2, 2, 2, 4, 3, 3, 1]);
+    ok(&mut b);
+}
+
+/// A sample takes its sampler's levels of detail. A 2 by 2 `rgba8unorm` texture of two levels holds
+/// red at level 0 and green at level 1; a draw samples it at level 0, which WebGPU clamps to the
+/// sampler's range (`lodMinClamp`, `lodMaxClamp`): from 1, it reads level 1 (green); from 0 to 0,
+/// level 0 (red).
+pub fn a_sample_takes_its_samplers_levels_of_detail<B: Gpu>(mut b: B) {
+    const SAMPLE: &str = "
+@group(0) @binding(32) var t: texture_2d<f32>;
+@group(0) @binding(16) var s: sampler;
+struct Out { @builtin(position) pos: vec4<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0));
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return textureSampleLevel(t, s, vec2<f32>(0.25, 0.25), 0.0);
+}
+";
+    let f = Format::Rgba8Unorm;
+    needs(&b, f, FormatUse::SAMPLE);
+    let t = texture(
+        &mut b,
+        f,
+        (2, 2),
+        1,
+        2,
+        TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+    );
+    for (mip, texel) in [(0, [255, 0, 0, 255]), (1, [0, 255, 0, 255])] {
+        let side = 2 >> mip;
+        b.write_texture(
+            &region(&t, mip, 0, 0, 0),
+            extent(side, side, 1),
+            &texel.repeat((side * side) as usize),
+            4 * side,
+            side,
+            WriteMode::Ordered,
+        );
+    }
+    let v = b
+        .create_view(
+            &t,
+            &TextureViewDesc {
+                format: f,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 2,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let (target, tv) = rgba8_target(&mut b, 1);
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, SAMPLE, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(1, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    for (lod, want) in [
+        ([1.0f32, 32.0], [0, 255, 0, 255]),
+        ([0.0, 0.0], [255, 0, 0, 255]),
+    ] {
+        let sampler = b
+            .create_sampler(&SamplerDesc {
+                min: Filter::Nearest,
+                mag: Filter::Nearest,
+                mip: Filter::Nearest,
+                address: [AddressMode::Clamp; 3],
+                lod_range: lod.map(f32::to_bits),
+                anisotropy: 1,
+                compare: None,
+                border: BorderColor::TransparentBlack,
+            })
+            .expect("create_sampler");
+        let set = b
+            .create_binding_set(&[
+                BindingEntry {
+                    binding: 16,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Sampler(&sampler),
+                },
+                BindingEntry {
+                    binding: 32,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&v),
+                },
+            ])
+            .expect("create_binding_set");
+        b.begin_pass(&color_pass::<B>(&tv, LoadOp::Clear([0; 4])));
+        b.draw(&DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            )
+        });
+        b.end_pass();
+        let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(1, 1, 1), 4);
+        assert_eq!(got, want, "levels of detail {lod:?}");
+    }
+    ok(&mut b);
+}
+
 /// A view of level 1 loaded by one draw, then sampled by the next beside another texture, reads level 1 both times.
 pub fn a_view_loaded_then_sampled_beside_another_texture_reads_its_own_level<B: Gpu>(mut b: B) {
     // Texture V holds red at level 0 and green at level 1; a view of its level 1 alone is read with
@@ -17963,6 +18352,16 @@ macro_rules! tests {
         }
 
         #[test]
+        fn a_draw_writes_every_colour_target_up_to_the_limit() {
+            $crate::a_draw_writes_every_colour_target_up_to_the_limit($value);
+        }
+
+        #[test]
+        fn a_query_used_again_before_its_read_back_finishes_keeps_each_result() {
+            $crate::a_query_used_again_before_its_read_back_finishes_keeps_each_result($value);
+        }
+
+        #[test]
         fn occlusion_queries_answer_whether_samples_passed() {
             $crate::occlusion_queries_answer_whether_samples_passed($value);
         }
@@ -18515,6 +18914,16 @@ macro_rules! tests {
         #[test]
         fn each_draw_reads_each_dimension_of_its_own_texture() {
             $crate::each_draw_reads_each_dimension_of_its_own_texture($value);
+        }
+
+        #[test]
+        fn a_view_from_a_later_level_reads_that_levels_dimensions() {
+            $crate::a_view_from_a_later_level_reads_that_levels_dimensions($value);
+        }
+
+        #[test]
+        fn a_sample_takes_its_samplers_levels_of_detail() {
+            $crate::a_sample_takes_its_samplers_levels_of_detail($value);
         }
 
         #[test]
