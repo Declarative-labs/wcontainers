@@ -109,6 +109,23 @@ const THREE = 3;
     out[7] = bitcast<u32>(k - 5);
 }
 
+@compute @workgroup_size(1, 1, 1) fn maths() {
+    out[0] = bitcast<u32>(saturate(inputs[0]));
+    out[1] = bitcast<u32>(ceil(inputs[1]));
+    out[2] = bitcast<u32>(trunc(inputs[2]));
+    out[3] = bitcast<u32>(sqrt(inputs[3]));
+    out[4] = bitcast<u32>(sin(inputs[4]));
+    out[5] = bitcast<u32>(cos(inputs[4]));
+    out[6] = bitcast<u32>(tan(inputs[4]));
+    out[7] = bitcast<u32>(exp(inputs[5]));
+    out[8] = bitcast<u32>(exp2(inputs[6]));
+    out[9] = bitcast<u32>(log(inputs[7]));
+    out[10] = bitcast<u32>(log2(inputs[7]));
+    out[11] = bitcast<u32>(pow(inputs[8], inputs[9]));
+    out[12] = bitcast<u32>(dot(vec2<f32>(inputs[5], inputs[8]), vec2<f32>(inputs[6], inputs[10])));
+    out[13] = bitcast<u32>(length(vec2<f32>(inputs[6], inputs[10])));
+}
+
 @compute @workgroup_size(1, 1, 1) fn loads() {
     let x = i32(inputs[0]);
     let y = i32(inputs[1]);
@@ -476,4 +493,36 @@ fn loads_and_samples_read_the_views_own_level_and_slice() {
         .map(|w| u32::from_le_bytes(*w))
         .collect();
     assert_eq!(words, [40, 0, 200, 50]);
+}
+
+/// WGSL's numeric built-in functions give their definitions' values: saturate(-0.25) 0, ceil(1.25) 2,
+/// trunc(-1.75) -1, sqrt(16) 4, sin, cos and tan of 0 are 0, 1 and 0, exp(1) e, exp2(3) 8, log(8)
+/// ln 8, log2(8) 3, pow(2, 10) 1024, dot((1, 2), (3, 4)) 11 and length((3, 4)) 5.
+#[test]
+fn numeric_built_in_functions_give_their_definitions() {
+    let inputs = [-0.25, 1.25, -1.75, 16.0, 0.0, 1.0, 3.0, 8.0, 2.0, 10.0, 4.0];
+    let want: [f32; 14] = [
+        0.0,
+        2.0,
+        -1.0,
+        4.0,
+        0.0,
+        1.0,
+        0.0,
+        core::f32::consts::E,
+        8.0,
+        core::f32::consts::LN_2 * 3.0,
+        3.0,
+        1024.0,
+        11.0,
+        5.0,
+    ];
+    let got = run("maths", &inputs, 14);
+    for (i, (w, g)) in want.iter().zip(&got).enumerate() {
+        let g = f32::from_bits(*g);
+        assert!(
+            (w - g).abs() <= 1e-5 * w.abs().max(1.0),
+            "word {i}: {w}, the program gave {g}"
+        );
+    }
 }

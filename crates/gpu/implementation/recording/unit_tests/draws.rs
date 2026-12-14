@@ -4,7 +4,7 @@
 //! layer selection; the program's bindings by WebGPU's binding layouts; and the buffer bytes a draw
 //! reads, by the no-overwrite rule that keeps writes off them.
 
-use crate::draw::{ClipVertex, address, blend_op, clip, compare, stencil_op};
+use crate::draw::{ClipVertex, address, assemble, blend_op, clip, compare, stencil_op};
 use crate::recorder::{full, texture_bytes};
 use crate::{Id, Recorder};
 use wcontainers_gpu::{draw::*, error::*, format::*, resource::*, shader::*, state::*, *};
@@ -1539,4 +1539,56 @@ fn waiting_for_a_read_back_finishes_the_work_submitted_with_it_alone() {
     assert_eq!(s.r.violations, Vec::<String>::new());
     s.r.write_buffer(&later, 0, &[0; 4], WriteMode::NoOverwrite);
     assert_eq!(s.r.violations.len(), 1, "{:?}", s.r.violations);
+}
+
+/// The vertices of each whole primitive a topology makes, in the order drawn: a list's leftover
+/// vertices draw nothing, a strip's lines and triangles overlap, a restart starts a strip anew, and
+/// an odd triangle of a triangle strip keeps its provoking vertex where every API puts it: (i, i + 2,
+/// i + 1) with the first vertex provoking, (i + 1, i, i + 2) with the last.
+#[test]
+fn each_topology_draws_its_whole_primitives_in_order() {
+    let list = |n: u32| (0..n).map(Some).collect::<Vec<_>>();
+    let first = ProvokingVertex::First;
+    let cases: [(Topology, Vec<Option<u32>>, ProvokingVertex, Vec<u32>); 8] = [
+        (Topology::PointList, list(3), first, vec![0, 1, 2]),
+        (Topology::LineList, list(5), first, vec![0, 1, 2, 3]),
+        (
+            Topology::TriangleList,
+            list(7),
+            first,
+            vec![0, 1, 2, 3, 4, 5],
+        ),
+        (Topology::LineStrip, list(3), first, vec![0, 1, 1, 2]),
+        (
+            Topology::TriangleStrip,
+            list(4),
+            first,
+            vec![0, 1, 2, 1, 3, 2],
+        ),
+        (
+            Topology::TriangleStrip,
+            list(4),
+            ProvokingVertex::Last,
+            vec![0, 1, 2, 2, 1, 3],
+        ),
+        (
+            Topology::LineStrip,
+            vec![Some(0), Some(1), None, Some(2), Some(3)],
+            first,
+            vec![0, 1, 2, 3],
+        ),
+        (
+            Topology::TriangleStrip,
+            vec![Some(0), Some(1), Some(2), None, Some(3), Some(4)],
+            first,
+            vec![0, 1, 2],
+        ),
+    ];
+    for (topology, places, provoking, want) in cases {
+        assert_eq!(
+            assemble(&places, topology, provoking),
+            Ok(want),
+            "{topology:?} {places:?} {provoking:?}"
+        );
+    }
 }
