@@ -130,7 +130,6 @@ impl Writer<'_, '_> {
 
     pub(super) fn convert_in(part: &Part, raw: &str) -> String {
         match part {
-            Part::Value { form: ValueForm::Same, .. } => raw.to_string(),
             Part::Value { form: ValueForm::Bool, .. } => format!("{raw} != 0"),
             Part::Value { form: ValueForm::Newtype, rust, .. } => format!("{rust}({raw})"),
             Part::Value { form: ValueForm::Guid, .. } => format!("{raw}.guid()"),
@@ -162,7 +161,6 @@ impl Writer<'_, '_> {
 
     pub(super) fn convert_out(part: &Part, value: &str) -> String {
         match part {
-            Part::Value { form: ValueForm::Same, .. } => value.to_string(),
             Part::Value { form: ValueForm::Bool, .. } => format!("i32::from({value})"),
             Part::Value { form: ValueForm::Newtype, .. } => format!("{value}.0"),
             Part::Value { form: ValueForm::Guid, .. } => format!("{}::of(&{value})", super::GUID_ABI),
@@ -709,18 +707,11 @@ impl Writer<'_, '_> {
         for exception in self.g.exceptions() {
             if let Exception::Checked { method: m, param, rule } = exception
                 && *m == place
-                && let Some((name, part)) = glued.parts.iter().find(|(n, _)| *n == names::value_name(param))
+                && let Some((name, _)) = glued.parts.iter().find(|(n, _)| *n == names::value_name(param))
                 && !judged_early.contains(name)
             {
                 let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
-                match part {
-                    Part::StructIn { optional: true, .. } => {
-                        let _ = writeln!(inner, "            if {name}.as_ref().is_some_and(|value| !crate::lengths::{rule}(value)) {{ return {refused}; }}");
-                    }
-                    _ => {
-                        let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {refused}; }}");
-                    }
-                }
+                let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {refused}; }}");
             }
         }
         // Memory lent until a later call: the subresource is held busy before the implementation is asked, so that no
@@ -778,13 +769,6 @@ impl Writer<'_, '_> {
             }
             let wrap = if status { "Ok" } else { "Some" };
             for (record, rule) in *sources {
-                // A rule of a shape this set has no kind of is not in its lengths.rs.
-                let absent = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D]
-                    .into_iter()
-                    .any(|shape| rule.ends_with(shape.suffix()) && !self.g.kinds.iter().any(|k| k.api == self.current.get() && k.name == shape.kind()));
-                if absent {
-                    continue;
-                }
                 let Some(record_key) = self.g.read.records.keys().find(|k| k.1 == *record).cloned() else { continue };
                 let path = self.record_path(&record_key);
                 let answer = match (&glued.returned, outs.as_slice()) {
@@ -953,7 +937,6 @@ impl Writer<'_, '_> {
             }
             for (name, part, _) in &outs {
                 match part {
-                    Part::LentOut { .. } => {}
                     Part::BoundOut { name: bound_name } => {
                         let bound_type = format!("<{api_type} as {top_of_api}>::{bound_name}");
                         let index = bound_index.clone().unwrap_or_default();
@@ -2013,16 +1996,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     serving.push_str(&serve);
     let abi_text = format!("//! {HEADER}\n//!\n//! The C tables of this API's interfaces, and its library's exports.\n\nuse wcontainers_component_object_model_direct::{{Interface, Raw, UnknownTable}};\n\n{abi}{library}");
     let has_lengths = spec.exceptions.iter().any(|e| matches!(e, Exception::InitialData { .. } | Exception::Lent { .. } | Exception::Checked { .. }));
-    // The reference the rules are tested against (templates/direct3d-11-direct/lengths_reference.rs) covers every shape, so
-    // it is written only for a set that keeps every shape's rules.
-    let every_shape = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D]
-        .into_iter()
-        .all(|shape| g.kinds.iter().any(|k| k.api == api && k.name == shape.kind()));
-    let lengths_module = match (has_lengths, every_shape) {
-        (true, true) => "#[path = \"lengths.rs\"]\nmod lengths;\n#[cfg(test)]\n#[path = \"lengths_reference.rs\"]\nmod lengths_reference;\n#[cfg(test)]\n#[path = \"lengths_tests.rs\"]\nmod lengths_tests;\n",
-        (true, false) => "#[path = \"lengths.rs\"]\nmod lengths;\n",
-        (false, _) => "",
-    };
+    // The rules, and the reference they are tested against (templates/direct3d-11-direct/lengths_reference.rs).
+    let lengths_module = if has_lengths { "#[path = \"lengths.rs\"]\nmod lengths;\n#[cfg(test)]\n#[path = \"lengths_reference.rs\"]\nmod lengths_reference;\n#[cfg(test)]\n#[path = \"lengths_tests.rs\"]\nmod lengths_tests;\n" } else { "" };
     // Direct3D 12's descriptor rules (templates/direct3d-12-direct/descriptors.rs), the (heap, index) line's.
     let descriptors = spec.folder == "direct3d-12";
     // The GPU address line's rules and records (templates/direct3d-12-direct/addresses.rs and buffers.rs), where the API has
@@ -2059,29 +2034,9 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     }
     let mut files = vec![("implementation.rs", lib), ("abi.rs", abi_text), ("serve.rs", serving), ("call.rs", calling), ("data.rs", data)];
     if has_lengths {
-        // Only the rules of the shapes this set has: a slice's interface crate holds only the descriptions it names.
-        let mut kept = String::new();
-        let mut keep = true;
-        for line in include_str!("../templates/direct3d-11-direct/lengths.rs").lines() {
-            if let Some(shape) = line.strip_prefix("// shape: ") {
-                let kind = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D].into_iter().find(|s| s.suffix() == shape).map(|s| s.kind());
-                keep = kind.is_some_and(|kind| g.kinds.iter().any(|k| k.api == api && k.name == kind));
-                continue;
-            }
-            if line == "// end of shape" {
-                keep = true;
-                continue;
-            }
-            if keep {
-                kept.push_str(line);
-                kept.push('\n');
-            }
-        }
-        files.push(("lengths.rs", format!("//! {HEADER}\n//!\n{kept}")));
-        if every_shape {
-            files.push(("lengths_reference.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/lengths_reference.rs"))));
-            files.push(("lengths_tests.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/lengths_tests.rs"))));
-        }
+        files.push(("lengths.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/lengths.rs"))));
+        files.push(("lengths_reference.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/lengths_reference.rs"))));
+        files.push(("lengths_tests.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/lengths_tests.rs"))));
     }
     if descriptors {
         files.push(("descriptors.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/descriptors.rs"))));
