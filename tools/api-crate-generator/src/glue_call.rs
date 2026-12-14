@@ -1600,7 +1600,7 @@ mod calling_rule_tests {
     /// handing out an object, which no value can hold nothing of, fails generation naming the export.
     ///
     /// Made up: DXGI's export `MakeOutput`, of IDXGISwapChain::GetContainingOutput's one parameter (an IDXGIOutput out),
-    /// returning nothing, then the same returning HRESULT and no parameter.
+    /// returning nothing; then of no parameter, returning HRESULT, then nothing.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn another_librarys_export_answers_its_refusal_or_fails_generation_naming_it() {
@@ -1617,7 +1617,11 @@ mod calling_rule_tests {
             writer.failures.borrow_mut().clear();
             let status = g.read.functions.values().find(|function| function.name == "CreateDXGIFactory").map(|function| function.return_type.clone()).expect("an export of a status");
             let text = writer.other_export_text(&made_up(status, Vec::new()), 2);
+            assert!(text.starts_with("    fn make_output(&self) -> Result<"), "{text}");
             assert!(text.contains("        Err(E_NOTIMPL)\n    }"), "{text}");
+            let text = writer.other_export_text(&made_up(windows_metadata::Type::Void, Vec::new()), 2);
+            assert!(text.starts_with("    fn make_output(&self) {\n"), "no result, no arrow: {text}");
+            assert!(text.ends_with("this one never loads that library.\n        \n    }\n"), "no result, nothing answered: {text}");
             assert!(writer.failures.borrow().is_empty(), "{:?}", writer.failures.borrow());
         });
     }
