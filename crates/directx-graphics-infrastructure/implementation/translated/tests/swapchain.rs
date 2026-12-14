@@ -485,6 +485,24 @@ fn the_frame_latency_starts_at_three() {
     assert_eq!(chain.max_latency(), 2);
 }
 
+/// `SetMaximumFrameLatency` takes 1 to 16 frames (DXGI documents the range, and
+/// `DXGI_MSG_IDXGISwapChain_SetMaximumFrameLatency_MaxLatencyIsOutOfBounds` names a value past it):
+/// both ends are taken, 0 and 17 refused, and a refusal keeps the latency set before.
+#[test]
+fn the_frame_latency_is_one_to_sixteen() {
+    let mut b = Recorder::new();
+    let mut chain = SwapChain::new(&mut b, 1, &desc(28, 2, Model::FlipDiscard)).unwrap();
+    let out_of_bounds = Err(SwapChainError::InvalidCall("frame latency is 1 to 16"));
+    assert_eq!(chain.set_max_latency(16), Ok(()));
+    assert_eq!(chain.max_latency(), 16);
+    assert_eq!(chain.set_max_latency(17), out_of_bounds);
+    assert_eq!(chain.max_latency(), 16);
+    assert_eq!(chain.set_max_latency(1), Ok(()));
+    assert_eq!(chain.max_latency(), 1);
+    assert_eq!(chain.set_max_latency(0), out_of_bounds);
+    assert_eq!(chain.max_latency(), 1);
+}
+
 /// Frames are in flight from their present until their work is found finished, and each finished
 /// one is counted once, whether `frames_queued` finds it or a present waits for it.
 #[test]
@@ -530,4 +548,17 @@ fn sync_intervals_are_zero_to_four_and_above_zero_wait() {
     );
     chain.present(&mut b, 4).unwrap();
     assert_eq!(chain.present_count(), 3);
+}
+
+/// Each error of the swap chain says when it happens, with the reason it carries.
+#[test]
+fn each_error_says_why() {
+    assert_eq!(
+        SwapChainError::InvalidCall("a reason").to_string(),
+        "DXGI refuses the call: a reason"
+    );
+    assert_eq!(
+        SwapChainError::Gpu(wcontainers_gpu::error::GpuError::DeviceLost).to_string(),
+        "the graphics back end refused a call: the device is lost"
+    );
 }

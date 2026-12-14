@@ -605,7 +605,7 @@ pub(crate) fn blend_op(op: BlendOp, s: f64, d: f64) -> f64 {
     }
 }
 
-fn stencil_op(op: StencilOp, old: u8, reference: u8) -> u8 {
+pub(crate) fn stencil_op(op: StencilOp, old: u8, reference: u8) -> u8 {
     match op {
         StencilOp::Keep => old,
         StencilOp::Zero => 0,

@@ -23,3 +23,16 @@ fn a_failed_assertion_is_refused_with_its_converter_and_place() {
         "{reason}"
     );
 }
+
+/// Each failure of the converters says when it happens, with the reason it carries.
+#[test]
+fn each_failure_says_why() {
+    assert_eq!(
+        wcontainers_shader_converters::Failure::Refused("a reason".into()).to_string(),
+        "the converter refused the shader: a reason"
+    );
+    assert_eq!(
+        wcontainers_shader_converters::Failure::Ended("a trap".into()).to_string(),
+        "the converter's run ended before it returned: a trap"
+    );
+}

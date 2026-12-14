@@ -4,7 +4,7 @@
 //! layer selection; the program's bindings by WebGPU's binding layouts; and the buffer bytes a draw
 //! reads, by the no-overwrite rule that keeps writes off them.
 
-use crate::draw::{ClipVertex, address, blend_op, clip, compare};
+use crate::draw::{ClipVertex, address, blend_op, clip, compare, stencil_op};
 use crate::recorder::{full, texture_bytes};
 use crate::{Id, Recorder};
 use wcontainers_gpu::{draw::*, error::*, format::*, resource::*, shader::*, state::*, *};
@@ -522,6 +522,32 @@ fn blend_operations_combine_source_and_destination_as_named() {
     ];
     for (op, want) in ops {
         assert_eq!(blend_op(op, 0.75, 0.25), want, "{op:?}");
+    }
+}
+
+/// WebGPU's stencil operations (GPUStencilOperation) on an 8-bit stencil value, reference 0x5a, at
+/// both ends of the range and in its middle: keep leaves the value, zero makes 0, replace takes the
+/// reference, invert flips every bit; the clamping increment stops at 255 and the clamping decrement
+/// at 0, while the wrapping increment takes 255 to 0 and the wrapping decrement 0 to 255.
+#[test]
+fn stencil_operations_clamp_or_wrap_at_both_ends_as_named() {
+    // (operation, result from 0, from 7, from 255)
+    let ops = [
+        (StencilOp::Keep, [0, 7, 255]),
+        (StencilOp::Zero, [0, 0, 0]),
+        (StencilOp::Replace, [0x5a, 0x5a, 0x5a]),
+        (StencilOp::Invert, [255, 248, 0]),
+        (StencilOp::IncrementClamp, [1, 8, 255]),
+        (StencilOp::DecrementClamp, [0, 6, 254]),
+        (StencilOp::IncrementWrap, [1, 8, 0]),
+        (StencilOp::DecrementWrap, [255, 6, 254]),
+    ];
+    for (op, want) in ops {
+        assert_eq!(
+            [0, 7, 255].map(|old| stencil_op(op, old, 0x5a)),
+            want,
+            "{op:?}"
+        );
     }
 }
 

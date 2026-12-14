@@ -343,3 +343,71 @@ fn a_short_file_is_empty_only_where_it_starts_a_cache() {
     c.insert(Kind::Shader, [1; 32], b"payload");
     assert!(!c.is_empty());
 }
+
+/// Each error of the shaders crate says when it happens: a cache file of another format version names
+/// that version and this crate's, 1; a container that does not hold together, a conversion the
+/// converter or naga refused, and a stage-helper refusal each name their reason.
+#[test]
+fn each_error_says_why() {
+    use wcontainers_gpu::error::GpuError;
+    use wcontainers_shaders::ConvertError;
+    use wcontainers_shaders::container::Malformed;
+    use wcontainers_shaders::stage::StageError;
+    let texts = [
+        (
+            LoadError::NotACache.to_string(),
+            "the file does not start with a cache's header",
+        ),
+        (
+            LoadError::Version(7).to_string(),
+            "the file is a cache of format version 7, not 1",
+        ),
+        (
+            Malformed.to_string(),
+            "the bytes do not hold together as a container, a signature or a program",
+        ),
+        (
+            ConvertError::Rejected("r".into()).to_string(),
+            "the converter refused the bytecode: r",
+        ),
+        (
+            ConvertError::Unsupported("u").to_string(),
+            "the shader uses what this conversion does not provide yet: u",
+        ),
+        (
+            ConvertError::Reader("s".into()).to_string(),
+            "naga's SPIR-V reader cannot read the converted module: s",
+        ),
+        (
+            ConvertError::Malformed("m".into()).to_string(),
+            "the converter's output is not what this crate understands: m",
+        ),
+        (
+            ConvertError::Invalid("v".into()).to_string(),
+            "the converted module failed naga's validation: v",
+        ),
+        (
+            StageError::Convert(ConvertError::Unsupported("u")).to_string(),
+            "the shader did not convert: the shader uses what this conversion does not provide yet: u",
+        ),
+        (
+            StageError::Gpu(GpuError::DeviceLost).to_string(),
+            "the graphics back end refused a call: the device is lost",
+        ),
+        (
+            StageError::Unsupported("x").to_string(),
+            "the stage helper does not provide this yet: x",
+        ),
+        (
+            StageError::TopologyMismatch.to_string(),
+            "the draw's topology does not give the shader's input primitive",
+        ),
+        (
+            StageError::Declaration.to_string(),
+            "a stream output declaration names an output the shader does not write, or does not fit its stride",
+        ),
+    ];
+    for (text, want) in texts {
+        assert_eq!(text, want);
+    }
+}

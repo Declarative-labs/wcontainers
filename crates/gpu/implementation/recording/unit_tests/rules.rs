@@ -6501,3 +6501,27 @@ fn multisampled_copies_take_the_whole_of_each_dimension() {
         assert_eq!(r.violations, want, "{e:?} from {from:?} to {to:?}");
     }
 }
+
+/// Each error the interface gives says when it happens; an absent feature is named as bitflags writes a
+/// set of flags (`Features(COMPUTE | VERTEX_STORAGE_READ)`).
+#[test]
+fn each_error_of_the_interface_says_why() {
+    let cases = [
+        (
+            GpuError::Absent(Features::COMPUTE | Features::VERTEX_STORAGE_READ),
+            "the back end lacks the features Features(COMPUTE | VERTEX_STORAGE_READ)",
+        ),
+        (
+            GpuError::OutOfMemory,
+            "the GPU or the host ran out of memory for the object",
+        ),
+        (GpuError::DeviceLost, "the device is lost"),
+        (
+            GpuError::Invalid("a rule"),
+            "the call broke a rule of the graphics interface: a rule",
+        ),
+    ];
+    for (error, text) in cases {
+        assert_eq!(error.to_string(), text);
+    }
+}

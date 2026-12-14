@@ -1104,6 +1104,20 @@ fn capture_components_bound_a_single_target_alone() {
     );
 }
 
+/// A vector output counts its own components, a scalar one: the strip's program writes a `vec2` and a
+/// `u32`, 3 components, so with `capture_components` exactly 3 a capture into one target is taken
+/// (with 2, `capture_components_bound_a_single_target_alone` sees it refused).
+#[test]
+fn capture_components_count_each_outputs_own_components() {
+    let mut s = Strip::on(with_caps(|c| c.limits.capture_components = 3));
+    let t = buffer(&mut s.r, 400, BufferUsage::CAPTURE);
+    assert_eq!(
+        s.capture(&[whole(&t, 400)], Topology::TriangleStrip, false),
+        Ok(())
+    );
+    assert!(s.r.violations.is_empty(), "{:?}", s.r.violations);
+}
+
 /// A buffer bound read-only twice in a dispatch is read twice in one usage scope, which WebGPU
 /// allows; only a writable binding excludes every other.
 #[test]

@@ -431,3 +431,27 @@ fn signatures_convert_between_versions_as_the_deserializer_does() {
     // A signature at its own version is itself.
     assert_eq!(signature(2).at_version(2), signature(2));
 }
+
+/// Each error of the front says when it happens, with the rule or request it names.
+#[test]
+fn each_error_says_why() {
+    use wcontainers_direct3d_12_translated::Error;
+    let cases = [
+        (
+            Error::Invalid("a rule"),
+            "the call breaks a rule of Direct3D 12: a rule",
+        ),
+        (
+            Error::NotImplemented("a request"),
+            "this front does not do this yet: a request",
+        ),
+        (
+            Error::OutOfMemory,
+            "the back end has no memory for the object",
+        ),
+        (Error::DeviceRemoved, "the device is removed"),
+    ];
+    for (error, text) in cases {
+        assert_eq!(error.to_string(), text);
+    }
+}

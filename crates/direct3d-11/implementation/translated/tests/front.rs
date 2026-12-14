@@ -3786,3 +3786,38 @@ fn formats_direct3d_shares_claim_sharing() {
         );
     }
 }
+
+/// Each error of the front says when it happens, with the rule or request it names.
+#[test]
+fn each_error_says_why() {
+    let cases = [
+        (
+            Error::InvalidArg("a rule"),
+            "the description or arguments break a rule of Direct3D 11: a rule",
+        ),
+        (
+            Error::NotImplemented("a request"),
+            "this front does not serve the request yet: a request",
+        ),
+        (
+            Error::Unsupported,
+            "none of the feature levels asked for is offered",
+        ),
+        (
+            Error::StillDrawing,
+            "the resource cannot be mapped now without waiting",
+        ),
+        (
+            Error::OutOfMemory,
+            "the back end has no memory for the object",
+        ),
+        (Error::DeviceRemoved, "the device is removed"),
+        (
+            Error::InvalidCall("a state"),
+            "DXGI refuses the call in the object's present state: a state",
+        ),
+    ];
+    for (error, text) in cases {
+        assert_eq!(error.to_string(), text);
+    }
+}
