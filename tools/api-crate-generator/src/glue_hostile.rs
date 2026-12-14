@@ -4180,7 +4180,8 @@ mod maker_tests {
 
     /// A method handing out an object is a maker only through its driven call: none where no driven call is made.
     ///
-    /// The object is of DXGI's first kind; the maker is that call, storing its answer `p0` in that kind.
+    /// The object is of DXGI's first kind; the maker is that call, storing its answer `p0` in that kind, fallible where the
+    /// result is a `Result` only.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_object_handed_out_is_made_by_the_driven_call_or_by_no_maker() {
@@ -4199,6 +4200,9 @@ mod maker_tests {
             let [maker] = made.as_slice() else { panic!("one maker, not {}", made.len()) };
             assert_eq!((maker.place.as_str(), maker.prelude.as_str(), maker.call.as_str(), maker.fallible, maker.pattern.as_str()), ("A::Make", "let x = 1;\n", "a::A::make(&o.api)", true, "p0"));
             assert_eq!(maker.stores, [(kind, "p0".to_string())]);
+            let infallible = format!("<Self::Api as {top}>::{}", g.kinds[kind].name);
+            let made = writer.makers_of(&call, Some(&driven), &infallible, &glued(Vec::new()), &codecs);
+            assert_eq!(made.iter().map(|maker| maker.fallible).collect::<Vec<bool>>(), [false], "a result of no status: not fallible");
             assert!(writer.failures.borrow().is_empty());
         });
     }

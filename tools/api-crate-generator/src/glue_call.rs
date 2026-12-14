@@ -270,6 +270,26 @@ impl Writer<'_, '_> {
         self.outcomes.borrow_mut().entry(place.to_string()).or_default().calling.insert(what);
     }
 
+    /// One export of another API's library (`other`) on this API's System, which never loads that library: each argument
+    /// unused, and the refusal its result can hold (`refused_answer`, naming the export where none can be written).
+    fn other_export_text(&self, function: &Method, other: usize) -> String {
+        let other_spec = self.g.apis[other];
+        let rust_name = names::escaped(snake(crate::names::strip_first(&function.name, other_spec.function_prefixes)));
+        let mut renamed = function.clone();
+        renamed.name = crate::names::strip_first(&function.name, other_spec.function_prefixes).to_string();
+        let (inputs, result) = self.trait_signature(&renamed, other, "Self", &function.name);
+        let mut text = String::new();
+        let parameters: String = inputs.iter().map(|(n, t)| format!(", {n}: {t}")).collect();
+        let returns = if result == "()" { String::new() } else { format!(" -> {result}") };
+        let _ = writeln!(text, "    fn {rust_name}(&self{parameters}){returns} {{");
+        for (n, _) in &inputs {
+            let _ = writeln!(text, "        let _ = {n};");
+        }
+        let (answer, _) = self.refused_answer(&result, &function.name);
+        let _ = writeln!(text, "        // Another library's export ({}): its own API's System calls it; this one never loads that library.\n        {answer}\n    }}", other_spec.library.unwrap_or(""));
+        text
+    }
+
     /// What a method of the calling glue answers when it does nothing, and that answer in words: the API's refusal
     /// (E_NOTIMPL) for a result with a status, nothing for no result, no object for an optional one, else a value that
     /// holds nothing; never a panic (a type of which none can be written fails the generator, naming `place`).
@@ -1450,18 +1470,7 @@ impl Writer<'_, '_> {
                     .collect();
                 listed.sort_by(|a, b| a.name.cmp(&b.name));
                 for function in listed {
-                    let rust_name = names::escaped(snake(crate::names::strip_first(&function.name, other_spec.function_prefixes)));
-                    let mut renamed = function.clone();
-                    renamed.name = crate::names::strip_first(&function.name, other_spec.function_prefixes).to_string();
-                    let (inputs, result) = self.trait_signature(&renamed, other, "Self", &function.name);
-                    let parameters: String = inputs.iter().map(|(n, t)| format!(", {n}: {t}")).collect();
-                    let returns = if result == "()" { String::new() } else { format!(" -> {result}") };
-                    let _ = writeln!(other_functions, "    fn {rust_name}(&self{parameters}){returns} {{");
-                    for (n, _) in &inputs {
-                        let _ = writeln!(other_functions, "        let _ = {n};");
-                    }
-                    let (answer, _) = self.refused_answer(&result, &function.name);
-                    let _ = writeln!(other_functions, "        // Another library's export ({}): its own API's System calls it; this one never loads that library.\n        {answer}\n    }}", other_spec.library.unwrap_or(""));
+                    other_functions.push_str(&self.other_export_text(function, other));
                 }
                 let _ = writeln!(text, "impl {other_top} for {name} {{\n{}\n{other_functions}}}\n", lines.join("\n"));
                 let _ = writeln!(text, "impl {other_direct}::System for {name} {{}}\n");
@@ -1539,7 +1548,7 @@ fn newtype_value(glued: &Glued, name: &str) -> bool {
 }
 
 #[cfg(test)]
-mod count_kept_tests {
+mod calling_rule_tests {
     use super::super::{Glued, Part, ValueForm};
     use super::{count_kept, newtype_value};
 
@@ -1561,6 +1570,56 @@ mod count_kept_tests {
         let parts = vec![("kind".to_string(), value(ValueForm::Newtype)), ("count".to_string(), value(ValueForm::Same)), ("list".to_string(), Part::Count)];
         let glued = Glued { parts, ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false };
         assert_eq!(["kind", "count", "list", "other"].map(|name| newtype_value(&glued, name)), [true, false, false, false]);
+    }
+
+    /// A list whose count's range keeps its argument is optional: none passed as null, and the list read as empty; a list
+    /// whose count has no such range is passed as it is. That holds for a list of values and a list of objects.
+    ///
+    /// Made up: `A::Set(list, n)`, the list at 0 counted by `n` at 1, with a range of `n` that keeps, then of another count.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_list_whose_count_keeps_its_argument_is_optional() {
+        use windows_metadata::Type;
+        super::super::with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
+            let params = ["list", "n"].map(|name| crate::metadata::Param { name: name.to_string(), ty: Type::U32, is_in: true, is_out: false, is_optional: false, attributes: Vec::new() }).to_vec();
+            let method = crate::metadata::Method { name: "Set".to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() };
+            let values = Part::ValuesIn { count: 1, element: Box::new(Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same }), size: 4, optional: false, as_option: false };
+            let objects = Part::ObjectsIn { count: 1, kinds: Vec::new(), enum_path: None, optional: false };
+            for (list, what) in [(values, "values"), (objects, "objects")] {
+                let body = |kept_count: usize| {
+                    let glued = Glued { parts: vec![("list".to_string(), list.clone()), ("n".to_string(), Part::Count)], ranges: vec![(kept_count, 8, None, Some(0), Vec::new())], status: false, returned: None, not_yet: None, returns_pointer: false };
+                    writer.calling_method(&method, Some(&glued), "set", &[("list".to_string(), "Option<&[u32]>".to_string())], "()", "target", "slot", true, "A", "A::Set", None)
+                };
+                assert!(body(1).contains("list.unwrap_or_default()"), "{what}, its count kept: {}", body(1));
+                assert!(!body(2).contains("unwrap_or_default"), "{what}, another count kept: {}", body(2));
+            }
+        });
+    }
+
+    /// Another library's export on this API's System answers the refusal its result can hold, each argument unused; one
+    /// handing out an object, which no value can hold nothing of, fails generation naming the export.
+    ///
+    /// Made up: DXGI's export `MakeOutput`, of IDXGISwapChain::GetContainingOutput's one parameter (an IDXGIOutput out),
+    /// returning nothing, then the same returning HRESULT and no parameter.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn another_librarys_export_answers_its_refusal_or_fails_generation_naming_it() {
+        use crate::api::{COMPONENT_OBJECT_MODEL, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE};
+        super::super::with_writer_of(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE], |writer| {
+            let g = writer.g;
+            let swap_chain = g.read.interfaces.iter().find(|(key, _)| key.1 == "IDXGISwapChain").map(|(_, interface)| interface).expect("IDXGISwapChain");
+            let out = swap_chain.methods.iter().find(|method| method.name == "GetContainingOutput").map(|method| method.params.clone()).expect("its method");
+            let made_up = |return_type, params| crate::metadata::Method { name: "MakeOutput".to_string(), return_type, params, library: None, attributes: Vec::new() };
+            let text = writer.other_export_text(&made_up(windows_metadata::Type::Void, out), 2);
+            assert!(text.contains("        Default::default()\n    }"), "{text}");
+            assert_eq!(writer.failures.borrow().len(), 1, "{:?}", writer.failures.borrow());
+            assert!(writer.failures.borrow()[0].starts_with("PANIC BODY calling glue MakeOutput: no value that holds nothing of "), "{:?}", writer.failures.borrow());
+            writer.failures.borrow_mut().clear();
+            let status = g.read.functions.values().find(|function| function.name == "CreateDXGIFactory").map(|function| function.return_type.clone()).expect("an export of a status");
+            let text = writer.other_export_text(&made_up(status, Vec::new()), 2);
+            assert!(text.contains("        Err(E_NOTIMPL)\n    }"), "{text}");
+            assert!(writer.failures.borrow().is_empty(), "{:?}", writer.failures.borrow());
+        });
     }
 
     /// A method answers, when it does nothing, the refusal its result can hold, said in words.
