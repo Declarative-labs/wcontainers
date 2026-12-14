@@ -116,7 +116,7 @@ pub enum Descriptor {
     RenderTarget(TargetView),
     DepthStencil {
         view: TargetView,
-        /// `D3D12_DSV_FLAGS`: [`DSV_READ_ONLY_DEPTH`], [`DSV_READ_ONLY_STENCIL`].
+        /// `D3D12_DSV_FLAGS`: `DSV_READ_ONLY_DEPTH`, `DSV_READ_ONLY_STENCIL`.
         read_only: u32,
     },
     /// A constant buffer view: a GPU virtual address and a size in bytes.

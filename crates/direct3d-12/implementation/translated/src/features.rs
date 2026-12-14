@@ -64,7 +64,7 @@ pub fn unmet_format_requirements(caps: &Caps) -> Vec<(u32, Required)> {
 
 /// Whether the back end has 11_0's abilities but its formats': compute, storage writes in pixel
 /// programs, 11_0's sizes, its input slots and stage registers ([`serves_stage_registers`]),
-/// resource binding tier 1's counts and its targets ([`binds_tier_1`]), `D32_FLOAT_S8X24_UINT`
+/// resource binding tier 1's counts and its targets (`binds_tier_1`), `D32_FLOAT_S8X24_UINT`
 /// depth targets and `LEVEL_11_0_FIXED_FUNCTION`.
 pub fn has_abilities_of_11_0(caps: &Caps) -> bool {
     let l = &caps.limits;

@@ -131,7 +131,7 @@ pub struct InputElement {
     pub semantic_index: u32,
     pub format: u32,
     pub slot: u32,
-    /// `D3D12_APPEND_ALIGNED_ELEMENT` is resolved by [`resolve_offsets`].
+    /// `D3D12_APPEND_ALIGNED_ELEMENT` is resolved by `resolve_offsets`.
     pub offset: u32,
     pub per_instance: bool,
     pub step_rate: u32,
