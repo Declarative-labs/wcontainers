@@ -43,8 +43,8 @@ fn lines(f: &Frame) -> String {
     }
     out += &format!(
         "failed {} {}",
-        f.failed,
-        f.first_failure.as_deref().unwrap_or("")
+        f.failures.len(),
+        f.failures.first().map_or("", String::as_str)
     );
     out
 }

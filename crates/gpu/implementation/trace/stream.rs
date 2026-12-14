@@ -911,9 +911,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<(Call, &[u8]), String> {
 pub struct Frame {
     /// Per call kind (copies between textures also by their formats): calls and milliseconds.
     pub kinds: Vec<(String, u32, f64)>,
-    /// Calls the back end refused or failed, with the first one's reason.
-    pub failed: u32,
-    pub first_failure: Option<String>,
+    /// Each call the back end refused or failed, in order: the call's name and the reason.
+    pub failures: Vec<String>,
     pub presented: bool,
 }
 
@@ -1003,10 +1002,7 @@ impl<B: Gpu> Replay<B> {
             let r = apply(b, &mut self.table, &call, &mut self.scratch, &mut timer);
             frame.add(&self.kind(&call), timer.spent);
             if let Err(e) = r {
-                frame.failed += 1;
-                frame
-                    .first_failure
-                    .get_or_insert_with(|| format!("{}: {e:?}", call.name()));
+                frame.failures.push(format!("{}: {e:?}", call.name()));
             }
             if let Call::Present(_) = call {
                 frame.presented = true;

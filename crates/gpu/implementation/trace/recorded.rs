@@ -60,8 +60,65 @@ fn a_recorded_stream_replays_to_the_bytes_the_recorded_run_read() {
     let mut replay = Replay::new(stream);
     while let Some(frame) = replay.frame(&mut b, None, &mut |_, _| {}) {
         let frame = frame.expect("the stream decodes");
-        assert_eq!(frame.failed, 0, "{:?}", frame.first_failure);
+        assert_eq!(frame.failures, Vec::<String>::new());
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
     assert_eq!(replay.read(), WRITTEN);
+}
+
+/// A replayed frame lists each call the back end refused, in order, by name with its reason: here
+/// two binding sets of a buffer made for copies alone, which the recording back end refuses.
+#[test]
+fn a_replayed_frame_lists_every_refused_call_in_order() {
+    use wcontainers_gpu::resource::{BindingEntry, BindingResource, BufferRange};
+    use wcontainers_gpu::shader::StageSet;
+    let path =
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("gpu-trace-refused.stream");
+    {
+        let mut b = <Traced<Recorder> as StandaloneGpu>::new(TracedConfig {
+            inner: RecorderConfig { caps: None },
+            file: Some(path.clone()),
+        })
+        .expect("a recorder and the stream file");
+        let buffer = b
+            .create_buffer(&BufferDesc {
+                size: 256,
+                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+                intent: MapIntent::Rarely,
+            })
+            .expect("create_buffer");
+        let range = BufferRange {
+            buffer: &buffer,
+            offset: 0,
+            size: 16,
+        };
+        let storage = BindingResource::StorageBuffer {
+            range,
+            writable: false,
+        };
+        for resource in [storage, BindingResource::UniformBuffer(range)] {
+            let entry = BindingEntry {
+                binding: 0,
+                stages: StageSet::COMPUTE,
+                resource,
+            };
+            assert!(b.create_binding_set(&[entry]).is_err());
+        }
+    }
+    let stream = std::fs::read(&path).expect("the stream file");
+    let mut b =
+        <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None }).expect("a recorder");
+    let mut replay = Replay::new(stream);
+    let frame = replay
+        .frame(&mut b, None, &mut |_, _| {})
+        .expect("a frame")
+        .expect("the stream decodes");
+    assert_eq!(
+        frame.failures,
+        [
+            "create_binding_set: Invalid(\"a storage binding of a buffer without STORAGE\")",
+            "create_binding_set: Invalid(\"a uniform binding of a buffer without UNIFORM\")",
+        ]
+    );
+    assert!(replay.frame(&mut b, None, &mut |_, _| {}).is_none());
 }
