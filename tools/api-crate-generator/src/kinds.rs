@@ -846,23 +846,19 @@ pub(super) fn rule_checks(rule: &ValueRule, name: &str, newtype: bool, fail: &st
             let _ = writeln!(text, "        if {value} & !{} != 0 {{ {fail} }}", literal(mask, integer));
         } else {
             // Runs of consecutive values as ranges, as clippy asks.
-            let mut sorted: Vec<i128> = declared.clone();
-            sorted.sort_unstable();
-            sorted.dedup();
-            let mut patterns: Vec<String> = Vec::new();
-            let mut at = 0;
-            while at < sorted.len() {
-                let mut end = at;
-                while end + 1 < sorted.len() && sorted[end + 1] == sorted[end] + 1 {
-                    end += 1;
+            let sorted: BTreeSet<i128> = declared.iter().copied().collect();
+            // Each run of consecutive values, as its first and last.
+            let mut runs: Vec<(i128, i128)> = Vec::new();
+            for value in sorted {
+                match runs.last_mut() {
+                    Some((_, last)) if *last + 1 == value => *last = value,
+                    _ => runs.push((value, value)),
                 }
-                if end > at {
-                    patterns.push(format!("{}..={}", literal(sorted[at], integer), literal(sorted[end], integer)));
-                } else {
-                    patterns.push(literal(sorted[at], integer));
-                }
-                at = end + 1;
             }
+            let patterns: Vec<String> = runs
+                .into_iter()
+                .map(|(first, last)| if first == last { literal(first, integer) } else { format!("{}..={}", literal(first, integer), literal(last, integer)) })
+                .collect();
             let _ = writeln!(text, "        if !matches!({value}, {}) {{ {fail} }}", patterns.join(" | "));
         }
     }

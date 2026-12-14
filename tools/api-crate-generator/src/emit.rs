@@ -2545,16 +2545,23 @@ mod failing_generation_tests {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
         let apis = crate::api::by_name("direct3d-11-glue").expect("the set");
-        let exists = "File exists (os error 17)";
-        let is_folder = "Is a directory (os error 21)";
+        // The two failures' texts, as this system gives them: a folder made where a file is, a file written where a
+        // folder is.
+        let probe = std::env::temp_dir().join(format!("gac-taken-{}-probe", std::process::id()));
+        let _ = std::fs::remove_dir_all(&probe);
+        std::fs::create_dir_all(probe.join("folder")).expect("the probe folder made");
+        std::fs::write(probe.join("file"), "").expect("the probe file made");
+        let exists = std::fs::create_dir(probe.join("file")).expect_err("a folder where a file is").to_string();
+        let is_folder = std::fs::write(probe.join("folder"), "").expect_err("a file where a folder is").to_string();
+        let _ = std::fs::remove_dir_all(&probe);
         let exact = "crates/direct3d-11/implementation/direct/tests/exact";
         // (the path taken, whether by a folder, and the failure's text after the path where the writer names it)
         let cases = [
-            ("crates/direct3d-common/implementation/recorder", false, Some(exists)),
-            ("crates/direct3d-common/implementation/served", false, Some(exists)),
-            ("crates/direct3d-common/implementation/hostile", false, Some(exists)),
+            ("crates/direct3d-common/implementation/recorder", false, Some(exists.as_str())),
+            ("crates/direct3d-common/implementation/served", false, Some(exists.as_str())),
+            ("crates/direct3d-common/implementation/hostile", false, Some(exists.as_str())),
             ("crates/direct3d-11/conformance", false, None),
-            (exact, false, Some(exists)),
+            (exact, false, Some(exists.as_str())),
             ("crates/direct3d-11/implementation/direct/tests/exact/exact.c", true, None),
             ("crates/direct3d-11/implementation/direct/tests/exact/main.rs", true, None),
         ];
@@ -2572,8 +2579,8 @@ mod failing_generation_tests {
             let _ = std::fs::remove_dir_all(&out);
             let wanted = match named {
                 Some(text) => format!("{}: {text}", path.display()),
-                None if by_folder => is_folder.to_string(),
-                None => exists.to_string(),
+                None if by_folder => is_folder.clone(),
+                None => exists.clone(),
             };
             assert_eq!(answer, Err(wanted), "{taken}");
         }

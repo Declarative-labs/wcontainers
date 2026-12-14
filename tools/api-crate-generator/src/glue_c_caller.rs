@@ -437,7 +437,7 @@ impl Writer<'_, '_> {
         }
         // While the sweep passes one out-pointer null: that one is null.
         for (position, (_, part)) in glued.parts.iter().enumerate() {
-            if is_out_pointer(part) && position < 32 {
+            if is_out_pointer(part) {
                 let a = format!("a{position}");
                 let _ = writeln!(text, "        if (s->null_out == {position}) {{ free((void *){a}); {a} = NULL; }}");
             }
@@ -455,7 +455,7 @@ impl Writer<'_, '_> {
             }
             // A required out-pointer passed null is answered E_POINTER before anything else.
             for (position, ((_, part), param)) in glued.parts.iter().zip(&method.params).enumerate() {
-                if position < 32 && matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. }) && !param.is_optional {
+                if matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. }) && !param.is_optional {
                     let _ = writeln!(text, "        if (s->null_out == {position} && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;");
                 }
             }
@@ -509,7 +509,7 @@ impl Writer<'_, '_> {
         }
         let _ = writeln!(c, "}};\n\nstatic const int BASE[INTERFACES] = {{");
         for key in &plan.interfaces {
-            let base = g.read.interfaces[key].base.as_ref().and_then(|base| plan.index.get(base)).map_or(-1, |&index| i64::try_from(index).unwrap_or(-1));
+            let base = g.read.interfaces[key].base.as_ref().and_then(|base| plan.index.get(base)).and_then(|&index| i64::try_from(index).ok()).unwrap_or(-1);
             let _ = writeln!(c, "    {base}, /* {} */", key.1);
         }
         let _ = writeln!(c, "}};\n");
@@ -575,8 +575,7 @@ impl Writer<'_, '_> {
                 case_glued.push(serving_glued.is_some());
                 case_compared.push(serving_glued.map_or(0, |glued| compared_outs(glued, *case_null_answered.last().unwrap_or(&0))));
                 case_checked.push(serving_glued.is_some_and(|glued| self.has_checked(glued, slot.method, &format!("{}::{}", key.1, slot.method.name))));
-                // (Each out-pointer's bit, of the first 32 parameters: a shift past the mask's width gives none.)
-                case_outs.push(serving_glued.map_or(0, |glued| glued.parts.iter().enumerate().filter(|(_, (_, part))| is_out_pointer(part)).filter_map(|(position, _)| u32::try_from(position).ok().and_then(|position| 1_u32.checked_shl(position))).sum::<u32>()));
+                case_outs.push(serving_glued.map_or(0, out_bits));
                 match serving_glued {
                     Some(glued) => {
                         let (call, picks) = self.c_call(plan, glued, slot.method, &format!("{}::{}", key.1, slot.method.name), &format!("(*(void ***)right)[{place}]"), Some("this"))?;
@@ -615,7 +614,7 @@ impl Writer<'_, '_> {
                 export_compared.push(compared_outs(&glued, *export_null_answered.last().unwrap_or(&0)));
                 export_optional_outs.push(optional_outs(function));
                 export_checked.push(self.has_checked(&glued, function, &function.name));
-                export_outs.push(glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position)));
+                export_outs.push(out_bits(&glued));
                 let at = exports.len();
                 let _ = writeln!(export_cases, "    case {at}: {{ /* {} */", function.name);
                 // (No export of the set draws a count past the header's range: D3D11CreateDevice's feature levels are at most
@@ -855,11 +854,21 @@ impl OutKind {
     }
 }
 
+/// The width of each call's masks of parameters: a mask is a `u32` (`CASE_OUTS`, `EXPORT_OUTS`, `NULL_ANSWERED`).
+const OUT_BITS: usize = 32;
+
+/// Each out-pointer of a glued call, one bit per parameter. Read after `null_answered` passed the call, which refuses an
+/// out-pointer past `OUT_BITS`.
+fn out_bits(glued: &Glued) -> u32 {
+    glued.parts.iter().enumerate().filter(|(_, (_, part))| is_out_pointer(part)).map(|(position, _)| 1_u32.checked_shl(u32::try_from(position).unwrap_or(u32::MAX)).unwrap_or(0)).sum()
+}
+
 /// The out-pointers of an entry through which, passed null, the call goes on, reaches the implementation exactly as a
 /// call with it given does and hands nothing out through it: every parameter the header annotates as optional and
 /// written (`OutKind::of`, of whatever kind), the header's promise. A required one passed null is outside the header's
 /// contract: the sweep still passes it null (a status answers E_POINTER, and nothing may leak), but promises no more.
-/// One bit per parameter: no method of the sets has 32 parameters. The C caller's sweep passes null exactly the
+/// One bit per parameter: an out-pointer past the mask's width fails generation here, the first reading of every
+/// glued call, so every mask after it holds all of its call's out-pointers. The C caller's sweep passes null exactly the
 /// pointers the glue reads as written (`is_out_pointer`); the two readings must name the same parameters, or nothing is
 /// written.
 fn null_answered(glued: &Glued, method: &Method, place: &str) -> Result<u32, String> {
@@ -869,10 +878,10 @@ fn null_answered(glued: &Glued, method: &Method, place: &str) -> Result<u32, Str
         if written != is_out_pointer(part) {
             return Err(format!("{place}: parameter {position} ({}) is {} by its annotation but {} by the glue's reading", param.name, if written { "written" } else { "not written" }, if written { "not written" } else { "written" }));
         }
+        if written && position >= OUT_BITS {
+            return Err(format!("{place}: an out-pointer at parameter {position}, past the C caller's {OUT_BITS} bits"));
+        }
         if written && param.is_optional {
-            if position >= 32 {
-                return Err(format!("{place}: an out-pointer at parameter {position}, past the C caller's 32 bits"));
-            }
             mask |= 1 << position;
         }
     }
@@ -2154,7 +2163,7 @@ int hostile_c_run(uint64_t seed, uint64_t calls, uint32_t threads, const uintptr
 mod tests {
     use windows_metadata::Type;
 
-    use super::{Glued, Part, null_answered};
+    use super::{Glued, Part, c_type, null_answered};
     use crate::metadata::{Method, Param};
 
     fn param(name: &str, is_in: bool, is_out: bool, is_optional: bool) -> Param {
@@ -2191,6 +2200,81 @@ mod tests {
         let pointers = include_str!("../templates/component-object-model-direct/pointers.rs");
         assert!(pointers.contains("pub const MOST_TEXT_UNITS: usize = 1 << 16;"));
         assert_eq!(super::MOST_TEXT_UNITS, 65_536);
+    }
+
+    /// Each Rust type the glue's C side names is the C type of the same width and signedness (C's `<stdint.h>`, with
+    /// `intptr_t` and `uintptr_t` for the pointer-sized integers), and a type it has no form for is none.
+    #[test]
+    fn each_rust_type_of_the_c_side_is_the_c_type_of_its_width() {
+        let pairs = [
+            ("Raw", "void *"),
+            ("*const u8", "const uint8_t *"),
+            ("*mut u8", "uint8_t *"),
+            ("*const Raw", "void *const *"),
+            ("*mut Raw", "void **"),
+            ("i8", "int8_t"),
+            ("u8", "uint8_t"),
+            ("i16", "int16_t"),
+            ("u16", "uint16_t"),
+            ("i32", "int32_t"),
+            ("u32", "uint32_t"),
+            ("i64", "int64_t"),
+            ("u64", "uint64_t"),
+            ("isize", "intptr_t"),
+            ("usize", "uintptr_t"),
+            ("f32", "float"),
+            ("f64", "double"),
+            ("()", "void"),
+            (super::super::GUID_ABI, "GuidAbi"),
+            ("u128", ""),
+        ];
+        for (rust, c) in pairs {
+            assert_eq!(c_type(rust), c, "{rust}");
+        }
+    }
+
+    /// An out-pointer at parameter 31 has its bit; one at parameter 32, past the masks' 32 bits, fails generation,
+    /// whether optional or not.
+    #[test]
+    fn an_out_pointer_past_the_masks_width_fails_generation() {
+        let with_out_at = |at: usize, optional: bool| {
+            let mut params: Vec<Param> = (0..at).map(|n| param(&format!("p{n}"), true, false, false)).collect();
+            params.push(param("pLast", false, true, optional));
+            let mut parts = vec![value(); at];
+            parts.push(value_out());
+            null_answered(&glued(parts), &method(params), "I::M")
+        };
+        assert_eq!(with_out_at(31, true), Ok(1 << 31));
+        assert_eq!(with_out_at(31, false), Ok(0));
+        assert_eq!(with_out_at(32, false), Err("I::M: an out-pointer at parameter 32, past the C caller's 32 bits".to_string()));
+        assert_eq!(with_out_at(32, true), Err("I::M: an out-pointer at parameter 32, past the C caller's 32 bits".to_string()));
+        let thirty_three_in: Vec<Param> = (0..33).map(|n| param(&format!("p{n}"), true, false, false)).collect();
+        assert_eq!(null_answered(&glued(vec![value(); 33]), &method(thirty_three_in), "I::M"), Ok(0), "a value past 32 bits is no out-pointer");
+    }
+
+    /// The kinds a call's parts make: an array of objects out its one kind, a bound object out the kind its API's line
+    /// binds, and nothing for a name or an API no line binds.
+    ///
+    /// Made up: parts over the Direct3D 11 set (with DXGI). Its one Binds line (src/api.rs) binds DXGI's `Buffer` to
+    /// ID3D11Texture2D.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn the_kinds_a_call_makes_are_those_its_parts_hand_out() {
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        super::super::with_writer_of(apis, |writer| {
+            let g = writer.g;
+            let api_of = |folder: &str| g.apis.iter().position(|spec| spec.folder == folder).expect("the API");
+            let kind_named = |interface: &str| g.kind_of.iter().find(|(key, _)| key.1 == interface).map(|(_, &kind)| kind).expect("the kind");
+            let dxgi = api_of("directx-graphics-infrastructure");
+            let direct3d_11 = api_of("direct3d-11");
+            let view = kind_named("ID3D11ShaderResourceView");
+            let texture = kind_named("ID3D11Texture2D");
+            let bound = |name: &str| glued(vec![Part::BoundOut { name: name.to_string() }]);
+            assert_eq!(writer.kinds_made(&glued(vec![Part::ObjectsOut { count: 0, kind: view }]), direct3d_11), vec![view]);
+            assert_eq!(writer.kinds_made(&bound("Buffer"), dxgi), vec![texture]);
+            assert_eq!(writer.kinds_made(&bound("Other"), dxgi), Vec::<usize>::new());
+            assert_eq!(writer.kinds_made(&bound("Buffer"), direct3d_11), Vec::<usize>::new());
+        });
     }
 
     #[test]

@@ -234,10 +234,7 @@ impl Writer<'_, '_> {
                 }
                 let trait_part = if trait_api == g.kinds[kind].api { super::snake(&g.trait_names[&interface_key]) } else { format!("{}_{}", alias(g.apis[trait_api]), super::snake(&g.trait_names[&interface_key])) };
                 for method in self.served_methods(&interface_key, trait_api) {
-                    let mut function = format!("{}_{trait_part}_{}", super::snake(&prefix), method.rust_name.trim_start_matches("r#"));
-                    while !names.insert(function.clone()) {
-                        function.push('_');
-                    }
+                    let function = unique_name(&mut names, format!("{}_{trait_part}_{}", super::snake(&prefix), method.rust_name.trim_start_matches("r#")));
                     self.served_function(&mut wrappers, &mut serve_functions, &method, &function, &format!("object: &Self::{prefix}"), "&self.0", api);
                 }
                 let _ = writeln!(wrappers, "}}\n");
@@ -267,13 +264,8 @@ impl Writer<'_, '_> {
             for function in self.exported(of) {
                 let stripped = crate::names::strip_first(&function.name, of_spec.function_prefixes);
                 let rust_name = crate::names::escaped(super::snake(stripped));
-                let mut renamed = function.clone();
-                renamed.name = stripped.to_string();
-                let method = self.served_method(&renamed, &rust_name, of, "Self", function.name.clone());
-                let mut serve_name = format!("{}_{}", super::snake(top_name), rust_name.trim_start_matches("r#"));
-                while !names.insert(serve_name.clone()) {
-                    serve_name.push('_');
-                }
+                let method = self.served_method(function, &rust_name, of, "Self", function.name.clone());
+                let serve_name = unique_name(&mut names, format!("{}_{}", super::snake(top_name), rust_name.trim_start_matches("r#")));
                 self.served_function(&mut tops, &mut serve_functions, &method, &serve_name, "&self", "&self.0", api);
             }
             let _ = writeln!(tops, "}}\n");
@@ -333,6 +325,20 @@ pub(in crate::emit) fn write_served(writer: &Writer<'_, '_>, api: usize, crate_f
     Ok(format!("SERVED {}: written\n", spec.folder))
 }
 
+/// `name`, with as many `_` added as it takes to be no name of `taken`, and added to `taken`. One of the first
+/// `taken.len() + 1` tries is free, as `taken` holds no more names than that.
+fn unique_name(taken: &mut BTreeSet<String>, name: String) -> String {
+    let mut name = name;
+    for _ in 0..taken.len() {
+        if taken.insert(name.clone()) {
+            return name;
+        }
+        name.push('_');
+    }
+    taken.insert(name.clone());
+    name
+}
+
 /// Adds `use` lines for every crate of the set a served crate names by alias.
 fn with_served_imports(writer: &Writer<'_, '_>, text: &str) -> String {
     let mut imports = Vec::new();
@@ -357,6 +363,15 @@ fn with_served_imports(writer: &Writer<'_, '_>, text: &str) -> String {
 mod failure_tests {
     use super::super::with_writer_of;
     use super::ServedMethod;
+
+    /// A name is kept while free and gains one `_` per name it would repeat; each name given is then taken.
+    #[test]
+    fn a_taken_name_gains_an_underscore_per_name_it_would_repeat() {
+        let mut taken = std::collections::BTreeSet::new();
+        let given: Vec<String> = ["a", "a", "b", "a", "a_"].into_iter().map(|name| super::unique_name(&mut taken, name.to_string())).collect();
+        assert_eq!(given, ["a", "a_", "b", "a__", "a___"]);
+        assert_eq!(taken.into_iter().collect::<Vec<String>>(), ["a", "a_", "a__", "a___", "b"]);
+    }
 
     /// A served function answering a type it can write no refusal of fails generation, naming its place.
     #[test]
