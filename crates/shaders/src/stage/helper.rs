@@ -2276,7 +2276,9 @@ pub(super) fn stream_declaration(
             u32::from(e.component_count),
             u32::from(e.start_component),
         );
-        if buffer >= STREAM_BUFFERS || count == 0 || start + count > crate::build::VEC4 {
+        // A gap may span more than a register (`D3D11_SO_DECLARATION_ENTRY`); a value's components
+        // stay inside its register, checked where its place is known.
+        if buffer >= STREAM_BUFFERS || count == 0 {
             return Err(StageError::Declaration);
         }
         // A buffer takes one stream's elements, and only streams the shader writes.

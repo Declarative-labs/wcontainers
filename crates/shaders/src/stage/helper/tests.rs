@@ -348,13 +348,14 @@ fn so_entry(
     }
 }
 
-/// A declaration [`stream_declaration`] takes: the position from its second component and a gap in
-/// buffer 0, then `TEXCOORD0`; `COLOR` from its third in buffer 1; stream 1's `OTHER` in buffer 3.
+/// A declaration [`stream_declaration`] takes: the position from its second component and a gap of
+/// six components in buffer 0 (Direct3D's gaps may span more than a register), then `TEXCOORD0`;
+/// `COLOR` from its third in buffer 1; stream 1's `OTHER` in buffer 3.
 fn declared() -> StreamOutput {
     StreamOutput {
         entries: vec![
             so_entry(0, Some("sv_position"), 0, 1, 3, 0),
-            so_entry(0, None, 0, 0, 2, 0),
+            so_entry(0, None, 0, 0, 6, 0),
             so_entry(0, Some("texcoord"), 0, 0, 2, 0),
             so_entry(0, Some("COLOR"), 0, 2, 2, 1),
             so_entry(1, Some("OTHER"), 0, 0, 1, 3),
@@ -376,17 +377,17 @@ fn a_stream_declaration_places_each_element_as_direct3d_does() {
         [
             // The position from its second component: slot 0's word 1, three words, at byte 0.
             (0, [packed(0, 1, 3), 0, 0]),
-            // TEXCOORD0 (location 5's third component, slot 2) after the 12 bytes and the gap's 8.
-            (0, [packed(0, 2, 2), 20, 2]),
+            // TEXCOORD0 (location 5's third component, slot 2) after the 12 bytes and the gap's 24.
+            (0, [packed(0, 2, 2), 36, 2]),
             // COLOR from its third component (location 2, slot 1).
             (0, [packed(1, 2, 2), 0, 1]),
             // Stream 1's OTHER, location 5's first component.
             (1, [packed(3, 0, 1), 0, 2]),
         ]
     );
-    // Buffer 0 packed to its 28 bytes; buffer 1 as declared; buffer 2 holds nothing; buffer 3
+    // Buffer 0 packed to its 44 bytes; buffer 1 as declared; buffer 2 holds nothing; buffer 3
     // packed to its one word.
-    assert_eq!(got.strides, [28, 16, 0, 4]);
+    assert_eq!(got.strides, [44, 16, 0, 4]);
     assert_eq!(got.buffer_streams, [0, 0, 0, 1]);
 }
 
@@ -407,7 +408,9 @@ fn a_stream_declaration_direct3d_refuses_is_refused() {
         refused(&|so| so.entries[2].component_count = 0, 2),
         declaration
     );
-    // Past a register's four components: from the second, four.
+    // Past a register's four components: the position from its second, four.
+    assert_eq!(refused(&|so| so.entries[0].component_count = 4, 2), declaration);
+    // And a value from the second of its components, four.
     assert_eq!(
         refused(
             &|so| {
