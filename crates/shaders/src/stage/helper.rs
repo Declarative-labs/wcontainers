@@ -568,9 +568,10 @@ pub(super) const fn word_at(offset: usize) -> usize {
     offset / size_of::<u32>()
 }
 
-/// The stand-in buffer's ranges: the index words, then the stream output buffers, each at a multiple
-/// of the adapter's storage offset alignment.
-const UNUSED_RANGES: u64 = 1 + STREAM_BUFFERS as u64;
+/// The stand-in buffer's ranges, each at a multiple of the adapter's storage offset alignment: range
+/// `b` stands in for stream output buffer `b` where it is not bound, and range 0 for the index words
+/// and points too, which no stream output dispatch binds.
+const UNUSED_RANGES: u64 = STREAM_BUFFERS as u64;
 /// The bytes of each.
 const UNUSED_RANGE_BYTES: u64 = super::RECORD_SLOT_BYTES as u64;
 
@@ -647,13 +648,7 @@ impl<B: Gpu> Stages<B> {
             Some(so) => Some(stream_parts(backend, so, last, streams)?),
             None => None,
         };
-        let unused_stride =
-            u64::from(backend.caps().limits.min_storage_offset_alignment).max(UNUSED_RANGE_BYTES);
-        let unused = backend.create_buffer(&BufferDesc {
-            size: UNUSED_RANGES * unused_stride,
-            usage: BufferUsage::STORAGE,
-            intent: MapIntent::Rarely,
-        })?;
+        let (unused, unused_stride) = stand_in(backend)?;
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
@@ -728,13 +723,7 @@ impl<B: Gpu> Stages<B> {
             None => None,
         };
         let cull = Cull::new(backend, programs)?;
-        let unused_stride =
-            u64::from(backend.caps().limits.min_storage_offset_alignment).max(UNUSED_RANGE_BYTES);
-        let unused = backend.create_buffer(&BufferDesc {
-            size: UNUSED_RANGES * unused_stride,
-            usage: BufferUsage::STORAGE,
-            intent: MapIntent::Rarely,
-        })?;
+        let (unused, unused_stride) = stand_in(backend)?;
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
@@ -773,13 +762,7 @@ impl<B: Gpu> Stages<B> {
         let program = backend.create_program(&Program::Compute(&shader))?;
         let record_slots =
             programs.locations.len() as u32 + super::distance_slots(programs.clip_distances);
-        let unused_stride =
-            u64::from(backend.caps().limits.min_storage_offset_alignment).max(UNUSED_RANGE_BYTES);
-        let unused = backend.create_buffer(&BufferDesc {
-            size: UNUSED_RANGES * unused_stride,
-            usage: BufferUsage::STORAGE,
-            intent: MapIntent::Rarely,
-        })?;
+        let (unused, unused_stride) = stand_in(backend)?;
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
@@ -824,13 +807,7 @@ impl<B: Gpu> Stages<B> {
         let program = backend.create_program(&Program::Compute(&shader))?;
         let record_slots =
             programs.locations.len() as u32 + super::distance_slots(programs.clip_distances);
-        let unused_stride =
-            u64::from(backend.caps().limits.min_storage_offset_alignment).max(UNUSED_RANGE_BYTES);
-        let unused = backend.create_buffer(&BufferDesc {
-            size: UNUSED_RANGES * unused_stride,
-            usage: BufferUsage::STORAGE,
-            intent: MapIntent::Rarely,
-        })?;
+        let (unused, unused_stride) = stand_in(backend)?;
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
@@ -980,13 +957,7 @@ impl<B: Gpu> Stages<B> {
                 (geometry, Some(domain), stream)
             }
         };
-        let unused_stride =
-            u64::from(backend.caps().limits.min_storage_offset_alignment).max(UNUSED_RANGE_BYTES);
-        let unused = backend.create_buffer(&BufferDesc {
-            size: UNUSED_RANGES * unused_stride,
-            usage: BufferUsage::STORAGE,
-            intent: MapIntent::Rarely,
-        })?;
+        let (unused, unused_stride) = stand_in(backend)?;
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
@@ -1303,17 +1274,15 @@ impl<B: Gpu> Stages<B> {
         // draws.
         // The cull route of a vertex stage; after a tessellation stage it is the domain stage's.
         let vertex_cull = self.cull.as_ref().filter(|_| self.hull.is_none());
-        let (empty, list_base, records_size, records_usage) = match vertex_cull {
+        let (empty, list_base, cull_list, records_size, records_usage) = match vertex_cull {
             Some(_) => {
-                let empty = u32::try_from(record_count).map_err(|_| GpuError::OutOfMemory)?;
-                let base = (record_count + 1) * u64::from(self.in_words);
-                let base = u32::try_from(base).map_err(|_| GpuError::OutOfMemory)?;
-                let listed = u64::from(primitives) * u64::from(instances) * u64::from(n);
-                let bytes = (u64::from(base) + listed) * u64::from(WORD);
+                let units = u64::from(primitives) * u64::from(instances);
+                let (empty, base, list, bytes) =
+                    cull_layout(record_count, self.in_words, units, n)?;
                 let usage = BufferUsage::STORAGE | BufferUsage::VERTEX | BufferUsage::INDEX;
-                (empty, base, bytes, usage)
+                (empty, base, list, bytes, usage)
             }
-            None => (0, 0, record_bytes, BufferUsage::STORAGE),
+            None => (0, 0, 0, record_bytes, BufferUsage::STORAGE),
         };
         grow(backend, &mut self.records, records_size, records_usage)?;
         // After a domain stage: the most points and primitives the tessellator can make for the
@@ -1325,13 +1294,9 @@ impl<B: Gpu> Stages<B> {
             .ok_or(GpuError::OutOfMemory)?;
         let listed = match (&self.hull, &self.domain) {
             (Some(h), Some(_)) => {
-                let (per_points, per_indices) = tess::patch_bounds(h.tessellation.max_factor);
+                let bounds = tess::patch_bounds(h.tessellation.max_factor);
                 let vertices = tess::output_vertices(h.tessellation.output);
-                let points = u64::from(patch_total) * u64::from(per_points);
-                let points = u32::try_from(points.next_multiple_of(u64::from(WORKGROUP)))
-                    .map_err(|_| GpuError::OutOfMemory)?;
-                let listed = u64::from(patch_total) * u64::from(per_indices / vertices);
-                let listed = u32::try_from(listed).map_err(|_| GpuError::OutOfMemory)?;
+                let (points, listed) = tessellated_bounds(patch_total, bounds, vertices)?;
                 Some((points, listed, vertices))
             }
             _ => None,
@@ -1347,23 +1312,15 @@ impl<B: Gpu> Stages<B> {
                 let invocations = u64::from(geometry_primitives)
                     * u64::from(g.instances)
                     * u64::from(geometry_instances);
-                // Each stream's vertex slots, then each stream's index slots. With cull distances, the
-                // empty record follows the vertex slots, and the cull program's list the index slots.
-                let slots = invocations * u64::from(g.streams) * u64::from(g.max_vertices);
-                let culled = g.cull.is_some();
-                let vertex_words = (slots + u64::from(culled)) * u64::from(g.out_words);
-                let index_words = 2 * slots;
-                let list_words = match culled {
-                    true => {
-                        invocations
-                            * u64::from(super::replay_slots(g.max_vertices, g.output))
-                            * u64::from(g.output)
-                    }
-                    false => 0,
-                };
-                let index_base = u32::try_from(vertex_words).map_err(|_| GpuError::OutOfMemory)?;
-                let bytes = (vertex_words + index_words + list_words) * u64::from(WORD);
-                u32::try_from(bytes / u64::from(WORD)).map_err(|_| GpuError::OutOfMemory)?;
+                let listing = g
+                    .cull
+                    .as_ref()
+                    .map(|_| super::replay_slots(g.max_vertices, g.output) * g.output);
+                let (index_base, bytes) = geometry_layout(
+                    invocations,
+                    (g.streams, g.max_vertices, g.out_words),
+                    listing,
+                )?;
                 let usage = BufferUsage::STORAGE | BufferUsage::VERTEX | BufferUsage::INDEX;
                 grow(backend, &mut self.out, bytes, usage)?;
                 (invocations, bytes, index_base)
@@ -1371,12 +1328,7 @@ impl<B: Gpu> Stages<B> {
             None => match &self.lines {
                 Some(_) => {
                     let units = u64::from(primitives) * u64::from(instances);
-                    let corner_words = units
-                        * u64::from(LINE_CORNERS)
-                        * u64::from(self.in_words + crate::build::VEC4);
-                    let index_base =
-                        u32::try_from(corner_words).map_err(|_| GpuError::OutOfMemory)?;
-                    let bytes = (corner_words + units * u64::from(LINE_INDICES)) * u64::from(WORD);
+                    let (index_base, bytes) = line_layout(units, self.in_words)?;
                     let usage = BufferUsage::STORAGE | BufferUsage::VERTEX | BufferUsage::INDEX;
                     grow(backend, &mut self.out, bytes, usage)?;
                     (0, bytes, index_base)
@@ -1384,8 +1336,7 @@ impl<B: Gpu> Stages<B> {
                 None => match &self.numbered {
                     Some(_) => {
                         let copies = u64::from(primitives) * u64::from(instances) * u64::from(n);
-                        let words = copies * u64::from(self.in_words + crate::build::VEC4);
-                        let bytes = words * u64::from(WORD);
+                        let bytes = numbered_layout(copies, self.in_words)?;
                         let usage = BufferUsage::STORAGE | BufferUsage::VERTEX;
                         grow(backend, &mut self.out, bytes, usage)?;
                         (0, bytes, 0)
@@ -1467,9 +1418,10 @@ impl<B: Gpu> Stages<B> {
             if c.distances != 0 {
                 backend.record_slow_path(SlowPath::CullDistanceAsGeometry);
             }
+            let units = primitives * instances;
             let mut cv = [0u32; word_at(size_of::<CullValues>())];
             let at = |offset| word_at(offset);
-            cv[at(offset_of!(CullValues, units))] = primitives * instances;
+            cv[at(offset_of!(CullValues, units))] = units;
             cv[at(offset_of!(CullValues, primitives))] = primitives;
             cv[at(offset_of!(CullValues, count))] = count;
             cv[at(offset_of!(CullValues, vertices))] = n;
@@ -1506,13 +1458,13 @@ impl<B: Gpu> Stages<B> {
                 program: &c.program,
                 bindings: sets,
                 immediates: &[],
-                groups: groups(primitives * instances, 1),
+                groups: groups(units, 1),
             })?;
             last = Some(FinalDraw {
                 buffer: records.clone(),
                 index_offset: Some(u64::from(list_base) * u64::from(WORD)),
                 topology: list_topology(n),
-                count: primitives * instances * n,
+                count: cull_list,
                 tessellated: None,
             });
         }
@@ -1649,9 +1601,7 @@ impl<B: Gpu> Stages<B> {
             if rotate != ROTATE_NONE {
                 backend.record_slow_path(SlowPath::ProvokingRewrite);
             }
-            let patch_bytes = (u64::from(tess::HEADER_WORDS)
-                + u64::from(patch_total) * u64::from(h.patch_words))
-                * u64::from(WORD);
+            let patch_bytes = patch_layout(patch_total, h.patch_words);
             grow(backend, &mut h.patches, patch_bytes, BufferUsage::STORAGE)?;
             let patches = &h.patches.as_ref().unwrap().buffer;
             let at = ring_values(backend, &bytes)?;
@@ -1713,17 +1663,16 @@ impl<B: Gpu> Stages<B> {
         // draws.
         let mut domain_records = None;
         let domain_cull = self.cull.as_ref().filter(|_| self.hull.is_some());
+        let mut domain_list = (0, 0);
         if let (Some(d), Some((points, listed, vertices))) = (&mut self.domain, listed) {
-            let words = u64::from(points) * u64::from(d.words);
-            let (words, usage) = match domain_cull {
-                Some(_) => (
-                    words + u64::from(d.words) + u64::from(listed) * u64::from(vertices),
-                    BufferUsage::STORAGE | BufferUsage::VERTEX | BufferUsage::INDEX,
-                ),
-                None => (words, BufferUsage::STORAGE),
+            let (list_base, list_len, bytes) =
+                domain_layout(points, d.words, domain_cull.map(|_| (listed, vertices)))?;
+            let usage = match domain_cull {
+                Some(_) => BufferUsage::STORAGE | BufferUsage::VERTEX | BufferUsage::INDEX,
+                None => BufferUsage::STORAGE,
             };
-            u32::try_from(words).map_err(|_| GpuError::OutOfMemory)?;
-            grow(backend, &mut d.records, words * u64::from(WORD), usage)?;
+            grow(backend, &mut d.records, bytes, usage)?;
+            domain_list = (list_base, list_len);
             let usage = BufferUsage::STORAGE | BufferUsage::COPY_DST;
             grow(backend, &mut d.total, UNUSED_RANGE_BYTES, usage)?;
         }
@@ -1783,7 +1732,7 @@ impl<B: Gpu> Stages<B> {
             // The tessellator's primitives the domain stage's cull distances keep, listed.
             backend.record_slow_path(SlowPath::CullDistanceAsGeometry);
             let records = d.records.as_ref().unwrap();
-            let list_base = (points + 1) * d.words;
+            let (list_base, list_len) = domain_list;
             let mut cv = [0u32; word_at(size_of::<CullValues>())];
             let at = |offset| word_at(offset);
             cv[at(offset_of!(CullValues, units))] = listed;
@@ -1835,7 +1784,7 @@ impl<B: Gpu> Stages<B> {
                 buffer: records.buffer.clone(),
                 index_offset: Some(u64::from(list_base) * u64::from(WORD)),
                 topology: list_topology(vertices),
-                count: listed * vertices,
+                count: list_len,
                 tessellated: None,
             });
         }
@@ -2086,7 +2035,7 @@ impl<B: Gpu> Stages<B> {
                             offset: t.offset,
                             size: t.size,
                         },
-                        None => self.unused_range(1 + b as u64),
+                        None => self.unused_range(b as u64),
                     };
                     entries.push(BindingEntry {
                         binding: STREAM_OUT_BINDING + b as u32,
@@ -2164,7 +2113,7 @@ impl<B: Gpu> Stages<B> {
                 })
             }
         };
-        let bytes = (u64::from(tess::INDEX_HEADER) + u64::from(listed)) * u64::from(WORD);
+        let bytes = strip_list_bytes(listed);
         grow(backend, &mut strips.list, bytes, BufferUsage::STORAGE)?;
         let mut sv = [0u32; word_at(size_of::<StripValues>())];
         let at = |offset| word_at(offset);
@@ -2226,6 +2175,18 @@ impl<B: Gpu> Stages<B> {
             size: UNUSED_RANGE_BYTES,
         }
     }
+}
+
+/// The stand-in buffer of [`UNUSED_RANGES`] ranges, and the bytes between them.
+fn stand_in<B: Gpu>(backend: &mut B) -> Result<(B::Buffer, u64), GpuError> {
+    let stride =
+        u64::from(backend.caps().limits.min_storage_offset_alignment).max(UNUSED_RANGE_BYTES);
+    let buffer = backend.create_buffer(&BufferDesc {
+        size: UNUSED_RANGES * stride,
+        usage: BufferUsage::STORAGE,
+        intent: MapIntent::Rarely,
+    })?;
+    Ok((buffer, stride))
 }
 
 /// The geometry stage's compute program and its output's shape.
@@ -2367,7 +2328,111 @@ pub(super) fn stream_declaration(
     })
 }
 
-/// The list of primitives of `n` vertices.
+/// Words a buffer the helper's programs index may hold: they index words with `u32`, so a buffer
+/// of more is refused as one the device cannot make.
+fn indexed_words(words: u64) -> Result<u32, GpuError> {
+    u32::try_from(words).map_err(|_| GpuError::OutOfMemory)
+}
+
+/// The cull route's records: `records` vertex records of `record_words` words, the empty record, then
+/// the index list of `units` primitives of `vertices` vertices each, which the final draw draws. The
+/// empty record's number, the list's first word, its indices, and the buffer's bytes.
+pub(super) fn cull_layout(
+    records: u64,
+    record_words: u32,
+    units: u64,
+    vertices: u32,
+) -> Result<(u32, u32, u32, u64), GpuError> {
+    let empty = indexed_words(records)?;
+    let base = indexed_words((records + 1) * u64::from(record_words))?;
+    let list = indexed_words(units * u64::from(vertices))?;
+    let words = u64::from(base) + u64::from(list);
+    indexed_words(words)?;
+    Ok((empty, base, list, words * u64::from(WORD)))
+}
+
+/// The most points (a whole number of workgroups) and primitives of `vertices` vertices each the
+/// tessellator makes of `patches` patches, each of at most `per_points` points and `per_indices`
+/// indices ([`tess::patch_bounds`]).
+pub(super) fn tessellated_bounds(
+    patches: u32,
+    (per_points, per_indices): (u32, u32),
+    vertices: u32,
+) -> Result<(u32, u32), GpuError> {
+    let points = u64::from(patches) * u64::from(per_points);
+    let points = indexed_words(points.next_multiple_of(u64::from(WORKGROUP)))?;
+    let listed = indexed_words(u64::from(patches) * u64::from(per_indices / vertices))?;
+    Ok((points, listed))
+}
+
+/// The geometry stage's output for `invocations` runs of a program writing `streams` streams of at
+/// most `max_vertices` vertices of `out_words` words each: each stream's vertex slots, the empty
+/// record where it is `listed`, then two index words per vertex slot, then (where `listed`) that many
+/// places per run for the cull program's list. The first index word and the buffer's bytes.
+pub(super) fn geometry_layout(
+    invocations: u64,
+    (streams, max_vertices, out_words): (u32, u32, u32),
+    listed: Option<u32>,
+) -> Result<(u32, u64), GpuError> {
+    let slots = invocations * u64::from(streams) * u64::from(max_vertices);
+    let vertex_words = (slots + u64::from(listed.is_some())) * u64::from(out_words);
+    let list_words = invocations * u64::from(listed.unwrap_or(0));
+    let words = vertex_words + 2 * slots + list_words;
+    indexed_words(words)?;
+    Ok((indexed_words(vertex_words)?, words * u64::from(WORD)))
+}
+
+/// The line route's output for `units` lines of `record_words`-word records: each line's corners,
+/// records with a slot of coverage values more, then each line's indices. The first index word and
+/// the buffer's bytes.
+pub(super) fn line_layout(units: u64, record_words: u32) -> Result<(u32, u64), GpuError> {
+    let corner_words =
+        units * u64::from(LINE_CORNERS) * u64::from(record_words + crate::build::VEC4);
+    let words = corner_words + units * u64::from(LINE_INDICES);
+    indexed_words(words)?;
+    Ok((indexed_words(corner_words)?, words * u64::from(WORD)))
+}
+
+/// The numbered route's output: `copies` vertex records of `record_words` words, each with a slot
+/// for its primitive's number. Its bytes.
+pub(super) fn numbered_layout(copies: u64, record_words: u32) -> Result<u64, GpuError> {
+    let words = copies * u64::from(record_words + crate::build::VEC4);
+    indexed_words(words)?;
+    Ok(words * u64::from(WORD))
+}
+
+/// The hull stage's output: the tessellator's header, then `patches` patches of `patch_words` words.
+/// Its bytes.
+pub(super) fn patch_layout(patches: u32, patch_words: u32) -> u64 {
+    (u64::from(tess::HEADER_WORDS) + u64::from(patches) * u64::from(patch_words)) * u64::from(WORD)
+}
+
+/// The domain stage's records: `points` records of `record_words` words, and where it is `listed`
+/// (primitives, vertices each), the empty record then the index list of every primitive's vertices.
+/// The list's first word, its indices, and the buffer's bytes.
+pub(super) fn domain_layout(
+    points: u32,
+    record_words: u32,
+    listed: Option<(u32, u32)>,
+) -> Result<(u32, u32, u64), GpuError> {
+    let records = u64::from(points) * u64::from(record_words);
+    let (base, list) = match listed {
+        Some((primitives, vertices)) => (
+            indexed_words(records + u64::from(record_words))?,
+            indexed_words(u64::from(primitives) * u64::from(vertices))?,
+        ),
+        None => (indexed_words(records)?, 0),
+    };
+    let words = u64::from(base) + u64::from(list);
+    indexed_words(words)?;
+    Ok((base, list, words * u64::from(WORD)))
+}
+
+/// The strip program's list: the tessellator's index header, then `listed` places. Its bytes.
+pub(super) fn strip_list_bytes(listed: u32) -> u64 {
+    (u64::from(tess::INDEX_HEADER) + u64::from(listed)) * u64::from(WORD)
+}
+
 /// The draw's index buffer as the storage words a compute program reads: bytes per index, bytes from
 /// the bound words' start to the API's offset, and the bound range.
 fn index_words<'a, B: Gpu>(
@@ -2381,7 +2446,8 @@ fn index_words<'a, B: Gpu>(
     };
     let alignment = u64::from(alignment);
     let start = index.offset - index.offset % alignment;
-    let size = (index.size - start) & !(u64::from(WORD) - 1);
+    // A whole number of words: the size is one, and the start a multiple of the alignment.
+    let size = index.size - start;
     let range = BufferRange {
         buffer: index.buffer,
         offset: start,

@@ -5,11 +5,33 @@
 
 use super::*;
 use crate::{Source, convert};
-use wcontainers_gpu::error::DeviceStatus;
-use wcontainers_gpu::reflect::{SlotKind, VariantKey};
+use wcontainers_gpu::error::{DeviceStatus, LossReason};
+use wcontainers_gpu::reflect::{
+    DrawBaseSource, LinkedValues, ScalarKind, SlotKind, VariantFlags, VariantKey,
+};
 use wcontainers_gpu::resource::{BufferDesc, MapIntent, ReadSource, WriteMode};
 use wcontainers_gpu::{Object, StandaloneGpu};
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
+
+fn device() -> WebGpu {
+    <WebGpu as StandaloneGpu>::new(WebGpuConfig {
+        backends: wgpu::Backends::PRIMARY,
+        lavapipe: true,
+        software: false,
+        required: wgpu::Features::empty(),
+        without: wgpu::Features::empty(),
+    })
+    .expect("a WebGPU device (lavapipe where VK_DRIVER_FILES names it)")
+}
+
+/// `name` of `tests/own` converted with `key`.
+fn keyed(name: &str, key: &VariantKey) -> Converted {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/own")
+        .join(name);
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    convert(Source::Dxbc(&bytes), key, None).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
 
 /// Patches in the draw; the hull shaders' constant buffer holds 32.
 const PATCHES: u32 = 8;
@@ -213,16 +235,29 @@ fn only_geometry_programs_reading_primitive_numbers_take_them() {
         )
         .unwrap()
     };
-    for (source, numbered) in [
+    // And a cull program only for one writing cull distances (`gs_cull` three); clip distances
+    // the rasteriser clips.
+    for (source, numbered, distances) in [
         (
             Source::Dxil(&read("tests/linux", "gs_clip_two.dxil")),
             false,
+            None,
         ),
-        (Source::Dxbc(&read("tests/own", "gs_quads.dxbc")), true),
+        (
+            Source::Dxbc(&read("tests/own", "gs_quads.dxbc")),
+            true,
+            None,
+        ),
+        (
+            Source::Dxbc(&read("tests/own", "gs_cull.dxbc")),
+            true,
+            Some(3),
+        ),
     ] {
         let g = convert(source, &VariantKey::default(), None).unwrap();
         let parts = geometry_parts(&mut b, &g).unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(parts.numbered, numbered, "{source:?}");
+        assert_eq!(parts.cull.map(|c| c.distances), distances, "{source:?}");
     }
 }
 
@@ -250,4 +285,446 @@ fn a_stream_entrys_packed_word_gives_buffer_first_and_count() {
     let vec4 = crate::build::VEC4;
     assert_eq!(read(1), [(0x81, 2 * vec4 + 0x83, 0x85, 12), (0, 0, 0, 4)]);
     assert_eq!(read(0), [(0, vec4 + 1, 1, 0)]);
+}
+
+/// An output value of a stage: `semantic` (index `index`) at `location` from `component`, or the
+/// system value `system`, of stream `stream`.
+fn value(
+    semantic: &str,
+    index: u32,
+    system: Option<SystemValue>,
+    (location, component): (u32, u8),
+    stream: u8,
+) -> StageValue {
+    StageValue {
+        semantic: semantic.into(),
+        semantic_index: index,
+        register: location,
+        mask: 0xf,
+        scalar: ScalarKind::Float,
+        interpolation: wcontainers_gpu::reflect::Interpolation::Perspective,
+        system,
+        location,
+        component,
+        stream,
+    }
+}
+
+/// A geometry shader's outputs: the position; `COLOR` at location 2; `TEXCOORD0` at location 5's
+/// third component, `TEXCOORD1` at location 7's second; a clip distance; and stream 1's `OTHER` at
+/// location 5. Its record slots after the position are locations 2, 5 and 7, in that order.
+fn outputs() -> Vec<StageValue> {
+    vec![
+        value("SV_POSITION", 0, Some(SystemValue::Position), (0, 0), 0),
+        value("COLOR", 0, None, (2, 0), 0),
+        value("TEXCOORD", 0, None, (5, 2), 0),
+        value("TEXCOORD", 1, None, (7, 1), 0),
+        value(
+            "SV_ClipDistance",
+            0,
+            Some(SystemValue::ClipDistance),
+            (9, 0),
+            0,
+        ),
+        value("OTHER", 0, None, (5, 0), 1),
+    ]
+}
+
+fn so_entry(
+    stream: u8,
+    semantic: Option<&str>,
+    index: u32,
+    start: u8,
+    count: u8,
+    slot: u8,
+) -> StreamOutputEntry {
+    StreamOutputEntry {
+        stream,
+        semantic: semantic.map(String::from),
+        semantic_index: index,
+        start_component: start,
+        component_count: count,
+        slot,
+    }
+}
+
+/// A declaration [`stream_declaration`] takes: the position from its second component and a gap in
+/// buffer 0, then `TEXCOORD0`; `COLOR` from its third in buffer 1; stream 1's `OTHER` in buffer 3.
+fn declared() -> StreamOutput {
+    StreamOutput {
+        entries: vec![
+            so_entry(0, Some("sv_position"), 0, 1, 3, 0),
+            so_entry(0, None, 0, 0, 2, 0),
+            so_entry(0, Some("texcoord"), 0, 0, 2, 0),
+            so_entry(0, Some("COLOR"), 0, 2, 2, 1),
+            so_entry(1, Some("OTHER"), 0, 0, 1, 3),
+        ],
+        strides: [0, 16, 0, 0],
+    }
+}
+
+/// Direct3D's stream output declaration (`D3D11_SO_DECLARATION_ENTRY`): each element's components
+/// at the next place of its buffer's vertex (a gap only moving it), its first word in the record
+/// the element's location's slot holds (slot 0 the position) plus its start component; a buffer
+/// declared without a stride packs its elements; each buffer takes one stream's elements.
+#[test]
+fn a_stream_declaration_places_each_element_as_direct3d_does() {
+    let got = stream_declaration(&declared(), &outputs(), 2).unwrap();
+    let packed = |buffer: u32, first: u32, count: u32| buffer | first << 8 | count << 16;
+    assert_eq!(
+        got.entries,
+        [
+            // The position from its second component: slot 0's word 1, three words, at byte 0.
+            (0, [packed(0, 1, 3), 0, 0]),
+            // TEXCOORD0 (location 5's third component, slot 2) after the 12 bytes and the gap's 8.
+            (0, [packed(0, 2, 2), 20, 2]),
+            // COLOR from its third component (location 2, slot 1).
+            (0, [packed(1, 2, 2), 0, 1]),
+            // Stream 1's OTHER, location 5's first component.
+            (1, [packed(3, 0, 1), 0, 2]),
+        ]
+    );
+    // Buffer 0 packed to its 28 bytes; buffer 1 as declared; buffer 2 holds nothing; buffer 3
+    // packed to its one word.
+    assert_eq!(got.strides, [28, 16, 0, 4]);
+    assert_eq!(got.buffer_streams, [0, 0, 0, 1]);
+}
+
+/// What Direct3D refuses when the shader is made (`E_INVALIDARG`), each from [`declared`] changed
+/// in one place; and what the helper does not take, by name.
+#[test]
+fn a_stream_declaration_direct3d_refuses_is_refused() {
+    let refused = |change: &dyn Fn(&mut StreamOutput), streams| {
+        let mut so = declared();
+        change(&mut so);
+        stream_declaration(&so, &outputs(), streams).map(|_| ())
+    };
+    let declaration = Err(StageError::Declaration);
+    // A buffer past the fourth.
+    assert_eq!(refused(&|so| so.entries[2].slot = 4, 2), declaration);
+    // No component.
+    assert_eq!(
+        refused(&|so| so.entries[2].component_count = 0, 2),
+        declaration
+    );
+    // Past a register's four components: from the second, four.
+    assert_eq!(
+        refused(
+            &|so| {
+                so.entries[2].start_component = 1;
+                so.entries[2].component_count = 4;
+            },
+            2
+        ),
+        declaration
+    );
+    // Past the value's register: TEXCOORD1 starts at its location's second component, so four
+    // components from its first reach a fifth.
+    assert_eq!(
+        refused(
+            &|so| {
+                so.entries[2].semantic_index = 1;
+                so.entries[2].component_count = 4;
+            },
+            2
+        ),
+        declaration
+    );
+    // A stream the shader does not write.
+    assert_eq!(refused(&|_| {}, 1), declaration);
+    // One buffer taking two streams' elements: stream 1's in buffer 1, which takes stream 0's.
+    assert_eq!(refused(&|so| so.entries[4].slot = 1, 2), declaration);
+    // An output the shader does not write.
+    assert_eq!(
+        refused(&|so| so.entries[2].semantic_index = 2, 2),
+        declaration
+    );
+    // A stride shorter than its buffer's elements, and one not a whole number of words.
+    assert_eq!(refused(&|so| so.strides[1] = 4, 2), declaration);
+    assert_eq!(refused(&|so| so.strides[1] = 18, 2), declaration);
+    // System values other than the position, by name.
+    assert_eq!(
+        refused(
+            &|so| so.entries[2] = so_entry(0, Some("SV_ClipDistance"), 0, 0, 1, 0),
+            2
+        ),
+        Err(StageError::Unsupported("StreamOutputSystemValue"))
+    );
+}
+
+/// The stream output program's table holds 64 elements: a declaration of 64 is taken, one of 65
+/// refused by name.
+#[test]
+fn a_stream_declaration_of_more_elements_than_the_table_holds_is_refused() {
+    let of = |n: usize| StreamOutput {
+        entries: vec![so_entry(0, Some("COLOR"), 0, 0, 1, 0); n],
+        strides: [0; STREAM_BUFFERS],
+    };
+    let taken = stream_declaration(&of(64), &outputs(), 1).unwrap();
+    assert_eq!(taken.entries.len(), 64);
+    assert_eq!(taken.strides, [64 * 4, 0, 0, 0]);
+    assert_eq!(
+        stream_declaration(&of(65), &outputs(), 1).map(|_| ()),
+        Err(StageError::Unsupported("StreamOutputEntries"))
+    );
+}
+
+/// The helper's buffers, each from its layout: stated for sizes where every product and sum
+/// differs from the others its operands make.
+#[test]
+fn each_buffer_holds_its_layout() {
+    // Cull route: 5 records of 12 words, the empty record, then 3 primitives of 3 vertices.
+    assert_eq!(cull_layout(5, 12, 3, 3), Ok((5, 72, 9, (72 + 9) * 4)));
+    // Tessellation: 3 patches of 100 points (300, a whole number of 64-point workgroups is 320) and
+    // 600 indices, of triangles (200 each) and of lines (300 each).
+    assert_eq!(tessellated_bounds(3, (100, 600), 3), Ok((320, 600)));
+    assert_eq!(tessellated_bounds(3, (100, 601), 2), Ok((320, 900)));
+    // Geometry: 3 runs, 2 streams of up to 5 vertices of 12 words; listed, the empty record and 7
+    // places a run.
+    assert_eq!(
+        geometry_layout(3, (2, 5, 12), None),
+        Ok((360, (360 + 60) * 4))
+    );
+    assert_eq!(
+        geometry_layout(3, (2, 5, 12), Some(7)),
+        Ok((372, (372 + 60 + 21) * 4))
+    );
+    // Lines: 5 lines of 8-word records, four corners of 12 words and 6 indices each.
+    assert_eq!(line_layout(5, 8), Ok((240, (240 + 30) * 4)));
+    // Numbered: 7 copies of 8 words and a slot.
+    assert_eq!(numbered_layout(7, 8), Ok(7 * 12 * 4));
+    // Patches: the 72-word header and 3 patches of 50 words.
+    assert_eq!(patch_layout(3, 50), (72 + 150) * 4);
+    // Domain: 64 points of 8 words; listed, the empty record then 30 lines of 2 vertices.
+    assert_eq!(domain_layout(64, 8, None), Ok((512, 0, 512 * 4)));
+    assert_eq!(domain_layout(64, 8, Some((30, 2))), Ok((520, 60, 580 * 4)));
+    // The strip list: the four-word header, then 10 places.
+    assert_eq!(strip_list_bytes(10), 14 * 4);
+    // Past the words a program indexes with `u32`: refused.
+    let past = Err(GpuError::OutOfMemory);
+    assert_eq!(cull_layout(1 << 32, 1, 0, 1).map(|_| ()), past);
+    assert_eq!(cull_layout(1 << 20, 1 << 12, 0, 1).map(|_| ()), past);
+    assert_eq!(cull_layout(1, 1, 1 << 31, 2).map(|_| ()), past);
+    assert_eq!(cull_layout(1, (1 << 31) - 1, 2, 1).map(|_| ()), past);
+    assert_eq!(
+        tessellated_bounds(1 << 16, (1 << 16, 1), 1).map(|_| ()),
+        past
+    );
+    assert_eq!(
+        tessellated_bounds(1 << 16, (1, 1 << 17), 1).map(|_| ()),
+        past
+    );
+    assert_eq!(geometry_layout(1 << 31, (1, 1, 2), None).map(|_| ()), past);
+    assert_eq!(
+        geometry_layout(1 << 30, (1, 1, 1), Some(1 << 2)).map(|_| ()),
+        past
+    );
+    assert_eq!(line_layout(1 << 28, 8).map(|_| ()), past);
+    assert_eq!(line_layout(1 << 26, 1 << 4).map(|_| ()), past);
+    assert_eq!(numbered_layout(1 << 29, 4).map(|_| ()), past);
+    assert_eq!(domain_layout(1 << 31, 2, None).map(|_| ()), past);
+    assert_eq!(domain_layout(1, 1 << 31, Some((1, 1))).map(|_| ()), past);
+    assert_eq!(
+        domain_layout(1 << 30, 2, Some((1 << 30, 2))).map(|_| ()),
+        past
+    );
+}
+
+/// The index words a compute program reads: bytes per index, the bytes from the bound words' start
+/// to the API's offset, and the words bound: from the binding alignment at or below the offset to
+/// the buffer's end (its size a whole number of words). 8-bit indices are refused by name.
+#[test]
+fn index_words_bind_from_the_alignment_below_the_offset() {
+    let mut b = device();
+    let buffer = b
+        .create_buffer(&BufferDesc {
+            size: 1024,
+            usage: BufferUsage::INDEX | BufferUsage::STORAGE,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    let words = |format, offset, size| {
+        index_words::<WebGpu>(
+            &StageIndex {
+                buffer: &buffer,
+                size,
+                offset,
+                format,
+            },
+            256,
+        )
+        .map(|(bytes, rest, range)| (bytes, rest, range.offset, range.size))
+    };
+    assert_eq!(words(IndexFormat::U16, 262, 1020), Ok((2, 6, 256, 764)));
+    assert_eq!(words(IndexFormat::U32, 516, 1024), Ok((4, 4, 512, 512)));
+    assert_eq!(words(IndexFormat::U16, 0, 8), Ok((2, 0, 0, 8)));
+    assert_eq!(
+        words(IndexFormat::U8, 0, 64),
+        Err(StageError::Unsupported("StageIndexU8"))
+    );
+    b.destroy(Object::Buffer(buffer));
+}
+
+/// A helper's buffer grows to a power of two of at least the stand-in range's 16 bytes when it is
+/// too small, and is kept when it is large enough.
+#[test]
+fn owned_buffers_grow_only_when_too_small() {
+    let mut b = device();
+    let mut owned = None;
+    // The buffer's size, and the number WebGPU's back end keeps it under.
+    let held = |o: &Option<Owned<WebGpu>>| o.as_ref().map(|o| (o.size, o.buffer.0));
+    grow(&mut b, &mut owned, 3, BufferUsage::STORAGE).unwrap();
+    let first = held(&owned).unwrap();
+    assert_eq!(first.0, 16);
+    grow(&mut b, &mut owned, 16, BufferUsage::STORAGE).unwrap();
+    assert_eq!(held(&owned), Some(first));
+    grow(&mut b, &mut owned, 300, BufferUsage::STORAGE).unwrap();
+    let second = held(&owned).unwrap();
+    assert_eq!(second.0, 512);
+    grow(&mut b, &mut owned, 512, BufferUsage::STORAGE).unwrap();
+    assert_eq!(held(&owned), Some(second));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// `vs_geometry` with its inputs pulled, as a front converts it for the helper.
+fn pulled_geometry_vertex() -> Converted {
+    keyed(
+        "vs_geometry.dxbc",
+        &VariantKey {
+            pulled: vec![(0, VertexFormat::Float32x3), (1, VertexFormat::Float32x4)],
+            draw_base: DrawBaseSource::Helpers,
+            ..Default::default()
+        },
+    )
+}
+
+/// A helper declared with stream output, for a draw with no stream output buffers bound and no
+/// stage to run, does nothing: the front draws the vertex shader itself.
+#[test]
+fn a_draw_without_stream_output_through_a_vertex_shader_alone_runs_nothing() {
+    let mut b = device();
+    let vs = pulled_geometry_vertex();
+    let so = StreamOutput {
+        entries: vec![so_entry(0, Some("COLOR"), 0, 0, 4, 0)],
+        strides: [0; STREAM_BUFFERS],
+    };
+    let mut stages = Stages::new(&mut b, &vs, None, Some(&so)).unwrap();
+    let got = stages.run(
+        &mut b,
+        &StageDraw {
+            vertex_sets: [None; MAX_BINDING_SETS],
+            geometry_sets: [None; MAX_BINDING_SETS],
+            index: None,
+            topology: InputTopology::TriangleList,
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 9,
+                first_instance: 0,
+                instances: 1,
+            },
+            stream_output: None,
+        },
+    );
+    assert!(matches!(got, Ok(None)), "a draw with nothing to run");
+    assert!(stages.records.is_none(), "no records made");
+    assert_eq!(b.take_slow_path_warnings(), []);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// After [`Stages::destroy`] its objects are gone: the stand-in buffer's handle names nothing, so
+/// destroying it again loses the device (WebGPU's back end answers `GpuError::GONE`).
+#[test]
+fn destroy_releases_the_helpers_objects() {
+    let mut b = device();
+    let vs = pulled_geometry_vertex();
+    let so = StreamOutput {
+        entries: vec![so_entry(0, Some("COLOR"), 0, 0, 4, 0)],
+        strides: [0; STREAM_BUFFERS],
+    };
+    let stages = Stages::new(&mut b, &vs, None, Some(&so)).unwrap();
+    let unused = stages.unused.clone();
+    stages.destroy(&mut b);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    b.destroy(Object::Buffer(unused));
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+}
+
+/// The line and numbered routes' records: the position, a slot for each location the pixel program
+/// reads, then the slots of the vertex shader's clip distances (`vs_clip` writes two: one slot);
+/// the final draw's vertices have one slot more, for the coverage values or the number.
+#[test]
+fn line_and_numbered_records_hold_the_clip_distances_slot() {
+    let mut b = device();
+    let vs = keyed(
+        "vs_clip.dxbc",
+        &VariantKey {
+            pulled: vec![(0, VertexFormat::Float32x3), (1, VertexFormat::Float32x2)],
+            draw_base: DrawBaseSource::Helpers,
+            ..Default::default()
+        },
+    );
+    let location = vs
+        .reflection
+        .outputs
+        .iter()
+        .filter(|v| v.system.is_none())
+        .map(|v| v.location + 1)
+        .max()
+        .unwrap_or(0);
+    let pixel = |flags| VariantKey {
+        flags,
+        linked: LinkedValues {
+            location,
+            clip_distances: 0,
+        },
+        ..Default::default()
+    };
+    let lines = pixel(VariantFlags::LINE_COVERAGE);
+    let programs = super::super::line_programs(&vs, &lines).unwrap();
+    assert_eq!(programs.clip_distances, 2);
+    let slots = programs.locations.len() as u32 + 1;
+    let stages = Stages::antialiased_lines(&mut b, &vs, &lines).unwrap();
+    assert_eq!(stages.in_words, crate::build::VEC4 * (1 + slots));
+    assert_eq!(stages.lines.as_ref().unwrap().drawn_slots, slots + 1);
+    stages.destroy(&mut b);
+    let numbered = pixel(VariantFlags::PRIMITIVE_ID_FROM_STAGE);
+    let programs = super::super::primitive_programs(&vs, &numbered).unwrap();
+    assert_eq!(programs.clip_distances, 2);
+    let slots = programs.locations.len() as u32 + 1;
+    let stages = Stages::primitive_numbered(&mut b, &vs, &numbered).unwrap();
+    assert_eq!(stages.in_words, crate::build::VEC4 * (1 + slots));
+    assert_eq!(stages.numbered.as_ref().unwrap().drawn_slots, slots + 1);
+    stages.destroy(&mut b);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A patch in the hull stage's output: each output control point's locations (four words each),
+/// then the patch constants' locations, then the factors (`hs_values_odd_ccw` gives four control
+/// points of several values and constants beside its factors).
+#[test]
+fn a_patch_holds_its_control_points_then_its_constants_then_its_factors() {
+    let mut b = device();
+    let plain = VariantKey::default();
+    let vs = keyed("vs_patch.dxbc", &plain);
+    let hull = keyed("hs_values_odd_ccw.dxbc", &plain);
+    let domain = keyed("ds_values.dxbc", &plain);
+    let StageExtras::Hull {
+        output_control_points,
+        point_locations,
+        constant_locations,
+        ..
+    } = hull.reflection.extras
+    else {
+        panic!("a hull shader")
+    };
+    assert_eq!(output_control_points, 4);
+    let (points, constants) = (u32::from(point_locations), u32::from(constant_locations));
+    assert!(points > 1 && constants > 1, "{points} {constants}");
+    let stages = Stages::tessellated(&mut b, &vs, &hull, &domain).unwrap();
+    let vec4 = crate::build::VEC4;
+    assert_eq!(
+        stages.hull.as_ref().unwrap().patch_words,
+        4 * vec4 * points + vec4 * constants + tess::FACTOR_WORDS
+    );
+    stages.destroy(&mut b);
 }
