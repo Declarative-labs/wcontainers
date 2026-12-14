@@ -51,6 +51,7 @@ pub trait LentBytes {
     fn len(&self) -> (length: u64)
         ensures
             length == self.length(),
+        no_unwind
     ;
 
     /// Copies bytes from the offset into the whole buffer.
@@ -64,6 +65,7 @@ pub trait LentBytes {
                     offset + index,
                     #[trigger] final(into)@[index],
                 ),
+        no_unwind
     ;
 }
 
@@ -80,6 +82,7 @@ pub trait Channel<M: Message> {
             halves.0.history().written_from.len() == 0,
             halves.1.history().deliveries.len() == 0,
             halves.0.is_writable(),
+        no_unwind
     ;
 
     /// Relates a writer and a reader of one channel: each knows a prefix of what the other has done.
@@ -107,7 +110,7 @@ pub ghost struct ChannelHistory<M> {
     pub written: Seq<Written<M>>,
     /// Memory inside the buffers of the write that each message in `written` came from, oldest first.
     pub written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
-    /// Each message that `read` has returned, oldest first, as the position in `written` of the write it came from.
+    /// Each message or close that `read` has returned, oldest first, as its position in `written`.
     pub deliveries: Seq<nat>,
 }
 
@@ -160,8 +163,9 @@ pub trait ChannelWriter<M: Message> {
                             < final(self).history().written.len()
                             ==> #[trigger] final(self).history().written[index] is Message
                 },
-                Err(_) => final(self).history().written == old(self).history().written,
+                Err(_) => final(self).history() == old(self).history(),
             },
+        no_unwind
     ;
 
     /// Ends the messages, so that the reader finds the close after them.
@@ -173,6 +177,7 @@ pub trait ChannelWriter<M: Message> {
                 written: old(self).history().written.push(Written::Close),
                 ..old(self).history()
             }),
+        no_unwind
     ;
 
     /// Returns Ok exactly when a `write` has nothing to wait for, and otherwise the reason.
@@ -187,9 +192,10 @@ pub trait ChannelWriter<M: Message> {
             final(self).history().written_from == old(self).history().written_from,
             old(self).history().deliveries.is_prefix_of(final(self).history().deliveries),
             polled is Ok <==> final(self).is_writable(),
+        no_unwind
     ;
 
-    /// Reports Ready exactly when every message in `history().written` has been delivered.
+    /// Reports Ready exactly when every entry in `history().written` has been delivered.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_delivered(&mut self, context: &mut Context<'_>) -> (polled: Poll<()>)
         ensures
@@ -200,6 +206,7 @@ pub trait ChannelWriter<M: Message> {
             polled is Ready <==> forall|position: nat|
                 position < final(self).history().written.len()
                     ==> #[trigger] final(self).history().deliveries.contains(position),
+        no_unwind
     ;
 }
 
@@ -224,7 +231,7 @@ pub trait ChannelReader<M: Message> {
     /// The history of the channel, as far as this reader knows.
     spec fn history(&self) -> ChannelHistory<M>;
 
-    /// Each message that `read` or `peek` lends next, at most `limit` of them, oldest first, as its position in `history().written`.
+    /// Each message or close that `read` or `peek` returns next, at most `limit` of them, oldest first, as its position in `history().written`.
     spec fn readable(&self, limit: NonZeroU64) -> Seq<nat>;
 
     broadcast proof fn lemma_always_true(&self, first: NonZeroU64, second: NonZeroU64)
@@ -248,6 +255,14 @@ pub trait ChannelReader<M: Message> {
                 0 <= index < self.readable(first).len() && !self.history().deliveries.contains(
                     #[trigger] self.readable(first)[index],
                 ),
+            delivers(
+                Self::delivery_guarantee(),
+                self.history().written.len(),
+                self.history().deliveries + self.readable(first),
+            ),
+            is_closed(self.history().written) && self.history().deliveries.contains(
+                (self.history().written.len() - 1) as nat,
+            ) ==> self.readable(first).len() == 0,
     ;
 
     /// Lends the next messages, at most `limit` of them, or returns the close, and counts them as delivered.
@@ -258,11 +273,6 @@ pub trait ChannelReader<M: Message> {
         requires
             old(self).readable(limit).len() > 0,
         ensures
-            delivers(
-                Self::delivery_guarantee(),
-                old(self).history().written.len(),
-                old(self).history().deliveries + old(self).readable(limit),
-            ),
             match borrowed {
                 Ok(read) => {
                     &&& final(self).history() == (ChannelHistory {
@@ -287,9 +297,10 @@ pub trait ChannelReader<M: Message> {
                 },
                 Err(_) => final(self).history() == old(self).history(),
             },
+        no_unwind
     ;
 
-    /// Lends the next messages, at most `limit` of them, which stay undelivered.
+    /// Lends the next messages, at most `limit` of them, or returns the close, and leaves them undelivered.
     fn peek(&self, limit: NonZeroU64) -> (peeked: Result<
         Written<Self::Peeked<'_>>,
         Self::PeekError,
@@ -297,11 +308,6 @@ pub trait ChannelReader<M: Message> {
         requires
             self.readable(limit).len() > 0,
         ensures
-            delivers(
-                Self::delivery_guarantee(),
-                self.history().written.len(),
-                self.history().deliveries + self.readable(limit),
-            ),
             peeked matches Ok(peeked) ==> {
                 &&& match peeked {
                     Written::Message(bytes) => {
@@ -316,9 +322,10 @@ pub trait ChannelReader<M: Message> {
                     Written::Close => !are_messages(self.history().written, self.readable(limit)),
                 }
             },
+        no_unwind
     ;
 
-    /// Returns Ok exactly when a `read` would lend messages, and otherwise the reason.
+    /// Returns Ok exactly when a `read` would lend messages or return the close, and otherwise the reason.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_readable(&mut self, context: &mut Context<'_>) -> (polled: Result<
         (),
@@ -331,9 +338,10 @@ pub trait ChannelReader<M: Message> {
             old(self).history().written_from.is_prefix_of(final(self).history().written_from),
             polled is Ok <==> exists|limit: NonZeroU64|
                 (#[trigger] final(self).readable(limit)).len() > 0,
+        no_unwind
     ;
 
-    /// Copies the next messages, at most `limit` of them, into the buffer, and returns the number of bytes placed.
+    /// Copies the next messages, at most `limit` of them, into the buffer and returns the number of bytes copied, or returns the close.
     // VERUS: a loop keeps only its invariants, so the body is checked as one piece to keep what `read` ensured.
     #[verifier::loop_isolation(false)]
     fn read_into<Bytes: VolatileBytesMut>(
@@ -346,11 +354,6 @@ pub trait ChannelReader<M: Message> {
             byte_origins(messages_of(old(self).history().written), old(self).readable(limit)).len()
                 <= old(buffer).spec_view_target().length,
         ensures
-            delivers(
-                Self::delivery_guarantee(),
-                old(self).history().written.len(),
-                old(self).history().deliveries + old(self).readable(limit),
-            ),
             final(buffer).spec_view_target() == old(buffer).spec_view_target(),
             match read {
                 Ok(read) => {
@@ -388,11 +391,16 @@ pub trait ChannelReader<M: Message> {
                     buffer,
                 ),
             },
+        no_unwind
     {
-        let borrowed = match self.read(limit)? {
-            Written::Message(borrowed) => borrowed,
-            Written::Close => {
+        // VERUS: `?` on a `Result` may unwind in vstd's description, so the failure is matched and returned.
+        let borrowed = match self.read(limit) {
+            Ok(Written::Message(borrowed)) => borrowed,
+            Ok(Written::Close) => {
                 return Ok(Written::Close);
+            },
+            Err(error) => {
+                return Err(error);
             },
         };
         let ghost length = buffer.spec_view_target().length;

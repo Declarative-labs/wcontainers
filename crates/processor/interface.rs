@@ -32,6 +32,7 @@ pub trait Processor<
             cores matches Ok(cores) ==> forall|position: int|
                 0 <= position < cores@.len() ==> (#[trigger] cores@[position]).machine()
                     == self.machine(),
+        no_unwind
     ;
 }
 

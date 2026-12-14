@@ -15,6 +15,7 @@ path = "implementation.rs"
 wcontainers-address-space = { path = "../../../address-space" }
 wcontainers-capability-table = { path = "../../../capability-table" }
 wcontainers-guest-executor = { path = "../../../guest-executor" }
+wcontainers-infallible-clone = { path = "../../../infallible-clone" }
 wcontainers-interrupter = { path = "../../../interrupter" }
 wcontainers-kernel-core = { path = "../.." }
 wcontainers-logical-core = { path = "../../../logical-core" }

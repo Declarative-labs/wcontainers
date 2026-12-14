@@ -23,6 +23,7 @@ pub trait Machine<MemoryCapabilities: MemoryCapabilityTable<Self::Memory>>: Mach
             parts.0.machine() == self.machine(),
             parts.1.machine() == self.machine(),
             parts.1 == self.processor(),
+        no_unwind
     ;
 }
 

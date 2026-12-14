@@ -3,7 +3,20 @@
 // TODO: remove this feature once vstd describes `<[T]>::get_disjoint_mut` itself, which ends the need to name the
 // unstable trait `core::slice::GetDisjointMutIndex` here.
 #![feature(get_disjoint_mut_helpers)]
+// TODO: remove this feature once the standard library makes `Box::try_new_uninit`, `Arc::try_new` and `AllocError`
+// stable, which ends the need for the unstable allocator interface here; until then the pinned stable compiler accepts
+// it only through `RUSTC_BOOTSTRAP` in .cargo/config.toml.
+#![feature(allocator_api)]
 
+extern crate alloc;
+
+use alloc::boxed::Box;
+use alloc::collections::TryReserveError;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::alloc::AllocError;
+
+use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate};
 use vstd::prelude::*;
 #[allow(
     unused_imports,
@@ -50,6 +63,8 @@ impl GetDisjointMutIndexSpecImpl for usize {
 }
 
 // VERUS: no description of `<[T]>::get_disjoint_mut` in vstd yet, so its documented behavior is assumed here.
+// It returns every failure: https://github.com/rust-lang/rust/blob/1.99.0/library/core/src/slice/mod.rs#L5231-L5242 and
+// https://github.com/rust-lang/rust/blob/1.99.0/library/core/src/slice/mod.rs#L5707-L5724
 #[allow(unsafe_code, reason = "the standard library's own promise for `get_disjoint_mut`")]
 pub assume_specification<
     T,
@@ -95,6 +110,7 @@ pub assume_specification<
                     0 <= i < j < N && indices@[j].spec_is_overlapping(&indices@[i])
             },
         },
+    no_unwind
 ;
 
 // VERUS: no description of `<[T; N]>::map` in vstd yet, so its documented behavior is assumed here.
@@ -136,5 +152,210 @@ pub assume_specification[ core::task::Waker::will_wake ](
 #[allow(unsafe_code, reason = "the standard library's own promise for `wake`")]
 pub assume_specification[ core::task::Waker::wake ](waker: core::task::Waker)
 ;
+
+// VERUS: no description of `core::alloc::AllocError` in vstd yet, so the type is named to Verus here.
+#[verifier::external_type_specification]
+#[allow(dead_code, reason = "only Verus reads the type, and no code reads its field")]
+pub struct ExAllocError(AllocError);
+
+// TODO: remove once vstd describes `Vec::new` as never unwinding.
+// It allocates nothing: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/vec/mod.rs#L461-L463
+#[verifier::external_body]
+pub fn new_vector<T>() -> (made: Vec<T>)
+    ensures
+        made@ == Seq::<T>::empty(),
+    no_unwind
+{
+    Vec::new()
+}
+
+// TODO: remove once vstd describes the capacity of a `Vec`.
+/// How many elements the vector holds before it must allocate again.
+pub uninterp spec fn vector_capacity<T>(vector: Vec<T>) -> nat;
+
+// TODO: remove once vstd describes `Vec::pop` as never unwinding.
+// It only reads the last element: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/vec/mod.rs#L2872-L2882
+#[verifier::external_body]
+pub fn pop_vector<T>(vector: &mut Vec<T>) -> (value: Option<T>)
+    ensures
+        old(vector)@.len() > 0 ==> value == Some(old(vector)@[old(vector)@.len() - 1])
+            && final(vector)@ == old(vector)@[..old(vector)@.len() - 1],
+        old(vector)@.len() == 0 ==> value == None::<T> && final(vector)@ == old(vector)@,
+    no_unwind
+{
+    vector.pop()
+}
+
+// TODO: remove once vstd describes `Vec::swap_remove` as never unwinding below the length.
+// It panics only at or past the length: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/vec/mod.rs#L2261-L2264
+#[verifier::external_body]
+pub fn swap_remove_vector<T>(vector: &mut Vec<T>, index: usize) -> (element: T)
+    requires
+        index < old(vector).len(),
+    ensures
+        element == old(vector)[index as int],
+        final(vector)@ == old(vector)@.update(index as int, old(vector)@.last()).drop_last(),
+    no_unwind
+{
+    vector.swap_remove(index)
+}
+
+// TODO: remove once vstd describes `Vec::remove` as never unwinding below the length.
+// It panics only at or past the length: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/vec/mod.rs#L2397-L2410 and
+// https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/vec/mod.rs#L2433-L2453
+#[verifier::external_body]
+pub fn remove_vector<T>(vector: &mut Vec<T>, index: usize) -> (element: T)
+    requires
+        index < old(vector).len(),
+    ensures
+        element == old(vector)[index as int],
+        final(vector)@ == old(vector)@.remove(index as int),
+    no_unwind
+{
+    vector.remove(index)
+}
+
+// TODO: remove once vstd describes `Vec::insert` below the capacity as never unwinding.
+// It panics only past the length, and grows only at the capacity: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/vec/mod.rs#L2333-L2365
+#[verifier::external_body]
+pub fn insert_within_capacity_vector<T>(vector: &mut Vec<T>, index: usize, element: T)
+    requires
+        index <= old(vector)@.len() < vector_capacity(*old(vector)),
+    ensures
+        final(vector)@ == old(vector)@.insert(index as int, element),
+        vector_capacity(*final(vector)) == vector_capacity(*old(vector)),
+    no_unwind
+{
+    vector.insert(index, element)
+}
+
+// TODO: remove once vstd describes `core::array::from_fn` for a `Copy` value as never unwinding.
+// It calls the closure once for each index: https://github.com/rust-lang/rust/blob/1.99.0/library/core/src/array/mod.rs#L110-L115
+#[verifier::external_body]
+pub fn fill_array<T: Copy, const N: usize>(value: T) -> (filled: [T; N])
+    ensures
+        forall|index: int| 0 <= index < N ==> #[trigger] filled@[index] == value,
+    no_unwind
+{
+    core::array::from_fn(|_| value)
+}
+
+// TODO: remove once vstd describes `Vec::try_reserve` as never unwinding.
+// It returns every failure and then holds `additional` more: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/raw_vec/mod.rs#L681-L697
+#[verifier::external_body]
+pub fn try_reserve_vector<T>(vector: &mut Vec<T>, additional: usize) -> (reserved: Result<
+    (),
+    TryReserveError,
+>)
+    ensures
+        final(vector)@ == old(vector)@,
+        reserved is Ok ==> vector_capacity(*final(vector)) >= final(vector)@.len() + additional,
+    no_unwind
+{
+    vector.try_reserve(additional)
+}
+
+const ELEMENTS_IN_ONE_PUSH: usize = 1;
+
+// TODO: remove once vstd describes a fallible push that never unwinds.
+// After `try_reserve` succeeds, `push` does not grow: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/vec/mod.rs#L1027-L1033
+#[verifier::external_body]
+pub fn try_push_vector<T>(vector: &mut Vec<T>, value: T) -> (pushed: Result<
+    (),
+    (TryReserveError, T),
+>)
+    ensures
+        match pushed {
+            Ok(()) => final(vector)@ == old(vector)@.push(value),
+            Err((_, returned)) => returned == value && final(vector)@ == old(vector)@,
+        },
+    no_unwind
+{
+    match vector.try_reserve(ELEMENTS_IN_ONE_PUSH) {
+        Ok(()) => {
+            vector.push(value);
+            Ok(())
+        },
+        Err(error) => Err((error, value)),
+    }
+}
+
+// TODO: remove once vstd describes a fallible resize that never unwinds.
+// After `try_reserve` succeeds, `resize` does not grow and copies a byte with no call:
+// https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/vec/mod.rs#L3713-L3714
+#[verifier::external_body]
+pub fn try_resize_byte_vector(vector: &mut Vec<u8>, length: usize, value: u8) -> (resized: Result<
+    (),
+    TryReserveError,
+>)
+    requires
+        old(vector)@.len() <= length,
+    ensures
+        match resized {
+            Ok(()) => final(vector)@ == old(vector)@ + Seq::new(
+                (length - old(vector)@.len()) as nat,
+                |index: int| value,
+            ),
+            Err(_) => final(vector)@ == old(vector)@,
+        },
+    no_unwind
+{
+    let additional = length - vector.len();
+    vector.try_reserve(additional)?;
+    vector.resize(length, value);
+    Ok(())
+}
+
+// TODO: remove once vstd describes `Box::try_new_uninit` and `Box::write`.
+// The allocation returns its failure: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/boxed.rs#L401-L403 and
+// https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/boxed.rs#L611-L622
+// and `write` only moves the value in: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/boxed.rs#L1239-L1244
+#[verifier::external_body]
+pub fn try_new_box<T>(value: T) -> (made: Result<Box<T>, (AllocError, T)>)
+    ensures
+        match made {
+            Ok(boxed) => *boxed == value,
+            Err((_, returned)) => returned == value,
+        },
+    no_unwind
+{
+    match Box::try_new_uninit() {
+        Ok(uninit) => Ok(Box::write(uninit, value)),
+        Err(error) => Err((error, value)),
+    }
+}
+
+// TODO: remove once vstd describes `AtomicBool::new` of `vstd::atomic_ghost` as never unwinding.
+// It only reinterprets the value: https://github.com/rust-lang/rust/blob/1.99.0/library/core/src/sync/atomic.rs#L555-L559
+// and https://github.com/verus-lang/verus/blob/8cf39addb58a5914106526213deaec0853052174/source/vstd/atomic_ghost.rs#L72-L88
+#[verifier::external_body]
+pub fn new_ghost_atomic_bool<K, G, Pred: AtomicInvariantPredicate<K, bool, G>>(
+    Ghost(constant): Ghost<K>,
+    value: bool,
+    Tracked(ghost_value): Tracked<G>,
+) -> (made: AtomicBool<K, G, Pred>)
+    requires
+        Pred::atomic_inv(constant, value, ghost_value),
+    ensures
+        made.well_formed() && made.constant() == constant,
+    no_unwind
+{
+    AtomicBool::new(Ghost(constant), value, Tracked(ghost_value))
+}
+
+// TODO: remove once vstd describes `Arc::try_new`.
+// It returns the allocation's failure after dropping the atomic: https://github.com/rust-lang/rust/blob/1.99.0/library/alloc/src/sync.rs#L600-L609
+// whose drop runs no code: https://github.com/verus-lang/verus/blob/8cf39addb58a5914106526213deaec0853052174/source/vstd/atomic_ghost.rs#L47-L54
+#[verifier::external_body]
+pub fn try_new_arc_ghost_atomic_bool<K, G, Pred>(atomic: AtomicBool<K, G, Pred>) -> (made: Result<
+    Arc<AtomicBool<K, G, Pred>>,
+    AllocError,
+>)
+    ensures
+        made matches Ok(shared) ==> *shared == atomic,
+    no_unwind
+{
+    Arc::try_new(atomic)
+}
 
 } // verus!

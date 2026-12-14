@@ -28,21 +28,49 @@ const CALLED_ONCE: usize = 1;
 // VERUS: `vstd`'s atomic hides its `core` atomic from Loom, so the crate's protocol is restated here on Loom's atomics.
 struct Interrupter {
     interrupted: Arc<AtomicBool>,
-    on_interrupt_requested: Box<dyn FnOnce() + Send + Sync>,
+    on_interrupt_requested: Box<dyn CallableOnce>,
 }
 
 struct InterruptFlag {
     interrupted: Arc<AtomicBool>,
 }
 
-fn new(
-    on_interrupt_requested: impl FnOnce() + Send + Sync + 'static,
-) -> (Interrupter, InterruptFlag) {
+/// The crate's callback, called once by value.
+trait InterruptRequestedCallback: Send + Sync + 'static {
+    fn call(self);
+}
+
+impl<Callback: FnOnce() + Send + Sync + 'static> InterruptRequestedCallback for Callback {
+    fn call(self) {
+        self()
+    }
+}
+
+/// The boxed form the interrupter keeps, as in the crate.
+trait CallableOnce: Send + Sync {
+    fn call_once(self: Box<Self>);
+}
+
+struct BoxedCallback<Callback: InterruptRequestedCallback> {
+    callback: Callback,
+}
+
+impl<Callback: InterruptRequestedCallback> CallableOnce for BoxedCallback<Callback> {
+    fn call_once(self: Box<Self>) {
+        self.callback.call()
+    }
+}
+
+/// Makes a pair as the crate does when memory does not run out, which Loom does not model.
+fn new(on_interrupt_requested: impl InterruptRequestedCallback) -> (Interrupter, InterruptFlag) {
+    let on_interrupt_requested: Box<dyn CallableOnce> = Box::new(BoxedCallback {
+        callback: on_interrupt_requested,
+    });
     let interrupted = Arc::new(AtomicBool::new(false));
     (
         Interrupter {
             interrupted: interrupted.clone(),
-            on_interrupt_requested: Box::new(on_interrupt_requested),
+            on_interrupt_requested,
         },
         InterruptFlag { interrupted },
     )
@@ -50,7 +78,7 @@ fn new(
 
 impl Interrupter {
     fn interrupt(self) {
-        (self.on_interrupt_requested)();
+        self.on_interrupt_requested.call_once();
         self.interrupted.store(true, Ordering::SeqCst);
     }
 }

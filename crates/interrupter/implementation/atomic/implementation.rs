@@ -7,7 +7,10 @@ use alloc::sync::Arc;
 use vstd::atomic_ghost::atomic_with_ghost;
 use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate};
 use vstd::prelude::*;
-use wcontainers_interrupter::{InterruptFlag, Interrupter};
+use wcontainers_interrupter::{InterruptFlag, InterruptRequestedCallback, Interrupter, NewError};
+use wcontainers_standard_library_assumptions::{
+    new_ghost_atomic_bool, try_new_arc_ghost_atomic_bool, try_new_box,
+};
 
 verus! {
 
@@ -57,7 +60,7 @@ impl InterrupterState {
     }
 }
 
-// VERUS: no `dyn` of more than one trait, as in `dyn FnOnce() + Send + Sync`, so the closure is boxed behind this trait.
+// A `dyn` cannot be called with `self` by value, so the callback is boxed behind this trait, whose call takes the box.
 trait CallableOnce: Send + Sync {
     spec fn is_callable(&self) -> bool;
 
@@ -68,24 +71,25 @@ trait CallableOnce: Send + Sync {
             self.is_callable(),
         ensures
             self.was_called(),
+        no_unwind
     ;
 }
 
-struct CallableClosure<Closure: FnOnce()> {
-    closure: Closure,
+struct BoxedCallback<Callback: InterruptRequestedCallback> {
+    callback: Callback,
 }
 
-impl<Closure: FnOnce() + Send + Sync> CallableOnce for CallableClosure<Closure> {
+impl<Callback: InterruptRequestedCallback> CallableOnce for BoxedCallback<Callback> {
     spec fn is_callable(&self) -> bool {
-        self.closure.requires(())
+        self.callback.call_requirements()
     }
 
     spec fn was_called(&self) -> bool {
-        self.closure.ensures((), ())
+        self.callback.ensures_on_call()
     }
 
     fn call_once(self: Box<Self>) {
-        (self.closure)()
+        self.callback.call()
     }
 }
 
@@ -100,21 +104,26 @@ impl Interrupter for AtomicInterrupter {
         self.state.on_interrupt_requested.is_callable()
     }
 
-    fn new(on_interrupt_requested: impl FnOnce() + Send + Sync + 'static) -> (made: (
-        AtomicInterrupter,
-        AtomicInterruptFlag,
-    )) {
-        let on_interrupt_requested: Box<dyn CallableOnce> = Box::new(
-            CallableClosure { closure: on_interrupt_requested },
-        );
-        let atomic = Arc::new(
-            AtomicBool::new(Ghost(on_interrupt_requested.was_called()), false, Tracked(())),
-        );
+    fn new(on_interrupt_requested: impl InterruptRequestedCallback) -> (made: Result<
+        (AtomicInterrupter, AtomicInterruptFlag),
+        NewError,
+    >) {
+        let boxed = match try_new_box(BoxedCallback { callback: on_interrupt_requested }) {
+            Ok(boxed) => boxed,
+            Err(_) => return Err(NewError::OutOfMemory),
+        };
+        let on_interrupt_requested: Box<dyn CallableOnce> = boxed;
+        let atomic = match try_new_arc_ghost_atomic_bool(
+            new_ghost_atomic_bool(Ghost(on_interrupt_requested.was_called()), false, Tracked(())),
+        ) {
+            Ok(atomic) => atomic,
+            Err(_) => return Err(NewError::OutOfMemory),
+        };
         let interrupt_flag = AtomicInterruptFlag {
             interrupted: SharedFlag { atomic: atomic.clone() },
         };
         let state = InterrupterState { interrupted: SharedFlag { atomic }, on_interrupt_requested };
-        (AtomicInterrupter { state }, interrupt_flag)
+        Ok((AtomicInterrupter { state }, interrupt_flag))
     }
 
     fn interrupt(self) {
