@@ -1347,10 +1347,7 @@ impl Writer<'_, '_> {
             }
             let _ = writeln!(text, "impl {top} for Recorder {{\n{}\n", top_bindings.join("\n"));
             for function in self.exported(api) {
-                let rust_name = crate::names::escaped(super::snake(crate::names::strip_first(&function.name, spec.function_prefixes)));
-                let mut renamed = function.clone();
-                renamed.name = crate::names::strip_first(&function.name, spec.function_prefixes).to_string();
-                let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
+                let (rust_name, inputs, result) = self.export_signature(function, api);
                 let glued = self.glue_of(function, &function.name).ok();
                 text.push_str(&self.recorded_method(function, glued.as_ref(), &rust_name, &inputs, &result, &function.name, api));
             }
@@ -1380,10 +1377,7 @@ impl Writer<'_, '_> {
                 let other_spec = g.apis[other];
                 let saved = self.current.replace(other);
                 for function in self.exported(other) {
-                    let rust_name = crate::names::escaped(super::snake(crate::names::strip_first(&function.name, other_spec.function_prefixes)));
-                    let mut renamed = function.clone();
-                    renamed.name = crate::names::strip_first(&function.name, other_spec.function_prefixes).to_string();
-                    let (inputs, result) = self.trait_signature(&renamed, other, "Self", &function.name);
+                    let (rust_name, inputs, result) = self.export_signature(function, other);
                     let glued = self.glue_of(function, &function.name).ok();
                     // The other API's objects are of its own recorder crate.
                     functions.push_str(&self.recorded_method(function, glued.as_ref(), &rust_name, &inputs, &result, &function.name, api));

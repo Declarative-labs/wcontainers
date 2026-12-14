@@ -31071,7 +31071,7 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for SystemDi
         component_object_model::structures::HResult,
     > {
         let _ = riid;
-        // Another library's export (dxgi.dll): its own API's System calls it; this one never loads that library.
+        // Another library's export: its own API's System calls it; this one never loads that library.
         Err(E_NOTIMPL)
     }
     fn create_dxgi_factory1(
@@ -31082,7 +31082,7 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for SystemDi
         component_object_model::structures::HResult,
     > {
         let _ = riid;
-        // Another library's export (dxgi.dll): its own API's System calls it; this one never loads that library.
+        // Another library's export: its own API's System calls it; this one never loads that library.
         Err(E_NOTIMPL)
     }
     fn create_dxgi_factory2(
@@ -31095,19 +31095,19 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for SystemDi
     > {
         let _ = flags;
         let _ = riid;
-        // Another library's export (dxgi.dll): its own API's System calls it; this one never loads that library.
+        // Another library's export: its own API's System calls it; this one never loads that library.
         Err(E_NOTIMPL)
     }
     fn dxgi_declare_adapter_removal_support(
         &self,
     ) -> Result<(), component_object_model::structures::HResult> {
-        // Another library's export (dxgi.dll): its own API's System calls it; this one never loads that library.
+        // Another library's export: its own API's System calls it; this one never loads that library.
         Err(E_NOTIMPL)
     }
     fn dxgi_disable_v_blank_virtualization(
         &self,
     ) -> Result<(), component_object_model::structures::HResult> {
-        // Another library's export (dxgi.dll): its own API's System calls it; this one never loads that library.
+        // Another library's export: its own API's System calls it; this one never loads that library.
         Err(E_NOTIMPL)
     }
     fn dxgi_get_debug_interface1(
@@ -31120,7 +31120,7 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for SystemDi
     > {
         let _ = flags;
         let _ = riid;
-        // Another library's export (dxgi.dll): its own API's System calls it; this one never loads that library.
+        // Another library's export: its own API's System calls it; this one never loads that library.
         Err(E_NOTIMPL)
     }
 }

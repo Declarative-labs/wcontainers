@@ -207,6 +207,16 @@ impl Writer<'_, '_> {
     }
 
     /// The trait signature of a method, as the interface writes it, rendered from a direct crate.
+    /// An export's method on the top-level trait of its API `api`: its name (the API's function prefix stripped, in snake
+    /// case), its arguments and its result, as the trait states them.
+    pub(super) fn export_signature(&self, function: &Method, api: usize) -> (String, Vec<(String, String)>, String) {
+        let stripped = crate::names::strip_first(&function.name, self.g.apis[api].function_prefixes);
+        let mut renamed = function.clone();
+        renamed.name = stripped.to_string();
+        let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
+        (names::escaped(snake(stripped)), inputs, result)
+    }
+
     pub(super) fn trait_signature(&self, method: &Method, api: usize, api_type: &str, place: &str) -> (Vec<(String, String)>, String) {
         let rows = self.g.rows.borrow().clone();
         let unmapped = self.g.unmapped.borrow().len();
@@ -273,11 +283,7 @@ impl Writer<'_, '_> {
     /// One export of another API's library (`other`) on this API's System, which never loads that library: each argument
     /// unused, and the refusal its result can hold (`refused_answer`, naming the export where none can be written).
     fn other_export_text(&self, function: &Method, other: usize) -> String {
-        let other_spec = self.g.apis[other];
-        let rust_name = names::escaped(snake(crate::names::strip_first(&function.name, other_spec.function_prefixes)));
-        let mut renamed = function.clone();
-        renamed.name = crate::names::strip_first(&function.name, other_spec.function_prefixes).to_string();
-        let (inputs, result) = self.trait_signature(&renamed, other, "Self", &function.name);
+        let (rust_name, inputs, result) = self.export_signature(function, other);
         let mut text = String::new();
         let parameters: String = inputs.iter().map(|(n, t)| format!(", {n}: {t}")).collect();
         let returns = if result == "()" { String::new() } else { format!(" -> {result}") };
@@ -286,7 +292,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "        let _ = {n};");
         }
         let (answer, _) = self.refused_answer(&result, &function.name);
-        let _ = writeln!(text, "        // Another library's export ({}): its own API's System calls it; this one never loads that library.\n        {answer}\n    }}", other_spec.library.unwrap_or(""));
+        let _ = writeln!(text, "        // Another library's export: its own API's System calls it; this one never loads that library.\n        {answer}\n    }}");
         text
     }
 
@@ -1435,10 +1441,7 @@ impl Writer<'_, '_> {
             }
             let _ = writeln!(text, "impl {top} for {name} {{\n{}\n", top_bindings.join("\n"));
             for function in functions {
-                let rust_name = names::escaped(snake(crate::names::strip_first(&function.name, spec.function_prefixes)));
-                let mut renamed = (*function).clone();
-                renamed.name = crate::names::strip_first(&function.name, spec.function_prefixes).to_string();
-                let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
+                let (rust_name, inputs, result) = self.export_signature(function, api);
                 let glued = exports.iter().find(|(n, _)| *n == snake(&function.name)).map(|(_, g)| *g);
                 text.push_str(&self.calling_method(function, glued, &rust_name, &inputs, &result, "self.library", &snake(&function.name), false, "Self", &function.name, None));
             }

@@ -1784,14 +1784,11 @@ impl Writer<'_, '_> {
             }
         }
         for function in self.exported(api) {
-            let rust_name = crate::names::escaped(snake(crate::names::strip_first(&function.name, spec.function_prefixes)));
-            let mut renamed = function.clone();
-            renamed.name = crate::names::strip_first(&function.name, spec.function_prefixes).to_string();
             let Ok(glued) = self.glue_of(function, &function.name) else { continue };
             if matches!(g.treatment(&function.name), Some(crate::emit::kinds::Treatment::Refused(_))) {
                 continue;
             }
-            let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
+            let (rust_name, inputs, result) = self.export_signature(function, api);
             let call = DrivenCall { place: &function.name, bind: None, trait_path: &top_trait, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None };
             self.drive_one(function.name.clone(), &call, "Api", &result, &glued, codecs, &mut driving);
         }
@@ -3422,10 +3419,7 @@ impl Writer<'_, '_> {
         }
         self.suite_kind.set(None);
         for function in self.exported(api) {
-            let rust_name = crate::names::escaped(snake(crate::names::strip_first(&function.name, spec.function_prefixes)));
-            let mut renamed = function.clone();
-            renamed.name = crate::names::strip_first(&function.name, spec.function_prefixes).to_string();
-            let (inputs, result) = self.trait_signature(&renamed, api, "Self", &function.name);
+            let (rust_name, inputs, result) = self.export_signature(function, api);
             let asked = self.glue_of(function, &function.name).ok().and_then(|glued| self.asked_interface(&glued, &result, &scope, None));
             *self.seconds.borrow_mut() = Some(Vec::new());
             let driven = self.driven_call(&DrivenCall { place: &function.name, bind: None, trait_path: &top, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())) }, codecs);
