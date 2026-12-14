@@ -6572,3 +6572,32 @@ fn a_cube_view_takes_six_layers_of_a_cube_texture() {
     let plain = cube(&mut r, 6, false);
     assert_eq!(view_of(&mut r, &plain, ViewDimension::Cube, 6), refused);
 }
+
+/// A destroy is recorded with the kind of object it names: each kind of the interface's `Object` as
+/// itself.
+#[test]
+fn each_destroy_is_recorded_with_its_objects_kind() {
+    use crate::stream::{Call, Kind};
+    let mut r = full();
+    let id = buffer(&mut r, 16, COPIES);
+    let kinds: [(fn(Id) -> Object<Recorder>, Kind); 14] = [
+        (Object::Buffer, Kind::Buffer),
+        (Object::Texture, Kind::Texture),
+        (Object::TextureView, Kind::TextureView),
+        (Object::Sampler, Kind::Sampler),
+        (Object::Shader, Kind::Shader),
+        (Object::Program, Kind::Program),
+        (Object::Blend, Kind::Blend),
+        (Object::DepthStencil, Kind::DepthStencil),
+        (Object::Raster, Kind::Raster),
+        (Object::VertexLayout, Kind::VertexLayout),
+        (Object::BindingSet, Kind::BindingSet),
+        (Object::QuerySet, Kind::QuerySet),
+        (Object::ResourceTable, Kind::ResourceTable),
+        (Object::Surface, Kind::Surface),
+    ];
+    for (object, kind) in kinds {
+        r.destroy(object(id));
+        assert_eq!(r.calls.last(), Some(&Call::Destroy(kind, id)), "{kind:?}");
+    }
+}
