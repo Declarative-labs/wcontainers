@@ -13,18 +13,23 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use wcontainers_gpu::error::DeviceStatus;
-use wcontainers_gpu::reflect::{AddedBinding, DrawBaseSource, HelperValue, SlotKind, VariantKey};
+use wcontainers_gpu::reflect::{
+    AddedBinding, DrawBaseSource, HelperValue, LinkedValues, Reflection, SlotKind, SystemValue,
+    VariantFlags, VariantKey,
+};
 use wcontainers_gpu::resource::{
     BindingEntry, BindingResource, BufferDesc, BufferRange, BufferUsage, MapIntent, ReadSource,
     WriteMode,
 };
 use wcontainers_gpu::shader::{ShaderStage, StageSet};
-use wcontainers_gpu::state::{IndexFormat, VertexFormat};
+use wcontainers_gpu::state::{
+    IndexFormat, ProvokingVertex, Topology, VertexFormat, VertexLayoutDesc,
+};
 use wcontainers_gpu::{Gpu, StandaloneGpu, draw::DrawRange};
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::stage::{
-    InputTopology, STREAM_BUFFERS, STREAM_FILLED_WORDS, StageDraw, StageError, StageIndex, Stages,
-    StreamOutput, StreamOutputEntry, StreamTargets,
+    FinalDraw, InputTopology, STREAM_BUFFERS, STREAM_FILLED_WORDS, StageDraw, StageError,
+    StageIndex, Stages, StreamOutput, StreamOutputEntry, StreamTargets,
 };
 use wcontainers_shaders::{Converted, Source, convert};
 
@@ -336,6 +341,15 @@ fn emit(gs: &str, input: &[Out], primitive: u32, gs_instance: u32) -> Emitted {
                 })
                 .collect(),
         ],
+        "gs_clip" => vec![
+            input
+                .iter()
+                .map(|t| Out {
+                    ids: [t.ids[0], t.ids[1], primitive, 0],
+                    ..*t
+                })
+                .collect(),
+        ],
         "gs_numbered" => (0..2)
             .map(|c| {
                 input
@@ -499,26 +513,125 @@ fn read(b: &mut Device, buffer: &<Device as Gpu>::Buffer, size: u64) -> Vec<u32>
 /// words from the alignment below the offset, and reads from the rest of it.
 const INDEX_PAST_ALIGNMENT: u64 = 6;
 
-/// Runs `draw` through the helper made of `vs_geometry` and `gs` (none when empty) with `so`
-/// declared, into buffers of `sizes` filled from `start`: each buffer's words and the filled words,
-/// or the helper's refusal.
-fn run(
-    draw: &Draw,
-    gs: &str,
-    so: &StreamOutput,
-    sizes: [Option<u32>; STREAM_BUFFERS],
-    start: [u32; STREAM_BUFFERS],
-) -> Result<(Vec<Vec<u32>>, Vec<u32>), StageError> {
-    let mut b = device();
-    let vs_key = VariantKey {
+/// How the helper is made: of `vs_geometry` and a geometry shader (`gs`, none when empty) with
+/// stream output where declared (`Stages::new`), or of a vertex shader writing cull distances alone
+/// (`Stages::culled`).
+#[derive(Clone, Copy)]
+enum Made<'a> {
+    Geometry(&'a str, Option<&'a StreamOutput>),
+    Culled(&'a str),
+    /// A geometry shader's primitives drawn with flat values from the vertex the API names (the
+    /// first) by a final draw taking them from the vertex the second names (`Stages::provoking`).
+    Turned(&'a str, ProvokingVertex, ProvokingVertex),
+    /// `vs_line` for `ps_primitive`, which reads its primitive's number (`Stages::primitive_numbered`).
+    Numbered,
+}
+
+/// What a run gave: each stream output buffer's words and the filled words, where declared, and the
+/// primitives the final draw draws, where there is one.
+struct Ran {
+    streamed: Option<(Vec<Vec<u32>>, Vec<u32>)>,
+    drawn: Option<Vec<Vec<Out>>>,
+}
+
+/// The vertex shader's key as a front makes it: its inputs pulled, its bases from the helpers.
+fn vertex_key() -> VariantKey {
+    VariantKey {
         pulled: vec![(0, VertexFormat::Float32x3), (1, VertexFormat::Float32x4)],
         draw_base: DrawBaseSource::Helpers,
         ..Default::default()
+    }
+}
+
+/// `name`'s program under `key`, its clip distances (if it writes any) linked past its values, as a
+/// front links the last stage before the pixel stage.
+fn linked(name: &str, key: VariantKey) -> Converted {
+    let file = format!("{name}.dxbc");
+    let plain = program(&file, &key);
+    let clips: u32 = plain
+        .reflection
+        .outputs
+        .iter()
+        .filter(|v| v.system == Some(SystemValue::ClipDistance))
+        .map(|v| v.mask.count_ones())
+        .sum();
+    if clips == 0 {
+        return plain;
+    }
+    let location = plain
+        .reflection
+        .outputs
+        .iter()
+        .filter(|v| v.system.is_none())
+        .map(|v| v.location + 1)
+        .max()
+        .unwrap_or(0);
+    let linked = VariantKey {
+        flags: key.flags | VariantFlags::CLIP_DISTANCE,
+        linked: LinkedValues {
+            location,
+            clip_distances: clips as u8,
+        },
+        ..key
     };
-    let vs = program("vs_geometry.dxbc", &vs_key);
-    let gs_program =
-        (!gs.is_empty()).then(|| program(&format!("{gs}.dxbc"), &VariantKey::default()));
-    let mut stages = Stages::new(&mut b, &vs, gs_program.as_ref(), Some(so))?;
+    program(&file, &linked)
+}
+
+/// Runs `draw` through the helper made as `made` says, its stream output into buffers of `sizes`
+/// filled from `start`; or the helper's refusal.
+fn run(
+    draw: &Draw,
+    made: Made,
+    sizes: [Option<u32>; STREAM_BUFFERS],
+    start: [u32; STREAM_BUFFERS],
+) -> Result<Ran, StageError> {
+    let mut b = device();
+    let (vs, gs_program, so) = match made {
+        Made::Geometry(gs, so) => (
+            program("vs_geometry.dxbc", &vertex_key()),
+            (!gs.is_empty()).then(|| linked(gs, VariantKey::default())),
+            so,
+        ),
+        Made::Turned(gs, ..) => (
+            program("vs_geometry.dxbc", &vertex_key()),
+            Some(linked(gs, VariantKey::default())),
+            None,
+        ),
+        Made::Culled(vs) => (linked(vs, vertex_key()), None, None),
+        Made::Numbered => (program("vs_line.dxbc", &vertex_key()), None, None),
+    };
+    let mut stages = match made {
+        Made::Geometry(..) => Stages::new(&mut b, &vs, gs_program.as_ref(), so)?,
+        Made::Culled(_) => Stages::culled(&mut b, &vs, None)?,
+        Made::Turned(_, api, drawn) => {
+            let mut stages = Stages::new(&mut b, &vs, gs_program.as_ref(), None)?;
+            stages.provoking(&mut b, api, drawn)?;
+            stages
+        }
+        Made::Numbered => {
+            // The pixel program's key as a front makes it: its primitive's number from the stage,
+            // linked past every value either program passes.
+            let plain = program("ps_primitive.dxbc", &VariantKey::default());
+            let location = vs
+                .reflection
+                .outputs
+                .iter()
+                .chain(&plain.reflection.inputs)
+                .filter(|v| v.system.is_none())
+                .map(|v| v.location + 1)
+                .max()
+                .unwrap_or(0);
+            let pixel = VariantKey {
+                flags: VariantFlags::PRIMITIVE_ID_FROM_STAGE,
+                linked: LinkedValues {
+                    location,
+                    clip_distances: 0,
+                },
+                ..Default::default()
+            };
+            Stages::primitive_numbered(&mut b, &vs, &pixel)?
+        }
+    };
 
     let vertices = vertex_bytes();
     let vertex_buffer = buffer(
@@ -647,7 +760,7 @@ fn run(
             instances: draw.instances,
         },
     };
-    stages.run(
+    let last = stages.run(
         &mut b,
         &StageDraw {
             vertex_sets: [Some(&vertex_set), None, None, Some(&vertex_helpers)],
@@ -660,7 +773,7 @@ fn run(
             }),
             topology: draw.topology,
             range,
-            stream_output: Some(StreamTargets {
+            stream_output: so.map(|_| StreamTargets {
                 buffers: std::array::from_fn(|i| {
                     targets[i].as_ref().map(|(t, size)| BufferRange {
                         buffer: t,
@@ -676,22 +789,170 @@ fn run(
             }),
         },
     )?;
-    let words: Vec<Vec<u32>> = targets
-        .iter()
-        .map(|t| {
-            t.as_ref()
-                .map_or(Vec::new(), |(t, size)| read(&mut b, t, *size))
-        })
-        .collect();
-    let filled_words = read(&mut b, &filled, start_bytes.len() as u64);
+    let streamed = so.map(|_| {
+        let words: Vec<Vec<u32>> = targets
+            .iter()
+            .map(|t| {
+                t.as_ref()
+                    .map_or(Vec::new(), |(t, size)| read(&mut b, t, *size))
+            })
+            .collect();
+        (words, read(&mut b, &filled, start_bytes.len() as u64))
+    });
+    let last_stage = gs_program.as_ref().unwrap_or(&vs);
+    let drawn = last.map(|last| {
+        assert!(last.tessellated.is_none());
+        let layout = stages.vertex_layout().expect("a final draw's layout");
+        let numbered = matches!(made, Made::Numbered);
+        decode(&mut b, &last, &layout, &last_stage.reflection, numbered)
+    });
     assert_eq!(b.status(), DeviceStatus::Ok);
-    Ok((words, filled_words))
+    Ok(Ran { streamed, drawn })
+}
+
+/// Where a record holds an output: after the position, a slot for each location the stage writes
+/// values at, in order of location; the output's first component in its slot.
+fn output_at(
+    layout: &VertexLayoutDesc,
+    reflection: &Reflection,
+    semantic: &str,
+) -> Option<(usize, usize)> {
+    let mut locations: Vec<u32> = reflection
+        .outputs
+        .iter()
+        .filter(|v| v.system.is_none() && v.stream == 0)
+        .map(|v| v.location)
+        .collect();
+    locations.sort_unstable();
+    locations.dedup();
+    let v = reflection
+        .outputs
+        .iter()
+        .find(|v| v.semantic == semantic && v.semantic_index == 0 && v.stream == 0)?;
+    let slot = 1 + locations.iter().position(|&l| l == v.location)?;
+    let attribute = layout.attributes[slot].expect("an attribute per slot");
+    Some((attribute.offset as usize / 4, usize::from(v.component)))
+}
+
+/// The primitives `last` draws, read back: its records by the layout (the position first, then each
+/// location), listed by its indices where it has them (a restart index ending a strip) and by its
+/// topology, less those lying wholly outside one plane of the clip volume, which draw nothing.
+fn decode(
+    b: &mut Device,
+    last: &FinalDraw<Device>,
+    layout: &VertexLayoutDesc,
+    reflection: &Reflection,
+    numbered: bool,
+) -> Vec<Vec<Out>> {
+    let stride = layout.streams[0].expect("stream 0").stride as usize / 4;
+    // The four numbers, or `vs_line`'s vertex number and, in the slot after every other, the
+    // primitive's number.
+    let ids = output_at(layout, reflection, "TEXCOORD").or(output_at(layout, reflection, "ID"));
+    let number = numbered.then(|| {
+        let last = layout.attributes.iter().flatten().last().expect("a slot");
+        last.offset as usize / 4
+    });
+    let colour = output_at(layout, reflection, "COLOR");
+    let end = match last.index_offset {
+        Some(at) => at + 4 * u64::from(last.count),
+        None => u64::from(last.count) * (stride as u64) * 4,
+    };
+    let words = read(b, &last.buffer, end);
+    let places: Vec<Option<usize>> = match last.index_offset {
+        Some(at) => words[at as usize / 4..]
+            .iter()
+            .map(|&i| (i != u32::MAX).then_some(i as usize))
+            .collect(),
+        None => (0..last.count as usize).map(Some).collect(),
+    };
+    let vertex = |r: usize| {
+        let record = &words[r * stride..(r + 1) * stride];
+        let numbers = |at: Option<(usize, usize)>, n: usize| -> [u32; 4] {
+            std::array::from_fn(|k| match at {
+                Some((slot, first)) if k < n => record[slot + first + k],
+                _ => 0,
+            })
+        };
+        Out {
+            position: std::array::from_fn(|k| f32::from_bits(record[k])),
+            colour: numbers(colour, 4).map(f32::from_bits),
+            ids: match number {
+                Some(at) => [
+                    record[ids.expect("ID").0 + ids.expect("ID").1],
+                    record[at],
+                    0,
+                    0,
+                ],
+                None => numbers(ids, 4),
+            },
+        }
+    };
+    let (per, strips) = match last.topology {
+        Topology::PointList => (1, false),
+        Topology::LineList => (2, false),
+        Topology::LineStrip => (2, true),
+        Topology::TriangleList => (3, false),
+        Topology::TriangleStrip => (3, true),
+        t => unreachable!("{t:?}"),
+    };
+    let primitives: Vec<Vec<Out>> = match strips {
+        false => places
+            .chunks_exact(per)
+            .map(|c| {
+                c.iter()
+                    .map(|p| vertex(p.expect("no restart in a list")))
+                    .collect()
+            })
+            .collect(),
+        true => places
+            .split(Option::is_none)
+            .flat_map(|run| {
+                let run: Vec<Out> = run.iter().flatten().map(|&r| vertex(r)).collect();
+                listed(&run, per)
+            })
+            .collect(),
+    };
+    primitives
+        .into_iter()
+        .filter(|p| !clipped_away(p))
+        .collect()
+}
+
+/// Whether every vertex of a primitive lies outside one plane of Direct3D's clip volume (-w <= x, y
+/// <= w, 0 <= z <= w): it draws nothing.
+fn clipped_away(primitive: &[Out]) -> bool {
+    let outside = |plane: fn(&[f32; 4]) -> bool| primitive.iter().all(|v| plane(&v.position));
+    outside(|p| p[0] < -p[3])
+        || outside(|p| p[0] > p[3])
+        || outside(|p| p[1] < -p[3])
+        || outside(|p| p[1] > p[3])
+        || outside(|p| p[2] < 0.0)
+        || outside(|p| p[2] > p[3])
 }
 
 /// Floats a shader computes in more than one rounding step may differ from the model's by this.
 const ROUNDING: f32 = 1e-6;
 
-/// Runs a case and compares every word of every buffer and the filled words with the model.
+/// Whether two values agree: their numbers exactly, their floats to within rounding.
+fn alike(a: &Out, b: &Out, ids: usize) -> bool {
+    let near = |x: &[f32; 4], y: &[f32; 4]| x.iter().zip(y).all(|(x, y)| (x - y).abs() <= ROUNDING);
+    near(&a.position, &b.position) && near(&a.colour, &b.colour) && a.ids[..ids] == b.ids[..ids]
+}
+
+/// Compares the primitives a final draw draws with the model's, in order.
+fn compare_drawn(name: &str, want: &[Vec<Out>], got: &[Vec<Out>], ids: usize) {
+    assert_eq!(want.len(), got.len(), "{name}: primitives drawn");
+    for (i, (w, g)) in want.iter().zip(got).enumerate() {
+        assert!(
+            w.len() == g.len() && w.iter().zip(g).all(|(w, g)| alike(w, g, ids)),
+            "{name}: primitive {i}: {w:?}, drawn {g:?}"
+        );
+    }
+}
+
+/// Runs a case through a geometry shader (or none) with `so` declared and compares every word of
+/// every buffer and the filled words with the model's, and the primitives the final draw draws, if
+/// there is one, with those the model makes.
 fn check(
     name: &str,
     draw: &Draw,
@@ -701,8 +962,9 @@ fn check(
     start: [u32; STREAM_BUFFERS],
 ) {
     let (want, want_filled) = streamed(draw, gs, so, sizes, start);
-    let (got, got_filled) =
-        run(draw, gs, so, sizes, start).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let ran = run(draw, Made::Geometry(gs, Some(so)), sizes, start)
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let (got, got_filled) = ran.streamed.expect("stream output");
     assert_eq!(got_filled, want_filled, "{name}: filled words");
     for (b, (want, got)) in want.iter().zip(&got).enumerate() {
         assert_eq!(want.len(), got.len(), "{name}: buffer {b}");
@@ -718,6 +980,22 @@ fn check(
             );
         }
     }
+    match (gs.is_empty(), ran.drawn) {
+        (true, drawn) => assert!(
+            drawn.is_none(),
+            "{name}: a vertex shader alone is drawn by the front"
+        ),
+        (false, drawn) => compare_drawn(name, &made(draw, gs), &drawn.expect("a final draw"), 4),
+    }
+}
+
+/// Runs a case through a geometry shader with no stream output and compares the primitives drawn
+/// with the model's.
+fn check_drawn(name: &str, draw: &Draw, gs: &str) {
+    let ran =
+        run(draw, Made::Geometry(gs, None), SIZES, START).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert!(ran.streamed.is_none());
+    compare_drawn(name, &made(draw, gs), &ran.drawn.expect("a final draw"), 4);
 }
 
 /// The declaration of the geometry shaders' tests: the four numbers and the colour in buffer 0
@@ -929,7 +1207,7 @@ fn draws_whose_topology_is_not_the_shaders_input_are_refused_as_direct3d_draws_n
     ] {
         let draw = listed_draw(topology, 0, 12, 1);
         assert_eq!(
-            run(&draw, gs, &so, SIZES, START).map(|_| ()),
+            run(&draw, Made::Geometry(gs, Some(&so)), SIZES, START).map(|_| ()),
             Err(StageError::TopologyMismatch),
             "{gs} {topology:?}"
         );
@@ -937,7 +1215,509 @@ fn draws_whose_topology_is_not_the_shaders_input_are_refused_as_direct3d_draws_n
     // Without a geometry shader, patches reach no stage that takes them.
     let draw = listed_draw(InputTopology::PatchList(3), 0, 12, 1);
     assert_eq!(
-        run(&draw, "", &so, SIZES, START).map(|_| ()),
+        run(&draw, Made::Geometry("", Some(&so)), SIZES, START).map(|_| ()),
         Err(StageError::TopologyMismatch)
+    );
+}
+
+#[test]
+fn geometry_shaders_draw_the_primitives_direct3d_lists_of_them() {
+    let cases: Vec<(&str, Draw)> = vec![
+        ("gs_quads", listed_draw(InputTopology::PointList, 3, 7, 2)),
+        ("gs_points", listed_draw(InputTopology::PointList, 0, 12, 2)),
+        ("gs_cut", listed_draw(InputTopology::TriangleList, 3, 9, 2)),
+        ("gs_cut", listed_draw(InputTopology::TriangleStrip, 2, 8, 2)),
+        (
+            "gs_instances",
+            listed_draw(InputTopology::TriangleList, 0, 6, 2),
+        ),
+        ("gs_lines", listed_draw(InputTopology::LineList, 1, 6, 2)),
+        ("gs_lines", listed_draw(InputTopology::LineStrip, 0, 5, 1)),
+        (
+            "gs_adjacent",
+            listed_draw(InputTopology::TriangleListAdjacency, 2, 12, 2),
+        ),
+        (
+            "gs_adjacent",
+            listed_draw(InputTopology::TriangleStripAdjacency, 1, 11, 2),
+        ),
+        (
+            "gs_line_adjacent",
+            listed_draw(InputTopology::LineListAdjacency, 1, 8, 1),
+        ),
+        (
+            "gs_line_adjacent",
+            listed_draw(InputTopology::LineStripAdjacency, 0, 7, 2),
+        ),
+        (
+            "gs_numbered",
+            listed_draw(InputTopology::TriangleStrip, 1, 6, 2),
+        ),
+        (
+            "gs_cut",
+            Draw {
+                indexed: Some((indices(3, 12, 3, &[5]), 3)),
+                ..listed_draw(InputTopology::TriangleStrip, 3, 12, 2)
+            },
+        ),
+        (
+            "gs_quads",
+            Draw {
+                indexed: Some((indices(1, 9, -2, &[]), -2)),
+                ..listed_draw(InputTopology::PointList, 1, 9, 2)
+            },
+        ),
+    ];
+    for (gs, draw) in &cases {
+        check_drawn(&format!("{gs} {draw:?}"), draw, gs);
+    }
+}
+
+/// `vs_cull` of the vertex at `place` of the draw in API instance `instance`: `vs_geometry`'s values
+/// with four numbers (vertex, instance, 0, 0), and its three cull distances, from the vertex's own
+/// position: wholly left of x = -0.3, wholly above y = 0.2, or of even vertex numbers alone.
+fn shade_culled(draw: &Draw, place: u32, instance: u32) -> Option<(Out, [f32; 3])> {
+    let out = shade(draw, place, instance)?;
+    let element = match &draw.indexed {
+        Some((indices, base)) => {
+            (i64::from(indices[(draw.first + place) as usize]) + i64::from(*base)) as u32
+        }
+        None => draw.first + place,
+    };
+    let (p, _) = vertex(element);
+    let id = out.ids[0];
+    let cull = [p[0] + 0.3, 0.2 - p[1], if id & 1 != 0 { 1.0 } else { -1.0 }];
+    Some((out, cull))
+}
+
+/// The primitives Direct3D draws of a draw through `vs_cull`: each it assembles, less those all of
+/// whose vertices are below zero on one cull distance.
+fn culled(draw: &Draw) -> Vec<Vec<Out>> {
+    let mut out = Vec::new();
+    for instance in 0..draw.instances {
+        let shaded: Vec<Option<(Out, [f32; 3])>> = (0..draw.count)
+            .map(|p| shade_culled(draw, p, instance))
+            .collect();
+        let n = per_primitive(draw.topology);
+        let primitives: Vec<Vec<(Out, [f32; 3])>> = match strip(draw.topology) {
+            false => shaded
+                .chunks_exact(n)
+                .map(|c| c.iter().map(|v| v.expect("no restart in a list")).collect())
+                .collect(),
+            true => shaded
+                .split(Option::is_none)
+                .flat_map(|run| {
+                    let run: Vec<(Out, [f32; 3])> = run.iter().flatten().copied().collect();
+                    strip_primitives(draw.topology, run.len())
+                        .into_iter()
+                        .map(move |places| places.iter().map(|&k| run[k]).collect::<Vec<_>>())
+                })
+                .collect(),
+        };
+        out.extend(
+            primitives
+                .into_iter()
+                .filter(|p| !(0..3).any(|k| p.iter().all(|(_, cull)| cull[k] < 0.0)))
+                .map(|p| p.into_iter().map(|(v, _)| v).collect()),
+        );
+    }
+    out
+}
+
+#[test]
+fn cull_distances_drop_the_primitives_direct3d_drops() {
+    let cases = [
+        listed_draw(InputTopology::TriangleList, 3, 24, 2),
+        listed_draw(InputTopology::TriangleStrip, 1, 14, 2),
+        listed_draw(InputTopology::LineList, 0, 16, 1),
+        listed_draw(InputTopology::LineStrip, 2, 9, 2),
+        listed_draw(InputTopology::PointList, 1, 20, 2),
+        Draw {
+            indexed: Some((indices(2, 15, 4, &[6]), 4)),
+            ..listed_draw(InputTopology::TriangleStrip, 2, 15, 2)
+        },
+        Draw {
+            indexed: Some((indices(0, 18, -1, &[]), -1)),
+            ..listed_draw(InputTopology::TriangleList, 0, 18, 1)
+        },
+    ];
+    for draw in &cases {
+        let name = format!("vs_cull {draw:?}");
+        let ran = run(draw, Made::Culled("vs_cull"), SIZES, START)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        compare_drawn(&name, &culled(draw), &ran.drawn.expect("a final draw"), 4);
+    }
+}
+
+#[test]
+fn adjacency_without_a_geometry_shader_is_refused_by_name() {
+    let so = declaration();
+    for topology in [
+        InputTopology::LineListAdjacency,
+        InputTopology::LineStripAdjacency,
+        InputTopology::TriangleListAdjacency,
+        InputTopology::TriangleStripAdjacency,
+    ] {
+        let draw = listed_draw(topology, 0, 12, 1);
+        assert_eq!(
+            run(&draw, Made::Geometry("", Some(&so)), SIZES, START).map(|_| ()),
+            Err(StageError::Unsupported("StreamOutputAdjacency")),
+            "{topology:?}"
+        );
+        assert_eq!(
+            run(&draw, Made::Culled("vs_cull"), SIZES, START).map(|_| ()),
+            Err(StageError::Unsupported("CullDistanceAdjacency")),
+            "{topology:?}"
+        );
+    }
+}
+
+#[test]
+fn a_draw_of_no_whole_primitive_or_no_instance_makes_nothing() {
+    let so = declaration();
+    for (gs, draw) in [
+        ("gs_cut", listed_draw(InputTopology::TriangleList, 0, 2, 1)),
+        ("gs_cut", listed_draw(InputTopology::TriangleStrip, 0, 2, 1)),
+        ("gs_cut", listed_draw(InputTopology::TriangleList, 0, 9, 0)),
+        (
+            "gs_adjacent",
+            listed_draw(InputTopology::TriangleStripAdjacency, 0, 5, 1),
+        ),
+        ("gs_lines", listed_draw(InputTopology::LineStrip, 0, 1, 1)),
+    ] {
+        let name = format!("{gs} {draw:?}");
+        let ran = run(&draw, Made::Geometry(gs, Some(&so)), SIZES, START)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(ran.drawn.is_none(), "{name}");
+        let (words, filled) = ran.streamed.expect("stream output");
+        // Nothing written: the buffers keep their pattern and the filled words their start.
+        let mut start = vec![0; STREAM_FILLED_WORDS];
+        start[..STREAM_BUFFERS].copy_from_slice(&START);
+        assert_eq!(filled, start, "{name}");
+        assert!(words.iter().flatten().all(|&w| w == UNWRITTEN), "{name}");
+    }
+}
+
+/// A strip of output vertices as a final draw taking flat values from the vertex `drawn` names
+/// lists it, where the API names `api`: Direct3D's list ([`listed`]), each primitive turned (its
+/// winding kept) so the vertex the final draw takes is the one the API names, where the two differ.
+/// The API's flat values of a strip's triangle `i` come from its vertex `i` (the first) or `i + 2`
+/// (the last), whatever the triangle's place; a line is reversed, a point is as it is.
+fn listed_turned(
+    strip: &[Out],
+    per: usize,
+    api: ProvokingVertex,
+    drawn: ProvokingVertex,
+) -> Vec<Vec<Out>> {
+    if api == drawn || per == 1 {
+        return listed(strip, per);
+    }
+    if per == 2 {
+        return strip.windows(2).map(|w| vec![w[1], w[0]]).collect();
+    }
+    (0..strip.len().saturating_sub(2))
+        .map(|i| {
+            // Places in the strip: Direct3D's list order, and the one the API takes flat values from.
+            let order = match i % 2 {
+                0 => [i, i + 1, i + 2],
+                _ => [i, i + 2, i + 1],
+            };
+            let named = match api {
+                ProvokingVertex::First => i,
+                ProvokingVertex::Last => i + 2,
+            };
+            let at = match drawn {
+                ProvokingVertex::First => 0,
+                ProvokingVertex::Last => 2,
+            };
+            let mut turned = order;
+            while turned[at] != named {
+                turned.rotate_left(1);
+            }
+            turned.iter().map(|&k| strip[k]).collect()
+        })
+        .collect()
+}
+
+/// [`made`], each primitive listed for a final draw taking flat values from the vertex `drawn`
+/// names where the API names `api` ([`listed_turned`]).
+fn made_turned(
+    draw: &Draw,
+    gs: &str,
+    api: ProvokingVertex,
+    drawn: ProvokingVertex,
+) -> Vec<Vec<Out>> {
+    let mut out = Vec::new();
+    for instance in 0..draw.instances {
+        for (primitive, input) in assemble(draw, instance).iter().enumerate() {
+            for g in 0..gs_instances(gs) {
+                for s in emit(gs, input, primitive as u32, g) {
+                    out.extend(listed_turned(&s, output_vertices(gs), api, drawn));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn a_final_draw_taking_flat_values_from_the_other_end_draws_each_primitive_turned() {
+    use ProvokingVertex::{First, Last};
+    for (gs, draw) in [
+        ("gs_cut", listed_draw(InputTopology::TriangleList, 0, 9, 2)),
+        ("gs_quads", listed_draw(InputTopology::PointList, 1, 5, 1)),
+        ("gs_lines", listed_draw(InputTopology::LineStrip, 0, 5, 2)),
+        ("gs_points", listed_draw(InputTopology::PointList, 0, 9, 1)),
+        (
+            "gs_numbered",
+            listed_draw(InputTopology::TriangleStrip, 2, 7, 1),
+        ),
+    ] {
+        for (api, drawn) in [(Last, First), (First, Last), (First, First), (Last, Last)] {
+            let name = format!("{gs} {api:?} drawn {drawn:?} {draw:?}");
+            let ran = run(&draw, Made::Turned(gs, api, drawn), SIZES, START)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let want = made_turned(&draw, gs, api, drawn);
+            compare_drawn(&name, &want, &ran.drawn.expect("a final draw"), 4);
+        }
+    }
+}
+
+/// `cull_vertex` of `geometry.hlsl`: corner `k` of a triangle's strip (the fourth, `k = 3`, closing
+/// its parallelogram), with its three cull distances: wholly left of x = -0.3, none of the corners
+/// `kept` names, every fourth primitive.
+fn cull_vertex(t: &[Out], primitive: u32, k: u32, kept: u32) -> (Out, [f32; 3]) {
+    let corner = k.min(2) as usize;
+    let position = match k {
+        3 => std::array::from_fn(|i| t[0].position[i] + t[2].position[i] - t[1].position[i]),
+        _ => t[corner].position,
+    };
+    let out = Out {
+        position,
+        colour: t[corner].colour,
+        ids: [t[corner].ids[0], t[corner].ids[1], primitive, k],
+    };
+    let cull = [
+        position[0] + 0.3,
+        if (kept >> k) & 1 != 0 { 1.0 } else { -1.0 },
+        if primitive % 4 == 1 { -1.0 } else { 0.25 },
+    ];
+    (out, cull)
+}
+
+/// What `gs_cull`, `gs_cull_lines` and `gs_cull_points` emit for one triangle: their strips, by
+/// their source.
+fn emit_culled(gs: &str, t: &[Out], primitive: u32) -> Vec<Vec<(Out, [f32; 3])>> {
+    let v = |k, kept| cull_vertex(t, primitive, k, kept);
+    match gs {
+        "gs_cull" => {
+            let kept = if primitive % 2 == 0 { 1 } else { 15 };
+            match primitive % 3 {
+                0 => vec![
+                    vec![v(0, kept), v(1, kept), v(2, kept)],
+                    vec![v(1, kept), v(2, kept), v(3, kept)],
+                ],
+                _ => vec![vec![v(0, kept), v(1, kept), v(2, kept), v(3, kept)]],
+            }
+        }
+        "gs_cull_lines" => {
+            let kept = if primitive % 2 == 0 { 9 } else { 15 };
+            match primitive % 3 {
+                0 => vec![
+                    vec![v(0, kept), v(1, kept)],
+                    vec![v(1, kept), v(2, kept), v(3, kept)],
+                ],
+                _ => vec![vec![v(0, kept), v(1, kept), v(2, kept), v(3, kept)]],
+            }
+        }
+        "gs_cull_points" => {
+            let kept = if primitive % 2 == 0 { 13 } else { 15 };
+            vec![(0..4).map(|k| v(k, kept)).collect()]
+        }
+        _ => unreachable!("{gs}"),
+    }
+}
+
+/// The primitives Direct3D draws of a draw through a geometry shader writing cull distances: each
+/// it emits, less those all of whose vertices are below zero on one distance.
+fn made_culled(draw: &Draw, gs: &str) -> Vec<Vec<Out>> {
+    let per = match gs {
+        "gs_cull_points" => 1,
+        "gs_cull_lines" => 2,
+        _ => 3,
+    };
+    let mut out = Vec::new();
+    for instance in 0..draw.instances {
+        for (primitive, input) in assemble(draw, instance).iter().enumerate() {
+            for strip in emit_culled(gs, input, primitive as u32) {
+                let places: Vec<usize> = (0..strip.len()).collect();
+                let listed: Vec<Vec<usize>> = match per {
+                    1 => places.iter().map(|&p| vec![p]).collect(),
+                    2 => places.windows(2).map(<[usize]>::to_vec).collect(),
+                    _ => places
+                        .windows(3)
+                        .enumerate()
+                        .map(|(i, w)| match i % 2 {
+                            0 => w.to_vec(),
+                            _ => vec![w[0], w[2], w[1]],
+                        })
+                        .collect(),
+                };
+                for p in listed {
+                    let dropped = (0..3).any(|d| p.iter().all(|&k| strip[k].1[d] < 0.0));
+                    if !dropped {
+                        out.push(p.iter().map(|&k| strip[k].0).collect());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn geometry_shaders_writing_cull_distances_draw_what_direct3d_keeps() {
+    for (gs, draw) in [
+        (
+            "gs_cull",
+            listed_draw(InputTopology::TriangleList, 0, 24, 2),
+        ),
+        (
+            "gs_cull",
+            listed_draw(InputTopology::TriangleStrip, 1, 12, 1),
+        ),
+        (
+            "gs_cull_lines",
+            listed_draw(InputTopology::TriangleList, 3, 18, 2),
+        ),
+        (
+            "gs_cull_points",
+            listed_draw(InputTopology::TriangleList, 0, 15, 1),
+        ),
+        (
+            "gs_cull",
+            Draw {
+                indexed: Some((indices(1, 13, 2, &[6]), 2)),
+                ..listed_draw(InputTopology::TriangleStrip, 1, 13, 2)
+            },
+        ),
+    ] {
+        let name = format!("{gs} {draw:?}");
+        let ran = run(&draw, Made::Geometry(gs, None), SIZES, START)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        compare_drawn(
+            &name,
+            &made_culled(&draw, gs),
+            &ran.drawn.expect("a final draw"),
+            4,
+        );
+    }
+    // Clip distances alone drop nothing: the rasteriser clips.
+    for draw in [
+        listed_draw(InputTopology::TriangleList, 3, 21, 2),
+        listed_draw(InputTopology::TriangleStrip, 0, 9, 1),
+    ] {
+        check_drawn(&format!("gs_clip {draw:?}"), &draw, "gs_clip");
+    }
+}
+
+#[test]
+fn flat_values_from_another_vertex_need_a_geometry_or_tessellation_stage() {
+    let mut b = device();
+    let vs = linked("vs_cull", vertex_key());
+    let mut stages = Stages::culled(&mut b, &vs, None).unwrap();
+    assert_eq!(
+        stages.provoking(&mut b, ProvokingVertex::Last, ProvokingVertex::First),
+        Err(StageError::Unsupported("ProvokingWithoutStages"))
+    );
+    assert_eq!(
+        stages.provoking(&mut b, ProvokingVertex::First, ProvokingVertex::Last),
+        Err(StageError::Unsupported("ProvokingWithoutStages"))
+    );
+    // Both the same: nothing to turn.
+    assert_eq!(
+        stages.provoking(&mut b, ProvokingVertex::Last, ProvokingVertex::Last),
+        Ok(())
+    );
+    assert_eq!(
+        stages.provoking(&mut b, ProvokingVertex::First, ProvokingVertex::First),
+        Ok(())
+    );
+}
+
+/// `vs_line` of the vertex at `place` of the draw: its position as given, its colour, and (vertex
+/// number, the primitive's number), the number set by the caller.
+fn shade_line(draw: &Draw, place: u32) -> Option<Out> {
+    let out = shade(draw, place, 0)?;
+    Some(Out {
+        ids: [out.ids[0], 0, 0, 0],
+        ..out
+    })
+}
+
+/// The primitives of a draw through `vs_line` with each vertex given its primitive's number:
+/// Direct3D's `SV_PrimitiveID`, counting the primitives each API instance assembles from 0.
+fn numbered(draw: &Draw) -> Vec<Vec<Out>> {
+    let mut out = Vec::new();
+    for _ in 0..draw.instances {
+        let shaded: Vec<Option<Out>> = (0..draw.count).map(|p| shade_line(draw, p)).collect();
+        let n = per_primitive(draw.topology);
+        let primitives: Vec<Vec<Out>> = match strip(draw.topology) {
+            false => shaded
+                .chunks_exact(n)
+                .map(|c| c.iter().map(|v| v.expect("no restart in a list")).collect())
+                .collect(),
+            true => shaded
+                .split(Option::is_none)
+                .flat_map(|run| {
+                    let run: Vec<Out> = run.iter().flatten().copied().collect();
+                    strip_primitives(draw.topology, run.len())
+                        .into_iter()
+                        .map(move |places| places.iter().map(|&k| run[k]).collect::<Vec<_>>())
+                })
+                .collect(),
+        };
+        for (number, p) in primitives.into_iter().enumerate() {
+            out.push(
+                p.into_iter()
+                    .map(|v| Out {
+                        ids: [v.ids[0], number as u32, 0, 0],
+                        ..v
+                    })
+                    .collect(),
+            );
+        }
+    }
+    out
+}
+
+#[test]
+fn each_vertex_of_a_primitive_carries_its_number_to_a_pixel_shader_reading_it() {
+    for draw in [
+        listed_draw(InputTopology::TriangleList, 3, 18, 2),
+        listed_draw(InputTopology::TriangleStrip, 1, 11, 2),
+        listed_draw(InputTopology::LineList, 0, 14, 1),
+        listed_draw(InputTopology::LineStrip, 2, 9, 2),
+        listed_draw(InputTopology::PointList, 1, 13, 2),
+        Draw {
+            indexed: Some((indices(2, 16, 3, &[7]), 3)),
+            ..listed_draw(InputTopology::TriangleStrip, 2, 16, 2)
+        },
+    ] {
+        let name = format!("vs_line numbered {draw:?}");
+        let ran =
+            run(&draw, Made::Numbered, SIZES, START).unwrap_or_else(|e| panic!("{name}: {e}"));
+        compare_drawn(
+            &name,
+            &numbered(&draw),
+            &ran.drawn.expect("a final draw"),
+            2,
+        );
+    }
+    // Adjacency is refused by name: Direct3D numbers its primitives without the adjacent vertices.
+    let draw = listed_draw(InputTopology::TriangleListAdjacency, 0, 12, 1);
+    assert_eq!(
+        run(&draw, Made::Numbered, SIZES, START).map(|_| ()),
+        Err(StageError::Unsupported("PrimitiveIdAdjacency"))
     );
 }
