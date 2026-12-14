@@ -508,9 +508,10 @@ fn gl_body(set: &Set, method: &Method) -> Body {
     body
 }
 
-/// An EGL form in an OpenGL ES command: classify.rs gives none, and the generator stops before writing one.
+/// A form of the other registry's commands at parameter `index` (an EGL form in an OpenGL ES command, or the reverse):
+/// classify.rs gives none, and a body holding one does not compile.
 fn unreachable_form(index: usize) -> String {
-    format!("compile_error!(\"an EGL form at parameter {index}\")")
+    format!("compile_error!(\"a form of the other registry at parameter {index}\")")
 }
 
 fn egl_body(method: &Method) -> Body {
@@ -518,7 +519,7 @@ fn egl_body(method: &Method) -> Body {
     let mut body = Body { before: Vec::new(), arguments: Vec::new(), after: Vec::new(), outs: Vec::new(), facts: Vec::new() };
     let refuse = |error: &str| format!("{{ runtime::refuse(constants::{error}); {REFUSED}; }}");
     let display = command.params.iter().position(|p| p.ptype == "EGLDisplay").map(|at| param_name(&command.params[at]));
-    for (part, param) in method.parts.iter().zip(&command.params) {
+    for (index, (part, param)) in method.parts.iter().zip(&command.params).enumerate() {
         let name = param_name(param);
         let argument = match part {
             Part::Value(s) => match s.rust {
@@ -590,7 +591,7 @@ fn egl_body(method: &Method) -> Body {
                 body.facts.push(format!("{name} is EGL_DEFAULT_DISPLAY"));
                 "core::ptr::null_mut()".to_string()
             }
-            _ => unreachable_form(0),
+            _ => unreachable_form(index),
         };
         body.arguments.push(argument);
     }
@@ -1192,5 +1193,91 @@ mod value_tests {
         for (rust, c) in cases {
             assert_eq!(super::c_of(rust), c, "{rust}");
         }
+    }
+}
+
+#[cfg(test)]
+mod body_tests {
+    use std::collections::BTreeMap;
+
+    use super::super::classify::{Classified, Method, Part, Return, Scalar};
+    use super::super::registry::{Command, Param};
+    use super::super::sets::{EGL, OPENGL_ES};
+
+    /// A made-up method `name` of one parameter per part, named `p0`, `p1`, ..., each of the C type `ptype`.
+    fn method(name: &str, parts: Vec<Part>, ptype: &str, ret: Return) -> Method {
+        let params = (0..parts.len()).map(|at| Param { name: format!("p{at}"), ptype: ptype.to_string(), ..Param::default() }).collect();
+        Method { command: Command { name: name.to_string(), ret: Param::default(), params }, parts, ret, extensions: Vec::new(), draw: false }
+    }
+
+    /// A body of no line before or after, no value out and no fact.
+    fn empty_body() -> super::Body {
+        super::Body { before: Vec::new(), arguments: Vec::new(), after: Vec::new(), outs: Vec::new(), facts: Vec::new() }
+    }
+
+    /// A handle kind only a method's return names is still one of the trait's handle types.
+    ///
+    /// Made up: EGL with one method of no parameter returning a Display.
+    #[test]
+    fn a_handle_kind_only_returned_is_a_handle_type_of_the_trait() {
+        let classified = Classified { methods: vec![method("eglGetMadeUpDisplay", Vec::new(), "", Return::Handle("Display"))], counts: BTreeMap::new() };
+        let text = super::write_interface(&EGL, &classified);
+        assert!(text.contains("    type Display: Clone + PartialEq + core::fmt::Debug;\n"), "{text}");
+    }
+
+    /// A form of the other registry is written as a compile error naming its parameter, in either body.
+    ///
+    /// Made up: an OpenGL ES command whose second parameter is EGL's default display, and an EGL command whose second
+    /// parameter is an OpenGL ES text.
+    #[test]
+    fn a_form_of_the_other_registry_is_a_compile_error_naming_its_parameter() {
+        let value = Part::Value(Scalar { rust: "i32", c: "i32" });
+        let wanted = "compile_error!(\"a form of the other registry at parameter 1\")";
+        let gl = super::gl_body(&OPENGL_ES, &method("glMadeUp", vec![value.clone(), Part::NullOnly], "GLint", Return::Unit));
+        assert_eq!(gl.arguments, ["p0", wanted]);
+        let egl = super::egl_body(&method("eglMadeUp", vec![value, Part::TextIn], "EGLint", Return::Unit));
+        assert_eq!(egl.arguments, ["p0", wanted]);
+    }
+
+    /// An EGL value is passed as it is, but a bool as its C type's 0 or 1.
+    #[test]
+    fn an_egl_value_is_passed_as_it_is_and_a_bool_as_its_c_number() {
+        let parts = vec![Part::Value(Scalar { rust: "bool", c: "u32" }), Part::Value(Scalar { rust: "i32", c: "i32" })];
+        let body = super::egl_body(&method("eglMadeUp", parts, "EGLint", Return::Unit));
+        assert_eq!(body.arguments, ["u32::from(p0)", "p1"]);
+    }
+
+    /// Only the handle an `eglDestroy` command destroys ends after a call that succeeds: a display or a config passed
+    /// with it lives on, and nothing ends after a command of another name.
+    ///
+    /// Made up: commands of one handle of each kind.
+    #[test]
+    fn only_the_handle_a_destroy_command_destroys_ends() {
+        let ends = "if result != 0 { handle.held.end(); }";
+        let cases = [("eglDestroyMadeUp", "Surface", vec![ends]), ("eglDestroyMadeUp", "Context", vec![ends]), ("eglDestroyMadeUp", "Display", Vec::new()), ("eglDestroyMadeUp", "Config", Vec::new()), ("eglMadeUp", "Surface", Vec::new())];
+        for (name, kind, after) in cases {
+            let body = super::egl_body(&method(name, vec![Part::Handle { kind, optional: false }], "EGLSurface", Return::Success));
+            assert_eq!(body.after, after, "{name} of a {kind}");
+        }
+    }
+
+    /// A returned bool is the call's result unequal to zero; a returned value of another type is the result itself.
+    #[test]
+    fn a_returned_bool_is_the_result_unequal_to_zero() {
+        let returned = |rust| super::result_text(&method("glMadeUp", Vec::new(), "", Return::Value(Scalar { rust, c: "u8" })), &empty_body(), false);
+        assert_eq!(returned("bool"), "result != 0");
+        assert_eq!(returned("u8"), "result");
+    }
+
+    /// The C type of a command the glue calls itself: a scalar as itself, EGLDisplay and any pointer as an address, a
+    /// void return as none; any other parameter type fails naming the command and the type.
+    #[test]
+    fn an_inside_commands_type_takes_its_scalars_and_addresses_and_fails_on_any_other() {
+        let param = |ptype: &str, pointers| Param { name: "p".to_string(), ptype: ptype.to_string(), pointers, ..Param::default() };
+        let command = |params, ret| Command { name: "eglMadeUp".to_string(), ret, params };
+        let void = param("void", 0);
+        assert_eq!(super::inside_type(&command(vec![param("EGLint", 0), param("EGLDisplay", 0), param("EGLint", 1)], void.clone())), Ok("unsafe extern \"system\" fn(i32, *mut c_void, *mut c_void)".to_string()));
+        assert_eq!(super::inside_type(&command(vec![param("EGLMadeUp", 0)], void)), Err("eglMadeUp: EGLMadeUp".to_string()));
+        assert_eq!(super::inside_type(&command(Vec::new(), param("EGLint", 0))), Ok("unsafe extern \"system\" fn() -> i32".to_string()));
     }
 }

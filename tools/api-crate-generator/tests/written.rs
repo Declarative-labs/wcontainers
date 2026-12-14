@@ -135,16 +135,15 @@ fn the_names_are_the_documented_texts() {
     assert!(missing.is_empty(), "not in the names modules: {missing:?}");
 }
 
-/// Checks that every Rust file the generator writes for OpenGL ES and EGL (`khronos`) is the tree's, and its report the
-/// one kept beside this test.
+/// Checks that every file the generator writes for OpenGL ES and EGL (`khronos`), its manifests too, is the tree's, and
+/// its report the one kept beside this test.
 ///
 /// The tree's are crates/egl and crates/opengl-es, but the hand-written browser implementation (`implementation/webgl`).
 /// It needs `GAC_KHRONOS` (the three pinned registries fetch-registries.sh prints, one per line) and `GAC_TREE`, and fails when
-/// asked for without them. (The kept manifests are left out: the tree's differ from what the generator writes, a
-/// difference this test does not judge.)
+/// asked for without them.
 #[test]
 #[ignore = "needs GAC_KHRONOS and GAC_TREE"]
-fn khronos_rust_written_equals_the_tree() {
+fn khronos_written_equals_the_tree() {
     let (Some(registries), Some(tree)) = (std::env::var_os("GAC_KHRONOS"), std::env::var_os("GAC_TREE")) else {
         panic!("GAC_KHRONOS (the pinned registries, one per line) and GAC_TREE (the repository's root) must be set");
     };
@@ -159,9 +158,7 @@ fn khronos_rust_written_equals_the_tree() {
         .output()
         .expect("the generator runs");
     assert!(run.status.success(), "the generator fails: {}", run.status);
-    let rust = |root: &Path| -> Vec<PathBuf> {
-        files(root).into_iter().filter(|file| file.extension().is_some_and(|extension| extension == "rs") && !file.starts_with("implementation/webgl")).collect()
-    };
+    let written_files = |root: &Path| -> Vec<PathBuf> { files(root).into_iter().filter(|file| !file.starts_with("implementation/webgl")).collect() };
     let mut differing = Vec::new();
     if std::fs::read(Path::new(&tree).join(KHRONOS_REPORT)).ok().as_ref() != Some(&run.stdout) {
         differing.push(format!("the report ({KHRONOS_REPORT})"));
@@ -173,9 +170,9 @@ fn khronos_rust_written_equals_the_tree() {
     for folder in ["egl", "opengl-es"] {
         let written_root = out.join("crates").join(folder);
         let kept_root = Path::new(&tree).join("crates").join(folder);
-        let written = rust(&written_root);
-        if written != rust(&kept_root) {
-            differing.push(format!("{folder}: the Rust files differ"));
+        let written = written_files(&written_root);
+        if written != written_files(&kept_root) {
+            differing.push(format!("{folder}: the files differ"));
             continue;
         }
         for file in written {
@@ -186,6 +183,6 @@ fn khronos_rust_written_equals_the_tree() {
         }
     }
     let _ = std::fs::remove_dir_all(&out);
-    assert!(compared > 0, "no Rust file written");
+    assert!(compared > 0, "no file written");
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
