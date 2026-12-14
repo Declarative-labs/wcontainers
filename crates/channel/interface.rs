@@ -54,6 +54,14 @@ pub trait LentBytes {
         no_unwind
     ;
 
+    fn is_empty(&self) -> (empty: bool)
+        ensures
+            empty == (self.length() == 0),
+        no_unwind
+    {
+        self.len() == u64::MIN
+    }
+
     /// Copies bytes from the offset into the whole buffer.
     fn read_at(&self, offset: u64, into: &mut [u8])
         requires
