@@ -403,9 +403,13 @@ fn a_stream_declaration_direct3d_refuses_is_refused() {
     let declaration = Err(StageError::Declaration);
     // A buffer past the fourth.
     assert_eq!(refused(&|so| so.entries[2].slot = 4, 2), declaration);
-    // No component.
+    // No component, in a value and in a gap.
     assert_eq!(
         refused(&|so| so.entries[2].component_count = 0, 2),
+        declaration
+    );
+    assert_eq!(
+        refused(&|so| so.entries[1].component_count = 0, 2),
         declaration
     );
     // Past a register's four components: the position from its second, four.
@@ -533,6 +537,50 @@ fn each_buffer_holds_its_layout() {
     assert_eq!(
         domain_layout(1 << 30, 2, Some((1 << 30, 2))).map(|_| ()),
         past
+    );
+}
+
+/// The stand-in buffer's four ranges of 16 bytes lie at multiples of the storage offset alignment and
+/// apart: 16 bytes apart where the alignment is 16 or less, the alignment apart above it.
+#[test]
+fn the_stand_ins_ranges_are_aligned_and_apart() {
+    assert_eq!(stand_in_layout(4), (16, 64));
+    assert_eq!(stand_in_layout(16), (16, 64));
+    assert_eq!(stand_in_layout(32), (32, 128));
+    assert_eq!(stand_in_layout(256), (256, 1024));
+}
+
+/// A stream output dispatch binds each bound buffer's target, and each buffer not bound to its own
+/// range of the stand-in: no two of its writable bindings overlap.
+#[test]
+fn each_unbound_stream_output_buffer_takes_its_own_stand_in_range() {
+    fn range(buffer: &u8, offset: u64, size: u64) -> BufferRange<&u8> {
+        BufferRange {
+            buffer,
+            offset,
+            size,
+        }
+    }
+    let (target, stand_in) = (1u8, 2u8);
+    let bound = Some(range(&target, 512, 100));
+    let other = Some(range(&target, 768, 64));
+    assert_eq!(
+        stream_out_ranges(&[None, bound, None, other], &stand_in, 256),
+        [
+            range(&stand_in, 0, 16),
+            range(&target, 512, 100),
+            range(&stand_in, 512, 16),
+            range(&target, 768, 64),
+        ]
+    );
+    assert_eq!(
+        stream_out_ranges(&[None; STREAM_BUFFERS], &stand_in, 32),
+        [
+            range(&stand_in, 0, 16),
+            range(&stand_in, 32, 16),
+            range(&stand_in, 64, 16),
+            range(&stand_in, 96, 16),
+        ]
     );
 }
 

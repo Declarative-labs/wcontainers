@@ -2028,15 +2028,8 @@ impl<B: Gpu> Stages<B> {
                         },
                     },
                 ];
-                for (b, target) in targets.buffers.iter().enumerate() {
-                    let range = match target {
-                        Some(t) => BufferRange {
-                            buffer: t.buffer,
-                            offset: t.offset,
-                            size: t.size,
-                        },
-                        None => self.unused_range(b as u64),
-                    };
+                let ranges = stream_out_ranges(&targets.buffers, &self.unused, self.unused_stride);
+                for (b, range) in ranges.into_iter().enumerate() {
                     entries.push(BindingEntry {
                         binding: STREAM_OUT_BINDING + b as u32,
                         stages: StageSet::COMPUTE,
@@ -2169,20 +2162,45 @@ impl<B: Gpu> Stages<B> {
 
     /// Range `i` of the stand-in buffer.
     fn unused_range(&self, i: u64) -> BufferRange<&B::Buffer> {
-        BufferRange {
-            buffer: &self.unused,
-            offset: self.unused_stride * i,
-            size: UNUSED_RANGE_BYTES,
-        }
+        stand_in_range(&self.unused, self.unused_stride, i)
     }
+}
+
+/// Range `i` of a stand-in buffer whose ranges lie `stride` bytes apart.
+fn stand_in_range<H>(buffer: H, stride: u64, i: u64) -> BufferRange<H> {
+    BufferRange {
+        buffer,
+        offset: stride * i,
+        size: UNUSED_RANGE_BYTES,
+    }
+}
+
+/// The stand-in buffer's layout on an adapter whose storage offset alignment (a power of two) is
+/// `alignment`: the bytes between its ranges, each at a multiple of the alignment and none overlapping
+/// the next, and its size.
+pub(super) fn stand_in_layout(alignment: u32) -> (u64, u64) {
+    let stride = u64::from(alignment).max(UNUSED_RANGE_BYTES);
+    (stride, UNUSED_RANGES * stride)
+}
+
+/// The ranges a stream output dispatch binds as its buffers: each bound buffer's target, and for
+/// one not bound its own range of the stand-in (`stride` bytes apart), so that no two writable
+/// bindings of the dispatch overlap (WebGPU refuses a dispatch whose writable bindings alias).
+pub(super) fn stream_out_ranges<H: Copy>(
+    targets: &[Option<BufferRange<H>>; STREAM_BUFFERS],
+    stand_in: H,
+    stride: u64,
+) -> [BufferRange<H>; STREAM_BUFFERS] {
+    core::array::from_fn(|b| {
+        targets[b].unwrap_or_else(|| stand_in_range(stand_in, stride, b as u64))
+    })
 }
 
 /// The stand-in buffer of [`UNUSED_RANGES`] ranges, and the bytes between them.
 fn stand_in<B: Gpu>(backend: &mut B) -> Result<(B::Buffer, u64), GpuError> {
-    let stride =
-        u64::from(backend.caps().limits.min_storage_offset_alignment).max(UNUSED_RANGE_BYTES);
+    let (stride, size) = stand_in_layout(backend.caps().limits.min_storage_offset_alignment);
     let buffer = backend.create_buffer(&BufferDesc {
-        size: UNUSED_RANGES * stride,
+        size,
         usage: BufferUsage::STORAGE,
         intent: MapIntent::Rarely,
     })?;
