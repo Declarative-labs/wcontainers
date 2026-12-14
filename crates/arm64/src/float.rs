@@ -2,9 +2,9 @@
 //!
 //! Every operation has two paths. The fast one is WebAssembly's own arithmetic, which is exact for numbers
 //! because FPCR is at its default (round to nearest, no flushing) whenever it runs; not-a-number results are
-//! fixed to Arm's choice on hosts that need it ([`Host::arm_nans`]). The slow one hands each element to the
+//! fixed to Arm's choice on hosts that need it (`Host::arm_nans`). The slow one hands each element to the
 //! software floating point of [`crate::exact`] through [`Hook::Float`]; it runs when FPCR is not the
-//! default or the program has asked for the exception flags ([`Control::FloatTracking`]), and for fused
+//! default or the program has asked for the exception flags (`Control::FloatTracking`), and for fused
 //! multiply-add on hosts without a fused one.
 
 use crate::Arm64;

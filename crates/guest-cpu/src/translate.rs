@@ -255,7 +255,7 @@ pub enum GuestId {
 }
 
 /// Where a meaning's registers, flags and control flow go. Each look-ahead implements it, and so does the
-/// recorder of [`crate::effects`].
+/// recorder of [`crate::effects()`].
 ///
 /// Meanings keep two rules an emitter may rely on: `set` and `set_vector` are never called inside a part of
 /// the meaning that runs only sometimes, and an instruction that calls `set_flags` once does so

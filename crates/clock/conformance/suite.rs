@@ -46,17 +46,50 @@ pub fn read_monotonic_clock_forward_across_threads<C: Clock + Sync>(clocks: C) {
 }
 
 /// Runs each suite function above as its own test on the value an implementation gives, made anew for every test.
+///
+/// The tests of `StandaloneClock` run only where the value has that trait.
 #[macro_export]
 macro_rules! tests {
-    ($value:expr) => {
+    (@StandaloneClock yes ($value:expr)) => {
+        $crate::tests!(@StandaloneClock yes ($value) ($value));
+    };
+    (@StandaloneClock yes ($base:expr) ($value:expr)) => {
+        mod standalone_clock {
+        }
+    };
+    (@StandaloneClock no ($value:expr)) => {
+        mod standalone_clock {
+            #[test]
+            fn lacks_standalone_clock() {
+                struct Probe<T>(::core::marker::PhantomData<T>);
+                impl<T> ::core::clone::Clone for Probe<T> {
+                    fn clone(&self) -> Self {
+                        Probe(::core::marker::PhantomData)
+                    }
+                }
+                struct Implemented;
+                #[allow(dead_code)]
+                impl<T: ::wcontainers_clock::StandaloneClock> Probe<T> {
+                    fn clone(&self) -> Implemented {
+                        Implemented
+                    }
+                }
+                fn probe_of<T>(_value: &T) -> Probe<T> {
+                    Probe(::core::marker::PhantomData)
+                }
+                let _: Probe<_> = probe_of(&$value).clone();
+            }
+        }
+    };
+    ($value:expr; StandaloneClock: $standalone_clock:ident $(($standalone_clock_value:expr))?) => {
         #[test]
         fn read_monotonic_clock_forward() {
             $crate::read_monotonic_clock_forward($value);
         }
-
         #[test]
         fn read_monotonic_clock_forward_across_threads() {
             $crate::read_monotonic_clock_forward_across_threads($value);
         }
+        $crate::tests!(@StandaloneClock $standalone_clock ($value) $(($standalone_clock_value))?);
     };
 }

@@ -11,6 +11,10 @@ publish = false
 [lib]
 path = "implementation.rs"
 
+[[test]]
+name = "conformance"
+path = "conformance_run.rs"
+
 [dependencies]
 thiserror = { version = "2.0.21", default-features = false }
 wcontainers-volatile-bytes = { path = "../.." }
@@ -32,5 +36,6 @@ rustix = { version = "1.1.6", features = ["fs", "param", "process"] }
 
 # A low-level primitive: it denies unsafe code, so that its 1 use is marked (README.md).
 [lints.rust]
+warnings = { level = "deny", priority = -1 }
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

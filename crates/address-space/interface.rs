@@ -28,6 +28,14 @@ pub trait AddressSpaceCapability: Sized + CapabilityConfig<
         no_unwind
     ;
 
+    fn is_empty(&self) -> (empty: bool)
+        ensures
+            empty == (self.length() == 0),
+        no_unwind
+    {
+        self.len() == u64::MIN
+    }
+
     broadcast proof fn lemma_eq_on_one_machine(&self, other: &Self)
         requires
             self.machine() == other.machine(),
