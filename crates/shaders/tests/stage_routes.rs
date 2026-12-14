@@ -860,10 +860,8 @@ fn run(
         assert!(last.tessellated.is_none());
         let layout = stages.vertex_layout().expect("a final draw's layout");
         // The front draws it with the helper's vertex program.
-        assert!(
-            stages.passthrough().is_some(),
-            "a final draw's vertex program"
-        );
+        let passthrough = stages.passthrough().expect("a final draw's vertex program");
+        draw_final(&mut b, passthrough, &layout, &last);
         // The slot after every other: the primitive's number, or a line's coverage values.
         let last_words = match made {
             Made::Numbered => 1,
@@ -2754,4 +2752,172 @@ fn a_tessellated_draw_takes_patches() {
             "{topology:?}"
         );
     }
+}
+
+/// Draws `last` as a front draws it, with the helper's vertex program and a pixel program writing a
+/// colour, into a target of 16 by 16 pixels: the device takes the draw (its buffer as vertex stream
+/// and index buffer, by the layout) without an error.
+fn draw_final(
+    b: &mut Device,
+    passthrough: &wcontainers_gpu::shader::ShaderModule,
+    layout: &VertexLayoutDesc,
+    last: &FinalDraw<Device>,
+) {
+    use wcontainers_gpu::draw::{
+        ColorAttachment, DrawCall, IndexBinding, LoadOp, PassDesc, StoreOp, VertexBinding,
+    };
+    use wcontainers_gpu::format::Format;
+    use wcontainers_gpu::resource::{
+        TextureDesc, TextureDimension, TextureUsage, TextureViewDesc, ViewDimension,
+    };
+    use wcontainers_gpu::shader::{Program, ShaderModule};
+    use wcontainers_gpu::state::{
+        BlendDesc, ColorWrites, CullMode, DepthStencilDesc, FillMode, FrontFace, RasterDesc,
+        RenderTargetBlend,
+    };
+    const SIDE: u32 = 16;
+    let vertex = b.create_shader(passthrough).unwrap();
+    let pixel = ShaderModule::from_wgsl(
+        "@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }",
+        "fs",
+        ShaderStage::Fragment,
+    )
+    .unwrap();
+    let fragment = b.create_shader(&pixel).unwrap();
+    let program = b
+        .create_program(&Program::Render {
+            vertex: &vertex,
+            fragment: Some(&fragment),
+        })
+        .unwrap();
+    let vertex_layout = b.create_vertex_layout(layout).unwrap();
+    let blend = b
+        .create_blend(&BlendDesc {
+            targets: [RenderTargetBlend {
+                blend: None,
+                writes: ColorWrites::all(),
+            }; 8],
+            same_for_all: true,
+            alpha_to_coverage: false,
+            logic_op: None,
+        })
+        .unwrap();
+    let depth_stencil = b
+        .create_depth_stencil(&DepthStencilDesc {
+            depth_compare: None,
+            depth_write: false,
+            stencil: None,
+            stencil_read_mask: [0xff; 2],
+            stencil_write_mask: [0xff; 2],
+            depth_bounds: None,
+        })
+        .unwrap();
+    let raster = b
+        .create_raster(&RasterDesc {
+            fill: FillMode::Solid,
+            cull: CullMode::None,
+            front: FrontFace::Clockwise,
+            depth_bias: 0,
+            depth_bias_slope: 0,
+            depth_bias_clamp: 0,
+            depth_clip: true,
+            scissor: false,
+            line_width: 1.0f32.to_bits(),
+            provoking: ProvokingVertex::First,
+            depth_minus_one: false,
+            sample_mask: !0,
+        })
+        .unwrap();
+    let target = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: SIDE,
+            height: SIDE,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::RENDER,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap();
+    let view = b
+        .create_view(
+            &target,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .unwrap();
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view: &view,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([0; 4]),
+        store: StoreOp::Store,
+    });
+    b.begin_pass(&pass);
+    let range = match last.index_offset {
+        Some(_) => DrawRange::Indexed {
+            first: 0,
+            count: last.count,
+            base_vertex: 0,
+            first_instance: 0,
+            instances: 1,
+        },
+        None => DrawRange::Vertices {
+            first: 0,
+            count: last.count,
+            first_instance: 0,
+            instances: 1,
+        },
+    };
+    b.draw(&DrawCall {
+        program: &program,
+        blend: &blend,
+        depth_stencil: &depth_stencil,
+        raster: &raster,
+        vertex_layout: &vertex_layout,
+        bindings: [None; 4],
+        vertex_buffers: &[Some(VertexBinding {
+            buffer: &last.buffer,
+            offset: 0,
+        })],
+        index: last.index_offset.map(|offset| IndexBinding {
+            buffer: &last.buffer,
+            offset,
+            format: IndexFormat::U32,
+        }),
+        topology: last.topology,
+        restart: true,
+        viewports: &[Viewport {
+            x: 0,
+            y: 0,
+            width: (SIDE as f32).to_bits(),
+            height: (SIDE as f32).to_bits(),
+            min_depth: 0,
+            max_depth: 1.0f32.to_bits(),
+        }],
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range,
+    });
+    b.end_pass();
+    let _ = b.submit();
+    assert_eq!(b.status(), DeviceStatus::Ok, "the final draw drawn");
 }
