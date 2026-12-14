@@ -4688,6 +4688,8 @@ dependencies = [
  "spirv",
  "thiserror",
  "wcontainers-gpu",
+ "wcontainers-gpu-recording",
+ "wcontainers-gpu-trace",
  "wcontainers-gpu-webgl",
  "wcontainers-gpu-webgpu",
  "wcontainers-graphics-test",

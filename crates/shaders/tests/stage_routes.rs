@@ -27,6 +27,8 @@ use wcontainers_gpu::state::{
     IndexFormat, ProvokingVertex, Topology, VertexFormat, VertexLayoutDesc,
 };
 use wcontainers_gpu::{Gpu, StandaloneGpu, draw::DrawRange, draw::Viewport};
+use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+use wcontainers_gpu_trace::{Replay, Traced, TracedConfig};
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::stage::tess;
 use wcontainers_shaders::stage::{
@@ -49,18 +51,93 @@ const TINT: [f32; 4] = [1.0; 4];
 /// The pattern stream output buffers are filled with before a draw: bytes not written keep it.
 const UNWRITTEN: u32 = 0xcdcd_cdcd;
 
-/// The device the routes run on.
-type Device = WebGpu;
+/// The device the routes run on: WebGPU, through the back end that keeps its calls as a stream
+/// ([`rules_kept`]).
+type Device = Traced<WebGpu>;
 
 fn device() -> Device {
-    <WebGpu as StandaloneGpu>::new(WebGpuConfig {
-        backends: wgpu::Backends::PRIMARY,
-        lavapipe: true,
-        software: false,
-        required: wgpu::Features::empty(),
-        without: wgpu::Features::empty(),
+    traced(None)
+}
+
+/// The device, its calls written into `stream` where one is named.
+fn traced(stream: Option<std::path::PathBuf>) -> Device {
+    <Device as StandaloneGpu>::new(TracedConfig {
+        inner: WebGpuConfig {
+            backends: wgpu::Backends::PRIMARY,
+            lavapipe: true,
+            software: false,
+            required: wgpu::Features::empty(),
+            without: wgpu::Features::empty(),
+        },
+        file: stream,
     })
     .expect("a WebGPU device (lavapipe where VK_DRIVER_FILES names it)")
+}
+
+/// A device whose calls [`rules_kept`] checks, and the file they go into: one of its own per device.
+fn checked_device() -> (Device, std::path::PathBuf) {
+    static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let stream = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("stage-routes-{}-{n}.stream", std::process::id()));
+    (traced(Some(stream.clone())), stream)
+}
+
+/// The most groups the recording back end runs in one dispatch of a replay: its evaluator takes
+/// seconds for a few hundred groups of 64, and the dispatches past them read records the dispatches
+/// it does not run left unwritten.
+const REPLAYED_GROUPS: u32 = 512;
+
+/// The calls `b` made, replayed from `stream` on the recording back end, break no rule of the
+/// interface: that back end checks each, among them that every buffer is used only as the usage it
+/// was made with allows (`BufferUsage`), which WebGPU's back end does not check. It declares the
+/// WebGPU device's abilities but workgroup memory, which it does not run, so the helper's programs
+/// holding some are refused when made and their dispatches name no program. What it cannot carry out
+/// itself is no broken rule: a program's store into a private variable, `arrayLength`, a load past
+/// a binding's range (the interface lets a back end answer such a load as its API does, and the
+/// dispatches it did not run leave the words such loads follow unwritten), and drawing points and
+/// lines; nor a dispatch of more than [`REPLAYED_GROUPS`] groups, which it is made to refuse, its
+/// binding sets checked when made. Nor are this file's own read backs of the helper's buffers, which
+/// the helper makes without `COPY_SRC` as nothing of a front's reads them back. The calls it then
+/// refuses for the device being lost are left out with them.
+fn rules_kept(b: Device, stream: std::path::PathBuf) {
+    let mut caps = b.caps().clone();
+    drop(b);
+    caps.limits.compute_workgroup_storage = 0;
+    caps.limits.max_dispatch = REPLAYED_GROUPS;
+    let calls = std::fs::read(&stream).expect("the stream file");
+    std::fs::remove_file(&stream).expect("the stream file removed");
+    let mut rec = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: Some(caps) })
+        .expect("a recording back end");
+    let mut replay = Replay::new(calls);
+    let mut refused = Vec::new();
+    while let Some(frame) = replay.frame(&mut rec, None, &mut |_, _| {}) {
+        refused.extend(frame.expect("the stream decodes").failures);
+    }
+    refused.retain(|f| {
+        ![
+            "create_program: Invalid(\"workgroup variables past the limit\")",
+            "dispatch: Invalid(\"trace: the stream names an object it never made\")",
+            "dispatch: Invalid(\"dispatch refused\")",
+            "read_back_now: Invalid(\"read back the recording back end refused\")",
+        ]
+        .contains(&f.as_str())
+    });
+    assert_eq!(refused, Vec::<String>::new());
+    let broken: Vec<&String> = rec
+        .violations()
+        .iter()
+        .filter(|v| {
+            !(v.as_str() == "store into a global that is not a storage buffer"
+                || v.as_str() == "a dispatch of more groups than max_dispatch"
+                || v.starts_with("expression ArrayLength(")
+                || (v.starts_with("read at ") && v.ends_with(" past the bound range"))
+                || v.ends_with(" is not drawn by the recording back end yet")
+                || (v.starts_with("a read back of buffer ")
+                    && v.ends_with(" made without BufferUsage(COPY_SRC)")))
+        })
+        .collect();
+    assert_eq!(broken, Vec::<&String>::new());
 }
 
 fn program(name: &str, key: &VariantKey) -> Converted {
@@ -662,7 +739,7 @@ fn run_each(
     start: [u32; STREAM_BUFFERS],
     filled_words: usize,
 ) -> Result<(Vec<Ran>, Vec<SlowPath>), StageError> {
-    let mut b = device();
+    let (mut b, stream) = checked_device();
     let (vs, gs_program, so) = match made {
         Made::Geometry(gs, so) => (
             program("vs_geometry.dxbc", &vertex_key()),
@@ -935,6 +1012,7 @@ fn run_each(
         });
     }
     let paths = helper_paths(&mut b);
+    rules_kept(b, stream);
     Ok((each, paths))
 }
 
@@ -2093,7 +2171,7 @@ struct Tessellated {
 
 /// Runs `t` on a device of its own.
 fn tessellate(t: &Tessellate) -> Tessellated {
-    let mut b = device();
+    let (mut b, stream) = checked_device();
     let plain = VariantKey::default();
     let vs = program("vs_patch.dxbc", &plain);
     let hull = program(&format!("{}.dxbc", t.hs), &plain);
@@ -2208,12 +2286,14 @@ fn tessellate(t: &Tessellate) -> Tessellated {
             decode(&mut b, last, &layout, &last_stage.reflection, 0)
         });
     assert_eq!(b.status(), DeviceStatus::Ok);
+    let paths = helper_paths(&mut b);
+    rules_kept(b, stream);
     Tessellated {
         streamed,
         drawn,
         indices,
         last: last.as_ref().map(|l| (l.topology, l.count)),
-        paths: helper_paths(&mut b),
+        paths,
     }
 }
 
@@ -3387,7 +3467,8 @@ fn draw_final(
             format: IndexFormat::U32,
         }),
         topology: last.topology,
-        restart: true,
+        // Strips restart at the largest index; a list has no restart (WebGPU's strip index format).
+        restart: matches!(last.topology, Topology::LineStrip | Topology::TriangleStrip),
         viewports: &[Viewport {
             x: 0,
             y: 0,

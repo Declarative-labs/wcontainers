@@ -48,6 +48,9 @@ naga = { workspace = true, features = ["wgsl-in", "glsl-out", "hlsl-out", "msl-o
 wcontainers-gpu-webgl = { path = "../gpu/implementation/webgl" }
 # src/stage/helper/tests.rs and tests/stage_routes.rs: the stage helper on a WebGPU device.
 wcontainers-gpu-webgpu = { path = "../gpu/implementation/webgpu" }
+# tests/stage_routes.rs: its calls kept as a stream and replayed on the back end that checks every rule.
+wcontainers-gpu-recording = { path = "../gpu/implementation/recording" }
+wcontainers-gpu-trace = { path = "../gpu/implementation/trace" }
 wgpu = "30.0.2"
 
 # tests/draw.rs: real Direct3D 11 beside the WebGPU and WebGL 2 back ends.
