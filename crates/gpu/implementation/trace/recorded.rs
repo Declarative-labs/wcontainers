@@ -122,3 +122,82 @@ fn a_replayed_frame_lists_every_refused_call_in_order() {
     );
     assert!(replay.frame(&mut b, None, &mut |_, _| {}).is_none());
 }
+
+/// A replayed frame counts each kind of call and the time inside the back end the clock gives
+/// around each, a copy between textures named by their formats. The clock here reads the squares
+/// 0, 1, 4, 9, ..., so call `j` (from 0) takes `(2j + 1)^2 - (2j)^2 = 4j + 1`.
+#[test]
+fn a_replayed_frame_counts_each_kind_of_call_and_its_time() {
+    use wcontainers_gpu::format::Format;
+    use wcontainers_gpu::resource::{
+        Extent, Origin, TextureDesc, TextureDimension, TextureRegion, TextureUsage,
+    };
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("gpu-trace-kinds.stream");
+    {
+        let mut b = <Traced<Recorder> as StandaloneGpu>::new(TracedConfig {
+            inner: RecorderConfig { caps: None },
+            file: Some(path.clone()),
+        })
+        .expect("a recorder and the stream file");
+        let desc = TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        };
+        let from = b.create_texture(&desc).expect("create_texture");
+        let into = b.create_texture(&desc).expect("create_texture");
+        let region = |texture| TextureRegion {
+            texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        };
+        let extent = Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+        };
+        b.copy_texture(&region(&from), &region(&into), extent);
+        assert_eq!(copy_and_read(&mut b), WRITTEN);
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+    let stream = std::fs::read(&path).expect("the stream file");
+    let mut b =
+        <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None }).expect("a recorder");
+    let mut replay = Replay::new(stream);
+    let readings = std::cell::Cell::new(0.0f64);
+    let clock = || {
+        let k = readings.get();
+        readings.set(k + 1.0);
+        k * k
+    };
+    let frame = replay
+        .frame(&mut b, Some(&clock), &mut |_, _| {})
+        .expect("a frame")
+        .expect("the stream decodes");
+    let kinds: Vec<(&str, u32, f64)> = frame
+        .kinds
+        .iter()
+        .map(|(name, count, ms)| (name.as_str(), *count, *ms))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("create_texture", 2, 1.0 + 5.0),
+            ("copy_texture(Some(Rgba8Unorm),Some(Rgba8Unorm))", 1, 9.0),
+            ("create_buffer", 2, 13.0 + 17.0),
+            ("write_buffer", 1, 21.0),
+            ("copy_buffer", 1, 25.0),
+            ("read_back_now", 1, 29.0),
+        ]
+    );
+    assert_eq!(frame.failures, Vec::<String>::new());
+}
