@@ -4233,6 +4233,28 @@ mod maker_tests {
 }
 
 #[cfg(test)]
+mod write_failure_tests {
+    /// A hostile crate's test file that cannot be written fails the writer, after the files before it were written.
+    ///
+    /// Made up: Direct3D 11's hostile crate written where its `tests/planned.rs` is a folder.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_test_file_that_cannot_be_written_fails_the_writer() {
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let out = std::env::temp_dir().join(format!("gac-hostile-write-{}", std::process::id()));
+        let crate_folder = out.join("crates").join("direct3d-11");
+        let tests = crate_folder.join("implementation").join("hostile").join("tests");
+        std::fs::create_dir_all(tests.join("planned.rs")).expect("a folder in the way");
+        let mut answer = Ok(String::new());
+        super::super::with_writer_of(apis, |writer| answer = super::write_hostile(writer, 3, &crate_folder));
+        let written = ["lies.rs", "effects.rs"].map(|name| tests.join(name).is_file());
+        let _ = std::fs::remove_dir_all(&out);
+        assert!(answer.is_err(), "the writer fails");
+        assert_eq!(written, [true, true], "lies.rs and effects.rs written first");
+    }
+}
+
+#[cfg(test)]
 mod split_tests {
     /// A list splits at its top-level commas only: none inside parentheses, angle brackets or square brackets.
     #[test]

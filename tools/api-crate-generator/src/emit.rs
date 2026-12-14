@@ -3331,7 +3331,7 @@ mod object_type_tests {
 
     /// An object is its kind's type only where the interface's one deriving kind is its own; otherwise the enum of them.
     ///
-    /// That holds owned and borrowed alike.
+    /// That holds owned and borrowed alike; an IUnknown handed out is the API's own enum of every kind and a foreign one.
     ///
     /// Made up from the `direct3d-11` set: ID3D11Device is the Device kind's and only it derives it; ID3D11Resource is no
     /// kind's and several derive it. Each is taken as it is, with its own kind dropped (ID3D11Device), and with a kind
@@ -3370,6 +3370,10 @@ mod object_type_tests {
             assert_eq!(g.object_borrowed(interface, AT, "A::In(p)"), (borrowed, row), "{what}");
             assert_eq!(*g.unmapped.borrow(), Vec::<String>::new(), "{what}");
         }
+        // IUnknown out: the API's own enum of every kind and a foreign object, a base's row.
+        let g = generator(&index);
+        let unknown = key(super::UNKNOWN.0, super::UNKNOWN.1);
+        assert_eq!(g.object_owned(&unknown, AT, "A::Out(p)"), ("crate::UnknownObject<Self::Api>".to_string(), Row::BaseObjectOut), "IUnknown");
     }
 
     /// An interface's trait is a root, bound by its API's top-level trait, where its base is no interface of the set.
