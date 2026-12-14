@@ -15782,7 +15782,7 @@ enum_outputs = { answer = "first_word", confidence = 0.7879091819331372, model =
 environment_load = { answer = "later_word", confidence = 0.9674861976536004, model = "perplexity/pplx-decider-v1.2-20261016" }
 environment_store = { answer = "no_verb", confidence = 0.8389162157768824, model = "perplexity/pplx-decider-v1.2-20261016" }
 eor_immediate = { answer = "no_verb", confidence = 0.6985691576017926, model = "perplexity/pplx-decider-v1.2-20261016" }
-eq = { answer = "first_word", confidence = 0.3238853838387299, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+eq = { answer = "first_word", confidence = 0.3238853838387299, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true, disputed = "it is the standard library's name for this operation, PartialEq::eq" }
 equal = { answer = "first_word", confidence = 0.6469245759860025, model = "perplexity/pplx-decider-v1.2-20261016" }
 eqz = { answer = "no_verb", confidence = 0.5981032231824717, model = "perplexity/pplx-decider-v1.2-20261016" }
 escapes = { answer = "first_word", confidence = 0.8221385151868887, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -16958,7 +16958,7 @@ nested_array = { answer = "no_verb", confidence = 0.8461606349839041, model = "p
 never_target_or_storage = { answer = "no_verb", confidence = 0.5900586473596419, model = "perplexity/pplx-decider-v1.2-20261016" }
 new = { answer = "no_verb", confidence = 0.5316079764219603, model = "perplexity/pplx-decider-v1.2-20261016" }
 new_engine = { answer = "no_verb", confidence = 0.8836207614280659, model = "perplexity/pplx-decider-v1.2-20261016" }
-new_ghost_atomic_bool = { answer = "first_word", confidence = 0.44142921288803216, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+new_ghost_atomic_bool = { answer = "first_word", confidence = 0.44142921288803216, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true, disputed = "it follows the standard library's name for a constructor, AtomicBool::new" }
 new_local = { answer = "no_verb", confidence = 0.6237296817683603, model = "perplexity/pplx-decider-v1.2-20261016" }
 new_profile = { answer = "no_verb", confidence = 0.8771716671019641, model = "perplexity/pplx-decider-v1.2-20261016" }
 new_vector = { answer = "no_verb", confidence = 0.5632521693339914, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -18392,7 +18392,7 @@ suspend = { answer = "first_word", confidence = 0.9904101854061677, model = "per
 swap = { answer = "first_word", confidence = 0.9815265386858772, model = "perplexity/pplx-decider-v1.2-20261016" }
 swap_device_context_state = { answer = "first_word", confidence = 0.9877015663131932, model = "perplexity/pplx-decider-v1.2-20261016" }
 swap_red_blue = { answer = "first_word", confidence = 0.9976630189235564, model = "perplexity/pplx-decider-v1.2-20261016" }
-swap_remove_vector = { answer = "first_word", confidence = 0.29917254033993446, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+swap_remove_vector = { answer = "first_word", confidence = 0.29917254033993446, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true, disputed = "it follows the standard library's name, Vec::swap_remove" }
 swapchain = { answer = "first_word", confidence = 0.2444280698605518, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 swapped = { answer = "first_word", confidence = 0.8618540327321228, model = "perplexity/pplx-decider-v1.2-20261016" }
 switch = { answer = "first_word", confidence = 0.8713498859423742, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -18661,9 +18661,9 @@ try_draw = { answer = "first_word", confidence = 0.5523942445529758, model = "pe
 try_get = { answer = "first_word", confidence = 0.6859996386069871, model = "perplexity/pplx-decider-v1.2-20261016" }
 try_new_arc_ghost_atomic_bool = { answer = "first_word", confidence = 0.919313729236766, model = "perplexity/pplx-decider-v1.2-20261016" }
 try_new_box = { answer = "first_word", confidence = 0.9841855567122956, model = "perplexity/pplx-decider-v1.2-20261016" }
-try_push_vector = { answer = "later_word", confidence = 0.29022756505382624, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+try_push_vector = { answer = "later_word", confidence = 0.29022756505382624, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true, disputed = "it follows the standard library's naming for a fallible form of Vec::push" }
 try_reserve_vector = { answer = "first_word", confidence = 0.8572061912717813, model = "perplexity/pplx-decider-v1.2-20261016" }
-try_resize_byte_vector = { answer = "first_word", confidence = 0.4744065766371931, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+try_resize_byte_vector = { answer = "first_word", confidence = 0.4744065766371931, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true, disputed = "it follows the standard library's naming for a fallible form of Vec::resize" }
 turns = { answer = "first_word", confidence = 0.7772141162433445, model = "perplexity/pplx-decider-v1.2-20261016" }
 twin = { answer = "first_word", confidence = 0.24908085586381248, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 twin_block = { answer = "no_verb", confidence = 0.5477460144259512, model = "perplexity/pplx-decider-v1.2-20261016" }

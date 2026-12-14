@@ -14,7 +14,16 @@ pub trait PreciseInstructionSet<Architecture: ProcessorArchitecture>: Sized {
 
     fn from_measurements(
         measurements: &[(Architecture::Instruction, Architecture::PreciseInstruction)],
-    ) -> Self
+    ) -> (set: Self)
+        requires
+            forall|first: int, second: int|
+                0 <= first < second < measurements@.len() ==> measurements@[first].0
+                    != measurements@[second].0,
+        ensures
+            forall|index: int|
+                0 <= index < measurements@.len() ==> set.pinned_behavior(
+                    #[trigger] measurements@[index].0,
+                ) == measurements@[index].1,
         no_unwind
     ;
 
