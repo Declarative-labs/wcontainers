@@ -571,7 +571,7 @@ fn an_abstract_integer_literal_is_an_i32() {
 
 /// What a checked module never holds is refused by name when it runs, the device lost: a bitcast to
 /// `bool`, a texel load from a value that is no texture (its coordinates), the zero value of an
-/// abstract integer, and a compute input this back end does not make.
+/// abstract integer, a `break` outside any loop, and a compute input this back end does not make.
 #[test]
 fn what_a_checked_module_never_holds_is_refused_by_name() {
     let to_bool = |m: &mut naga::Module| {
@@ -624,6 +624,15 @@ fn what_a_checked_module_never_holds_is_refused_by_name() {
     assert_eq!(
         run_edited("unset", &abstract_zero).1,
         ["scalar kind AbstractInt"]
+    );
+    let stray_break = |m: &mut naga::Module| {
+        let mut body = naga::Block::new();
+        body.push(naga::Statement::Break, naga::Span::UNDEFINED);
+        entry_function(m, "literal").body = body;
+    };
+    assert_eq!(
+        run_edited("literal", &stray_break).1,
+        ["break outside a loop"]
     );
     let subgroup = |m: &mut naga::Module| {
         entry_function(m, "numbered").arguments[0].binding =
