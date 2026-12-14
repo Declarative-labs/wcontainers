@@ -78,7 +78,7 @@ pub(crate) const BASE_VERTEX: &str = "base_vertex";
 pub(crate) const FIRST_INSTANCE: &str = "start_instance";
 pub(crate) const DRAW: &str = "draw_number";
 
-/// The member names of [`DrawArguments`] in the block.
+/// The member names of `DrawArguments` in the block.
 pub const ARGUMENTS_OFFSET: &str = "arguments_offset";
 pub(crate) const INDEXED: &str = "arguments_indexed";
 

@@ -4979,7 +4979,7 @@ fn copy_within_one_subresource<B: Gpu>(b: &mut B, format: Format, texel: u32, by
 /// or as high but not as wide, moves that region alone: rows 1 and 2 of a 4 by 4 source into rows
 /// 2 and 3 of a destination, then columns 1 and 2 into columns 0 and 1. Every destination texel
 /// outside the region keeps its own value, each aspect. Depth is written as in
-/// [`copy_within_one_depth_subresource`] (24-bit words within one step of 2^-24 where the back end
+/// `copy_within_one_depth_subresource` (24-bit words within one step of 2^-24 where the back end
 /// stores them as floats); stencil and the other depth formats exactly.
 pub fn copies_of_whole_rows_or_columns_of_depth_or_stencil_move_only_them<B: Gpu>(mut b: B) {
     for format in [
@@ -8086,7 +8086,7 @@ fn fill_cube<B: Gpu>(
     }
 }
 
-/// A cube of `r32uint` of two levels whose texels all differ ([`cube_word`]), each level of each face
+/// A cube of `r32uint` of two levels whose texels all differ (`cube_word`), each level of each face
 /// copied into a 2D `r32float` texture of its typeless group and read back, holds every word at its
 /// own level, face, row and column; and a `depth32float` cube of two levels whose texels all differ,
 /// each level of each face read back, holds each depth where it was written. A back end drawing such
@@ -8272,9 +8272,9 @@ fn drawn_floats<B: Gpu>(
     got
 }
 
-/// Half floats of every kind ([`DRAWN_HALVES`], and a NaN) drawn into an `rgba16float` target, each in every
+/// Half floats of every kind (`DRAWN_HALVES`, and a NaN) drawn into an `rgba16float` target, each in every
 /// channel at some texel, read back as their exact bits (any NaN for the NaN); and unsigned 11-bit and
-/// 10-bit floats of every kind ([`SMALL_FLOATS`], and a NaN) drawn into an `rg11b10float` target, read
+/// 10-bit floats of every kind (`SMALL_FLOATS`, and a NaN) drawn into an `rg11b10float` target, read
 /// back as their exact packed word. A back end reading such targets by sampling them recovers each
 /// value's bits from its float.
 pub fn float_targets_drawn_with_every_kind_of_value_read_back_its_bits<B: Gpu>(mut b: B) {

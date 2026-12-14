@@ -1,5 +1,5 @@
 //! The occlusion counter (plan 4.12): exact sample counts for the APIs that ask for them, on back ends
-//! whose queries answer only "any" ([`SlowPath::OcclusionCountReplay`]). The query's draws run
+//! whose queries answer only "any" ([`crate::slow::SlowPath::OcclusionCountReplay`]). The query's draws run
 //! normally and are kept; before anything changes what they read or drew on, and at the query's end,
 //! they are drawn again into a counting target cleared to zero, each with its own depth-stencil and
 //! raster blocks, blending One plus One and a counting program from the front (the draw's fragment
@@ -65,7 +65,7 @@ pub struct CountedDraw<'a, B: Gpu> {
     /// The blend block's alpha to coverage.
     pub alpha_to_coverage: bool,
     /// The depth-stencil block writes depth or stencil. The first such draw since the last count
-    /// copies the depth-stencil target first, so the target must have [`TextureUsage::COPY_SRC`].
+    /// copies the depth-stencil target first, so the target must have [`crate::resource::TextureUsage::COPY_SRC`].
     pub writes_depth_stencil: bool,
     /// Every per-instance stream of the vertex layout steps by one instance
     /// ([`crate::state::StepMode::Instance`] of 1), so the draw's instances can be counted in parts by

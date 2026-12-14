@@ -159,7 +159,7 @@ pub enum Object<B: Gpu> {
 ///
 /// The base methods have no default. The fast paths have a default made from the base. The absent-or-
 /// present methods default to [`GpuError::Absent`] and are overridden by back ends that declare the
-/// matching [`Features`] bit.
+/// matching [`crate::caps::Features`] bit.
 ///
 /// Objects are named by handles. A handle is cheap to clone and a clone names the same object, which is
 /// destroyed once, through any of its handles.
@@ -723,8 +723,8 @@ pub trait Gpu: Sized {
     /// When the ranges hold no level to draw, nothing is built or counted. It reads the
     /// level above through a view of all layers in the texture's own dimension, the layer chosen in the
     /// program, and draws into a view of one level and one layer, so it needs no
-    /// [`Features::TEXTURE_VIEWS`]; the one exception is a cube read by integer loads, which no
-    /// language has for cubes, read through a 2D array view, or without [`Features::TEXTURE_VIEWS`] from
+    /// [`crate::caps::Features::TEXTURE_VIEWS`]; the one exception is a cube read by integer loads, which no
+    /// language has for cubes, read through a 2D array view, or without [`crate::caps::Features::TEXTURE_VIEWS`] from
     /// a copy of the level above ([`SlowPath::ReinterpretCopy`]). WebGL 2 overrides it with
     /// generateMipmap where the format allows and uses the default otherwise, through
     /// [`Helpers::generate_mips_by_draws`], which holds the default's body.
@@ -854,13 +854,13 @@ pub trait Gpu: Sized {
     // ---- Present or absent: no default, since one answer is wrong for some back end; each answers
     // `GpuError::Absent` where its caps lack the feature ----
 
-    /// Runs a compute program. Outside a pass. Needs [`Features::COMPUTE`].
+    /// Runs a compute program. Outside a pass. Needs [`crate::caps::Features::COMPUTE`].
     fn dispatch(&mut self, call: &DispatchCall<'_, Self>) -> Result<(), GpuError>;
 
     /// Draws `call` writing the last vertex stage's outputs to `targets` in order. With `rasterize`
     /// false nothing is drawn and the call comes outside a pass; with it true the primitives are also
     /// drawn, inside a pass, in the same run of the vertex work (Direct3D's rasterized stream, OpenGL's
-    /// transform feedback without rasterizer discard). Needs [`Features::TRANSFORM_FEEDBACK`].
+    /// transform feedback without rasterizer discard). Needs [`crate::caps::Features::TRANSFORM_FEEDBACK`].
     ///
     /// What is written: the vertex stage's location outputs in location order, each as its 32-bit
     /// components with no padding; built-ins such as the position are not captured (a program whose
@@ -874,7 +874,7 @@ pub trait Gpu: Sized {
     /// `i` of a strip is `(i, i + 1, i + 2)` for even `i`, and for odd `i` `(i, i + 2, i + 1)`, or
     /// `(i + 1, i, i + 2)` with [`crate::state::ProvokingVertex::Last`] (each keeps the winding and the
     /// provoking vertex every API gives the triangle). Fans and loops need
-    /// [`Features::FAN_AND_LOOP`].
+    /// [`crate::caps::Features::FAN_AND_LOOP`].
     fn capture_vertices(
         &mut self,
         call: &DrawCall<'_, Self>,
@@ -882,10 +882,10 @@ pub trait Gpu: Sized {
         rasterize: bool,
     ) -> Result<(), GpuError>;
 
-    /// Makes a big table of resources a program indexes. Needs [`Features::RESOURCE_TABLES`].
+    /// Makes a big table of resources a program indexes. Needs [`crate::caps::Features::RESOURCE_TABLES`].
     fn create_resource_table(&mut self, size: u32) -> Result<Self::ResourceTable, GpuError>;
 
-    /// Fills slots of a resource table, from `first` on. Needs [`Features::RESOURCE_TABLES`].
+    /// Fills slots of a resource table, from `first` on. Needs [`crate::caps::Features::RESOURCE_TABLES`].
     fn write_resource_table(
         &mut self,
         table: &Self::ResourceTable,
@@ -896,13 +896,13 @@ pub trait Gpu: Sized {
     /// Writes the GPU time into query `index` of a [`QueryKind::Timestamp`] set, outside a pass: back ends whose API writes timestamps only
     /// where passes begin and end attach it to the next pass, or to an empty one. A front asked for one
     /// between draws ends the pass first (slow path [`SlowPath::TimestampSplitPass`]). Needs
-    /// [`Features::TIMESTAMPS`].
+    /// [`crate::caps::Features::TIMESTAMPS`].
     fn write_timestamp(&mut self, set: &Self::QuerySet, index: u32) -> Result<(), GpuError>;
 
     /// Whether something since the last call (a clock change, a context switch) made the timestamps
     /// written in that time meaningless, clearing the condition: WebGL 2's `GPU_DISJOINT_EXT`, from which
     /// fronts answer Direct3D's disjoint query and OpenGL's `GL_GPU_DISJOINT`. A back end whose API never
-    /// reports one (WebGPU) answers false. Needs [`Features::TIMESTAMPS`].
+    /// reports one (WebGPU) answers false. Needs [`crate::caps::Features::TIMESTAMPS`].
     fn timestamps_disjoint(&mut self) -> Result<bool, GpuError>;
 }
 
@@ -920,11 +920,11 @@ pub trait StandaloneGpu: Gpu {
 /// The most color targets any front can bind at once (Direct3D 10 and later, Vulkan's common limit).
 pub const MAX_COLOR_TARGETS: usize = 8;
 /// The most vertex streams a draw can read (Direct3D 11's input slots). Streams beyond the back end's
-/// [`Limits::vertex_streams`] are fetched by the program ([`SlowPath::VertexPulledInShader`]).
+/// [`crate::caps::Limits::vertex_streams`] are fetched by the program ([`SlowPath::VertexPulledInShader`]).
 pub const MAX_VERTEX_STREAMS: usize = 32;
 /// The most binding sets a draw names, by the binding rule (plan section 6.4): what the vertex (or
 /// compute) stage reads alone, what the fragment stage reads alone, what every stage reads (Direct3D 12
-/// ranges visible to all stages), and the helper constants ([`HELPER_SET`]).
+/// ranges visible to all stages), and the helper constants ([`crate::reflect::HELPER_SET`]).
 pub const MAX_BINDING_SETS: usize = 4;
 /// The bytes of one word of a storage buffer: a storage binding's size is a whole number of them
 /// (WebGPU's rule), and so is the size of a buffer such a binding reaches the end of.

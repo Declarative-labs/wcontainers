@@ -650,7 +650,7 @@ const FRAME_REPORT: &str = "webgpu: frames=";
 /// and which wgpu features the device must have or lack. wgpu ranks a GPU before a CPU adapter, so
 /// `lavapipe` matters only on a machine without one (the build machines). Any other CPU adapter is
 /// refused unless `software` asks for it, and lavapipe too unless the Vulkan loader is told to load
-/// only it ([`VULKAN_DRIVER_VARIABLES`] names its manifest). A host that made its adapter and
+/// only it (`VULKAN_DRIVER_VARIABLES` names its manifest). A host that made its adapter and
 /// device itself (the browser, whose adapter answers only asynchronously, and a host whose windows'
 /// surfaces must come from the device's own wgpu instance) builds the back end from them instead.
 #[derive(Debug)]

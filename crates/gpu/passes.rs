@@ -3,8 +3,8 @@
 //! clear and draw, and the tracker opens a pass at the first draw, makes a clear that comes first the
 //! pass's `Clear` load, and closes the pass when the front copies or changes targets. Explicit fronts
 //! (Direct3D 12, Vulkan) begin and end their own passes through it. For both it fits attachments of
-//! different sizes ([`SlowPath::AttachmentsFitted`]), splits a pass where a draw would break its usage
-//! scope ([`SlowPath::UsageScopeSplit`]), and carries a running occlusion query across every split.
+//! different sizes ([`crate::slow::SlowPath::AttachmentsFitted`]), splits a pass where a draw would break its usage
+//! scope ([`crate::slow::SlowPath::UsageScopeSplit`]), and carries a running occlusion query across every split.
 
 use crate::Gpu;
 use crate::MAX_COLOR_TARGETS;
