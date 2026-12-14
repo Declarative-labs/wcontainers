@@ -206,7 +206,6 @@ impl Writer<'_, '_> {
         self.kind_fields(kind).iter().map(|(field, _)| format!(", {field}: None")).collect()
     }
 
-    /// The trait signature of a method, as the interface writes it, rendered from a direct crate.
     /// An export's method on the top-level trait of its API `api`: its name (the API's function prefix stripped, in snake
     /// case), its arguments and its result, as the trait states them.
     pub(super) fn export_signature(&self, function: &Method, api: usize) -> (String, Vec<(String, String)>, String) {
@@ -217,6 +216,7 @@ impl Writer<'_, '_> {
         (names::escaped(snake(stripped)), inputs, result)
     }
 
+    /// The trait signature of a method, as the interface writes it, rendered from a direct crate.
     pub(super) fn trait_signature(&self, method: &Method, api: usize, api_type: &str, place: &str) -> (Vec<(String, String)>, String) {
         let rows = self.g.rows.borrow().clone();
         let unmapped = self.g.unmapped.borrow().len();
@@ -1597,6 +1597,33 @@ mod calling_rule_tests {
                 assert!(!body(2).contains("unwrap_or_default"), "{what}, another count kept: {}", body(2));
             }
         });
+    }
+
+    /// An export's method is named with its API's function prefix stripped, and its signature follows the exception lines
+    /// of the export's own name.
+    ///
+    /// Made up: DXGI with the function prefix `Create` and a bound object line on CreateDXGIFactory (its interface id then
+    /// asked by the glue, not the caller); then DXGI as it is.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_exports_method_strips_its_prefix_and_follows_the_lines_of_its_own_name() {
+        use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE, Exception};
+        const PREFIXED: Api = Api {
+            function_prefixes: &["Create"],
+            exceptions: &[Exception::BoundObject { method: "CreateDXGIFactory", name: "Factory", kind: "IDXGIFactory" }],
+            ..DIRECTX_GRAPHICS_INFRASTRUCTURE
+        };
+        let named = |apis: &[&Api]| {
+            let mut out = None;
+            super::super::with_writer_of(apis, |writer| {
+                let function = writer.g.read.functions.values().find(|function| function.name == "CreateDXGIFactory").expect("the export");
+                let (rust_name, inputs, _) = writer.export_signature(function, 2);
+                out = Some((rust_name, inputs.into_iter().map(|(name, _)| name).collect::<Vec<String>>()));
+            });
+            out.expect("a signature")
+        };
+        assert_eq!(named(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &PREFIXED]), ("dxgi_factory".to_string(), Vec::new()));
+        assert_eq!(named(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE]), ("create_dxgi_factory".to_string(), vec!["riid".to_string()]));
     }
 
     /// Another library's export on this API's System answers the refusal its result can hold, each argument unused; one
