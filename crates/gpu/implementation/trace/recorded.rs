@@ -201,3 +201,56 @@ fn a_replayed_frame_counts_each_kind_of_call_and_its_time() {
     );
     assert_eq!(frame.failures, Vec::<String>::new());
 }
+
+/// A replay hands the host each window a surface is made on before making it, and ends a frame at
+/// each present: here a surface on window 7 and its present (refused, the surface never
+/// configured), then a buffer in the next frame.
+#[test]
+fn a_replay_names_each_surfaces_window_and_ends_a_frame_at_each_present() {
+    let path =
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("gpu-trace-present.stream");
+    {
+        let mut b = <Traced<Recorder> as StandaloneGpu>::new(TracedConfig {
+            inner: RecorderConfig { caps: None },
+            file: Some(path.clone()),
+        })
+        .expect("a recorder and the stream file");
+        let surface = b.create_surface(7).expect("create_surface");
+        assert!(b.present(&surface).is_err());
+        b.create_buffer(&BufferDesc {
+            size: 16,
+            usage: BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .expect("create_buffer");
+    }
+    let stream = std::fs::read(&path).expect("the stream file");
+    let mut b =
+        <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None }).expect("a recorder");
+    let mut replay = Replay::new(stream);
+    let mut windows = Vec::new();
+    let mut frames = Vec::new();
+    while let Some(frame) = replay.frame(&mut b, None, &mut |_, w| windows.push(w)) {
+        let frame = frame.expect("the stream decodes");
+        let kinds: Vec<(String, u32)> = frame.kinds.iter().map(|k| (k.0.clone(), k.1)).collect();
+        let refused: Vec<bool> = frame
+            .failures
+            .iter()
+            .map(|f| f.starts_with("present: "))
+            .collect();
+        frames.push((kinds, refused, frame.presented));
+    }
+    assert_eq!(windows, [7]);
+    let kind = |name: &str| (name.to_string(), 1);
+    assert_eq!(
+        frames,
+        [
+            (
+                vec![kind("create_surface"), kind("present")],
+                vec![true],
+                true
+            ),
+            (vec![kind("create_buffer")], vec![], false),
+        ]
+    );
+}
