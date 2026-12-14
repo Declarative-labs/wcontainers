@@ -1577,7 +1577,7 @@ fn emit_culled(gs: &str, t: &[Out], primitive: u32) -> Vec<Vec<(Out, [f32; 3])>>
     let v = |k, kept| cull_vertex(t, primitive, k, kept);
     match gs {
         "gs_cull" => {
-            let kept = if primitive % 2 == 0 { 1 } else { 15 };
+            let kept = if primitive.is_multiple_of(2) { 1 } else { 15 };
             match primitive % 3 {
                 0 => vec![
                     vec![v(0, kept), v(1, kept), v(2, kept)],
@@ -1587,7 +1587,7 @@ fn emit_culled(gs: &str, t: &[Out], primitive: u32) -> Vec<Vec<(Out, [f32; 3])>>
             }
         }
         "gs_cull_lines" => {
-            let kept = if primitive % 2 == 0 { 9 } else { 15 };
+            let kept = if primitive.is_multiple_of(2) { 9 } else { 15 };
             match primitive % 3 {
                 0 => vec![
                     vec![v(0, kept), v(1, kept)],
@@ -1597,7 +1597,7 @@ fn emit_culled(gs: &str, t: &[Out], primitive: u32) -> Vec<Vec<(Out, [f32; 3])>>
             }
         }
         "gs_cull_points" => {
-            let kept = if primitive % 2 == 0 { 13 } else { 15 };
+            let kept = if primitive.is_multiple_of(2) { 13 } else { 15 };
             vec![(0..4).map(|k| v(k, kept)).collect()]
         }
         _ => unreachable!("{gs}"),
@@ -2226,7 +2226,9 @@ fn line_ends(draw: &Draw) -> Vec<[Out; 2]> {
         let shaded: Vec<Option<Out>> = (0..draw.count).map(|p| shade_line(draw, p)).collect();
         let runs: Vec<Vec<Out>> = match strip(draw.topology) {
             false => shaded
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| c.iter().map(|v| v.expect("no restart in a list")).collect())
                 .collect(),
             true => shaded
@@ -2260,7 +2262,7 @@ fn each_antialiased_line_is_drawn_as_a_rectangle_around_it_with_its_first_vertex
         let drawn = ran.drawn.expect("a final draw");
         let lines = line_ends(&draw);
         assert_eq!(drawn.len(), 2 * lines.len(), "{name}: two triangles a line");
-        for (i, ([a, b], pair)) in lines.iter().zip(drawn.chunks_exact(2)).enumerate() {
+        for (i, ([a, b], pair)) in lines.iter().zip(drawn.as_chunks::<2>().0).enumerate() {
             let corners: Vec<&Out> = pair.iter().flatten().collect();
             // A line's flat values are its first vertex's.
             assert!(
@@ -2381,7 +2383,7 @@ fn a_geometry_shader_takes_patches_without_tessellation_as_lists_of_control_poin
             let shaded: Vec<Out> = (0..draw.count)
                 .map(|p| shade_line(&draw, p).expect("no restart"))
                 .collect();
-            for (primitive, patch) in shaded.chunks_exact(4).enumerate() {
+            for (primitive, patch) in shaded.as_chunks::<4>().0.iter().enumerate() {
                 let scale = ((primitive % 4) + 1) as f32 * 0.25;
                 let strip: Vec<Out> = (0..4)
                     .map(|k| {
@@ -2551,7 +2553,7 @@ fn aliased_lines_are_drawn_as_two_triangles_with_the_first_vertexs_flat_values()
         let drawn = ran.drawn.expect("a final draw");
         let lines = line_ends(&draw);
         assert_eq!(drawn.len(), 2 * lines.len(), "{name}: two triangles a line");
-        for (i, ([a, _], pair)) in lines.iter().zip(drawn.chunks_exact(2)).enumerate() {
+        for (i, ([a, _], pair)) in lines.iter().zip(drawn.as_chunks::<2>().0).enumerate() {
             assert!(
                 pair.iter().flatten().all(|c| c.ids[0] == a.ids[0]),
                 "{name}: line {i}: {pair:?}"
