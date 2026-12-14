@@ -2543,6 +2543,26 @@ mod checked_tests {
             assert_eq!(*writer.failures.borrow(), Vec::<String>::new(), "a line of another method is not this one's");
         });
     }
+
+    /// An out-parameter of a method that also returns a value is written from the answer's second field: the returned
+    /// value is the first (`offset`).
+    ///
+    /// Made up: `IA::Get` returns a number and writes one through `pValue`.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_out_of_a_method_returning_a_value_is_the_answers_second_field() {
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL, &crate::api::DIRECT3D_COMMON, &CHECKING], |writer| {
+            writer.current.set(2);
+            let out = Param { name: "pValue".to_string(), ty: Type::U32, is_in: false, is_out: true, is_optional: false, attributes: Vec::new() };
+            let method = Method { name: "Get".to_string(), return_type: Type::U32, params: vec![out], library: None, attributes: Vec::new() };
+            let value = || Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same };
+            let part = Part::ValueOut { size: 4, element: Box::new(value()) };
+            let glued = Glued { parts: vec![("value".to_string(), part)], ranges: Vec::new(), status: false, returned: Some(value()), not_yet: None, returns_pointer: false };
+            let text = writer.serving_entry("get", &method, &glued, None, "Top", "IA::Get");
+            assert_eq!(text.matches("|written| written.1);").count(), 1, "{text}");
+            assert_eq!(text.matches("|written| written.0);").count(), 0, "{text}");
+        });
+    }
 }
 
 #[cfg(test)]
