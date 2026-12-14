@@ -28,8 +28,8 @@ use wcontainers_gpu::state::{
 use wcontainers_gpu::{Gpu, StandaloneGpu, draw::DrawRange};
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::stage::{
-    FinalDraw, InputTopology, STREAM_BUFFERS, STREAM_FILLED_WORDS, StageDraw, StageError,
-    StageIndex, Stages, StreamOutput, StreamOutputEntry, StreamTargets,
+    DomainSets, FinalDraw, InputTopology, STREAM_BUFFERS, STREAM_FILLED_WORDS, STREAMS, StageDraw,
+    StageError, StageIndex, Stages, StreamOutput, StreamOutputEntry, StreamTargets,
 };
 use wcontainers_shaders::{Converted, Source, convert};
 
@@ -1720,4 +1720,435 @@ fn each_vertex_of_a_primitive_carries_its_number_to_a_pixel_shader_reading_it() 
         run(&draw, Made::Numbered, SIZES, START).map(|_| ()),
         Err(StageError::Unsupported("PrimitiveIdAdjacency"))
     );
+}
+
+/// A point the domain stage writes (`Streamed` of `tessellation.hlsl`): its location in the domain
+/// and its patch's number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Streamed {
+    location: [f32; 3],
+    primitive: u32,
+}
+
+/// The isolines Direct3D's tessellator makes of a patch with integer factors (detail, density):
+/// `detail` lines at v = i / detail (the last below 1), each of `density` segments from u = 0 to 1,
+/// the points of each line in order along it; as lines, or as their points once each.
+fn isolines(patch: u32, [detail, density]: [u32; 2], lines: bool) -> Vec<Vec<Streamed>> {
+    let point = |i: u32, j: u32| Streamed {
+        location: [j as f32 / density as f32, i as f32 / detail as f32, 0.0],
+        primitive: patch,
+    };
+    (0..detail)
+        .flat_map(|i| match lines {
+            true => (0..density)
+                .map(|j| vec![point(i, j), point(i, j + 1)])
+                .collect::<Vec<_>>(),
+            false => (0..=density).map(|j| vec![point(i, j)]).collect(),
+        })
+        .collect()
+}
+
+/// `gs_tess_line` of one line: the line reversed with each location's components turned, then a line
+/// from its midpoint to its second end.
+fn gs_tess_line(line: &[Streamed]) -> Vec<Vec<Streamed>> {
+    let turned = |s: Streamed| Streamed {
+        location: [s.location[1], s.location[2], s.location[0]],
+        ..s
+    };
+    let (a, b) = (line[0], line[1]);
+    let middle = Streamed {
+        location: std::array::from_fn(|k| (a.location[k] + b.location[k]) * 0.5),
+        ..a
+    };
+    vec![vec![turned(b), turned(a)], vec![middle, b]]
+}
+
+/// Runs patches of one control point through `vs_patch`, `hs`, `ds_line` (and `gs` where given)
+/// with the domain location and patch number streamed out, each patch's factors `factors`: the
+/// streamed words, and the filled words.
+fn tessellated(hs: &str, gs: Option<&str>, factors: &[[u32; 2]]) -> (Vec<u32>, Vec<u32>) {
+    let (streamed, _) = tessellated_with(hs, "ds_line", gs, true, factors);
+    streamed.expect("stream output")
+}
+
+/// What a tessellated run gave: the streamed and filled words, and the primitives drawn.
+type TessellatedRun = (Option<(Vec<u32>, Vec<u32>)>, Option<Vec<Vec<Out>>>);
+
+/// As [`tessellated`], through domain shader `ds`, with stream output where `streamed`: the
+/// streamed and filled words where streamed, and the primitives the final draw draws where there is
+/// one.
+fn tessellated_with(
+    hs: &str,
+    ds: &str,
+    gs: Option<&str>,
+    streamed: bool,
+    factors: &[[u32; 2]],
+) -> TessellatedRun {
+    let mut b = device();
+    let plain = VariantKey::default();
+    let vs = program("vs_patch.dxbc", &plain);
+    let hull = program(&format!("{hs}.dxbc"), &plain);
+    let domain = program(&format!("{ds}.dxbc"), &plain);
+    let geometry = gs.map(|gs| program(&format!("{gs}.dxbc"), &plain));
+    let entry = |semantic: &str, count| StreamOutputEntry {
+        stream: 0,
+        semantic: Some(semantic.into()),
+        semantic_index: 0,
+        start_component: 0,
+        component_count: count,
+        slot: 0,
+    };
+    let so = StreamOutput {
+        entries: vec![entry("DOMAIN", 3), entry("PRIMITIVE", 1)],
+        strides: [16, 0, 0, 0],
+    };
+    let so = streamed.then_some(so);
+    let mut stages =
+        Stages::tessellated_with(&mut b, &vs, &hull, &domain, geometry.as_ref(), so.as_ref())
+            .unwrap();
+    // The hull shader's constants: patch p's factors at row 2p.
+    let mut constants = vec![0u8; 64 * 16];
+    for (p, f) in factors.iter().enumerate() {
+        for (i, v) in f.iter().enumerate() {
+            constants[p * 32 + i * 4..][..4].copy_from_slice(&(*v as f32).to_le_bytes());
+        }
+    }
+    let constant_buffer = buffer(&mut b, &constants, BufferUsage::UNIFORM);
+    let mut by_set: [Vec<BindingEntry<'_, Device>>; 4] = Default::default();
+    for r in &hull.reflection.bindings {
+        assert_eq!((r.kind, r.register), (SlotKind::Uniform, 0), "{r:?}");
+        by_set[r.set as usize].push(BindingEntry {
+            binding: r.binding,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &constant_buffer,
+                offset: 0,
+                size: constants.len() as u64,
+            }),
+        });
+    }
+    let hull_sets = by_set.map(|e| (!e.is_empty()).then(|| b.create_binding_set(&e).unwrap()));
+    let room = 16 * 1024;
+    let target = buffer(&mut b, &vec![0xcd; room], BufferUsage::STORAGE);
+    let filled = buffer(
+        &mut b,
+        &[0u8; 4 * STREAM_FILLED_WORDS],
+        BufferUsage::STORAGE,
+    );
+    let last = stages
+        .run_after_domain(
+            &mut b,
+            &StageDraw {
+                vertex_sets: [None; 4],
+                geometry_sets: hull_sets.each_ref().map(Option::as_ref),
+                index: None,
+                topology: InputTopology::PatchList(1),
+                range: DrawRange::Vertices {
+                    first: 0,
+                    count: factors.len() as u32,
+                    first_instance: 0,
+                    instances: 1,
+                },
+                stream_output: so.as_ref().map(|_| StreamTargets {
+                    buffers: [
+                        Some(BufferRange {
+                            buffer: &target,
+                            offset: 0,
+                            size: room as u64,
+                        }),
+                        None,
+                        None,
+                        None,
+                    ],
+                    filled: BufferRange {
+                        buffer: &filled,
+                        offset: 0,
+                        size: 4 * STREAM_FILLED_WORDS as u64,
+                    },
+                }),
+            },
+            &DomainSets {
+                domain_sets: [None; 4],
+                geometry_sets: [None; 4],
+            },
+        )
+        .unwrap();
+    let streamed_words = so.map(|_| {
+        let words = read(&mut b, &target, room as u64);
+        (words, read(&mut b, &filled, 4 * STREAM_FILLED_WORDS as u64))
+    });
+    let last_stage = geometry.as_ref().unwrap_or(&domain);
+    let drawn = last.filter(|l| l.tessellated.is_none()).map(|last| {
+        let layout = stages.vertex_layout().expect("a final draw's layout");
+        decode(&mut b, &last, &layout, &last_stage.reflection, false)
+    });
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    (streamed_words, drawn)
+}
+
+/// Compares streamed words with the model's primitives, each point four words: its location and its
+/// patch's number; and the filled words.
+fn compare_streamed(name: &str, primitives: &[Vec<Streamed>], words: &[u32], filled: &[u32]) {
+    let points: Vec<&Streamed> = primitives.iter().flatten().collect();
+    let mut want = vec![0u32; STREAM_FILLED_WORDS];
+    want[0] = 16 * points.len() as u32;
+    want[STREAM_BUFFERS] = primitives.len() as u32;
+    want[STREAM_BUFFERS + 1] = primitives.len() as u32;
+    assert_eq!(filled, want, "{name}: filled words");
+    for (i, p) in points.iter().enumerate() {
+        let got = &words[4 * i..4 * i + 4];
+        let location: [f32; 3] = std::array::from_fn(|k| f32::from_bits(got[k]));
+        assert!(
+            location
+                .iter()
+                .zip(&p.location)
+                .all(|(a, b)| (a - b).abs() <= ROUNDING)
+                && got[3] == p.primitive,
+            "{name}: point {i}: {p:?}, streamed {location:?} {}",
+            got[3]
+        );
+    }
+    assert!(
+        words[4 * points.len()..].iter().all(|&w| w == UNWRITTEN),
+        "{name}: past the points"
+    );
+}
+
+#[test]
+fn isolines_stream_out_as_direct3d_tessellates_them() {
+    // Powers of two, so each location is exact: the tessellator places points in fixed point.
+    let factors = [[1, 1], [2, 4], [4, 2], [1, 8], [2, 1]];
+    for (hs, lines) in [
+        ("hs_line_integer_line", true),
+        ("hs_line_integer_point", false),
+    ] {
+        let (words, filled) = tessellated(hs, None, &factors);
+        let want: Vec<Vec<Streamed>> = factors
+            .iter()
+            .zip(0..)
+            .flat_map(|(f, p)| isolines(p, *f, lines))
+            .collect();
+        compare_streamed(hs, &want, &words, &filled);
+    }
+    // A geometry shader after the domain stage: each line it is given becomes two.
+    let (words, filled) = tessellated("hs_line_integer_line", Some("gs_tess_line"), &factors);
+    let want: Vec<Vec<Streamed>> = factors
+        .iter()
+        .zip(0..)
+        .flat_map(|(f, p)| isolines(p, *f, true))
+        .flat_map(|line| gs_tess_line(&line))
+        .collect();
+    compare_streamed("gs_tess_line", &want, &words, &filled);
+}
+
+/// `culled` of `tessellation.hlsl` at domain location `l` of patch `p`: the patch's cell of a 4 by 2
+/// grid, coloured by the location, with its two cull distances (left of u = (1 + p % 4) / 8, past
+/// v = 5 / 8).
+fn culled_point(l: [f32; 3], p: u32) -> (Out, [f32; 2]) {
+    let out = Out {
+        position: [
+            (l[0] + (p % 4) as f32) * 0.5 - 1.0,
+            l[1] + (p / 4 % 2) as f32 - 1.0,
+            0.5,
+            1.0,
+        ],
+        colour: [l[0], l[1], l[2], 1.0],
+        ids: [0; 4],
+    };
+    (out, [l[0] - (1 + p % 4) as f32 * 0.125, 0.625 - l[1]])
+}
+
+#[test]
+fn domain_cull_distances_drop_the_tessellated_primitives_direct3d_drops() {
+    let factors = [
+        [1, 1],
+        [2, 4],
+        [4, 2],
+        [1, 8],
+        [2, 1],
+        [4, 4],
+        [1, 2],
+        [8, 1],
+    ];
+    for (hs, lines) in [
+        ("hs_line_integer_line", true),
+        ("hs_line_integer_point", false),
+    ] {
+        let (streamed, drawn) = tessellated_with(hs, "ds_line_cull", None, false, &factors);
+        assert!(streamed.is_none());
+        let want: Vec<Vec<Out>> = factors
+            .iter()
+            .zip(0..)
+            .flat_map(|(f, p)| {
+                isolines(p, *f, lines)
+                    .into_iter()
+                    .filter_map(move |primitive| {
+                        let points: Vec<(Out, [f32; 2])> = primitive
+                            .iter()
+                            .map(|s| culled_point(s.location, p))
+                            .collect();
+                        let dropped = (0..2).any(|d| points.iter().all(|(_, c)| c[d] < 0.0));
+                        (!dropped).then(|| points.into_iter().map(|(o, _)| o).collect())
+                    })
+            })
+            .collect();
+        compare_drawn(
+            &format!("{hs} ds_line_cull"),
+            &want,
+            &drawn.expect("a final draw"),
+            0,
+        );
+    }
+}
+
+#[test]
+fn the_filled_words_are_each_buffers_size_then_each_streams_two_counts() {
+    // D3D11_SO_BUFFER_SLOT_COUNT buffers, then D3D11_SO_STREAM_COUNT streams' primitives written and
+    // made (D3D11_QUERY_DATA_SO_STATISTICS).
+    assert_eq!((STREAM_BUFFERS, STREAMS, STREAM_FILLED_WORDS), (4, 4, 12));
+}
+
+/// One value a stream's vertex holds: its semantic, semantic index and components.
+type Valued = (&'static str, u32, Vec<Word>);
+
+/// What `gs_streams` writes to each of its four streams for one point, each vertex a point of its
+/// own, by its source: positioned points to stream 0 (as many as its vertex number modulo 3), its
+/// numbers to stream 1 (the vertex number over 3, modulo 4), a mixed value to stream 2 for an even
+/// vertex number, and its place scaled to stream 3 (the vertex number modulo 5, at most 3).
+fn emit_streams(p: &Out, primitive: u32) -> [Vec<Vec<Valued>>; 4] {
+    let v = p.ids[0];
+    let floats = |f: &[f32]| f.iter().map(|&x| Word::Float(x)).collect::<Vec<_>>();
+    let numbers = |n: &[u32]| n.iter().map(|&x| Word::Number(x)).collect::<Vec<_>>();
+    let s0 = (0..v % 3)
+        .map(|i| {
+            let mut position = p.position;
+            position[0] += i as f32 * SIZE[0];
+            vec![
+                ("SV_Position", 0, floats(&position)),
+                ("COLOR", 0, floats(&p.colour)),
+            ]
+        })
+        .collect();
+    let s1 = (0..(v / 3) % 4)
+        .map(|j| vec![("TEXCOORD", 0, numbers(&[p.ids[0], p.ids[1], primitive, j]))])
+        .collect();
+    let s2 = match v % 2 {
+        0 => vec![vec![
+            ("TEXCOORD", 0, numbers(&[primitive, v, p.ids[1], 7])),
+            ("COLOR", 0, floats(&p.colour.map(|c| c + 1.0))),
+        ]],
+        _ => Vec::new(),
+    };
+    let s3 = (0..(v % 5).min(3))
+        .map(|k| {
+            let scale = (k + 1) as f32;
+            vec![(
+                "TEXCOORD",
+                1,
+                floats(&[p.position[0] * scale, p.position[1] * scale]),
+            )]
+        })
+        .collect();
+    [s0, s1, s2, s3]
+}
+
+#[test]
+fn each_stream_writes_its_own_buffers_and_counts_its_own_primitives() {
+    let entry = |stream, semantic: Option<&str>, index, start, count, slot| StreamOutputEntry {
+        stream,
+        semantic: semantic.map(String::from),
+        semantic_index: index,
+        start_component: start,
+        component_count: count,
+        slot,
+    };
+    let so = StreamOutput {
+        entries: vec![
+            entry(0, Some("SV_Position"), 0, 0, 2, 0),
+            entry(0, Some("COLOR"), 0, 1, 3, 0),
+            entry(1, Some("TEXCOORD"), 0, 0, 4, 1),
+            entry(2, Some("COLOR"), 0, 0, 2, 2),
+            entry(2, None, 0, 0, 1, 2),
+            entry(2, Some("TEXCOORD"), 0, 1, 3, 2),
+            entry(3, Some("TEXCOORD"), 1, 0, 2, 3),
+        ],
+        strides: [20, 16, 28, 8],
+    };
+    // Buffer 2 starts filled to 28 bytes, buffer 3 has room for five points alone.
+    let sizes = [
+        Some(20 * 64),
+        Some(16 * 64),
+        Some(28 + 28 * 64),
+        Some(8 * 5),
+    ];
+    let start = [0, 0, 28, 0];
+    let draw = listed_draw(InputTopology::PointList, 2, 13, 2);
+    // The model: each stream's points in the draw's order, each written while every buffer of its
+    // stream has room.
+    let mut buffers: Vec<Vec<Word>> = sizes
+        .iter()
+        .map(|s| vec![Word::Number(UNWRITTEN); s.unwrap() as usize / 4])
+        .collect();
+    let mut filled = start;
+    let mut counts = [[0u32; 2]; 4];
+    for instance in 0..draw.instances {
+        for (primitive, input) in assemble(&draw, instance).iter().enumerate() {
+            for (stream, points) in emit_streams(&input[0], primitive as u32).iter().enumerate() {
+                let slots: Vec<usize> = (0..STREAM_BUFFERS)
+                    .filter(|&b| {
+                        so.entries
+                            .iter()
+                            .any(|e| usize::from(e.stream) == stream && usize::from(e.slot) == b)
+                    })
+                    .collect();
+                for point in points {
+                    counts[stream][1] += 1;
+                    let room = slots
+                        .iter()
+                        .all(|&b| filled[b] + so.strides[b] <= sizes[b].unwrap());
+                    if !room || counts[stream][0] + 1 != counts[stream][1] {
+                        continue;
+                    }
+                    counts[stream][0] += 1;
+                    for &b in &slots {
+                        let mut at = filled[b] as usize / 4;
+                        for e in so.entries.iter().filter(|e| usize::from(e.slot) == b) {
+                            let value = e.semantic.as_deref().map(|s| {
+                                &point
+                                    .iter()
+                                    .find(|(n, i, _)| *n == s && *i == e.semantic_index)
+                                    .expect("a value the stream writes")
+                                    .2
+                            });
+                            for k in e.start_component..e.start_component + e.component_count {
+                                if let Some(value) = value {
+                                    buffers[b][at] = value[usize::from(k)];
+                                }
+                                at += 1;
+                            }
+                        }
+                        filled[b] += so.strides[b];
+                    }
+                }
+            }
+        }
+    }
+    let ran = run(&draw, Made::Geometry("gs_streams", Some(&so)), sizes, start)
+        .unwrap_or_else(|e| panic!("gs_streams: {e}"));
+    let (got, got_filled) = ran.streamed.expect("stream output");
+    let mut want_filled = filled.to_vec();
+    want_filled.extend(counts.iter().flatten());
+    assert_eq!(got_filled, want_filled, "gs_streams: filled words");
+    for (b, (want, got)) in buffers.iter().zip(&got).enumerate() {
+        for (i, (w, g)) in want.iter().zip(got).enumerate() {
+            let alike = match *w {
+                Word::Number(n) => n == *g,
+                Word::Float(f) => (f - f32::from_bits(*g)).abs() <= ROUNDING,
+            };
+            assert!(
+                alike,
+                "gs_streams: buffer {b} word {i}: {w:?}, written {g:#x}"
+            );
+        }
+    }
 }
