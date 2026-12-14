@@ -13,43 +13,60 @@ use core::ops::Range;
 use core::ptr;
 
 use rangemap::RangeMap;
+use vstd::prelude::*;
+
+verus! {
 
 /// One processor architecture, as a program running on it sees it.
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait ProcessorArchitecture: Sized + Clone {
     /// All stateful components of the processor.
     type ProcessorState: Clone + Eq;
+
     /// What a behavior expects the processor to hold after an instruction.
     type ProcessorStateExpectation: Clone + Eq;
+
     /// What a program may do with a page of memory.
     type PagePermission: Copy + Eq;
+
     /// An instruction at its most granular division.
     ///
     /// On A64 this is an [instruction variant](https://developer.arm.com/documentation/ddi0487/mc/-Part-C-The-AArch64-Instruction-Set/-Chapter-C1-The-A64-Instruction-Set/-C1-1-About-the-A64-instruction-set#:~:text=each%20syntax%20is%20an%20instruction%20variant), on x86 an [instruction form](https://intelxed.github.io/ref-manual/group__IFORM.html).
     type Instruction: Copy + Eq;
+
     /// An instruction with a specific pinned behavior that should be expected of it.
     // VERUS: no trait that refers back to itself, so code that simulates states `Simulator` itself.
     type PreciseInstruction: Copy + Eq;
+
     // VERUS: no `impl Trait` in a trait, so each returned iterator is a named type.
     type Instructions: Iterator<Item = Self::Instruction>;
+
     type KnownBehaviors: Iterator<Item = Self::PreciseInstruction>;
 
     /// The addresses a program can use.
     const ADDRESSABLE: Range<u64>;
+
     const DEFAULT_PERMISSION: Self::PagePermission;
 
     /// Returns the set of instructions of the architecture.
-    fn list_instructions() -> Self::Instructions;
+    fn list_instructions() -> Self::Instructions
+        no_unwind
+    ;
 
     /// Returns the set of behaviors a chip is known to show for the instruction.
-    fn list_known_behaviors(instruction: Self::Instruction) -> Self::KnownBehaviors;
+    fn list_known_behaviors(instruction: Self::Instruction) -> Self::KnownBehaviors
+        no_unwind
+    ;
 
     /// Returns whether the observed processor has every value the expectation holds.
     fn meets_expectations(
         observed: &Self::ProcessorState,
         expectation: &Self::ProcessorStateExpectation,
-    ) -> bool;
+    ) -> bool
+        no_unwind
+    ;
 }
+
+} // verus!
 
 #[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait Simulator<Architecture: ProcessorArchitecture> {

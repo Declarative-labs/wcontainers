@@ -271,8 +271,8 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
         no_unwind
     ;
 
-    /// Takes back in a view of the bytes right after these, with its share.
-    fn unsplit(&mut self, rest: Self)
+    /// Rejoins a view of the bytes that start where this view ends: this view grows over those bytes and gains that view's share.
+    fn rejoin(&mut self, rest: Self)
         requires
             rest.spec_view_target().ownership@ == old(self).spec_view_target().ownership@,
             rest.spec_view_target().start == old(self).spec_view_target().start + old(

@@ -2,18 +2,22 @@
 
 use thiserror::Error;
 use vstd::prelude::*;
-use wcontainers_address_space::AddressSpace;
+use wcontainers_address_space::{AddressSpace, OutOfMemory};
 use wcontainers_capability_table::CapabilityTable;
 use wcontainers_machine_owned::MachineOwned;
 
 verus! {
 
 /// A task's memory capabilities: the capabilities of the address spaces it holds, under the virtual addresses they start at.
+#[allow(
+    reviewable::explicit_shared_error::PlacementError,
+    reason = "create, duplicate_within and duplicate_from are each a placement of an address space capability at an address, which fails in the same two ways whichever of them asks"
+)]
 pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwned + CapabilityTable<
     u64,
     <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
     <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
-    PlacementError,
+    OutOfMemory,
     PlacementError,
     PlacementError,
     PlacementError,
@@ -73,14 +77,6 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
         ensures
             kept == capability,
             copy == capability,
-    ;
-
-    /// Shows that a new table fails only when no memory is left.
-    proof fn lemma_new_failure_is_applicable(failure: PlacementError)
-        requires
-            Self::new_failure_is_applicable(failure),
-        ensures
-            failure is OutOfMemory,
     ;
 
     /// Looks up the capability that reaches an address, with the address it starts at.

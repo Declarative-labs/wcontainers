@@ -15,7 +15,7 @@ use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
-/// A capability that reaches one address space.
+/// A capability to act within one address space, which refers to the address space and is not the address space itself.
 pub trait AddressSpaceCapability: Sized + CapabilityConfig<
     Self,
 > + MachineOwned + InfallibleClone + InfalliblePartialEq {
@@ -37,11 +37,19 @@ pub trait AddressSpaceCapability: Sized + CapabilityConfig<
 }
 
 /// A table of memory shards under the addresses they start at, which the cores that joined it read through.
+#[allow(
+    reviewable::explicit_shared_error::MemoryError,
+    reason = "create, duplicate_within and duplicate_from are each a placement of a memory shard at an address, which fails in the same three ways whichever of them asks"
+)]
+#[allow(
+    reviewable::explicit_shared_error::OutOfMemory,
+    reason = "new, set_permissions and split each fail only when no memory is left, so none has a case of its own to report"
+)]
 pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + CapabilityTable<
     u64,
     MemoryShard<Memory::View>,
     MemoryShard<Memory::View>,
-    MemoryError,
+    OutOfMemory,
     MemoryError,
     MemoryError,
     MemoryError,
@@ -311,8 +319,8 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
         no_unwind
     ;
 
-    /// Says whether a core's row may still hold a memory shard over the ranges; a no means it holds none, a yes promises nothing.
-    fn presumed_translation_lookaside_buffer_may_overlap(
+    /// Checks whether a core may still use an old memory shard within the ranges; false means it cannot, true promises nothing.
+    fn check_presumed_translation_lookaside_buffer_overlap(
         &self,
         core_index: u64,
         ranges: &[AddressRange],
@@ -328,10 +336,9 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     ;
 }
 
-/// Which logical core; an exec call names it by the same number as a `u64`.
+/// The number that identifies one logical core of a machine, which exec code passes as a `u64` of the same value.
 pub type CoreIndex = nat;
 
-/// An identifier to represent a memory shard being dropped at a point in time.
 #[derive(Clone, Copy)]
 pub struct DroppedMemoryShardIdentifier {
     pub address: u64,
