@@ -46,6 +46,14 @@ pub struct Recorder {
     pub(crate) shown: Vec<Frame>,
 }
 
+impl Recorder {
+    /// Every rule of the interface a caller broke, and every call this back end could not carry
+    /// out, in order: what lost the device.
+    pub fn violations(&self) -> &[String] {
+        &self.violations
+    }
+}
+
 /// What a recording back end is made from.
 #[derive(Debug)]
 pub struct RecorderConfig {

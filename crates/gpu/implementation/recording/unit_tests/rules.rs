@@ -1044,7 +1044,7 @@ fn buffers_and_textures_are_used_only_as_made() {
     let b = buffer(&mut r, 16, BufferUsage::COPY_SRC);
     r.write_buffer(&b, 0, &[1], WriteMode::Ordered);
     assert_eq!(
-        r.violations,
+        r.violations(),
         [format!(
             "write_buffer of buffer {} made without BufferUsage(COPY_DST)",
             0
