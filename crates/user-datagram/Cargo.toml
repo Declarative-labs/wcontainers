@@ -1,0 +1,18 @@
+[package]
+name = "wcontainers-user-datagram"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "interface.rs"
+
+[dependencies]
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }
+wcontainers-internet-protocol-address = { path = "../internet-protocol-address" }
+wcontainers-internet-protocol-datagram = { path = "../internet-protocol-datagram" }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

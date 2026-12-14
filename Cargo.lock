@@ -4181,6 +4181,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-internet-control-message-echo"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-internet-protocol-address",
+ "wcontainers-internet-protocol-datagram",
+]
+
+[[package]]
+name = "wcontainers-internet-protocol-address"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
+name = "wcontainers-internet-protocol-datagram"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-internet-protocol-address",
+]
+
+[[package]]
 name = "wcontainers-interrupter"
 version = "0.1.0"
 dependencies = [
@@ -4795,6 +4819,15 @@ dependencies = [
  "wcontainers-translator",
  "wcontainers-x86",
  "zerocopy",
+]
+
+[[package]]
+name = "wcontainers-user-datagram"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-internet-protocol-address",
+ "wcontainers-internet-protocol-datagram",
 ]
 
 [[package]]
