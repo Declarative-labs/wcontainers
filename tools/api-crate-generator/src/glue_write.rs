@@ -2524,18 +2524,19 @@ mod checked_tests {
     use super::super::{Glued, Part, ValueForm, with_writer_of};
     use crate::metadata::{Method, Param};
 
-    /// A made-up COM whose one exception line checks a number passed by value, a form no read judges.
+    /// A made-up DXGI over d3dcommon whose one exception line checks a number passed by value, a form no read judges.
     const CHECKING: crate::api::Api = crate::api::Api {
+        supertraits: &["direct3d-common"],
         exceptions: &[crate::api::Exception::Checked { method: "IA::Set", param: "Value", rule: "planted" }],
-        ..crate::api::COMPONENT_OBJECT_MODEL
+        ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
     };
 
     /// A checked parameter of a form no read judges fails generation, naming its place: it is never left unjudged.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_checked_parameter_no_read_judges_fails_generation() {
-        with_writer_of(&[&CHECKING], |writer| {
-            writer.current.set(0);
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL, &crate::api::DIRECT3D_COMMON, &CHECKING], |writer| {
+            writer.current.set(2);
             let value = Param { name: "Value".to_string(), ty: Type::U32, is_in: true, is_out: false, is_optional: false, attributes: Vec::new() };
             let method = Method { name: "Set".to_string(), return_type: Type::Void, params: vec![value], library: None, attributes: Vec::new() };
             let part = Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same };
