@@ -1979,3 +1979,99 @@ mod count_limit_tests {
         assert_eq!(count_limit(&other, 2), None);
     }
 }
+
+#[cfg(test)]
+mod by_value_tests {
+    use windows_metadata::Type;
+
+    use super::{FOUNDATION, Generator, Writer};
+    use crate::metadata::{Field, Record, RecordKind};
+
+    /// A type naming `namespace`.`name`, made from `template`, a named type the metadata holds.
+    fn named_type(template: &Type, namespace: &str, name: &str) -> Type {
+        let mut ty = template.clone();
+        if let Type::Name(type_name) = &mut ty {
+            type_name.namespace = namespace.to_string();
+            type_name.name = name.to_string();
+        }
+        ty
+    }
+
+    /// A record of `kind` with `fields` (name, type) and the nested records `nested`.
+    fn record(namespace: &str, name: &str, kind: RecordKind, fields: Vec<(&str, Type)>, nested: Vec<Record>) -> Record {
+        Record {
+            namespace: namespace.to_string(),
+            name: name.to_string(),
+            kind,
+            fields: fields.into_iter().map(|(field, ty)| Field { name: field.to_string(), ty, constant: None, attributes: Vec::new() }).collect(),
+            nested,
+            attributes: Vec::new(),
+            underlying: None,
+            packing: None,
+        }
+    }
+
+    /// A value passed by its calling convention alone: a record of integers only (in arrays, nested records, records it
+    /// names, and typedefs of a number) as the unsigned integer of its 1, 2, 4 or 8 bytes; a record holding a float, or of
+    /// another size, fails; a text typedef is a pointer to bytes; COM's status by value fails.
+    ///
+    /// Made up: records of the namespace `Made`, and the Foundation typedefs PSTR and HRESULT as the header declares them.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_value_passes_as_the_integer_of_its_size_only_when_it_holds_no_float() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let mut read = super::super::read_of(&index, &[]);
+        let template = read.records.values().flat_map(|r| &r.fields).map(|f| &f.ty).find(|ty| matches!(ty, Type::Name(name) if !name.namespace.is_empty())).cloned().expect("a named field type");
+        let made = |name: &str| named_type(&template, "Made", name);
+        let nested = |name: &str| named_type(&template, "", name);
+        let records = [
+            record("Made", "ONE", RecordKind::Struct, vec![("a", Type::U8)], Vec::new()),
+            record("Made", "TWO", RecordKind::Struct, vec![("a", Type::U16)], Vec::new()),
+            record("Made", "FOUR", RecordKind::Struct, vec![("a", Type::U32)], Vec::new()),
+            record("Made", "EIGHT", RecordKind::Struct, vec![("a", Type::U32), ("b", Type::I32)], Vec::new()),
+            record("Made", "TWELVE", RecordKind::Struct, vec![("a", Type::U32), ("b", Type::U32), ("c", Type::U32)], Vec::new()),
+            record("Made", "FLOATS", RecordKind::Struct, vec![("a", Type::F32), ("b", Type::F32)], Vec::new()),
+            record("Made", "ARRAY", RecordKind::Struct, vec![("a", Type::ArrayFixed(Box::new(Type::U32), 2))], Vec::new()),
+            record("Made", "FLOAT_ARRAY", RecordKind::Struct, vec![("a", Type::ArrayFixed(Box::new(Type::F32), 2))], Vec::new()),
+            record(
+                "Made",
+                "NESTING",
+                RecordKind::Struct,
+                vec![("a", nested("INTEGERS")), ("b", Type::U32)],
+                vec![record("", "FLOAT", RecordKind::Struct, vec![("a", Type::F32)], Vec::new()), record("", "INTEGERS", RecordKind::Struct, vec![("a", Type::U32)], Vec::new())],
+            ),
+            record("Made", "NESTING_FLOAT", RecordKind::Struct, vec![("a", nested("FLOAT")), ("b", Type::U32)], vec![record("", "FLOAT", RecordKind::Struct, vec![("a", Type::F32)], Vec::new())]),
+            record("Made", "HOLDING", RecordKind::Struct, vec![("a", made("FOUR")), ("b", Type::U32)], Vec::new()),
+            record("Made", "NUMBER", RecordKind::Typedef, vec![("Value", Type::I32)], Vec::new()),
+            record("Made", "HOLDING_NUMBER", RecordKind::Struct, vec![("a", made("NUMBER")), ("b", Type::U32)], Vec::new()),
+            record(FOUNDATION, "PSTR", RecordKind::Typedef, vec![("Value", Type::PtrMut(Box::new(Type::U8), 1))], Vec::new()),
+            record(FOUNDATION, "HRESULT", RecordKind::Typedef, vec![("Value", Type::I32)], Vec::new()),
+        ];
+        for made_record in records {
+            read.records.insert((made_record.namespace.clone(), made_record.name.clone()), made_record);
+        }
+        let generator = Generator::over(read, &[]).expect("a generator of no API");
+        let writer = Writer::new(&generator);
+        let holding_a_float = |name: &str| Err(format!("a {name} by value holding a float"));
+        let cases = [
+            ("ONE", Ok("u8".to_string())),
+            ("TWO", Ok("u16".to_string())),
+            ("FOUR", Ok("u32".to_string())),
+            ("EIGHT", Ok("u64".to_string())),
+            ("TWELVE", Err("a TWELVE of 12 bytes by value".to_string())),
+            ("FLOATS", holding_a_float("FLOATS")),
+            ("ARRAY", Ok("u64".to_string())),
+            ("FLOAT_ARRAY", holding_a_float("FLOAT_ARRAY")),
+            ("NESTING", Ok("u64".to_string())),
+            ("NESTING_FLOAT", holding_a_float("NESTING_FLOAT")),
+            ("HOLDING", Ok("u64".to_string())),
+            ("HOLDING_NUMBER", Ok("u64".to_string())),
+        ];
+        for (name, answer) in cases {
+            assert_eq!(writer.by_value_c(&made(name)), answer, "{name}");
+        }
+        assert_eq!(writer.by_value_c(&named_type(&template, FOUNDATION, "PSTR")), Ok("*const u8".to_string()));
+        assert_eq!(writer.by_value_c(&named_type(&template, FOUNDATION, "HRESULT")), Err("a HRESULT by value".to_string()));
+    }
+}
