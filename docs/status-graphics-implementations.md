@@ -4887,14 +4887,18 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - gpu crate (plants that make the same edit as each open mutant, on the recording packages; MEASURED at a5bc7af5a
   and 8a874e7dc): new tests for the slow-path warning, the ring's very end and empty parts, a fan with restart, a
   tracker's open pass and generations, snorm integer twins mipped from -1, foreign twins refused, integer samples
-  fitted, and a list whose halves differ. Of 37 open, 21 CAUGHT; 3 equivalent (READ: an empty part at the ring's
-  end or at 0, both inside it; a primitive count over-estimated, which only splits more or sums on the host).
-  Open 13: the GPU summing of the occlusion counter (9: `end`, `end_into`, `sum_on_gpu`), which the recorder never
-  takes (no workgroup memory) and only WebGPU runs; a line list's primitive count; an instance half's first
-  instance; and the three point and line arms of `halves`.
+  fitted, and a list whose halves differ. Of 37 open, 18 CAUGHT; 3 equivalent (READ: an empty part at the ring's
+  end or at 0, both inside it; a primitive count over-estimated (2), which only splits more or sums on the host).
+  Open 16: the GPU summing of the occlusion counter (11: `end`, `end_into`, `sum_on_gpu`), which the recorder
+  never takes (it has no workgroup memory) and only WebGPU runs; a line list's primitive count; an instance half's
+  first instance; and the three point and line arms of `halves`.
 - replay.rs (plants, shaders library and stage_routes, MEASURED at 8a874e7dc): the filled block's size and the
   counts' place on the replay route (6) and the records texture's byte size, growth and reuse (3) CAUGHT; the
-  records texture remade when it still fits (`/`) is equivalent (READ: only a texture made again). The limit's two
-  plants, `nested_array` and near-plane w: see the end of this entry. Open before them: the line route's clip slots.
-- Open misses, one number: see below. C++ plants and the whole-file bar over new files: not reached; the rented
-  machine's disk was full (under 1 GB free at its lowest) from other jobs for most of the run.
+  records texture remade when it still fits (`/`) is equivalent (READ: only a texture made again). At 301180625:
+  the texture's limit (2) and `nested_array` CAUGHT, each by its own named test. Open 2: the line route's clip
+  slots and the near-plane w of lines (no test draws a line with clip distances or across the near plane).
+- Open misses, one number: 65 (was 107): WebGL 1, replay.rs 2, the gpu crate's files 16, trace 0, the other areas
+  of earlier runs 45 (not measured again), nir lib.rs 1. C++ plants (32) and the whole-file bar over new files: not
+  reached; the rented machine's disk was full from other jobs for most of the run (under 1 GB free three times;
+  each time this run's job was stopped and its folders deleted).
+- Recording suite at 301180625 (fresh clone, --no-fail-fast): 873 passed, 0 failed (MEASURED).
