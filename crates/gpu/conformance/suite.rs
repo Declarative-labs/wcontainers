@@ -2664,18 +2664,20 @@ pub fn linear_filtering_and_address_modes<B: Gpu>(mut b: B) {
 }
 
 /// Each uniform block of a program reads the buffer bound at its own binding: a program taking red
-/// from the first word of its first block and green from the second word of its second draws
-/// yellow where the first holds (1, 0) and the second (0, 1); the two swapped would draw black.
+/// from the first word of its first block, green from the second word of its second and blue from
+/// the third word of its third draws white where the blocks hold (1, 0, 0), (0, 1, 0) and
+/// (0, 0, 1); any two swapped would draw a channel black.
 pub fn each_uniform_block_reads_its_own_binding<B: Gpu>(mut b: B) {
     const TWO: &str = "
     struct Params { v: vec4<f32> }
     @group(0) @binding(0) var<uniform> first: Params;
     @group(0) @binding(1) var<uniform> second: Params;
+    @group(0) @binding(2) var<uniform> third: Params;
     @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
         return vec4<f32>(p, 0.5, 1.0);
     }
     @fragment fn fs() -> @location(0) vec4<f32> {
-        return vec4<f32>(first.v.x, second.v.y, 0.0, 1.0);
+        return vec4<f32>(first.v.x, second.v.y, third.v.z, 1.0);
     }
     ";
     const N: u32 = 2;
@@ -2688,6 +2690,7 @@ pub fn each_uniform_block_reads_its_own_binding<B: Gpu>(mut b: B) {
     };
     let one = make(&mut b, [1.0, 0.0, 0.0, 0.0]);
     let two = make(&mut b, [0.0, 1.0, 0.0, 0.0]);
+    let three = make(&mut b, [0.0, 0.0, 1.0, 0.0]);
     let set = b
         .create_binding_set(&[
             BindingEntry {
@@ -2704,6 +2707,15 @@ pub fn each_uniform_block_reads_its_own_binding<B: Gpu>(mut b: B) {
                 stages: StageSet::FRAGMENT,
                 resource: BindingResource::UniformBuffer(BufferRange {
                     buffer: &two,
+                    offset: 0,
+                    size: 16,
+                }),
+            },
+            BindingEntry {
+                binding: 2,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: &three,
                     offset: 0,
                     size: 16,
                 }),
@@ -2742,7 +2754,7 @@ pub fn each_uniform_block_reads_its_own_binding<B: Gpu>(mut b: B) {
     });
     b.end_pass();
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    assert_eq!(got, [255u8, 255, 0, 255].repeat((N * N) as usize));
+    assert_eq!(got, [255u8; 4].repeat((N * N) as usize));
     ok(&mut b);
 }
 
