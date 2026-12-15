@@ -568,6 +568,35 @@ fn only_streams_with_formats_webgpu_lacks_get_shadows() {
     assert!(crate::vertex::plan(&only_read).is_none());
 }
 
+/// A shadow element places each attribute at a whole word (WebGPU's `VERTEX_ALIGNMENT`), what
+/// it reads being 4-byte words: `unorm8x2` (2 bytes, copied as it is) at 0, then `unorm8x3` widened
+/// to `unorm8x4` at 4, and the element 8 bytes.
+#[test]
+fn shadow_attributes_start_at_whole_words() {
+    let desc = draw::layout(
+        &[(5, StepMode::Vertex)],
+        &[
+            (0, 0, VertexFormat::Unorm8x2),
+            (0, 2, VertexFormat::Unorm8x3),
+        ],
+    );
+    let plan = crate::vertex::plan(&desc).expect("a shadow for stream 0");
+    let stream = plan[0].as_ref().expect("stream 0's shadow");
+    let placed: Vec<(wgpu::VertexFormat, u64)> = stream
+        .attributes
+        .iter()
+        .map(|a| (a.format, a.offset))
+        .collect();
+    assert_eq!(
+        placed,
+        [
+            (wgpu::VertexFormat::Unorm8x2, 0),
+            (wgpu::VertexFormat::Unorm8x4, 4)
+        ]
+    );
+    assert_eq!(stream.stride(), 8);
+}
+
 /// A `b5g6r5unorm` target has no alpha, so it reads alpha one: its held texels are cleared with
 /// alpha one whatever the clear colour's alpha, as BGRX targets are.
 #[test]

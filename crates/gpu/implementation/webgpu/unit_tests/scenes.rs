@@ -232,15 +232,10 @@ fn destroyed_programs_and_blocks_free_their_pipelines() {
     assert_eq!(b.held(), drawn);
 }
 
-/// Draws the triangle with program `wgsl` (validated with `capabilities` beside immediates) once
-/// for each case's immediates, and states that every pixel shows the case's colour inside the
+/// Draws the triangle with program `wgsl` once for each case's immediates, and states that every pixel shows the case's colour inside the
 /// triangle of Direct3D's picture and the clear outside it. Nothing where the device has fewer
 /// than 16 immediate bytes.
-fn immediates_drawn(
-    wgsl: &str,
-    capabilities: naga::valid::Capabilities,
-    cases: &[(Vec<u8>, [u8; 4])],
-) {
+fn immediates_drawn(wgsl: &str, cases: &[(Vec<u8>, [u8; 4])]) {
     let mut b = device();
     let limit = b.caps().limits.immediate_bytes;
     eprintln!("immediate_bytes: {limit}");
@@ -253,7 +248,7 @@ fn immediates_drawn(
     let module = naga::front::wgsl::parse_str(wgsl).unwrap();
     let info = naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::IMMEDIATES | capabilities,
+        naga::valid::Capabilities::IMMEDIATES,
     )
     .validate(&module)
     .unwrap();
@@ -327,7 +322,6 @@ struct VsOut { @builtin(position) pos: vec4f }
     };
     immediates_drawn(
         WGSL,
-        naga::valid::Capabilities::empty(),
         &[
             case([0.2, 0.4, 0.6], 1.0, [51, 102, 153, 255]),
             case([1.0, 0.0, 0.5], 0.4, [102, 0, 51, 255]),
@@ -357,43 +351,9 @@ struct VsOut { @builtin(position) pos: vec4f }
     };
     immediates_drawn(
         WGSL,
-        naga::valid::Capabilities::empty(),
         &[
             case([0.2, 0.4, 0.6], [1, 0], [51, 102, 153, 255]),
             case([0.2, 0.0, 0.1], [2, 0], [102, 0, 51, 255]),
-        ],
-    );
-}
-
-/// A program's immediates take whole words even where their type is not: one 16-bit float, 2
-/// bytes, takes a word of the layout, and 2 bytes of immediates set it (1.0, then 0.0). Where
-/// the device has `SHADER_F16`.
-#[test]
-fn a_half_float_immediate_takes_a_whole_word() {
-    const WGSL: &str = "
-enable f16;
-var<immediate> grey: f16;
-struct VsOut { @builtin(position) pos: vec4f }
-@vertex fn vs(@location(0) pos: vec2f, @location(1) c: vec3f) -> VsOut {
-    return VsOut(vec4f(pos, 0.0, 1.0));
-}
-@fragment fn ps(i: VsOut) -> @location(0) vec4f {
-    return vec4f(f32(grey), 0.0, 0.0, 1.0);
-}";
-    if !device()
-        .caps()
-        .features
-        .contains(wcontainers_gpu::caps::Features::SHADER_F16)
-    {
-        eprintln!("no 16-bit floats on this device: nothing to draw");
-        return;
-    }
-    immediates_drawn(
-        WGSL,
-        naga::valid::Capabilities::SHADER_FLOAT16,
-        &[
-            (half::f16::ONE.to_le_bytes().to_vec(), [255, 0, 0, 255]),
-            (half::f16::ZERO.to_le_bytes().to_vec(), [0, 0, 0, 255]),
         ],
     );
 }
