@@ -1192,7 +1192,7 @@ fn replay_each(
             .iter()
             .map(|s| s.map(|s| (buffer(&mut b, &vec![0xcd; s as usize], usage), u64::from(s))))
             .collect();
-        let mut start_words = vec![0u32; STREAM_FILLED_WORDS];
+        let mut start_words = [0u32; STREAM_FILLED_WORDS];
         start_words[..STREAM_BUFFERS].copy_from_slice(&start);
         let start_bytes: Vec<u8> = start_words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let filled = buffer(&mut b, &start_bytes, usage);
@@ -1403,7 +1403,7 @@ fn probed<B: Gpu>(b: &mut B, last: &FinalDraw<B>, layout: &VertexLayoutDesc) -> 
     let stride = layout.streams[0].expect("stream 0").stride as usize / 4;
     let mut words = vec![0; last.count as usize * stride];
     for (v, record) in captured.chunks_exact(4 * slots).enumerate() {
-        for (a, slot) in attributes.iter().zip(record.chunks_exact(4)) {
+        for (a, slot) in attributes.iter().zip(record.as_chunks::<4>().0) {
             let at = v * stride + a.offset as usize / 4;
             words[at..at + 4].copy_from_slice(slot);
         }
