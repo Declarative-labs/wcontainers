@@ -4275,3 +4275,52 @@ fn destroying_a_bound_texture_keeps_the_bindings_gls() {
     crate::held::agree(&b);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A draw from another vertex buffer through the same layout points its attribute at the new
+/// buffer and enables or disables no attribute array: location 0 stays enabled from the first draw.
+#[test]
+fn a_draw_from_another_buffer_enables_no_attribute_again() {
+    use crate::kept::{Draw, draw};
+    let mut c = Capture::new(&COVERING);
+    let other = buffer(&mut c.b, &floats(&COVERING), BufferUsage::VERTEX);
+    c.b.begin_pass(&colour_pass(&c.tv, None));
+    let mut each = Vec::new();
+    for second in [false, true] {
+        let Capture {
+            b,
+            program,
+            blocks,
+            layout,
+            vertices,
+            ..
+        } = &mut c;
+        let vertices = if second { &other } else { &*vertices };
+        each.push(calls_of(b, |b| {
+            draw(
+                b,
+                &Draw {
+                    program,
+                    blocks,
+                    layout,
+                    vertices,
+                    set: None,
+                    size: 1,
+                },
+            )
+        }));
+    }
+    c.b.end_pass();
+    let second = &each[1];
+    assert_eq!(count(second, "vertex_attrib_pointer("), 1, "{second:?}");
+    assert_eq!(
+        count(second, "enable_vertex_attrib_array("),
+        0,
+        "{second:?}"
+    );
+    assert_eq!(
+        count(second, "disable_vertex_attrib_array("),
+        0,
+        "{second:?}"
+    );
+    assert_eq!(c.picture(), [255, 0, 0, 255]);
+}

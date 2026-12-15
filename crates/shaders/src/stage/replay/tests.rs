@@ -40,7 +40,8 @@ fn recorder() -> Recorder {
 }
 
 /// Indices read back from a place off a word: 16-bit indices 10 to 17 in a buffer, the strip from
-/// place 3 (byte 6) of three indices, listed as one triangle of indices 13, 14 and 15; and 8-bit
+/// place 3 (byte 6) of three indices, listed as one triangle of indices 13, 14 and 15, and from
+/// place 1 (byte 2) as 11, 12 and 13; and 8-bit
 /// indices from place 5 of four, two triangles, the second swapped.
 #[test]
 fn indices_read_from_a_place_off_a_word_are_the_strips() {
@@ -65,6 +66,9 @@ fn indices_read_from_a_place_off_a_word_are_the_strips() {
     };
     let listed = listed_indices(&mut b, &index, (3, 3), 3).expect("listed_indices");
     assert_eq!(listed, [13, 14, 15]);
+    // From place 1 (byte 2), inside the first word.
+    let listed = listed_indices(&mut b, &index, (1, 3), 3).expect("listed_indices");
+    assert_eq!(listed, [11, 12, 13]);
     let narrow: Vec<u8> = (20u8..32).collect();
     let buffer = make(&mut b, &narrow);
     let index = IndexBinding {
