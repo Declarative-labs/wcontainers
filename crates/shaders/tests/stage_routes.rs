@@ -4136,4 +4136,55 @@ fn replay_routes_are_made_exactly_when_the_capture_holds_their_records() {
     let pixel = pixel_key(Made::Lines, &vs);
     let lines = least_capture(|b| GeometryReplay::antialiased_lines(b, &vs, &pixel).map(|_| ()));
     assert_eq!(lines, 4 * (record_slots(&vs) + 1), "antialiased lines");
+    // Primitive numbers: the record with the number's slot (`ReplayedPrimitivePrograms::drawn_slots`).
+    let pixel = pixel_key(Made::Numbered, &vs);
+    let numbered =
+        least_capture(|b| GeometryReplay::primitive_numbered(b, &vs, &pixel).map(|_| ()));
+    assert_eq!(numbered, 4 * (record_slots(&vs) + 1), "primitive numbers");
+    // Cull distances: the record with its cull distances' slots.
+    let vs = linked("vs_cull", key);
+    let culls: u32 = vs
+        .reflection
+        .outputs
+        .iter()
+        .filter(|v| v.system == Some(SystemValue::CullDistance))
+        .map(|v| v.mask.count_ones())
+        .sum();
+    assert!(culls > 0);
+    let culled = least_capture(|b| GeometryReplay::culled(b, &vs).map(|_| ()));
+    assert_eq!(
+        culled,
+        4 * (record_slots(&vs) + culls.div_ceil(4)),
+        "cull distances"
+    );
+}
+
+/// On the replay route too, a draw of no whole primitive or of no instance makes nothing: no
+/// stream output is written and nothing is drawn.
+#[test]
+fn a_replayed_draw_of_no_whole_primitive_or_no_instance_makes_nothing() {
+    let so = declaration();
+    for (gs, draw) in [
+        ("gs_cut", listed_draw(InputTopology::TriangleList, 0, 2, 1)),
+        ("gs_cut", listed_draw(InputTopology::TriangleStrip, 0, 2, 1)),
+        ("gs_cut", listed_draw(InputTopology::TriangleList, 0, 9, 0)),
+        ("gs_lines", listed_draw(InputTopology::LineStrip, 0, 1, 1)),
+        ("", listed_draw(InputTopology::TriangleList, 0, 2, 1)),
+    ] {
+        let name = format!("{gs} {draw:?}");
+        let ran = run_on(
+            Route::Replay,
+            &draw,
+            Made::Geometry(gs, Some(&so)),
+            SIZES,
+            START,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(ran.drawn.is_none(), "{name}");
+        let (words, filled) = ran.streamed.expect("stream output");
+        let mut start = vec![0; STREAM_FILLED_WORDS];
+        start[..STREAM_BUFFERS].copy_from_slice(&START);
+        assert_eq!(filled, start, "{name}");
+        assert!(words.iter().flatten().all(|&w| w == UNWRITTEN), "{name}");
+    }
 }
