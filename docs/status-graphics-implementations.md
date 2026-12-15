@@ -4803,7 +4803,10 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   W01 to W03, W06 to W09, W12 to W16 and the compiling forms W05b, W10b CAUGHT (WebGL, 838 passed with no plant);
   W05, W10, W11 do not compile under `warnings = deny` (written again as W05b, W10b, W11b); W04 (the kept draw
   framebuffer not forgotten) SURVIVES: Mesa does not give the destroyed framebuffer's name again here; W11b
-  survived at 4fa07d034 and is stated since (the old handle's present).
+  survived at 4fa07d034; the old handle's present is stated since and W11b is CAUGHT at f038215cf, where R01, R03,
+  R04, R05 and G01 to G08 are CAUGHT again. Suites at f038215cf (fresh clone, --no-fail-fast): WebGL 838, GLES direct
+  18, recording 863, lavapipe 498 and the 3 known failures, shaders 292 and 5 ignored, converters 29, fronts 153 and
+  Direct3D 12's 4 known failures; clippy, fmt, wasm32 exit 0; 13 packages check and document with 0 errors.
 - Mutation (cargo-mutants 27.1.0): recording program.rs at b6ddec82d, whole file, 343 mutants, 277 caught, 2 missed
   (`|` made `^` over the disjoint bits of `insertBits`; `-0.0` made `0.0`, equal as floats), 62 unviable, 2
   timeouts (hangs). WebGL implementation.rs at 2f2c2a340, the 162 mutants missed at run 66: 123 still missed, 16
