@@ -1,5 +1,5 @@
 [toolchain]
-channel = "1.99.0"
+channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy", "rust-src"]
 # wasm32 is what we ship; aarch64 and x86-64 Linux are for the reference runners that execute on real Linux of

@@ -13,6 +13,7 @@ use core::ops::Range;
 use core::ptr;
 
 use rangemap::RangeMap;
+use thiserror::Error;
 use vstd::prelude::*;
 
 verus! {
@@ -57,6 +58,12 @@ pub trait ProcessorArchitecture: Sized + Clone {
         no_unwind
     ;
 
+    /// The instruction that the processor runs next in the machine state, or why it has none.
+    spec fn next_instruction(state: RelativeMachineState<Self>) -> Result<
+        Self::Instruction,
+        NoInstruction,
+    >;
+
     /// Returns whether the observed processor has every value the expectation holds.
     fn meets_expectations(
         observed: &Self::ProcessorState,
@@ -66,9 +73,61 @@ pub trait ProcessorArchitecture: Sized + Clone {
     ;
 }
 
+/// Why the processor has no instruction to run next.
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub ghost enum NoInstruction {
+    #[error("the state does not say what the memory at the program counter is")]
+    NotKnown,
+    #[error("the program counter is outside the addresses a program can use")]
+    OutOfRange,
+    #[error("the memory at the program counter is not executable")]
+    NotExecutable,
+    #[error("the bytes at the program counter are no instruction of the architecture")]
+    NotAnInstruction,
+}
+
+/// The processor state and the memory that an instruction runs on.
+pub ghost struct RelativeMachineState<Architecture: ProcessorArchitecture> {
+    pub processor: Architecture::ProcessorState,
+    /// The changes applied to the memory since a starting point, in chronological order; a byte in none of them is unchanged.
+    pub memory_mutations: Seq<MemoryDelta<'static, Architecture>>,
+}
+
+/// All state that some instruction might mutate during execution.
+#[derive(Clone)]
+pub struct ExecutionState<'memory, Architecture: ProcessorArchitecture> {
+    pub processor: Architecture::ProcessorState,
+    /// The changes that have been applied to the memory (as if it started from a fully zeroed out state), in chronological order.
+    pub memory_mutations: Vec<MemoryDelta<'memory, Architecture>>,
+}
+
+// VERUS: a spec cannot build a `Vec`, so the state has this form for proofs, with the changes as a sequence.
+impl<Architecture: ProcessorArchitecture> View for ExecutionState<'static, Architecture> {
+    type V = RelativeMachineState<Architecture>;
+
+    open spec fn view(&self) -> RelativeMachineState<Architecture> {
+        RelativeMachineState { processor: self.processor, memory_mutations: self.memory_mutations@ }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum MemoryDelta<'memory, Architecture: ProcessorArchitecture> {
+    PermissionAssignment { addresses: Range<u64>, permission: Architecture::PagePermission },
+    ValueAssignment { start: u64, bytes: Cow<'memory, [u8]> },
+}
+
+pub trait InstructionBehavior<Architecture: ProcessorArchitecture>: Sized {
+    spec fn behavior(self, before: RelativeMachineState<Architecture>) -> (after:
+        RelativeMachineState<Architecture>);
+}
+
 } // verus!
 
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
+#[allow(
+    reviewable::trait_not_verified,
+    reason = "the contract is not written yet"
+)]
 pub trait Simulator<Architecture: ProcessorArchitecture> {
     #[allow(
         reviewable::explicit_shared_error,
@@ -102,17 +161,12 @@ pub trait Simulator<Architecture: ProcessorArchitecture> {
 }
 
 // VERUS: no contract on what a closure has received, so the memory hook is a trait.
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
+#[allow(
+    reviewable::trait_not_verified,
+    reason = "the contract is not written yet"
+)]
 pub trait MemorySink<Architecture: ProcessorArchitecture> {
     fn on_memory_mutated(&mut self, mutation: MemoryDelta<'_, Architecture>);
-}
-
-/// All state that some instruction might mutate during execution.
-#[derive(Clone)]
-pub struct ExecutionState<'memory, Architecture: ProcessorArchitecture> {
-    pub processor: Architecture::ProcessorState,
-    /// The changes that have been applied to the memory (as if it started from a fully zeroed out state), in chronological order.
-    pub memory_mutations: Vec<MemoryDelta<'memory, Architecture>>,
 }
 
 /// What a behavior expects an instruction to leave behind.
@@ -121,18 +175,6 @@ pub struct ExecutionStateExpectation<'memory, Architecture: ProcessorArchitectur
     pub processor: Architecture::ProcessorStateExpectation,
     /// The changes expected to have been applied to the memory (as if it started from a fully zeroed out state), in chronological order.
     pub memory_mutations: Vec<MemoryDelta<'memory, Architecture>>,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub enum MemoryDelta<'memory, Architecture: ProcessorArchitecture> {
-    PermissionAssignment {
-        addresses: Range<u64>,
-        permission: Architecture::PagePermission,
-    },
-    ValueAssignment {
-        start: u64,
-        bytes: Cow<'memory, [u8]>,
-    },
 }
 
 impl<Architecture: ProcessorArchitecture> MemoryDelta<'_, Architecture> {
