@@ -1,7 +1,9 @@
 //! A call stream recorded through [`Traced`] into a file replays on a new back end to the same bytes
 //! as the recorded run read back.
 
-use wcontainers_gpu::resource::{BufferDesc, BufferUsage, MapIntent, ReadSource, WriteMode};
+use wcontainers_gpu::resource::{
+    BufferDesc, BufferUsage, MapIntent, ReadSource, ReadState, WriteMode,
+};
 use wcontainers_gpu::{Gpu, StandaloneGpu, error::DeviceStatus};
 use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 use wcontainers_gpu_trace::{Replay, Traced, TracedConfig};
@@ -252,5 +254,77 @@ fn a_replay_names_each_surfaces_window_and_ends_a_frame_at_each_present() {
             ),
             (vec![kind("create_buffer")], vec![], false),
         ]
+    );
+}
+
+/// A traced device over the recording back end, recording into no file.
+fn unrecorded(caps: Option<wcontainers_gpu::caps::Caps>) -> Traced<Recorder> {
+    <Traced<Recorder> as StandaloneGpu>::new(TracedConfig {
+        inner: RecorderConfig { caps },
+        file: None,
+    })
+    .expect("a recorder")
+}
+
+/// A read back finishes after a later submit (`Gpu::read_back`), and the traced device gives the
+/// state its back end gives: pending before the submit, ready after it.
+#[test]
+fn a_traced_read_back_is_pending_until_a_later_submit() {
+    let mut b = unrecorded(None);
+    let buffer = b
+        .create_buffer(&BufferDesc {
+            size: 4,
+            usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST | BufferUsage::READ_BACK,
+            intent: MapIntent::Rarely,
+        })
+        .expect("create_buffer");
+    let read = b
+        .read_back(&ReadSource::Buffer {
+            buffer: &buffer,
+            offset: 0,
+            size: 4,
+        })
+        .expect("read_back");
+    assert_eq!(b.read_state(&read), ReadState::Pending);
+    b.submit();
+    assert_eq!(b.read_state(&read), ReadState::Ready);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Whether timestamps were disjoint is the back end's answer: the recording back end never reports
+/// a disjoint time, and without timestamps the question is refused as that feature absent.
+#[test]
+fn a_traced_device_answers_disjoint_timestamps_as_its_back_end() {
+    use wcontainers_gpu::caps::Features;
+    use wcontainers_gpu::error::GpuError;
+    let mut b = unrecorded(None);
+    assert_eq!(b.timestamps_disjoint(), Ok(false));
+    let mut caps = b.caps().clone();
+    caps.features -= Features::TIMESTAMPS;
+    let mut b = unrecorded(Some(caps));
+    assert_eq!(
+        b.timestamps_disjoint(),
+        Err(GpuError::Absent(Features::TIMESTAMPS))
+    );
+}
+
+/// A traced device keeps no resource tables, so writing into one is refused by name, whatever
+/// object is named.
+#[test]
+fn a_traced_device_refuses_to_write_a_resource_table() {
+    use wcontainers_gpu::error::GpuError;
+    let mut b = unrecorded(None);
+    let buffer = b
+        .create_buffer(&BufferDesc {
+            size: 4,
+            usage: BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .expect("create_buffer");
+    assert_eq!(
+        b.write_resource_table(&buffer, 0, &[]),
+        Err(GpuError::Invalid(
+            "trace: a traced device keeps no resource tables"
+        ))
     );
 }

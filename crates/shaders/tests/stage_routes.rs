@@ -1057,7 +1057,9 @@ fn run_on(
     match route {
         Route::Helper => run(draw, made, sizes, start),
         Route::Replay => {
-            replay_each(std::slice::from_ref(draw), made, sizes, start).map(|mut r| r.remove(0))
+            let one = std::slice::from_ref(draw);
+            replay_each(one, made, (sizes, start), STREAM_FILLED_WORDS, None)
+                .map(|mut r| r.remove(0))
         }
     }
 }
@@ -1092,15 +1094,23 @@ fn drawn_layout() -> VertexLayoutDesc {
 /// front on a back end without compute draws it: the vertex shader's inputs as drawn, its bases from
 /// its helper block. It runs on the recording back end, which checks every rule of the interface as
 /// each call comes (among them that each buffer is used only as the usage it was made with allows),
-/// and must find none broken. What each draw gave; or the first refusal.
+/// and must find none broken. The filled block is `filled_words` words; `widest`, where given, is
+/// the back end's widest texture. What each draw gave; or the first refusal.
 fn replay_each(
     draws: &[Draw],
     made: Made,
-    sizes: [Option<u32>; STREAM_BUFFERS],
-    start: [u32; STREAM_BUFFERS],
+    (sizes, start): ([Option<u32>; STREAM_BUFFERS], [u32; STREAM_BUFFERS]),
+    filled_words: usize,
+    widest: Option<u32>,
 ) -> Result<Vec<Ran>, StageError> {
     let mut b = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None })
         .expect("a recording back end");
+    if let Some(widest) = widest {
+        let mut caps = b.caps().clone();
+        caps.limits.max_texture_2d = widest;
+        b = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: Some(caps) })
+            .expect("a recording back end");
+    }
     let key = VariantKey {
         draw_base: DrawBaseSource::Helpers,
         ..Default::default()
@@ -1192,7 +1202,7 @@ fn replay_each(
             .iter()
             .map(|s| s.map(|s| (buffer(&mut b, &vec![0xcd; s as usize], usage), u64::from(s))))
             .collect();
-        let mut start_words = [0u32; STREAM_FILLED_WORDS];
+        let mut start_words = vec![0u32; filled_words];
         start_words[..STREAM_BUFFERS].copy_from_slice(&start);
         let start_bytes: Vec<u8> = start_words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let filled = buffer(&mut b, &start_bytes, usage);
@@ -2041,6 +2051,56 @@ fn each_draw_through_one_helper_reads_its_own_indices_and_has_room() {
         );
     }
     assert_eq!(paths, [SlowPath::GeometryAsCompute]);
+}
+
+/// The replay route keeps its records texture while it holds every record of a draw (three slots a
+/// vertex of `vs_geometry`: its position and two locations) and makes a larger one when not: draws
+/// of 1 to 13 points in turn through one replay each draw the quads `gs_quads` makes of all their
+/// points, whatever room the draws before them left.
+#[test]
+fn each_draw_through_one_replay_has_room_for_all_its_records() {
+    let draws: Vec<Draw> = (1..=13)
+        .map(|n| listed_draw(InputTopology::PointList, 0, n, 1))
+        .collect();
+    let made_as = Made::Geometry("gs_quads", None);
+    let ran = replay_each(&draws, made_as, (SIZES, START), STREAM_FILLED_WORDS, None)
+        .unwrap_or_else(|e| panic!("gs_quads: {e}"));
+    for (draw, ran) in draws.iter().zip(ran) {
+        let name = format!("gs_quads {draw:?}");
+        compare_drawn(
+            &name,
+            &made(draw, "gs_quads"),
+            &ran.drawn.expect("a final draw"),
+            4,
+        );
+    }
+}
+
+/// The records texture is at most the back end's widest texture on each side, its rows that wide:
+/// with textures at most 4 texels wide, 5 points (15 record slots, 4 rows of 4) are drawn in full,
+/// and 6 (18 slots, 5 rows) are refused as out of memory.
+#[test]
+fn the_records_of_a_replay_fill_rows_up_to_the_widest_texture() {
+    let replayed = |points| {
+        let draw = listed_draw(InputTopology::PointList, 0, points, 1);
+        let one = std::slice::from_ref(&draw);
+        let made_as = Made::Geometry("gs_quads", None);
+        replay_each(one, made_as, (SIZES, START), STREAM_FILLED_WORDS, Some(4))
+            .map(|mut r| (draw.clone(), r.remove(0)))
+    };
+    let (draw, ran) = replayed(5).unwrap_or_else(|e| panic!("5 points: {e}"));
+    compare_drawn(
+        "gs_quads 5 points in rows of 4",
+        &made(&draw, "gs_quads"),
+        &ran.drawn.expect("a final draw"),
+        4,
+    );
+    assert_eq!(
+        replayed(6).map(|_| ()),
+        Err(StageError::from(
+            wcontainers_gpu::error::GpuError::OutOfMemory
+        ))
+    );
 }
 
 #[test]
@@ -3249,14 +3309,20 @@ fn a_filled_block_without_two_counts_for_each_stream_is_refused() {
     ] {
         let draw = listed_draw(InputTopology::PointList, 0, 6, 1);
         let made = Made::Geometry(gs, Some(so));
-        let run_with = |filled| run_each(std::slice::from_ref(&draw), made, sizes, START, filled);
-        assert!(run_with(words).is_ok(), "{gs}: {words} words");
-        assert_eq!(
-            run_with(words - 1).map(|_| ()),
-            Err(refused.clone()),
-            "{gs}: {} words",
-            words - 1
-        );
+        let one = std::slice::from_ref(&draw);
+        for route in [Route::Helper, Route::Replay] {
+            let run_with = |filled| match route {
+                Route::Helper => run_each(one, made, sizes, START, filled).map(|_| ()),
+                Route::Replay => replay_each(one, made, (sizes, START), filled, None).map(|_| ()),
+            };
+            assert_eq!(run_with(words), Ok(()), "{route:?} {gs}: {words} words");
+            assert_eq!(
+                run_with(words - 1),
+                Err(refused.clone()),
+                "{route:?} {gs}: {} words",
+                words - 1
+            );
+        }
     }
 }
 
@@ -3322,22 +3388,24 @@ fn each_stream_writes_its_own_buffers_and_counts_its_own_primitives() {
             }
         }
     }
-    let ran = run(&draw, Made::Geometry("gs_streams", Some(&so)), sizes, start)
-        .unwrap_or_else(|e| panic!("gs_streams: {e}"));
-    let (got, got_filled) = ran.streamed.expect("stream output");
     let mut want_filled = filled.to_vec();
     want_filled.extend(counts.iter().flatten());
-    assert_eq!(got_filled, want_filled, "gs_streams: filled words");
-    for (b, (want, got)) in buffers.iter().zip(&got).enumerate() {
-        for (i, (w, g)) in want.iter().zip(got).enumerate() {
-            let alike = match *w {
-                Word::Number(n) => n == *g,
-                Word::Float(f) => (f - f32::from_bits(*g)).abs() <= ROUNDING,
-            };
-            assert!(
-                alike,
-                "gs_streams: buffer {b} word {i}: {w:?}, written {g:#x}"
-            );
+    for route in [Route::Helper, Route::Replay] {
+        let ran = run_on(route, &draw, Made::Geometry("gs_streams", Some(&so)), sizes, start)
+            .unwrap_or_else(|e| panic!("{route:?} gs_streams: {e}"));
+        let (got, got_filled) = ran.streamed.expect("stream output");
+        assert_eq!(got_filled, want_filled, "{route:?} gs_streams: filled words");
+        for (b, (want, got)) in buffers.iter().zip(&got).enumerate() {
+            for (i, (w, g)) in want.iter().zip(got).enumerate() {
+                let alike = match *w {
+                    Word::Number(n) => n == *g,
+                    Word::Float(f) => (f - f32::from_bits(*g)).abs() <= ROUNDING,
+                };
+                assert!(
+                    alike,
+                    "{route:?} gs_streams: buffer {b} word {i}: {w:?}, written {g:#x}"
+                );
+            }
         }
     }
 }

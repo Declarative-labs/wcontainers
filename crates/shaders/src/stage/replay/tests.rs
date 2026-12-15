@@ -79,3 +79,22 @@ fn indices_read_from_a_place_off_a_word_are_the_strips() {
     let listed = listed_indices(&mut b, &index, (5, 4), 3).expect("listed_indices");
     assert_eq!(listed, [25, 26, 27, 26, 28, 27]);
 }
+
+/// A global array of arrays is what [`nested_array`] finds; a flat array, an array of vectors or a
+/// structure holding an array is not one.
+#[test]
+fn only_a_global_array_of_arrays_is_nested() {
+    let nested = |globals: &str| {
+        let module = naga::front::wgsl::parse_str(&alloc::format!(
+            "{globals}\n@vertex fn vs() -> @builtin(position) vec4<f32> {{ return vec4<f32>(); }}"
+        ))
+        .expect("parses");
+        nested_array(&module)
+    };
+    assert!(nested("var<private> a: array<array<f32, 2>, 3>;"));
+    assert!(!nested("var<private> a: array<f32, 3>;"));
+    assert!(!nested("var<private> a: array<vec4<f32>, 3>;"));
+    assert!(!nested(
+        "struct S { a: array<f32, 2> }\nvar<private> s: array<S, 3>;"
+    ));
+}
