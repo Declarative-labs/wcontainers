@@ -2454,9 +2454,10 @@ pub(crate) fn with_dev_dependencies(manifest: &str, dev: &[String]) -> String {
     text
 }
 
-/// Rewrites the manifest of the package in `folder` to keep, of its `[dependencies]`, only those its Rust files name.
+/// Rewrites the manifest of the package in `folder` to keep, of its `[dependencies]`, only those its Rust files name: each
+/// file under the folder, and each file one of them takes in by `#[path = "..."]`.
 fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
-    let mut code = String::new();
+    let mut files = Vec::new();
     let mut folders = vec![folder.to_path_buf()];
     while let Some(at) = folders.pop() {
         for entry in std::fs::read_dir(&at).map_err(|error| format!("{}: {error}", at.display()))?.flatten() {
@@ -2464,13 +2465,31 @@ fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
             if path.is_dir() {
                 folders.push(path);
             } else if path.extension().is_some_and(|extension| extension == "rs") {
-                code.push_str(&std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?);
+                files.push(path);
             }
         }
+    }
+    let mut read = BTreeSet::new();
+    let mut code = String::new();
+    while let Some(file) = files.pop() {
+        // One file reached by several paths is read once.
+        let file = std::fs::canonicalize(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        if !read.insert(file.clone()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let base = file.parent().unwrap_or(folder);
+        files.extend(path_attributes(&text).map(|taken| base.join(taken)));
+        code.push_str(&text);
     }
     let manifest_path = folder.join("Cargo.toml");
     let manifest = std::fs::read_to_string(&manifest_path).map_err(|error| format!("{}: {error}", manifest_path.display()))?;
     std::fs::write(&manifest_path, without_unused_dependencies(&manifest, &code)).map_err(|error| format!("{}: {error}", manifest_path.display()))
+}
+
+/// The files `code` takes in by `#[path = "..."]`, as written.
+fn path_attributes(code: &str) -> impl Iterator<Item = &str> {
+    code.lines().filter_map(|line| line.trim().strip_prefix("#[path = \"")?.strip_suffix("\"]"))
 }
 
 /// `manifest` keeping, of its `[dependencies]`, only the packages `code` names by their crate name (the dependency's
@@ -2498,7 +2517,14 @@ fn names_word(code: &str, word: &str) -> bool {
 
 #[cfg(test)]
 mod dependency_tests {
-    use super::{names_word, without_unused_dependencies};
+    use super::{names_word, path_attributes, without_unused_dependencies};
+
+    /// A file taken in is each `#[path = "..."]` line's path, as written, wherever the line is indented.
+    #[test]
+    fn a_file_taken_in_is_each_path_lines_path() {
+        let code = "#[path = \"../direct/data.rs\"]\nmod data;\n    #[path = \"inner.rs\"]\n    mod inner;\n// #[path] in prose\n#[path(other)]\n";
+        assert_eq!(path_attributes(code).collect::<Vec<_>>(), vec!["../direct/data.rs", "inner.rs"]);
+    }
 
     /// A word is named only whole: never as a part of a longer name, on either side.
     #[test]
