@@ -20,13 +20,13 @@ use wcontainers_capability_table::CapabilityTable as _;
     reason = "only specifications use them, which a build without Verus drops"
 )]
 use wcontainers_logical_core::LogicalCore as _;
+use wcontainers_machine_owned::MachineOwned;
+use wcontainers_memory_capability_table::MemoryCapabilityTable;
 #[allow(
     unused_imports,
     reason = "only specifications use them, which a build without Verus drops"
 )]
 use wcontainers_processor::Processor as _;
-use wcontainers_machine_owned::MachineOwned;
-use wcontainers_memory_capability_table::MemoryCapabilityTable;
 #[allow(
     unused_imports,
     reason = "only specifications use them, which a build without Verus drops"
@@ -171,29 +171,22 @@ pub trait TaskRunner<
         no_unwind
     ;
 
-    /// Runs the task on the logical core from the processor state saved in it until it stops or fails, and returns why.
+    /// Runs the task on the logical core from the processor state saved in it until it stops, and returns why.
     fn run<
         Architecture: wcontainers_processor_architecture::ProcessorArchitecture,
-        ProcessorException,
-        RunError,
         Flag: wcontainers_interrupter::InterruptFlag,
-        Run: wcontainers_guest_executor::Execution<
-            Architecture,
-            ProcessorException,
-            RunError,
-            Memory,
-            Flag,
-        >,
+        Run: wcontainers_guest_executor::Execution<Architecture, Memory, Flag>,
         PreciseSet: wcontainers_precise_instruction_set::PreciseInstructionSet<Architecture>,
     >(
         &mut self,
         task: &mut Task<MemoryCapabilities, Architecture::ProcessorState>,
         execution: Run,
         precise_instruction_set: &PreciseSet,
-    ) -> (ran: Result<
-        wcontainers_guest_executor::Stop<ProcessorException, Flag::InterruptReceipt>,
-        RunError,
-    >)
+    ) -> (ran: wcontainers_guest_executor::Stop<Flag::InterruptReceipt>) where
+        Architecture::PreciseInstruction: wcontainers_processor_architecture::InstructionBehavior<
+            Architecture,
+        >,
+
         requires
             old(self).last_stop_is_accounted_for(),
             old(task).saved_processor_state is Some,

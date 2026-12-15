@@ -17,6 +17,9 @@ pub trait VolatileBytes {
     /// Which memory the bytes are a view of.
     spec fn spec_view_target(&self) -> MemoryViewTarget;
 
+    /// Every write that the owner of these bytes has made so far, in chronological order.
+    spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite>;
+
     fn len(&self) -> (length: u64)
         ensures
             length == self.spec_view_target().length,
@@ -36,7 +39,12 @@ pub trait VolatileBytes {
         requires
             offset + LENGTH <= self.spec_view_target().length,
         ensures
-            ever_holds(self.spec_view_target(), offset, bytes@),
+            holds_since_last_write(
+                self.spec_view_target(),
+                offset,
+                bytes@,
+                self.write_log_sequence(),
+            ),
         no_unwind
     ;
 
@@ -98,8 +106,16 @@ pub trait VolatileBytes {
 }
 
 pub trait VolatileBytesMut: VolatileBytes + Sized {
-    /// The writes made through these bytes, in chronological order.
-    spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite>;
+    /// The write log that these bytes will have when they are dropped.
+    #[verifier::prophetic]
+    spec fn final_write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite>;
+
+    /// Shows that bytes that were dropped have their final write log.
+    proof fn lemma_dropped_write_log_sequence(self)
+        ensures
+            #[trigger] has_resolved(self) ==> self.final_write_log_sequence()
+                == self.write_log_sequence(),
+    ;
 
     proof fn borrow_write_log(tracked &self) -> (tracked log:
         &crate::memory_allocation::MemoryWriteLog)
@@ -113,7 +129,14 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
             offset + LENGTH <= old(self).spec_view_target().length,
         ensures
             final(self).spec_view_target() == old(self).spec_view_target(),
+            final(self).final_write_log_sequence() == old(self).final_write_log_sequence(),
             ever_holds(old(self).spec_view_target(), offset, bytes@),
+            holds_since_last_write(
+                old(self).spec_view_target(),
+                offset,
+                bytes@,
+                final(self).write_log_sequence(),
+            ),
             final(self).write_log_sequence() == old(self).write_log_sequence() + writes_to(
                 old(self).spec_view_target(),
                 offset,
@@ -128,6 +151,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
             offset + bytes@.len() <= old(self).spec_view_target().length,
         ensures
             final(self).spec_view_target() == old(self).spec_view_target(),
+            final(self).final_write_log_sequence() == old(self).final_write_log_sequence(),
             ever_holds(old(self).spec_view_target(), offset, bytes@),
             final(self).write_log_sequence() == old(self).write_log_sequence() + writes_to(
                 old(self).spec_view_target(),
@@ -142,6 +166,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
             invariant
                 index <= bytes@.len(),
                 self.spec_view_target() == old(self).spec_view_target(),
+                self.final_write_log_sequence() == old(self).final_write_log_sequence(),
                 offset + bytes@.len() <= self.spec_view_target().length,
                 ever_holds(old(self).spec_view_target(), offset, bytes@.take(index as int)),
                 self.write_log_sequence() == old(self).write_log_sequence() + writes_to(
@@ -165,6 +190,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
             bytes@.len() <= old(self).spec_view_target().length,
         ensures
             final(self).spec_view_target() == old(self).spec_view_target(),
+            final(self).final_write_log_sequence() == old(self).final_write_log_sequence(),
             ever_holds(old(self).spec_view_target(), 0, bytes@),
             final(self).write_log_sequence() == old(self).write_log_sequence() + writes_to(
                 old(self).spec_view_target(),
@@ -183,6 +209,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
             source_offset + length <= source.spec_view_target().length,
         ensures
             final(self).spec_view_target() == old(self).spec_view_target(),
+            final(self).final_write_log_sequence() == old(self).final_write_log_sequence(),
             exists|bytes: Seq<u8>|
                 {
                     &&& bytes.len() == length
@@ -312,6 +339,22 @@ pub open spec fn ever_holds(target: MemoryViewTarget, offset: u64, bytes: Seq<u8
             target.ownership@,
             target.start as int + offset + index,
             #[trigger] bytes[index],
+        )
+}
+
+/// Whether each value was read in its own byte of the target from the offset on when the reader's writes to that byte were exactly the log's.
+pub open spec fn holds_since_last_write(
+    target: MemoryViewTarget,
+    offset: u64,
+    bytes: Seq<u8>,
+    write_log: Seq<crate::memory_allocation::MemoryWrite>,
+) -> bool {
+    forall|index: int|
+        0 <= index < bytes.len() ==> crate::memory_allocation::allocation_holds_since_last_write(
+            target.ownership@,
+            target.start as int + offset + index,
+            #[trigger] bytes[index],
+            write_log,
         )
 }
 

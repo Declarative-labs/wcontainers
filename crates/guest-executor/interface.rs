@@ -2,10 +2,14 @@
 
 use vstd::prelude::*;
 use wcontainers_interrupter::InterruptFlag;
+use wcontainers_logical_core::TranslationLookasideBuffer;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
-use wcontainers_memory_shard::Access;
+use wcontainers_memory_shard::{Access, MemoryShard};
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
-use wcontainers_processor_architecture::ProcessorArchitecture;
+use wcontainers_processor_architecture::{
+    InstructionBehavior, MemoryDelta, ProcessorArchitecture, ProcessorState, RelativeMachineState,
+};
+use wcontainers_volatile_bytes::memory_allocation::MemoryWrite;
 
 verus! {
 
@@ -15,18 +19,11 @@ pub trait GuestExecutor<
     Memory: wcontainers_memory::Memory,
     Interrupter: wcontainers_interrupter::Interrupter,
 > {
-    type ProcessorException;
-
-    type RunError;
-
     // VERUS: no `impl Trait` in a trait, so the returned execution is a named type.
-    type Execution<'execution>: Execution<
-        Architecture,
-        Self::ProcessorException,
-        Self::RunError,
-        Memory,
-        Interrupter::InterruptFlag,
-    > where Self: 'execution, Interrupter: 'execution;
+    type Execution<'execution>: Execution<Architecture, Memory, Interrupter::InterruptFlag> where
+        Self: 'execution,
+        Interrupter: 'execution,
+    ;
 
     spec fn supported_instructions(&self) -> Seq<Architecture::PreciseInstruction>;
 
@@ -52,8 +49,6 @@ pub trait GuestExecutor<
 /// One run of guest instructions.
 pub trait Execution<
     Architecture: ProcessorArchitecture,
-    ProcessorException,
-    Error,
     Memory: wcontainers_memory::Memory,
     Flag: InterruptFlag,
 >: Sized {
@@ -74,7 +69,9 @@ pub trait Execution<
         memory_capabilities: &MemoryCapabilities,
         precise_instruction_set: &PreciseSet,
         processor_state: &mut Architecture::ProcessorState,
-    ) -> (stopped: Result<Stop<ProcessorException, Flag::InterruptReceipt>, Error>)
+    ) -> (stopped: Stop<Flag::InterruptReceipt>) where
+        Architecture::PreciseInstruction: InstructionBehavior<Architecture>,
+
         requires
             old(core).memory_capabilities() == *memory_capabilities,
             wcontainers_logical_core::has_joined_every_address_space(
@@ -95,20 +92,171 @@ pub trait Execution<
                 final(core).translation_lookaside_buffer(),
                 *memory_capabilities,
             ),
-            stopped matches Ok(Stop::Interrupt(interrupt_receipt))
+            stopped matches Stop::Interrupt(interrupt_receipt)
                 ==> self.interrupt_flag().was_interrupted(interrupt_receipt),
+            exists|
+                processors: Seq<Architecture::ProcessorState>,
+                write_logs: Seq<Seq<MemoryWrite>>,
+                instruction_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
+                data_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
+            |
+                {
+                    &&& #[trigger] steps(
+                        *precise_instruction_set,
+                        final(core).translation_lookaside_buffer(),
+                        *memory_capabilities,
+                        processors,
+                        instruction_memory,
+                        data_memory,
+                        write_logs,
+                    )
+                    &&& processors[0] == *old(processor_state)
+                    &&& processors.last() == *final(processor_state)
+                    &&& write_logs[0] == old(core).write_log_sequence()
+                    &&& write_logs.last() == final(core).write_log_sequence()
+                    &&& is_expected_stop::<Architecture, _>(processors, stopped)
+                },
         no_unwind
     ;
 }
 
+/// Whether each processor after the first is the one before it after one instruction, fetched and run on what the core's copies had.
+pub open spec fn steps<
+    Architecture: ProcessorArchitecture,
+    PreciseSet: PreciseInstructionSet<Architecture>,
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+>(
+    precise_instruction_set: PreciseSet,
+    copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+    processors: Seq<Architecture::ProcessorState>,
+    instruction_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
+    data_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
+    write_logs: Seq<Seq<MemoryWrite>>,
+) -> bool where Architecture::PreciseInstruction: InstructionBehavior<Architecture> {
+    &&& write_logs.len() == processors.len()
+    &&& forall|index: int|
+        0 <= index < processors.len() - 1 ==> {
+            let (processor, log, next_log) = (
+                processors[index],
+                write_logs[index],
+                write_logs[index + 1],
+            );
+            let before = RelativeMachineState { processor, memory_mutations: data_memory[index] };
+            let after = wcontainers_precise_instruction_set::state_after(
+                precise_instruction_set,
+                before,
+                instruction_memory[index],
+            );
+            let stored = after.memory_mutations.skip(data_memory[index].len() as int).map_values(
+                |change: MemoryDelta<'static, Architecture>|
+                    match change {
+                        MemoryDelta::ValueAssignment { start, bytes } => Seq::new(
+                            bytes@.len(),
+                            |offset: int| ((start + offset) as u64, bytes@[offset]),
+                        ),
+                        MemoryDelta::PermissionAssignment { .. } => Seq::empty(),
+                    },
+            ).flatten();
+            let written = next_log.skip(log.len() as int);
+            &&& reads(
+                copies,
+                memory_capabilities,
+                #[trigger] instruction_memory[index],
+                Access::Execute,
+                log,
+            )
+            &&& reads(copies, memory_capabilities, data_memory[index], Access::Read, log)
+            &&& forall|earlier_instruction_memory: Seq<_>, earlier_data_memory: Seq<_>|
+                reads(copies, memory_capabilities, earlier_instruction_memory, Access::Execute, log)
+                    && reads(copies, memory_capabilities, earlier_data_memory, Access::Read, log)
+                    ==> wcontainers_precise_instruction_set::state_after(
+                    precise_instruction_set,
+                    RelativeMachineState {
+                        processor,
+                        memory_mutations: earlier_data_memory + data_memory[index],
+                    },
+                    earlier_instruction_memory + instruction_memory[index],
+                ) == RelativeMachineState {
+                    processor: processors[index + 1],
+                    memory_mutations: earlier_data_memory + after.memory_mutations,
+                }
+            &&& log.is_prefix_of(next_log)
+            &&& written.len() == stored.len()
+            &&& forall|byte: int|
+                0 <= byte < stored.len() ==> wcontainers_logical_core::copy_wrote_value(
+                    copies,
+                    memory_capabilities,
+                    stored[byte].0,
+                    stored[byte].1,
+                    #[trigger] written[byte],
+                )
+        }
+}
+
+/// Whether each byte the changes assign was read through a copy the core holds that allows the access, and each permission is a copy's.
+pub open spec fn reads<
+    Architecture: ProcessorArchitecture,
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+>(
+    copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+    changes: Seq<MemoryDelta<'static, Architecture>>,
+    access: Access,
+    write_log: Seq<MemoryWrite>,
+) -> bool {
+    forall|index: int|
+        0 <= index < changes.len() ==> match #[trigger] changes[index] {
+            MemoryDelta::ValueAssignment { start, bytes } => forall|offset: int|
+                0 <= offset < bytes@.len() ==> #[trigger] wcontainers_logical_core::copy_read_value(
+                    copies,
+                    memory_capabilities,
+                    (start + offset) as u64,
+                    bytes@[offset],
+                    access,
+                    write_log,
+                ),
+            MemoryDelta::PermissionAssignment { addresses, permission } => exists|
+                any_access: Access,
+                start_in_task: u64,
+                start: u64,
+                shard: MemoryShard<Memory::View>,
+            | #[trigger]
+                wcontainers_logical_core::copy_allows_access(
+                    copies,
+                    memory_capabilities,
+                    start_in_task,
+                    start,
+                    shard,
+                    addresses.start,
+                    (addresses.end - addresses.start) as u64,
+                    any_access,
+                ) && Architecture::page_permission(shard.permissions) == permission,
+        }
+}
+
+/// Whether the stop is the one the processors call for: an exception that the last one holds, or an interrupt with none.
+pub open spec fn is_expected_stop<Architecture: ProcessorArchitecture, InterruptReceipt>(
+    processors: Seq<Architecture::ProcessorState>,
+    stopped: Stop<InterruptReceipt>,
+) -> bool {
+    let last = processors.len() - 1;
+    let raised = processors[last].exception_cause() is Some;
+    &&& last > 0
+    &&& forall|index: int|
+        0 < index < last ==> (#[trigger] processors[index]).exception_cause() is None
+    &&& match stopped {
+        Stop::Exception => raised,
+        Stop::Interrupt(_) => !raised,
+    }
+}
+
 /// Why a run stopped.
-pub enum Stop<ProcessorException, InterruptReceipt> {
-    /// A guest instruction made a system call.
-    SystemCall,
-    /// A guest instruction's access was refused, a sign that it may be a bad one.
-    MemoryFault { address: u64, access: Access },
-    /// A guest instruction raised an exception other than a system call or a memory fault.
-    ProcessorException(ProcessorException),
+pub enum Stop<InterruptReceipt> {
+    /// A guest instruction raised an exception, which the processor state holds.
+    Exception,
     /// The execution's interrupter stopped it.
     Interrupt(InterruptReceipt),
 }
