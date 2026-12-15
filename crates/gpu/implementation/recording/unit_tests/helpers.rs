@@ -1762,17 +1762,17 @@ fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
         min_depth: 0f32.to_bits(),
         max_depth: 1f32.to_bits(),
     }];
-    let quad = k.quad;
+    let (quad, blend, raster, layout) = (k.quad, k.blend, k.raster, k.layout);
     let streams = [Some(VertexBinding {
         buffer: &quad,
         offset: 0,
     })];
     let call = DrawCall {
         program: &p,
-        blend: &k.blend,
+        blend: &blend,
         depth_stencil: &tests,
-        raster: &k.raster,
-        vertex_layout: &k.layout,
+        raster: &raster,
+        vertex_layout: &layout,
         bindings: [Some(&set), None, None, None],
         vertex_buffers: &streams,
         index: None,
