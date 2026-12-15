@@ -4079,3 +4079,61 @@ fn draw_states<B: Gpu>(b: &mut B) -> (B::Blend, B::DepthStencil, B::Raster) {
         .unwrap();
     (blend, depth_stencil, raster)
 }
+
+/// The least capture limit (`Limits::capture_components`, from 4 to 128) a replay route is made
+/// under by `make`: below it the route is refused for its records (`GeometryReplayComponents`), at
+/// and above it made.
+fn least_capture(make: impl Fn(&mut Recorder) -> Result<(), StageError>) -> u32 {
+    let mut least = None;
+    for limit in 4..=128 {
+        let mut caps = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None })
+            .expect("a recording back end")
+            .caps()
+            .clone();
+        caps.limits.capture_components = limit;
+        let mut b = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: Some(caps) })
+            .expect("a recording back end");
+        match make(&mut b) {
+            Ok(()) => {
+                least.get_or_insert(limit);
+            }
+            Err(StageError::Unsupported("GeometryReplayComponents")) => {
+                assert_eq!(least, None, "refused at {limit}, made under less");
+            }
+            Err(other) => panic!("{other:?} at {limit}"),
+        }
+    }
+    least.expect("made under some limit")
+}
+
+/// A vertex's record: its position, each output location and its clip distances, four components a
+/// slot (`StreamedPrograms::slots`).
+fn record_slots(vs: &Converted) -> u32 {
+    let outputs = &vs.reflection.outputs;
+    let locations = outputs.iter().filter(|v| v.system.is_none()).count() as u32;
+    let clips: u32 = outputs
+        .iter()
+        .filter(|v| v.system == Some(SystemValue::ClipDistance))
+        .map(|v| v.mask.count_ones())
+        .sum();
+    1 + locations + clips.div_ceil(4)
+}
+
+/// A replay route is made exactly when the capture holds what it captures, four components a slot:
+/// stream output from a vertex shader alone its vertex's record, and antialiased lines the record
+/// and one slot more, the rectangle's corner the line replay adds.
+#[test]
+fn replay_routes_are_made_exactly_when_the_capture_holds_their_records() {
+    let key = VariantKey {
+        draw_base: DrawBaseSource::Helpers,
+        ..Default::default()
+    };
+    let so = declaration();
+    let vs = program("vs_geometry.dxbc", &key);
+    let streamed = least_capture(|b| GeometryReplay::streamed(b, &vs, &so).map(|_| ()));
+    assert_eq!(streamed, 4 * record_slots(&vs), "stream output");
+    let vs = program("vs_line.dxbc", &key);
+    let pixel = pixel_key(Made::Lines, &vs);
+    let lines = least_capture(|b| GeometryReplay::antialiased_lines(b, &vs, &pixel).map(|_| ()));
+    assert_eq!(lines, 4 * (record_slots(&vs) + 1), "antialiased lines");
+}
