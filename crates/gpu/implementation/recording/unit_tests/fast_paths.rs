@@ -635,6 +635,60 @@ fn generate_mips_averages_the_four_texels_below_on_every_route() {
     healthy(&mut r);
 }
 
+/// An integer twin holding signed normalised values is mipped as those values: each texel read as
+/// at least -1 (both -32768 and -32767 are -1.0, Direct3D's and Vulkan's snorm rule), averaged and
+/// written back rounded. Rgba16sint holding rgba16snorm values in every channel: three -32768 and a
+/// 0 give -0.75, -24575; 1000 to 4000 give 2500; -100 to -400 give -250; four 32767 give 32767.
+#[test]
+fn generate_mips_of_an_integer_twin_reads_snorm_values_from_minus_one() {
+    let mut r = full();
+    let below: [i16; 16] = [
+        -32768, -32768, 1000, 2000, -32768, 0, 3000, 4000, -100, -200, 32767, 32767, -300, -400,
+        32767, 32767,
+    ];
+    let texels: Vec<u8> = below.iter().flat_map(|v| v.to_le_bytes().repeat(4)).collect();
+    let got = mipped(&mut r, Format::Rgba16Sint, Format::Rgba16Snorm, &texels, 8);
+    let values: Vec<i16> = got
+        .chunks(2)
+        .map(|c| i16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    let expected: Vec<i16> = [-24575i16, 2500, -250, 32767]
+        .iter()
+        .flat_map(|&v| [v; 4])
+        .collect();
+    assert_eq!(values, expected);
+    healthy(&mut r);
+}
+
+/// Values in a format that is neither the texture's own, its sRGB twin nor its integer twin are
+/// refused by name: 16-bit unorm or snorm values in an `r8uint` texture.
+#[test]
+fn generate_mips_refuses_values_of_another_formats_twin() {
+    for values in [Format::R16Unorm, Format::R16Snorm] {
+        let mut r = full();
+        let desc = TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::R8Uint,
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+            mip_levels: 2,
+            samples: 1,
+            usage: TextureUsage::all().difference(TextureUsage::STORAGE),
+            cube: false,
+            reinterpret: false,
+        };
+        let t = r.create_texture(&desc).unwrap();
+        assert_eq!(
+            r.generate_mips(&t, &desc, values, 1..2, 0..1),
+            Err(GpuError::Invalid(
+                "generate_mips: values are neither the stored format, its srgb twin nor its integer twin"
+            )),
+            "{values:?}"
+        );
+    }
+}
+
 /// A cube of rgba16uint holding rgba16unorm values, mipped without texture views, reads each
 /// level from the level above it (copied into a 2D array first).
 ///
