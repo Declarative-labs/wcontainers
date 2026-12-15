@@ -3392,10 +3392,19 @@ fn each_stream_writes_its_own_buffers_and_counts_its_own_primitives() {
     let mut want_filled = filled.to_vec();
     want_filled.extend(counts.iter().flatten());
     for route in [Route::Helper, Route::Replay] {
-        let ran = run_on(route, &draw, Made::Geometry("gs_streams", Some(&so)), sizes, start)
-            .unwrap_or_else(|e| panic!("{route:?} gs_streams: {e}"));
+        let ran = run_on(
+            route,
+            &draw,
+            Made::Geometry("gs_streams", Some(&so)),
+            sizes,
+            start,
+        )
+        .unwrap_or_else(|e| panic!("{route:?} gs_streams: {e}"));
         let (got, got_filled) = ran.streamed.expect("stream output");
-        assert_eq!(got_filled, want_filled, "{route:?} gs_streams: filled words");
+        assert_eq!(
+            got_filled, want_filled,
+            "{route:?} gs_streams: filled words"
+        );
         for (b, (want, got)) in buffers.iter().zip(&got).enumerate() {
             for (i, (w, g)) in want.iter().zip(got).enumerate() {
                 let alike = match *w {

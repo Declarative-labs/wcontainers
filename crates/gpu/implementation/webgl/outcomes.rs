@@ -2598,7 +2598,11 @@ fn a_draw_from_a_twin_reads_the_vertices_copied_into_its_indices() {
     let off = floats(&[5.0; 6]);
     let twin = buffer(&mut b, &off, BufferUsage::INDEX | BufferUsage::VERTEX);
     let covering = floats(&COVERING);
-    let indices = buffer(&mut b, &covering, BufferUsage::INDEX | BufferUsage::COPY_SRC);
+    let indices = buffer(
+        &mut b,
+        &covering,
+        BufferUsage::INDEX | BufferUsage::COPY_SRC,
+    );
     b.copy_buffer(&indices, 0, &twin, 0, covering.len() as u64);
     let refreshed = SlowPath::IndexTwinReadBack as usize;
     let before = b.slow_paths().counts[refreshed];
