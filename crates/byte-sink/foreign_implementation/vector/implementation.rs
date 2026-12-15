@@ -14,6 +14,14 @@ impl ByteSink for Vec<u8> {
     /// The vector could not grow by the bytes.
     type Error = TryReserveError;
 
+    open spec fn has_written(&self) -> Seq<u8> {
+        self@
+    }
+
+    open spec fn capacity(&self) -> Option<nat> {
+        Some(usize::MAX as nat)
+    }
+
     fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, TryReserveError> {
         let held = self.len();
         let free = usize::MAX - held;
@@ -34,8 +42,7 @@ impl ByteSink for Vec<u8> {
     }
 }
 
-}
-
+} // verus!
 #[cfg(test)]
 mod tests {
     use core::cell::RefCell;
@@ -47,7 +54,10 @@ mod tests {
         let bytes = b"appended bytes";
         let mut vector = bytes.to_vec();
         let mut appended = *bytes;
-        assert_eq!(vector.write(&RefCell::new(&mut appended[..])), Ok(bytes.len()));
+        assert_eq!(
+            vector.write(&RefCell::new(&mut appended[..])),
+            Ok(bytes.len())
+        );
         assert_eq!(vector, [bytes.as_slice(), bytes].concat());
     }
 }

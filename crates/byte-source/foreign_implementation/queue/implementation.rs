@@ -14,6 +14,12 @@ verus! {
 impl ByteSource for VecDeque<u8> {
     type Error = BoundedSourceError<Infallible>;
 
+    type ExpectedByte = u8;
+
+    open spec fn will_produce(&self) -> Option<Seq<u8>> {
+        Some(self@)
+    }
+
     fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<
         usize,
         BoundedSourceError<Infallible>,
@@ -42,8 +48,7 @@ impl ByteSource for VecDeque<u8> {
     }
 }
 
-}
-
+} // verus!
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
@@ -56,7 +61,10 @@ mod tests {
         let bytes = b"queued bytes";
         let mut queue = VecDeque::from(*bytes);
         let mut buffer = [u8::MIN; size_of::<u64>()];
-        assert_eq!(queue.read(&mut RefCell::new(&mut buffer[..])), Ok(size_of::<u64>()));
+        assert_eq!(
+            queue.read(&mut RefCell::new(&mut buffer[..])),
+            Ok(size_of::<u64>())
+        );
         assert_eq!(buffer, bytes[..buffer.len()]);
         assert_eq!(queue, &bytes[buffer.len()..]);
     }
@@ -71,7 +79,10 @@ mod tests {
         queue.extend(&bytes[..moved]);
         let held: Vec<u8> = queue.iter().copied().collect();
         let mut buffer = [u8::MIN; b"queued bytes".len()];
-        assert_eq!(queue.read(&mut RefCell::new(&mut buffer[..])), Ok(bytes.len()));
+        assert_eq!(
+            queue.read(&mut RefCell::new(&mut buffer[..])),
+            Ok(bytes.len())
+        );
         assert_eq!(buffer, held.as_slice());
         assert!(queue.is_empty());
     }
@@ -80,8 +91,14 @@ mod tests {
     fn an_empty_queue_is_empty_until_its_holder_pushes() {
         let mut queue = VecDeque::new();
         let mut buffer = [u8::MIN; size_of::<u64>()];
-        assert_eq!(queue.read(&mut RefCell::new(&mut buffer[..])), Err(BoundedSourceError::Empty));
+        assert_eq!(
+            queue.read(&mut RefCell::new(&mut buffer[..])),
+            Err(BoundedSourceError::Empty)
+        );
         queue.push_back(u8::MAX);
-        assert_eq!(queue.read(&mut RefCell::new(&mut buffer[..])), Ok(size_of::<u8>()));
+        assert_eq!(
+            queue.read(&mut RefCell::new(&mut buffer[..])),
+            Ok(size_of::<u8>())
+        );
     }
 }

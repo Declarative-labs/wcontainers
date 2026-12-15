@@ -21,6 +21,7 @@ path = "../foreign_implementation/vector/conformance_run.rs"
 
 [dependencies]
 wcontainers-byte-sink = { path = ".." }
+wcontainers-slice = { path = "../../slice" }
 
 [lints]
 workspace = true
