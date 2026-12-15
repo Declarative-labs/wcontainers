@@ -3080,3 +3080,1056 @@ fn a_read_back_stages_in_a_gl_buffer_of_its_sources_webgl_type() {
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A region of layer `layer` of level `mip` at the origin.
+fn region_at(t: &Texture, mip: u32, layer: u32) -> TextureRegion<'_, Recorded> {
+    TextureRegion {
+        texture: t,
+        mip,
+        layer,
+        origin: Origin { x: 0, y: 0, z: 0 },
+        stencil: false,
+    }
+}
+
+/// What `region` holds over `extent`, read back now.
+fn read_now(
+    b: &mut Recorded,
+    region: TextureRegion<'_, Recorded>,
+    extent: Extent,
+    len: usize,
+) -> Vec<u8> {
+    let mut got = vec![0; len];
+    b.read_back_now(&ReadSource::Texture { region, extent }, &mut got)
+        .expect("read_back_now");
+    got
+}
+
+/// A pass discards every whole target it neither loads nor keeps, however many: eight colour
+/// targets and a depth-stencil one, none loaded or kept, are discarded when it begins and when it
+/// ends, in one call each, the colour targets in order, then depth and stencil.
+#[test]
+fn a_pass_discards_eight_colour_targets_with_depth_and_stencil() {
+    use wcontainers_gpu::MAX_COLOR_TARGETS;
+    let mut b = recorded();
+    assert_eq!(b.caps().limits.color_targets, MAX_COLOR_TARGETS as u32);
+    let targets: Vec<(Texture, TextureView)> = (0..MAX_COLOR_TARGETS)
+        .map(|_| layer_target(&mut b, Format::Rgba8Unorm, 1))
+        .collect();
+    let (_ds, dv) = layer_target(&mut b, Format::Depth24PlusStencil8, 1);
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view: &dv,
+            depth: Some(AspectOps {
+                load: LoadOp::DontCare,
+                store: StoreOp::Discard,
+                read_only: false,
+            }),
+            stencil: Some(AspectOps {
+                load: LoadOp::DontCare,
+                store: StoreOp::Discard,
+                read_only: false,
+            }),
+        }),
+        empty: None,
+        occlusion: None,
+    };
+    for (i, (_, v)) in targets.iter().enumerate() {
+        pass.colors[i] = Some(ColorAttachment {
+            view: v,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::DontCare,
+            store: StoreOp::Discard,
+        });
+    }
+    let mut points: Vec<u32> = (0..MAX_COLOR_TARGETS as u32)
+        .map(|i| gles::COLOR_ATTACHMENT0 + i)
+        .collect();
+    points.extend([gles::DEPTH_ATTACHMENT, gles::STENCIL_ATTACHMENT]);
+    let all = vec![format!("{points:?}")];
+    assert_eq!(pass_calls(&mut b, &pass), (all.clone(), all, 0));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// An occlusion pass of `set` with one query, into `v`.
+fn query_pass<'a>(set: &'a crate::QuerySet, v: &'a TextureView) -> PassDesc<'a, Recorded> {
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: Some(set),
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view: v,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([0; 4]),
+        store: StoreOp::Store,
+    });
+    pass
+}
+
+/// A query whose read back has finished is begun again as the same GL query: the first use makes
+/// one GL query, and a use after the read back finished makes none (a new one is made only while a
+/// read back still holds the last).
+#[test]
+fn a_query_whose_read_back_finished_is_begun_again_as_the_same_gl_query() {
+    let mut b = recorded();
+    let set = b
+        .create_query_set(QueryKind::OcclusionAny, 1)
+        .expect("create_query_set");
+    let (_t, v) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let pass = query_pass(&set, &v);
+    let run = |b: &mut Recorded| {
+        calls_of(b, |b| {
+            b.begin_pass(&pass);
+            b.begin_query(0);
+            b.end_query();
+            b.end_pass();
+        })
+    };
+    let first = run(&mut b);
+    assert_eq!(count(&first, "gen_queries("), 1, "{first:?}");
+    let rb = b.read_queries(&set, 0, 1).expect("read_queries");
+    b.wait_read(&rb);
+    let mut got = [0; 8];
+    b.finish_read(rb, &mut got);
+    let second = run(&mut b);
+    assert_eq!(count(&second, "gen_queries("), 0, "{second:?}");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A resolve at the end of a pass into level 1 of a texture kept on the host (`rgba16float`, whose
+/// draws the host copy does not see) reads back as resolved: level 1 written as zeros, then a
+/// four-sample target cleared to red and resolved into it, reads back red (half floats 1, 0, 0, 1).
+#[test]
+fn a_resolve_into_level_one_of_a_kept_texture_reads_back_resolved() {
+    let mut b = recorded();
+    let f = Format::Rgba16Float;
+    assert!(crate::host::kept(f));
+    let caps = b.caps().formats.clone();
+    assert!(caps.uses[f as usize].contains(FormatUse::RESOLVE));
+    assert!(caps.takes_samples(f, 4));
+    let samples = texture(&mut b, f, 2, 1, 4, TextureUsage::RENDER);
+    let sv = view(&mut b, &samples, f, (0, 1));
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let dst = texture(&mut b, f, 4, 2, 1, usage);
+    let level_one = view(&mut b, &dst, f, (1, 1));
+    let two = Extent {
+        width: 2,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    b.write_texture(
+        &region_at(&dst, 1, 0),
+        two,
+        &[0; 32],
+        16,
+        2,
+        WriteMode::Ordered,
+    );
+    let mut pass = colour_pass(&sv, Some(&level_one));
+    if let Some(c) = &mut pass.colors[0] {
+        c.load = LoadOp::Clear([1.0f32.to_bits(), 0, 0, 1.0f32.to_bits()]);
+    }
+    b.begin_pass(&pass);
+    b.end_pass();
+    assert_eq!(
+        texel(&mut b, &dst, 1, false, 8),
+        [0x00, 0x3c, 0, 0, 0, 0, 0x00, 0x3c]
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A copy between formats of one typeless group whose source is a float (`rgba32float` into
+/// `rgba32uint`) goes through a pixel buffer: two layers of 512 by 2 texels copied at once reach
+/// their own layers, every row in its place, as the float bits written.
+#[test]
+fn a_float_copy_of_two_wide_layers_keeps_every_row_and_layer() {
+    let mut b = recorded();
+    let make = |b: &mut Recorded, format| {
+        b.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 512,
+            height: 2,
+            depth_or_layers: 2,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture")
+    };
+    let (src, dst) = (
+        make(&mut b, Format::Rgba32Float),
+        make(&mut b, Format::Rgba32Uint),
+    );
+    let all = Extent {
+        width: 512,
+        height: 2,
+        depth_or_layers: 2,
+    };
+    let written: Vec<u8> = (0..512 * 2 * 2 * 4)
+        .flat_map(|i| (i as f32).to_le_bytes())
+        .collect();
+    b.write_texture(
+        &region_at(&src, 0, 0),
+        all,
+        &written,
+        512 * 16,
+        2,
+        WriteMode::Ordered,
+    );
+    b.copy_texture(&region_at(&src, 0, 0), &region_at(&dst, 0, 0), all);
+    let got = read_now(&mut b, region_at(&dst, 0, 0), all, written.len());
+    assert!(got == written, "the copied bits differ");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A copy of two slices of one 3D level into two others of the same level (one subresource, a
+/// copy within it through a buffer) moves both: slices 0 and 1 reach slices 2 and 3.
+#[test]
+fn a_copy_of_two_slices_within_one_3d_level_moves_both() {
+    let mut b = recorded();
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D3,
+            format: Format::Rgba8Unorm,
+            width: 1,
+            height: 1,
+            depth_or_layers: 4,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let at = |z| TextureRegion {
+        texture: &t,
+        mip: 0,
+        layer: z,
+        origin: Origin { x: 0, y: 0, z },
+        stencil: false,
+    };
+    let two = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 2,
+    };
+    b.write_texture(
+        &at(0),
+        two,
+        &[1, 2, 3, 4, 5, 6, 7, 8],
+        4,
+        1,
+        WriteMode::Ordered,
+    );
+    b.copy_texture(&at(0), &at(2), two);
+    assert_eq!(read_now(&mut b, at(2), two, 8), [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A pass without attachments rasterises into a renderbuffer of its own sample count: one sample
+/// is plain storage, four samples multisampled storage of four (`EmptyPass::samples`).
+#[test]
+fn an_empty_pass_rasterises_into_storage_of_its_sample_count() {
+    let mut b = recorded();
+    for (samples, want) in [
+        (
+            1,
+            format!(
+                "renderbuffer_storage({}, {}, 2, 2)",
+                gles::RENDERBUFFER,
+                gles::R8
+            ),
+        ),
+        (
+            4,
+            format!(
+                "renderbuffer_storage_multisample({}, 4, {}, 2, 2)",
+                gles::RENDERBUFFER,
+                gles::R8
+            ),
+        ),
+    ] {
+        let pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: Some(EmptyPass {
+                width: 2,
+                height: 2,
+                samples,
+            }),
+            occlusion: None,
+        };
+        let calls = calls_of(&mut b, |b| {
+            b.begin_pass(&pass);
+            b.end_pass();
+        });
+        let storage: Vec<&String> = calls
+            .iter()
+            .filter(|c| c.starts_with("renderbuffer_storage"))
+            .collect();
+        assert_eq!(storage, [&want], "{samples} samples");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Reading a drawn level of a signed normalised texture leaves its other levels' host copy as it
+/// was: level 0 written with -128 (which a draw reads as -127), level 1 then cleared by a pass and
+/// read back, and level 0 still reads -128.
+#[test]
+fn reading_a_drawn_level_keeps_the_other_levels_host_copy() {
+    let mut b = recorded();
+    let f = Format::Rgba8Snorm;
+    assert!(b.caps().formats.uses[f as usize].contains(FormatUse::RENDER));
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let t = texture(&mut b, f, 2, 2, 1, usage);
+    let level_one = view(&mut b, &t, f, (1, 1));
+    let two = Extent {
+        width: 2,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    b.write_texture(
+        &region_at(&t, 0, 0),
+        two,
+        &[0x80; 16],
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let mut pass = colour_pass(&level_one, None);
+    if let Some(c) = &mut pass.colors[0] {
+        c.load = LoadOp::Clear([1.0f32.to_bits(); 4]);
+    }
+    b.begin_pass(&pass);
+    b.end_pass();
+    assert_eq!(
+        texel(&mut b, &t, 1, false, 4),
+        [127; 4],
+        "level 1 cleared to 1"
+    );
+    assert_eq!(
+        texel(&mut b, &t, 0, false, 4),
+        [0x80; 4],
+        "level 0 as written"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A second draw with the same vertex layout enables and disables no attribute array: the first
+/// enables location 0, the second finds it enabled.
+#[test]
+fn a_second_draw_with_the_same_layout_enables_no_attribute_again() {
+    use crate::kept::{Draw, draw};
+    let mut c = Capture::new(&COVERING);
+    let d = |c: &mut Capture| {
+        let Capture {
+            b,
+            program,
+            blocks,
+            layout,
+            vertices,
+            ..
+        } = c;
+        calls_of(b, |b| {
+            draw(
+                b,
+                &Draw {
+                    program,
+                    blocks,
+                    layout,
+                    vertices,
+                    set: None,
+                    size: 1,
+                },
+            )
+        })
+    };
+    c.b.begin_pass(&colour_pass(&c.tv, None));
+    let first = d(&mut c);
+    let second = d(&mut c);
+    c.b.end_pass();
+    assert_eq!(
+        count(&first, "enable_vertex_attrib_array(0)"),
+        1,
+        "{first:?}"
+    );
+    assert_eq!(
+        count(&second, "enable_vertex_attrib_array("),
+        0,
+        "{second:?}"
+    );
+    assert_eq!(
+        count(&second, "disable_vertex_attrib_array("),
+        0,
+        "{second:?}"
+    );
+    assert_eq!(c.picture(), [255, 0, 0, 255]);
+}
+
+/// Immediates are taken up to `Limits::immediate_bytes` and refused past it: a draw with exactly
+/// the limit's bytes draws, one with a byte more loses the device by name.
+#[test]
+fn immediates_are_taken_up_to_their_limit_and_refused_past_it() {
+    let mut c = Capture::new(&COVERING);
+    let limit = c.b.caps().limits.immediate_bytes as usize;
+    assert!(limit > 0);
+    let bytes = vec![0u8; limit + 1];
+    for (len, ok) in [(limit, true), (limit + 1, false)] {
+        let Capture {
+            b,
+            program,
+            blocks,
+            layout,
+            vertices,
+            tv,
+            ..
+        } = &mut c;
+        let streams = [Some(VertexBinding {
+            buffer: &*vertices,
+            offset: 0,
+        })];
+        let range = DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        };
+        let drawn = DrawCall {
+            immediates: &bytes[..len],
+            ..call(
+                program,
+                blocks,
+                layout,
+                &streams,
+                Topology::TriangleList,
+                range,
+            )
+        };
+        b.begin_pass(&colour_pass(tv, None));
+        b.draw(&drawn);
+        b.end_pass();
+        if ok {
+            assert_eq!(b.status(), DeviceStatus::Ok, "{len} bytes");
+        } else {
+            assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+            assert_eq!(
+                b.last_log(),
+                format!("webgl: invalid: {len} bytes of immediates past the limit of {limit}")
+            );
+        }
+    }
+}
+
+/// Presenting on a lost device fails as every later call does, whatever the loss: lost for memory
+/// or for an error, `present` gives `DeviceLost` (`GpuError::DeviceLost`), and the reason is the
+/// status's.
+#[test]
+fn presenting_on_a_lost_device_gives_device_lost_for_every_reason() {
+    for reason in [LossReason::OutOfMemory, LossReason::Error] {
+        let mut b = recorded();
+        b.presents = true;
+        let s = b.create_surface(1).expect("create_surface");
+        b.configure_surface(&s, Format::Rgba8Unorm, 2, 2, false)
+            .expect("configure_surface");
+        b.lost = Some(reason);
+        assert_eq!(
+            b.present(&s).err(),
+            Some(GpuError::DeviceLost),
+            "{reason:?}"
+        );
+        assert_eq!(b.status(), DeviceStatus::Lost(reason));
+    }
+}
+
+/// The GL modes of every draw call in `calls`, arrays and elements alike.
+fn all_draw_modes(calls: &[String]) -> Vec<String> {
+    calls
+        .iter()
+        .filter(|c| c.starts_with("draw_arrays") || c.starts_with("draw_elements"))
+        .filter_map(|c| c.split_once('(').and_then(|(_, a)| a.split(", ").next()))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A fan or a loop is drawn as itself whatever the call's own topology, which `draw_fan_or_loop`
+/// ignores: with the call naming a point list, sequential vertices and guest indices are drawn
+/// in `TRIANGLE_FAN` or `LINE_LOOP` mode, one draw each.
+#[test]
+fn a_fan_or_a_loop_is_drawn_as_itself_whatever_the_calls_topology() {
+    let mut c = Capture::new(&[-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0]);
+    let provoking =
+        c.b.caps()
+            .features
+            .contains(Features::PROVOKING_VERTEX_FIRST);
+    let provoking = if provoking {
+        ProvokingVertex::First
+    } else {
+        ProvokingVertex::Last
+    };
+    let indices: Vec<u8> = [0u16, 1, 2, 3]
+        .iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    for (kind, mode) in [
+        (wcontainers_gpu::FanOrLoop::TriangleFan, gles::TRIANGLE_FAN),
+        (wcontainers_gpu::FanOrLoop::LineLoop, gles::LINE_LOOP),
+    ] {
+        for source in [
+            wcontainers_gpu::IndexSource::Sequential { first: 0, count: 4 },
+            wcontainers_gpu::IndexSource::Guest {
+                indices: &indices,
+                format: IndexFormat::U16,
+                base_vertex: 0,
+            },
+        ] {
+            let Capture {
+                b,
+                program,
+                blocks,
+                layout,
+                vertices,
+                tv,
+                ..
+            } = &mut c;
+            let streams = [Some(VertexBinding {
+                buffer: &*vertices,
+                offset: 0,
+            })];
+            let range = DrawRange::Vertices {
+                first: 0,
+                count: 1,
+                first_instance: 0,
+                instances: 1,
+            };
+            let drawn = call(
+                program,
+                blocks,
+                layout,
+                &streams,
+                Topology::PointList,
+                range,
+            );
+            b.begin_pass(&colour_pass(tv, None));
+            let calls = calls_of(b, |b| {
+                b.draw_fan_or_loop(&drawn, kind, source, provoking, 0, 1)
+                    .expect("draw_fan_or_loop")
+            });
+            b.end_pass();
+            assert_eq!(
+                all_draw_modes(&calls),
+                [mode.to_string()],
+                "{kind:?} {calls:?}"
+            );
+        }
+    }
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
+/// Point and line lists captured while drawing are captured and drawn by one draw each, in GL's
+/// own `POINTS` and `LINES` modes, with the rasteriser on.
+#[test]
+fn point_and_line_lists_captured_while_drawing_are_drawn_once() {
+    let mut c = Capture::new(&COVERING);
+    c.b.begin_pass(&colour_pass(&c.tv, None));
+    let points = c.capture(Topology::PointList, 3, 48, true);
+    let lines = c.capture(Topology::LineList, 2, 32, true);
+    c.b.end_pass();
+    let discard = format!("enable({})", gles::RASTERIZER_DISCARD);
+    assert_eq!(draw_modes(&points), [gles::POINTS], "{points:?}");
+    assert_eq!(count(&points, &discard), 0, "{points:?}");
+    assert_eq!(draw_modes(&lines), [gles::LINES], "{lines:?}");
+    assert_eq!(count(&lines, &discard), 0, "{lines:?}");
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
+/// What a capture of `range` drawn as `topology` with indices from `index` (u16) into the first
+/// `size` bytes of the output buffer gives.
+fn capture_with(
+    c: &mut Capture,
+    topology: Topology,
+    index: Option<&Buffer>,
+    range: DrawRange<'_, Recorded>,
+    size: u64,
+) -> Result<(), GpuError> {
+    let Capture {
+        b,
+        program,
+        blocks,
+        layout,
+        vertices,
+        out,
+        ..
+    } = c;
+    let streams = [Some(VertexBinding {
+        buffer: &*vertices,
+        offset: 0,
+    })];
+    let drawn = DrawCall {
+        index: index.map(|buffer| IndexBinding {
+            buffer,
+            offset: 0,
+            format: IndexFormat::U16,
+        }),
+        ..call(program, blocks, layout, &streams, topology, range)
+    };
+    let targets = [BufferRange {
+        buffer: &*out,
+        offset: 0,
+        size,
+    }];
+    b.capture_vertices(&drawn, &targets, false)
+}
+
+/// A capture of indexed vertices reaching below vertex 0 by a negative base vertex is refused
+/// with the device lost by name, as a route not built yet: a strip of indices 0, 1 and 2 with base
+/// vertex -1.
+#[test]
+fn a_capture_below_vertex_zero_is_refused_by_name() {
+    let mut c = Capture::new(&COVERING);
+    let indices: Vec<u8> = [0u16, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect();
+    let index = buffer(&mut c.b, &indices, BufferUsage::INDEX);
+    let range = DrawRange::Indexed {
+        first: 0,
+        count: 3,
+        base_vertex: -1,
+        first_instance: 0,
+        instances: 1,
+    };
+    assert_eq!(
+        capture_with(&mut c, Topology::TriangleStrip, Some(&index), range, 256),
+        Err(GpuError::DeviceLost)
+    );
+    assert_eq!(
+        c.b.last_log(),
+        "webgl: not built yet: capture_vertices reaching below vertex 0 by a negative base \
+         vertex, or past vertex 2^31 - 1"
+    );
+}
+
+/// A capture of every instance needs room for every instance's vertices: three vertices of 16
+/// bytes, two instances, need 96 bytes, so a range of 48 is refused as invalid, and one of 96
+/// taken.
+#[test]
+fn a_capture_needs_room_for_every_instance() {
+    let mut c = Capture::new(&COVERING);
+    let range = || DrawRange::Vertices {
+        first: 0,
+        count: 3,
+        first_instance: 0,
+        instances: 2,
+    };
+    assert_eq!(
+        capture_with(&mut c, Topology::TriangleList, None, range(), 48),
+        Err(GpuError::Invalid(
+            "capture_vertices into a buffer without CAPTURE, at an offset not a multiple of 4, \
+             or into a range smaller than the vertices the draw makes"
+        ))
+    );
+    assert_eq!(
+        capture_with(&mut c, Topology::TriangleList, None, range(), 96),
+        Ok(())
+    );
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
+/// Indices copied from a texture into a buffer holding indices and vertices are the ones a later
+/// indexed draw reads: three layers of an `rgba8unorm` array (the bytes of 1, 2 and 3 as 32-bit
+/// words, which GL reads back as stored) copied at once, then a
+/// triangle of those indices, whose vertex 0 lies outside the target, drawn red over the target.
+#[test]
+fn indices_copied_from_three_layers_are_the_ones_drawn() {
+    let mut c = Capture::new(&[-9.0, -9.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let layers =
+        c.b.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: 1,
+            height: 1,
+            depth_or_layers: 3,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let three = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 3,
+    };
+    let words: Vec<u8> = [1u32, 2, 3].iter().flat_map(|w| w.to_le_bytes()).collect();
+    c.b.write_texture(
+        &region_at(&layers, 0, 0),
+        three,
+        &words,
+        4,
+        1,
+        WriteMode::Ordered,
+    );
+    let index =
+        c.b.create_buffer(&BufferDesc {
+            size: 12,
+            usage: BufferUsage::INDEX | BufferUsage::VERTEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .expect("create_buffer");
+    c.b.copy_texture_to_buffer(
+        &region_at(&layers, 0, 0),
+        &CopyBufferTexture {
+            buffer: &index,
+            offset: 0,
+            row_pitch: 4,
+            rows_per_layer: 1,
+        },
+        three,
+    );
+    c.clear();
+    let Capture {
+        b,
+        program,
+        blocks,
+        layout,
+        vertices,
+        tv,
+        ..
+    } = &mut c;
+    let streams = [Some(VertexBinding {
+        buffer: &*vertices,
+        offset: 0,
+    })];
+    let range = DrawRange::Indexed {
+        first: 0,
+        count: 3,
+        base_vertex: 0,
+        first_instance: 0,
+        instances: 1,
+    };
+    let drawn = DrawCall {
+        index: Some(IndexBinding {
+            buffer: &index,
+            offset: 0,
+            format: IndexFormat::U32,
+        }),
+        ..call(
+            program,
+            blocks,
+            layout,
+            &streams,
+            Topology::TriangleList,
+            range,
+        )
+    };
+    let mut pass = colour_pass(tv, None);
+    if let Some(a) = &mut pass.colors[0] {
+        a.load = LoadOp::Load;
+    }
+    b.begin_pass(&pass);
+    b.draw(&drawn);
+    b.end_pass();
+    assert_eq!(c.picture(), [255, 0, 0, 255]);
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
+/// A 1 by 1 `rgba8unorm` cube whose faces may be copied.
+fn small_cube(b: &mut Recorded) -> Texture {
+    b.create_texture(&TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Rgba8Unorm,
+        width: 1,
+        height: 1,
+        depth_or_layers: 6,
+        mip_levels: 1,
+        samples: 1,
+        usage: TextureUsage::COPY_SRC
+            | TextureUsage::COPY_DST
+            | TextureUsage::SAMPLE
+            | TextureUsage::RENDER,
+        cube: true,
+        reinterpret: false,
+    })
+    .expect("create_texture")
+}
+
+/// Two faces of a cube copied at once from another cube reach their own faces: faces 1 and 2
+/// copied into faces 3 and 4.
+#[test]
+fn two_cube_faces_copied_at_once_reach_their_own_faces() {
+    let mut b = recorded();
+    let (src, dst) = (small_cube(&mut b), small_cube(&mut b));
+    let two = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 2,
+    };
+    b.write_texture(
+        &region_at(&src, 0, 1),
+        two,
+        &[1, 2, 3, 4, 5, 6, 7, 8],
+        4,
+        1,
+        WriteMode::Ordered,
+    );
+    b.copy_texture(&region_at(&src, 0, 1), &region_at(&dst, 0, 3), two);
+    assert_eq!(
+        read_now(&mut b, region_at(&dst, 0, 3), two, 8),
+        [1, 2, 3, 4, 5, 6, 7, 8]
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Two faces of a cube copied at once from a buffer reach their own faces: two texels of the
+/// buffer into faces 1 and 2.
+#[test]
+fn two_cube_faces_copied_at_once_from_a_buffer_reach_their_own_faces() {
+    let mut b = recorded();
+    let dst = small_cube(&mut b);
+    let source = buffer(&mut b, &[1, 2, 3, 4, 5, 6, 7, 8], BufferUsage::COPY_SRC);
+    let two = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 2,
+    };
+    b.copy_buffer_to_texture(
+        &CopyBufferTexture {
+            buffer: &source,
+            offset: 0,
+            row_pitch: 4,
+            rows_per_layer: 1,
+        },
+        &region_at(&dst, 0, 1),
+        two,
+    );
+    assert_eq!(
+        read_now(&mut b, region_at(&dst, 0, 1), two, 8),
+        [1, 2, 3, 4, 5, 6, 7, 8]
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A read back of a copy is pending while its sync object is not signalled, and ready once it is:
+/// GL answering `SYNC_STATUS` as `UNSIGNALED` keeps it pending.
+#[test]
+fn a_read_back_is_pending_until_its_sync_object_is_signalled() {
+    let mut b = recorded();
+    let source = buffer(&mut b, &[1, 2, 3, 4], BufferUsage::COPY_SRC);
+    let rb = b
+        .read_back(&ReadSource::Buffer {
+            buffer: &source,
+            offset: 0,
+            size: 4,
+        })
+        .expect("read_back");
+    let fence = b.submit();
+    b.wait_fence(&fence);
+    b.gl.answers
+        .borrow_mut()
+        .insert(gles::SYNC_STATUS, gles::UNSIGNALED as i32);
+    assert_eq!(
+        b.read_state(&rb),
+        ReadState::Pending,
+        "GL says not signalled"
+    );
+    b.gl.answers.borrow_mut().clear();
+    assert_eq!(b.read_state(&rb), ReadState::Ready);
+    let mut got = [0; 4];
+    b.finish_read(rb, &mut got);
+    assert_eq!(got, [1, 2, 3, 4]);
+}
+
+/// A timestamp reads back as the whole 64-bit time GL keeps (`EXT_disjoint_timer_query`: the GPU's
+/// time in nanoseconds, the clock `TIMESTAMP_EXT` reads): between the times GL gives before it is
+/// written and after it is read.
+#[test]
+fn a_timestamp_reads_back_between_the_times_before_and_after() {
+    let mut b = recorded();
+    use wcontainers_opengl_es::OpenGlEs;
+    let now = |b: &Recorded| {
+        let mut t = [0i64];
+        b.gl.get_integer64v(gles::TIMESTAMP_EXT, &mut t);
+        t[0] as u64
+    };
+    let set = b
+        .create_query_set(QueryKind::Timestamp, 1)
+        .expect("create_query_set");
+    let before = now(&b);
+    b.write_timestamp(&set, 0).expect("write_timestamp");
+    let rb = b.read_queries(&set, 0, 1).expect("read_queries");
+    b.wait_read(&rb);
+    let mut got = [0; 8];
+    b.finish_read(rb, &mut got);
+    let after = now(&b);
+    let at = u64::from_le_bytes(got);
+    assert!(before <= at && at <= after, "{before} {at} {after}");
+    assert!(after > u64::from(u32::MAX), "a time past 32 bits: {after}");
+}
+
+/// A device leaving the WebGL extensions `off` unused, its calls recorded.
+fn recorded_without(off: &[&str]) -> Recorded {
+    let library = crate::platform::library(None).expect("the system's EGL library");
+    let (gl, held) =
+        crate::platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
+            .expect("an OpenGL ES 3.0 context");
+    let mut b = Gl::new(
+        calls::Recorded::new(gl),
+        crate::UNUSABLE_UNIFORM_BLOCKS,
+        off,
+    );
+    b.held = Some(held);
+    b.gl.redundant.borrow_mut().clear();
+    b
+}
+
+/// A copy within one subresource of a format GL neither copies out nor keeps on the host
+/// (`rgba32float` without EXT_color_buffer_float: neither a target nor read back) has no route:
+/// slice 0 of a 3D level copied into slice 1 loses the device, named as a route not built yet.
+#[test]
+fn a_copy_within_a_texture_gl_cannot_read_back_is_named_unbuilt() {
+    let mut b = recorded_without(&["EXT_color_buffer_float"]);
+    let f = Format::Rgba32Float;
+    let uses = b.caps().formats.uses[f as usize];
+    assert!(
+        !uses.contains(FormatUse::COPY_OUT) && !crate::host::kept(f),
+        "{uses:?}"
+    );
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D3,
+            format: f,
+            width: 1,
+            height: 1,
+            depth_or_layers: 2,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let at = |z| TextureRegion {
+        texture: &t,
+        mip: 0,
+        layer: z,
+        origin: Origin { x: 0, y: 0, z },
+        stencil: false,
+    };
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    b.write_texture(
+        &at(0),
+        one,
+        &floats(&[1.0, 0.0, 1.0, 1.0]),
+        16,
+        1,
+        WriteMode::Ordered,
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    b.copy_texture(&at(0), &at(1), one);
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    assert_eq!(
+        b.last_log(),
+        "webgl: not built yet: copies within one subresource of a format GL cannot read back"
+    );
+}
+
+/// The stencil of a depth-stencil texture is read with WEBGL_stencil_texturing (GL ES 3.1's
+/// `DEPTH_STENCIL_TEXTURE_MODE`, which the system's EGL library has), the texture switched to its
+/// stencil: a 2D texture and layer 1 of a 2D array, depth cleared to 0.5 and stencil to 0x5a,
+/// read back 0x5a, by fetches of the stencil (no draws counting its bits).
+#[test]
+fn with_stencil_texturing_the_stencil_is_read_from_the_texture_itself() {
+    use wcontainers_gpu::slow::SlowPath;
+    let mut b = recorded();
+    let version = crate::platform::string(&b.gl, gles::VERSION);
+    assert!(
+        version.starts_with("OpenGL ES 3.1") || version.starts_with("OpenGL ES 3.2"),
+        "{version}"
+    );
+    b.extensions.insert("WEBGL_stencil_texturing");
+    for layers in [1, 2] {
+        let (ds, _) = layer_target(&mut b, Format::Depth24PlusStencil8, layers);
+        let layer = layers - 1;
+        let dv = b
+            .create_view(
+                &ds,
+                &TextureViewDesc {
+                    format: Format::Depth24PlusStencil8,
+                    dimension: ViewDimension::D2,
+                    base_mip: 0,
+                    mip_count: 1,
+                    base_layer: layer,
+                    layer_count: 1,
+                    stencil: false,
+                },
+            )
+            .expect("create_view");
+        let clear = PassDesc {
+            colors: Default::default(),
+            depth: Some(DepthAttachment {
+                view: &dv,
+                depth: Some(AspectOps {
+                    load: LoadOp::Clear(0.5f32.to_bits()),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+                stencil: Some(AspectOps {
+                    load: LoadOp::Clear(0x5a),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+            }),
+            empty: None,
+            occlusion: None,
+        };
+        b.begin_pass(&clear);
+        b.end_pass();
+        let counted = SlowPath::StencilCopiedByDraw as usize;
+        let before = b.slow_paths().counts[counted];
+        let mut region = region_at(&ds, 0, layer);
+        region.stencil = true;
+        let one = Extent {
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+        };
+        assert_eq!(read_now(&mut b, region, one, 1), [0x5a], "{layers} layers");
+        assert_eq!(b.slow_paths().counts[counted], before, "{layers} layers");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// The float blit probe's row is judged kept only when its copy by a draw ran and read back as
+/// written: on the system's EGL library the four special singles come back, and with the copy's
+/// program failing to build (GL given a source that does not compile) the row is judged lost.
+#[test]
+fn a_blit_is_judged_keeping_only_when_its_copy_ran_and_read_back_as_written() {
+    let singles = [0x7f80_0001u32, 0xffc0_0001, 0x0000_0001, 0x807f_ffff];
+    let bytes: Vec<u8> = singles.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut b = recorded();
+    assert!(crate::blit_keeps(
+        &mut b,
+        Format::Rgba32Float,
+        Format::Rgba32Uint,
+        &bytes
+    ));
+    b.copy_programs.clear();
+    b.gl.failing_sources.set(true);
+    assert!(!crate::blit_keeps(
+        &mut b,
+        Format::Rgba32Float,
+        Format::Rgba32Uint,
+        &bytes
+    ));
+    b.gl.failing_sources.set(false);
+}

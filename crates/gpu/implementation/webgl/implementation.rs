@@ -1238,6 +1238,13 @@ fn depth24_storage(bits: [u32; 2]) -> Result<bool, String> {
 /// that float.
 fn probe_depth24_sampling<O: OpenGlEs>(gpu: &mut Gl<O>) -> Result<f32, String> {
     let [bits, _] = probe_bias(gpu, Format::Depth24Plus, 0.45, [0.0, 0.0])?;
+    depth24_reciprocal(bits)
+}
+
+/// [`probe_depth24_sampling`]'s judgement of the fetched depth's float bits: 0 where its last bit
+/// is 1 (the device samples the nearest float), else the float nearest 1 / (2^24 - 1); refused
+/// outside 0.375 to 0.5.
+fn depth24_reciprocal(bits: u32) -> Result<f32, String> {
     let d = f32::from_bits(bits);
     if !(0.375..0.5).contains(&d) {
         return Err(format!("depth {d} for 0.45"));
@@ -1888,42 +1895,19 @@ fn within_one_subresource(src: &Region, dst: &Region, extent: Extent) -> bool {
 
 /// A copy within one subresource, through a buffer holding the source region
 /// ([`SlowPath::CopyWithinTexture`]): a copy into the buffer, then one out of it, aspect by
-/// aspect for a format with depth and stencil. Formats GL does not read back (16-bit floats)
-/// are held in a 2D texture instead.
+/// aspect for a format with depth and stencil. Formats the host keeps never come here
+/// (`copy_texture_held` copies them through the host copy); a format GL neither copies out nor
+/// keeps on the host (32-bit floats without EXT_color_buffer_float) has no route, and the device
+/// is lost naming it.
 fn copy_within<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: Extent) {
     gpu.record_slow_path(SlowPath::CopyWithinTexture);
     let format = src.texture.desc.format;
     if !gpu.caps.formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
-        let d = &src.texture.desc;
-        let Ok(held) = make_texture(
+        unbuilt(
             gpu,
-            &TextureDesc {
-                dimension: TextureDimension::D2,
-                format,
-                width: extent.width,
-                height: extent.height,
-                depth_or_layers: extent.depth_or_layers,
-                mip_levels: 1,
-                samples: 1,
-                usage: (d.usage & (TextureUsage::SAMPLE | TextureUsage::RENDER))
-                    | TextureUsage::COPY_SRC
-                    | TextureUsage::COPY_DST,
-                cube: false,
-                reinterpret: false,
-            },
-        ) else {
-            return fail(gpu, LossReason::OutOfMemory);
-        };
-        let at = Region {
-            texture: held.clone(),
-            mip: 0,
-            layer: 0,
-            origin: Origin::default(),
-            stencil: false,
-        };
-        copy_texture_held(gpu, src, &at, extent);
-        copy_texture_held(gpu, &at, dst, extent);
-        return destroy_held(gpu, Held::Texture(held));
+            "copies within one subresource of a format GL cannot read back",
+        );
+        return;
     }
     let (bw, bh, bytes) = FORMAT_FACTS[format as usize].block;
     // A buffer's depth of a combined format is a 32-bit word, its stencil a byte.
@@ -5192,13 +5176,11 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
     /// upside down since GL's row 0 is the bottom of the window, at the frame's size in the drawing
     /// buffer's lower left corner: the host gives its window the configured size, the OpenGL ES trait having no
     /// command for the drawing buffer's; the browser shows it when the device thread returns to its
-    /// event loop.
+    /// event loop. On a lost device, whatever the reason, it fails as every later call does
+    /// ([`GpuError::DeviceLost`]); [`Gpu::status`] gives the reason.
     fn present(&mut self, surface: &Surface) -> Result<(), GpuError> {
-        if let Some(reason) = self.lost {
-            return Err(match reason {
-                LossReason::OutOfMemory => GpuError::OutOfMemory,
-                _ => GpuError::DeviceLost,
-            });
+        if self.lost.is_some() {
+            return Err(GpuError::DeviceLost);
         }
         let texture = match &self.surface {
             Some(s) if s.id == surface.0 => match &s.frame {
@@ -6605,20 +6587,13 @@ fn destroy_held<O: OpenGlEs>(gpu: &mut Gl<O>, object: Held) {
                 for c in captures.chain(core::iter::once(&p.0)) {
                     for (_, v) in c.variants.borrow().iter() {
                         gl.delete_program(v.raw);
-                        if gpu.applied.program == v.id {
-                            gpu.applied.program = 0;
-                        }
                     }
                 }
                 for c in p.captures.iter().filter_map(|c| c.get()) {
                     gl.delete_program(c.raw);
-                    if gpu.applied.program == c.id {
-                        gpu.applied.program = 0;
-                    }
                 }
-                if gpu.applied.program == p.id {
-                    gpu.applied.program = 0;
-                }
+                // The program in use may keep a deleted program's id: ids are never reused, so
+                // the next draw's program differs from it and is put in use.
             }
         }
         Held::Surface(_) => {}
@@ -6725,6 +6700,25 @@ mod tests {
             ("lowered", word(1_677_720).to_bits()),
         ] {
             assert!(depth24_storage([at.to_bits(), other]).is_err(), "{what}");
+        }
+        // Depths 0 and 0.25 lie 16777215 / 4 = 4194303.75 steps apart: a quarter step off a
+        // whole number, which is no whole number of steps.
+        assert!(
+            depth24_storage([0.0f32.to_bits(), 0.25f32.to_bits()]).is_err(),
+            "a quarter step off a whole number"
+        );
+    }
+
+    /// The 24-bit depth sampling probe's judgement: a fetched depth whose float's last bit is 1 is
+    /// the nearest float (no reciprocal needed, 0); one whose last bit is 0 needs the float nearest
+    /// 1 / (2^24 - 1); a depth outside 0.375 to 0.5 is refused.
+    #[test]
+    fn the_depth_sampling_probe_reads_the_last_bit_of_the_fetched_float() {
+        let even = 0.45f32.to_bits() & !1;
+        assert_eq!(depth24_reciprocal(even | 1), Ok(0.0));
+        assert_eq!(depth24_reciprocal(even), Ok((1.0 / 16_777_215.0f64) as f32));
+        for outside in [0.25f32, 0.5, 1.0] {
+            assert!(depth24_reciprocal(outside.to_bits()).is_err(), "{outside}");
         }
     }
 

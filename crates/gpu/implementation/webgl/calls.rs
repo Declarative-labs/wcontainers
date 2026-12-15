@@ -26,8 +26,8 @@ pub(crate) struct Recorded<O> {
     pub(crate) redundant: RefCell<Vec<String>>,
     /// While Some, every call made, as `name(arguments)`, in order (for tests counting calls).
     pub(crate) log: RefCell<Option<Vec<String>>>,
-    /// GL names whose first integer `get_integerv`, `get_programiv`, `get_queryiv_ext` and
-    /// `get_query_objectuiv` answer in place of the wrapped context's answer (for tests of what
+    /// GL names whose first integer `get_integerv`, `get_programiv`, `get_queryiv_ext`,
+    /// `get_query_objectuiv` and `get_synciv` answer in place of the wrapped context's answer (for tests of what
     /// reads GL's values, standing for a value no call of the trait can set).
     pub(crate) answers: RefCell<BTreeMap<u32, i32>>,
     /// While set, `create_shader` makes nothing and answers 0, as GL does when it cannot make a
@@ -960,7 +960,12 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn get_synciv(&self, sync: &Self::Fence, pname: u32, values: &mut [i32]) -> i32 {
         self.note("get_synciv", vec![format!("{pname:?}")]);
-        self.inner.get_synciv(sync, pname, values)
+        let written = self.inner.get_synciv(sync, pname, values);
+        let answers = self.answers.borrow();
+        if let (Some(answer), Some(first)) = (answers.get(&pname), values.first_mut()) {
+            *first = *answer;
+        }
+        written
     }
 
     fn get_uniform_block_index(&self, program: u32, uniform_block_name: &core::ffi::CStr) -> u32 {
