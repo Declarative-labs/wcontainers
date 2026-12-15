@@ -512,7 +512,10 @@ pub fn check(out: &Path, ledger: Option<&Ledger>) -> Result<String, String> {
         let modeled = ledger.volatile_bytes_asks();
         if modeled + template != seen {
             let found = seen - template;
-            let why = if found > modeled { "an emission went around `Model::ask`" } else { "the models recorded asks the text holds under names the text check cannot follow" };
+            let why = match found.cmp(&modeled) {
+                std::cmp::Ordering::Greater => "an emission went around `Model::ask`",
+                _ => "the models recorded asks the text holds under names the text check cannot follow",
+            };
             failures.push(format!("NOT MODELED: the generated files hold {found} calls of VolatileBytes by name and the models recorded {modeled}: {why}"));
         }
     }
@@ -521,7 +524,7 @@ pub fn check(out: &Path, ledger: Option<&Ledger>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{IDENTITY_ASKS, Ledger, Model, OTHER_PARTY, TEMPLATE_ASKS, alone, closing, functions, on_value, parameters, twice};
+    use super::{IDENTITY_ASKS, Ledger, Model, OTHER_PARTY, TEMPLATE_ASKS, alone, closing, functions, on_value, parameters, twice, without_comments};
     use std::cell::RefCell;
 
     fn failures(asks: &[(&str, &str, &str, &str)]) -> Vec<String> {
@@ -671,8 +674,10 @@ mod tests {
     #[test]
     fn an_implementations_bytes_asked_twice_through_the_trait_path_fails() {
         let text = "pub fn map<V>(found: V) { let a = VolatileBytes::len(&value.data); let b = wcontainers_volatile_bytes::VolatileBytes::len(&value.data); shadow.fill_from(&value.data); }";
-        let (failures, _) = twice("t.rs", text);
+        let (failures, seen) = twice("t.rs", text);
         assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].contains("fn map calls `value.data`'s len 2 times"), "{failures:?}");
+        assert_eq!(seen, 3);
     }
 
     #[test]
@@ -740,6 +745,40 @@ mod tests {
     fn a_method_asked_through_a_closures_binding_is_found() {
         let body = "{ x.map_or(0, |bytes| bytes.len()) }";
         assert_eq!(on_value(body, 2, "x"), vec!["len"]);
+    }
+
+    /// A line comment is cut at its `//` and a string's contents are blanked, its quotes kept; a lone `/` and a `//` in
+    /// a string are no comment, and an escaped quote does not end its string.
+    #[test]
+    fn comments_are_cut_and_string_contents_blanked() {
+        assert_eq!(without_comments("a / b // c.len()\n\"//\" d"), "a / b \n\"  \" d\n");
+        assert_eq!(without_comments("\"a\\\"b\" c"), "\"    \" c\n");
+    }
+
+    /// `check` names, past the templates' calls, how many calls the text holds and how many the models recorded, and
+    /// which side holds more.
+    #[test]
+    fn check_says_which_side_holds_more_calls() {
+        let folder = std::env::temp_dir().join(format!("api-crate-generator-trust-sides-{}", std::process::id()));
+        let com = folder.join("crates/component-object-model/implementation/direct");
+        let planted = folder.join("crates/planted/implementation/direct");
+        std::fs::create_dir_all(&com).expect("a folder");
+        std::fs::create_dir_all(&planted).expect("a folder");
+        std::fs::write(com.join("lent.rs"), "fn f(&self, data: &impl VolatileBytes) { let length = data.len(); }").expect("a file");
+        std::fs::write(planted.join("serve.rs"), "fn g(&self, data: &impl VolatileBytes) { let length = data.len(); }").expect("a file");
+        let more_in_text = super::check(&folder, Some(&Ledger::default())).expect_err("one call the models did not record");
+        assert!(more_in_text.contains("2 calls of VolatileBytes found (1 in the templates)"), "{more_in_text}");
+        assert!(more_in_text.contains("NOT MODELED: the generated files hold 1 calls of VolatileBytes by name and the models recorded 0: an emission went around `Model::ask`"), "{more_in_text}");
+        std::fs::write(planted.join("serve.rs"), "fn g(&self) {}").expect("a file");
+        let ledger = RefCell::new(Ledger::default());
+        {
+            let model = Model::new(&ledger, "test fn");
+            let _ = model.ask("parameter 2 (pData)", "caller-bytes", "len", "data.len()");
+            let _ = model.ask("parameter 3 (pOther)", "caller-bytes", "len", "other.len()");
+        }
+        let more_in_models = super::check(&folder, Some(&ledger.into_inner())).expect_err("asks the text does not hold");
+        assert!(more_in_models.contains("NOT MODELED: the generated files hold 0 calls of VolatileBytes by name and the models recorded 2: the models recorded asks the text holds under names the text check cannot follow"), "{more_in_models}");
+        std::fs::remove_dir_all(&folder).expect("removed");
     }
 
     #[test]
