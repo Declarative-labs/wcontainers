@@ -185,9 +185,11 @@ fn primitive(ty: &Type) -> Option<&'static str> {
 
 #[cfg(test)]
 mod helper_tests {
+    use std::collections::HashSet;
+
     use windows_metadata::Type;
 
-    use super::{integer_argument, literal_text, pointee, primitive, text_argument};
+    use super::{integer_argument, literal_text, pointee, primitive, text_argument, unused_name};
     use crate::metadata::{Attribute, Literal};
 
     /// Each primitive of the metadata is the Rust type of its size and sign, and nothing else is one.
@@ -225,6 +227,18 @@ mod helper_tests {
         assert_eq!(pointee(&constant), Some((&Type::U32, 1, true)));
         assert_eq!(pointee(&mutable), Some((&Type::U8, 2, false)));
         assert_eq!(pointee(&Type::U32), None);
+    }
+
+    /// A taken name gains the fewest `_` that make it free, and every name given is taken from then on.
+    #[test]
+    fn a_taken_name_gains_the_fewest_underscores_that_free_it() {
+        let mut used = HashSet::new();
+        assert_eq!(unused_name("x", &mut used), "x");
+        assert_eq!(unused_name("x", &mut used), "x_");
+        assert_eq!(unused_name("y", &mut used), "y");
+        assert_eq!(unused_name("x", &mut used), "x__");
+        let expected: HashSet<String> = ["x", "x_", "y", "x__"].into_iter().map(String::from).collect();
+        assert_eq!(used, expected);
     }
 
     /// An attribute's argument is the one of its name and its kind, not the first.
@@ -305,6 +319,15 @@ fn newtype_inner(field: &Field) -> Option<&'static str> {
 fn nested_name(outer: &str, nested: &str) -> String {
     let cleaned = nested.trim_start_matches('_').trim_end_matches("_e__Union").trim_end_matches("_e__Struct");
     format!("{outer}{}", names::pascal_case_of_upper_snake(cleaned))
+}
+
+/// `base` followed by the fewest `_` that make a name `used` does not hold, which is added to `used`.
+///
+/// One of the first `used.len() + 1` candidates is always free, so the search is bounded.
+fn unused_name(base: &str, used: &mut HashSet<String>) -> String {
+    let name = (0..=used.len()).map(|underscores| format!("{base}{}", "_".repeat(underscores))).find(|name| !used.contains(name)).unwrap_or_default();
+    used.insert(name.clone());
+    name
 }
 
 /// The interfaces a type names, through pointers.
@@ -1192,7 +1215,6 @@ impl<'a> Generator<'a> {
         }
         let mut inputs: Vec<(String, String)> = Vec::new();
         let mut outputs: Vec<String> = Vec::new();
-        let mut used_names: HashSet<String> = HashSet::new();
         let bound = self.bound_object(place);
         for (position, param) in method.params.iter().enumerate() {
             let method_place = place;
@@ -1229,10 +1251,7 @@ impl<'a> Generator<'a> {
                 }
                 continue;
             }
-            let mut name = names::value_name(&param.name);
-            while !used_names.insert(name.clone()) {
-                name.push('_');
-            }
+            let name = names::value_name(&param.name);
             match self.parameter(method, param, at, &place, &returned_counts) {
                 Passed::In(rust) => inputs.push((name, rust)),
                 Passed::Out(rust) => outputs.push(rust),
@@ -1682,7 +1701,6 @@ impl<'a> Generator<'a> {
         let lent = self.lent_record(&record.name);
         let addressed = self.address_record(&record.name).is_some();
         let mut fields: Vec<(String, String)> = Vec::new();
-        let mut used: HashSet<String> = HashSet::new();
         let selector = self.selected(&record.name).map(|(selector, ..)| selector);
         for field in &record.fields {
             if self.dropped_field(record, &field.name) {
@@ -1710,11 +1728,7 @@ impl<'a> Generator<'a> {
                 }
                 _ => self.field(field, record, name, at, &place),
             };
-            let mut field_name = names::value_name(&field.name);
-            while !used.insert(field_name.clone()) {
-                field_name.push('_');
-            }
-            fields.push((field_name, rust));
+            fields.push((names::value_name(&field.name), rust));
         }
         if lent.is_some() {
             let _ = writeln!(out, "#[derive(Clone, Debug, PartialEq)]");
@@ -1753,11 +1767,7 @@ impl<'a> Generator<'a> {
                 continue;
             }
             let rust = self.field(field, nested, name, at, &place);
-            let mut field_name = names::value_name(&field.name);
-            while !used.insert(field_name.clone()) {
-                field_name.push('_');
-            }
-            fields.push((field_name, rust));
+            fields.push((unused_name(&names::value_name(&field.name), &mut used), rust));
         }
         // A union whose member a field picks (the selected-union line): an enum of the members, one variant each.
         if nested.kind == RecordKind::Union
