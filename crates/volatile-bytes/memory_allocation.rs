@@ -11,13 +11,98 @@ pub ghost struct MemoryAllocationIdentifier {
 }
 
 /// Whether the byte at the position in the allocation ever holds the value, which only bytes that read or wrote it there can claim.
-// VERUS: no spec function without a body in strict mode, so this one has the body `true`, which no code outside this file can see.
-pub closed spec fn allocation_ever_holds(
+pub open spec fn allocation_ever_holds(
     allocation: MemoryAllocationIdentifier,
     position: int,
     value: u8,
 ) -> bool {
+    exists|writes: Seq<MemoryWrite>| #[trigger] allocation_read(allocation, position, value, writes)
+}
+
+/// Whether the byte had the value at a moment when the reader's writes to it were the log's, which only its reads and writes can claim.
+pub open spec fn allocation_holds_since_last_write(
+    allocation: MemoryAllocationIdentifier,
+    position: int,
+    value: u8,
+    write_log: Seq<MemoryWrite>,
+) -> bool {
+    allocation_read(
+        allocation,
+        position,
+        value,
+        write_log.filter(is_write_to(allocation, position)),
+    )
+}
+
+/// Whether the byte had the value when the reader's writes to it were exactly these, which only its reads and writes can claim.
+// VERUS: no spec function without a body in strict mode, so this one has the body `true`, which no code outside this file can see.
+pub closed spec fn allocation_read(
+    allocation: MemoryAllocationIdentifier,
+    position: int,
+    value: u8,
+    writes: Seq<MemoryWrite>,
+) -> bool {
     true
+}
+
+/// Whether a write is to the byte at the position in the allocation.
+pub open spec fn is_write_to(allocation: MemoryAllocationIdentifier, position: int) -> spec_fn(
+    MemoryWrite,
+) -> bool {
+    |write: MemoryWrite| write.allocation == allocation && write.position == position
+}
+
+/// Shows that writes to other bytes are not among the writes to this byte.
+pub proof fn lemma_other_bytes_are_filtered_out(
+    allocation: MemoryAllocationIdentifier,
+    position: int,
+    write_log: Seq<MemoryWrite>,
+    longer: Seq<MemoryWrite>,
+)
+    requires
+        write_log.is_prefix_of(longer),
+        forall|index: int|
+            write_log.len() <= index < longer.len() ==> (#[trigger] longer[index]).allocation
+                != allocation || longer[index].position != position,
+    ensures
+        longer.filter(is_write_to(allocation, position)) == write_log.filter(
+            is_write_to(allocation, position),
+        ),
+{
+    let added = longer.skip(write_log.len() as int);
+    let pred = is_write_to(allocation, position);
+    assert(longer =~= write_log + added);
+    Seq::filter_distributes_over_add(write_log, added, pred);
+    if added.filter(pred).len() > 0 {
+        assert(added.filter(pred).contains(added.filter(pred)[0]));
+        added.lemma_filter_pred(pred, 0);
+        added.lemma_filter_contains_rev(pred, added.filter(pred)[0]);
+        let index = choose|index: int|
+            0 <= index < added.len() && added[index] == added.filter(pred)[0];
+        assert(longer[write_log.len() + index] == added[index]);
+    }
+    assert(added.filter(pred) =~= Seq::<MemoryWrite>::empty());
+    assert(write_log.filter(pred) + added.filter(pred) =~= write_log.filter(pred));
+}
+
+/// Shows that what was read from a byte still holds after writes to other bytes.
+pub proof fn lemma_read_holds_after_writes_to_other_bytes(
+    allocation: MemoryAllocationIdentifier,
+    position: int,
+    value: u8,
+    write_log: Seq<MemoryWrite>,
+    longer: Seq<MemoryWrite>,
+)
+    requires
+        allocation_holds_since_last_write(allocation, position, value, write_log),
+        write_log.is_prefix_of(longer),
+        forall|index: int|
+            write_log.len() <= index < longer.len() ==> (#[trigger] longer[index]).allocation
+                != allocation || longer[index].position != position,
+    ensures
+        allocation_holds_since_last_write(allocation, position, value, longer),
+{
+    lemma_other_bytes_are_filtered_out(allocation, position, write_log, longer);
 }
 
 /// A representation of a single byte that was written at some point in time.

@@ -1011,7 +1011,11 @@ impl<
         task: &mut Task<Tables, Architecture::ProcessorState>,
         execution: Run,
         precise_instruction_set: &PreciseSet,
-    ) -> (ran: Result<Stop<Flag::InterruptReceipt>, RunError>) {
+    ) -> (ran: Result<Stop<Flag::InterruptReceipt>, RunError>) where
+        Architecture::PreciseInstruction: wcontainers_processor_architecture::InstructionBehavior<
+            Architecture,
+        >,
+     {
         let ran = match &mut task.saved_processor_state {
             Some(processor_state) => execution.run(
                 &mut self.core,

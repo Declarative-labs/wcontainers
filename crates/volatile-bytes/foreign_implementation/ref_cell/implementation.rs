@@ -14,6 +14,10 @@ impl VolatileBytes for RefCell<&mut [u8]> {
         arbitrary()
     }
 
+    spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite> {
+        arbitrary()
+    }
+
     fn len(&self) -> u64 {
         self.borrow().len() as u64
     }
@@ -35,8 +39,12 @@ impl VolatileBytes for RefCell<&mut [u8]> {
 #[allow(reviewable::implementation_not_verified, reason = "TODO: prove it against the trait's contract, then remove this line")]
 #[verifier::external]
 impl VolatileBytesMut for RefCell<&mut [u8]> {
-    spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite> {
+    spec fn final_write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite> {
         arbitrary()
+    }
+
+    proof fn lemma_dropped_write_log_sequence(self) {
+        proof_from_false()
     }
 
     proof fn borrow_write_log(tracked &self) -> (tracked log:

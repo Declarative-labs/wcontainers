@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 use wcontainers_processor_architecture::{
-    InstructionBehavior, NoInstruction, ProcessorArchitecture, RelativeMachineState,
+    InstructionBehavior, MemoryDelta, ProcessorArchitecture, ProcessorState, RelativeMachineState,
 };
 
 verus! {
@@ -37,19 +37,26 @@ pub trait PreciseInstructionSet<Architecture: ProcessorArchitecture>: Sized {
     ;
 }
 
-/// The machine state after the next instruction, with the behavior that the set pins for it, or why there is no next instruction.
+/// The machine state after the next instruction.
 pub open spec fn state_after<
     Architecture: ProcessorArchitecture,
     PreciseSet: PreciseInstructionSet<Architecture>,
->(precise_instruction_set: PreciseSet, before: RelativeMachineState<Architecture>) -> Result<
-    RelativeMachineState<Architecture>,
-    NoInstruction,
-> where Architecture::PreciseInstruction: InstructionBehavior<Architecture> {
-    match Architecture::next_instruction(before) {
-        Ok(instruction) => Ok(
-            precise_instruction_set.pinned_behavior(instruction).behavior(before),
-        ),
-        Err(reason) => Err(reason),
+>(
+    precise_instruction_set: PreciseSet,
+    before: RelativeMachineState<Architecture>,
+    // the required deltas to reconstruct the executable memory that contains the instruction that before is going to execute
+    instruction_memory: Seq<MemoryDelta<'static, Architecture>>,
+) -> RelativeMachineState<Architecture> where
+    Architecture::PreciseInstruction: InstructionBehavior<Architecture>,
+ {
+    match Architecture::next_instruction(
+        RelativeMachineState { processor: before.processor, memory_mutations: instruction_memory },
+    ) {
+        Ok(instruction) => precise_instruction_set.pinned_behavior(instruction).behavior(before),
+        Err(reason) => RelativeMachineState {
+            processor: before.processor.as_if_no_instruction(reason),
+            memory_mutations: before.memory_mutations,
+        },
     }
 }
 
