@@ -11,6 +11,32 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-15 (second): his main followed; the check's items; the Mesa compiler's oracle
+
+His main is 99aace7d2, merged twice (0a1ec2b28 for 4a0b92c4a, 9ec7ff11d for 99aace7d2); all 37 interface files of his
+are byte-identical to it. Evidence: d3d/evidence/run-1243/.
+
+- The check's items: a fixed array the callee writes has its own test (K22 and K23 caught by it); a keyword escapes to
+  `name_`, never `r#`, stated by a test (the `r#` strip has nothing left to strip); K38 at trust.rs:330 is an equivalent
+  plant (the outer parentheses cannot start a match) and stays; the lock file note: fb73dc99 also added `thiserror`
+  edges for metal and shader converters (no new package). Who owns crates/shader-converters is still not settled.
+- The Mesa compiler: `mesa_compiler_written_equals_the_tree` writes crates/mesa-compiler from the tree's bridge headers
+  and compares the five files and the report (tests/report-mesa-compiler.txt) byte for byte. Made-up C headers state
+  the C reader's conditionals, function pointers, nested bodies, enumerations, handles and a last statement with no `;`.
+- Claims (fresh clones, rented ARM64). Generator at 98ef816ee: 207+1+4 passed, clippy 0. Bar at 9ec7ff11d (later
+  commits change generator src only; the written tree is identical): CHECKED 68; Direct3D 12's known 4; C caller 0 bad
+  acceptances; IDENTICAL, SAME 5/5; lock file unchanged. Warnings at abb2aa097: check 0, rustdoc 0. Hand plants at
+  98ef816ee: 5 caught, K38 survived (equivalent). The run's non-test lines: none left (cargo-mutants, guard and
+  two-value plants list 0 sites).
+- Backlog (whole file: tested, caught, missed, timeouts): emit.rs 678, 635, 0, 0 (was 670, 627, 0, 0); glue_call.rs
+  245, 227, 0, 0; glue_write.rs 374, 350, 0, 0 (both now measured clean); kinds.rs 196, 172, 0, 0; glue_served.rs 72,
+  69, 0, 0; cheader.rs + mesacompiler.rs, first measured: 477 tested, 391 missed, then 477, 328, 133, 2 with the Mesa
+  oracle, then 472, 392, 66, 0 with the header tests (at 1b4971747, while the statement split was briefly rewritten;
+  its five original mutants, two of them timeouts, are back with the original lines). What is left of cheader.rs is
+  reached only by Gallium's generation (Mesa's pinned headers, not in the tree) and the census commands.
+- Lint (owned paths): 54913 to 54925, all +12 `summary_unanswered` on the new tests (it records a model's answer, which
+  no run here asks for); no `error_without_text` in this track's crates (26 in the tree, 3 in crates/opengl).
+
 ## Run of 2026-12-15: his main followed; the cut-off run's survivors closed; glue.rs's slice
 
 His main is 8bb8415ef, merged (64248c2f6); every interface file of his is byte-identical to it. Evidence:
