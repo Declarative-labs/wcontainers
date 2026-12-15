@@ -1366,9 +1366,11 @@ mod failure_tests {
         assert_eq!(classifier.failures.into_inner(), vec![failed("A::V(p)"), failed("A::F(p)/S.bad"), failed("A::F(p)/S.nothing"), failed("A::M(p0)"), failed("A::M(p1)"), failed("ID3D11Device::CreateBuffer(pInitialData)")]);
     }
 
-    /// The lent structure of a Lent line is classified at the parameter's place, its field by the line.
+    /// The lent structure of a Lent line is classified at the parameter's place, its field by the line; a parameter pointing
+    /// at another structure, or at one of the line's name the metadata read does not hold, is classified as any other.
     ///
-    /// Made up: Direct3D 11's D3D11_MAPPED_SUBRESOURCE with one more field, of no kind.
+    /// Made up: Direct3D 11's D3D11_MAPPED_SUBRESOURCE with one more field, of no kind; Map's parameter pointing at
+    /// D3D11_BOX, and at a `Made.D3D11_MAPPED_SUBRESOURCE`.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_lent_structures_fields_are_classified_at_the_parameters_place() {
@@ -1382,11 +1384,21 @@ mod failure_tests {
         let namespace = mapped.namespace.clone();
         let mapped_type = renamed(&field_type(&g, "D3D11_INPUT_ELEMENT_DESC", "SemanticName"), &namespace, "D3D11_MAPPED_SUBRESOURCE");
         let classifier = classifier(&g);
-        let param = Param { name: "pMappedResource".to_string(), ty: Type::PtrMut(Box::new(mapped_type), 1), is_in: false, is_out: true, is_optional: false, attributes: Vec::new() };
-        let method = Method { name: "Map".to_string(), return_type: Type::Void, params: vec![param], library: None, attributes: Vec::new() };
+        let map = |pointed: Type| {
+            let param = Param { name: "pMappedResource".to_string(), ty: Type::PtrMut(Box::new(pointed), 1), is_in: false, is_out: true, is_optional: false, attributes: Vec::new() };
+            let method = Method { name: "Map".to_string(), return_type: Type::Void, params: vec![param], library: None, attributes: Vec::new() };
+            classifier.parameter("ID3D11DeviceContext::Map", &method, 0, &BTreeSet::new())
+        };
+        let lends = |what: Kind| Kind::Lends { what: Box::new(what), out: true };
         let label = "D3D11_MAPPED_SUBRESOURCE out (its pData: lent until ID3D11DeviceContext::Unmap by its exception line)".to_string();
-        assert_eq!(classifier.parameter("ID3D11DeviceContext::Map", &method, 0, &BTreeSet::new()), Kind::Lends { what: Box::new(Kind::Structure(label)), out: true });
-        assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: ID3D11DeviceContext::Map(pMappedResource)/D3D11_MAPPED_SUBRESOURCE.Extra: the type Void fits no kind".to_string()]);
+        assert_eq!(map(mapped_type.clone()), lends(Kind::Structure(label)));
+        assert_eq!(map(renamed(&mapped_type, &namespace, "D3D11_BOX")), lends(Kind::Structure("D3D11_BOX out".to_string())));
+        assert_eq!(map(renamed(&mapped_type, "Made", "D3D11_MAPPED_SUBRESOURCE")), lends(Kind::Trusted("a type not read (D3D11_MAPPED_SUBRESOURCE)".to_string())));
+        let place = "ID3D11DeviceContext::Map(pMappedResource)";
+        assert_eq!(
+            classifier.failures.into_inner(),
+            vec![format!("NO KIND: {place}/D3D11_MAPPED_SUBRESOURCE.Extra: the type Void fits no kind"), format!("NO KIND: {place}: the type Made.D3D11_MAPPED_SUBRESOURCE is not in the metadata read")]
+        );
     }
 
     /// An initial data line on a parameter that is no pointer fails the classification, naming its place.

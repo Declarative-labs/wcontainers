@@ -3065,6 +3065,21 @@ mod version_tests {
         assert_eq!(device, "typeDevice:Device5<Api=Self>+directx_graphics_infrastructure::Device2<Api=Self>+Multithread+direct3d_common::DestructionNotifier");
     }
 
+    /// The enumeration of the objects deriving an interface is named through `crate` in its own API's interface crate, and
+    /// through that crate's name in any other.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_enumeration_is_named_through_crate_only_in_its_own_crate() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12];
+        let g = super::Generator::over(super::read_of(&index, &apis), &apis).expect("a generator of the set");
+        let resource = super::key("Windows.Win32.Graphics.Direct3D11", "ID3D11Resource");
+        assert_eq!(g.enum_path(&resource, "Ref", 3), "crate::ResourceRef");
+        assert_eq!(g.enum_path(&resource, "Ref", 2), "direct3d_11::ResourceRef");
+        assert_eq!(g.outside_enum_path(&resource, "Object"), "direct3d_11::ResourceObject");
+    }
+
     /// Generation fails where a crate it writes holds a Rust file it cannot read, naming the file and the system's reason.
     ///
     /// Made up: before generation, Direct3D 12's hostile crate holds `stray.rs`, a link to a file that does not exist.
