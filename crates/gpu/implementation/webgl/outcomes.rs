@@ -201,6 +201,7 @@ fn a_canvas_surface_hands_out_frames_of_its_configuration_until_destroyed() {
     b.configure_surface(&again, Format::Rgba8Unorm, 2, 2, false)
         .expect("configure_surface");
     assert_eq!(b.current_texture(&s).err(), destroyed);
+    assert_eq!(b.present(&s).err(), destroyed);
     assert!(b.current_texture(&again).is_ok());
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
