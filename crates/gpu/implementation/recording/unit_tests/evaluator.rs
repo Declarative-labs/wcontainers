@@ -423,6 +423,8 @@ fn endless(x: f32) -> bool {
     out[5] = v.x;
     out[6] = v.y;
     out[7] = insertBits(0x1234u + k, 0xfu, 40u + k, 4u);
+    out[8] = bitcast<u32>(insertBits(0i + i32(k), 0xabi, 4u + k, 8u));
+    out[9] = bitcast<u32>(insertBits(0x0fffffffi + i32(k), -1i, 28u + k, 4u));
 }
 var<private> count: u32 = 2u;
 var<private> pair: vec2<u32>;
@@ -667,7 +669,7 @@ fn insert_bits_replaces_the_field_wgsl_names() {
     let (words, violations) = run_edited("inserted", &|_| {});
     assert_eq!(violations, Vec::<String>::new());
     assert_eq!(
-        words[..8],
+        words[..10],
         [
             0xffff_0ab0,
             0xc000_1234,
@@ -677,6 +679,8 @@ fn insert_bits_replaces_the_field_wgsl_names() {
             2,
             0xf4,
             0x1234,
+            0xab0,
+            0xffff_ffff,
         ]
     );
 }

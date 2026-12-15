@@ -2581,6 +2581,45 @@ fn only_buffers_of_indices_and_more_are_twins() {
     }
 }
 
+/// A copy from a buffer of indices alone into a twin reaches only the twin's index GL buffer
+/// (WebGL copies between buffers of one type), so a draw from the twin's vertices first brings its
+/// data GL buffer up to date (`IndexTwinReadBack`, once) and draws what was copied: a triangle
+/// copied over positions off the target covers the target's texel in red.
+#[test]
+fn a_draw_from_a_twin_reads_the_vertices_copied_into_its_indices() {
+    use wcontainers_gpu::slow::SlowPath;
+    let mut b = recorded();
+    let (target, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let vs = shader(&mut b, crate::kept::POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, crate::kept::POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let off = floats(&[5.0; 6]);
+    let twin = buffer(&mut b, &off, BufferUsage::INDEX | BufferUsage::VERTEX);
+    let covering = floats(&COVERING);
+    let indices = buffer(&mut b, &covering, BufferUsage::INDEX | BufferUsage::COPY_SRC);
+    b.copy_buffer(&indices, 0, &twin, 0, covering.len() as u64);
+    let refreshed = SlowPath::IndexTwinReadBack as usize;
+    let before = b.slow_paths().counts[refreshed];
+    b.begin_pass(&colour_pass(&tv, None));
+    crate::kept::draw(
+        &mut b,
+        &crate::kept::Draw {
+            program: &p,
+            blocks: &blocks,
+            layout: &layout,
+            vertices: &twin,
+            set: None,
+            size: 2,
+        },
+    );
+    b.end_pass();
+    assert_eq!(b.slow_paths().counts[refreshed] - before, 1);
+    assert_eq!(texel(&mut b, &target, 0, false, 4), [255, 0, 0, 255]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Without EXT_color_buffer_float no 32-bit or small float is a target, and none is read back: a
 /// copy of an `r32float` or `rg11b10ufloat` texture into itself is then neither blitted nor copied
 /// by GL from a framebuffer it cannot complete, but not built, and the device is lost saying so.
@@ -2993,6 +3032,36 @@ fn a_texture_is_gl_storage_of_its_own_targets_levels() {
         b.create_texture(&desc(d2, true, 12)).map(|_| ()),
         Err(GpuError::Invalid("webgl: WebGL 2 has no cube arrays"))
     );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A texture's storage leaves GL's level range at all its levels (`TEXTURE_BASE_LEVEL` 0 and the
+/// `TEXTURE_MAX_LEVEL` its making sets), which is the range `generateMipmap` fills every level of
+/// a texture from (GL ES 3.0 section 3.8.10): generating every level of a new 4 by 4 `rgba8unorm`
+/// texture of 3 levels is one `generateMipmap` and sets no level range again.
+#[test]
+fn generating_every_level_of_a_new_texture_sets_no_level_range() {
+    let mut b = recorded();
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Rgba8Unorm,
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+        mip_levels: 3,
+        samples: 1,
+        usage: TextureUsage::SAMPLE | TextureUsage::RENDER | TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    };
+    let t = b.create_texture(&desc).expect("create_texture");
+    let calls = calls_of(&mut b, |b| {
+        b.generate_mips(&t, &desc, Format::Rgba8Unorm, 0..3, 0..1)
+            .expect("generate_mips");
+    });
+    let generated = format!("generate_mipmap({})", gles::TEXTURE_2D);
+    assert_eq!(count(&calls, &generated), 1, "{calls:?}");
+    assert_eq!(count(&calls, "tex_parameteri("), 0, "{calls:?}");
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
