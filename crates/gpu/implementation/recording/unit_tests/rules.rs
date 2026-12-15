@@ -4232,8 +4232,46 @@ fn regions_lie_inside_their_texture() {
     );
 }
 
-/// Every format this back end holds has blocks of one texel (the format table's), which the region
-/// rule relies on to need no block grid check.
+/// A level smaller than its format's block takes one whole block (the block grid of WebGPU's
+/// copies): given BC1 (4 by 4 texels in 8 bytes) through its caps, a block written at the corner of
+/// a 4 by 4 texture's 2 by 2 level is a region 4 texels wide and high inside that level, and lands
+/// as that level's 8 bytes.
+#[test]
+fn a_block_past_a_small_levels_edge_is_inside_the_level() {
+    let mut r = with_caps(|c| {
+        c.formats.uses[Format::Bc1RgbaUnorm as usize] = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+    });
+    let t = r
+        .create_texture(&TextureDesc {
+            mip_levels: 3,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            ..texture_desc(Format::Bc1RgbaUnorm, 4)
+        })
+        .unwrap();
+    let level = TextureRegion {
+        mip: 1,
+        ..region(&t)
+    };
+    r.write_texture(&level, extent(4), &[5; 8], 8, 1, WriteMode::Ordered);
+    assert_eq!(r.violations, Vec::<String>::new());
+    // Levels of 1 block each: 4 by 4, 2 by 2 and 1 by 1.
+    let bytes = texture_bytes(&r, t).unwrap();
+    assert_eq!((bytes.len(), &bytes[8..16]), (24, &[5u8; 8][..]));
+    // A corner one texel off the grid, across or down, is refused.
+    for origin in [Origin { x: 1, y: 0, z: 0 }, Origin { x: 0, y: 1, z: 0 }] {
+        let off = TextureRegion { origin, ..region(&t) };
+        r.write_texture(&off, extent(4), &[6; 8], 8, 1, WriteMode::Ordered);
+    }
+    assert_eq!(
+        r.violations,
+        [
+            "a region corner off its block grid",
+            "a region corner off its block grid"
+        ]
+    );
+}
+
+/// Every format this back end holds has blocks of one texel (the format table's).
 #[test]
 fn every_format_held_has_blocks_of_one_texel() {
     let r = full();

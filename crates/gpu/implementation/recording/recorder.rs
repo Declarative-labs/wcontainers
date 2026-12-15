@@ -1222,8 +1222,11 @@ fn for_rows(
     }
     let (w, h, d) = level_size(desc, region.mip);
     let o = region.origin;
-    // Every format this back end holds has blocks of one texel (`texel::held`), so every corner
-    // lies on its block grid.
+    // A block format comes only through the caps a caller gives (`texel::held` has blocks of one
+    // texel): its corners lie on its block grid, and a level smaller than a block takes a whole one.
+    if !o.x.is_multiple_of(bw) || !o.y.is_multiple_of(bh) {
+        return Err("a region corner off its block grid".into());
+    }
     if u64::from(o.x) + u64::from(extent.width) > u64::from(w.next_multiple_of(bw))
         || u64::from(o.y) + u64::from(extent.height) > u64::from(h.next_multiple_of(bh))
     {
