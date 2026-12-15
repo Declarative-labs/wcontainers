@@ -11,6 +11,12 @@ verus! {
 impl ByteSource for &[u8] {
     type Error = BoundedSourceError<Infallible>;
 
+    type ExpectedByte = u8;
+
+    open spec fn will_produce(&self) -> Option<Seq<u8>> {
+        Some(self@)
+    }
+
     fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<
         usize,
         BoundedSourceError<Infallible>,
@@ -23,15 +29,19 @@ impl ByteSource for &[u8] {
         } else {
             into.len() as usize
         };
+        let ghost whole = self@;
         let (read, rest) = self.split_at(count);
         into.write(read);
         *self = rest;
+        proof {
+            assert(whole =~= read@ + rest@);
+            assert(rest@ =~= whole.skip(count as int));
+        }
         Ok(count)
     }
 }
 
-}
-
+} // verus!
 #[cfg(test)]
 mod tests {
     use core::cell::RefCell;
@@ -43,7 +53,10 @@ mod tests {
         let bytes = b"a slice to read";
         let mut slice: &[u8] = bytes;
         let mut buffer = [u8::MIN; size_of::<u64>()];
-        assert_eq!(slice.read(&mut RefCell::new(&mut buffer[..])), Ok(size_of::<u64>()));
+        assert_eq!(
+            slice.read(&mut RefCell::new(&mut buffer[..])),
+            Ok(size_of::<u64>())
+        );
         assert_eq!(buffer, bytes[..buffer.len()]);
         assert_eq!(slice, &bytes[buffer.len()..]);
     }
@@ -53,7 +66,10 @@ mod tests {
         let bytes = b"short";
         let mut slice: &[u8] = bytes;
         let mut buffer = [u8::MIN; size_of::<u64>()];
-        assert_eq!(slice.read(&mut RefCell::new(&mut buffer[..])), Ok(bytes.len()));
+        assert_eq!(
+            slice.read(&mut RefCell::new(&mut buffer[..])),
+            Ok(bytes.len())
+        );
         assert_eq!(buffer[..bytes.len()], *bytes);
         assert!(buffer[bytes.len()..].iter().all(|&byte| byte == u8::MIN));
         assert!(slice.is_empty());
@@ -63,6 +79,9 @@ mod tests {
     fn an_empty_slice_is_closed() {
         let mut slice: &[u8] = &[];
         let mut buffer = [u8::MIN; size_of::<u64>()];
-        assert_eq!(slice.read(&mut RefCell::new(&mut buffer[..])), Err(BoundedSourceError::Closed));
+        assert_eq!(
+            slice.read(&mut RefCell::new(&mut buffer[..])),
+            Err(BoundedSourceError::Closed)
+        );
     }
 }

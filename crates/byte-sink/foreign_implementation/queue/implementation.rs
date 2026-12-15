@@ -14,6 +14,14 @@ impl ByteSink for VecDeque<u8> {
     /// The queue could not grow by the bytes.
     type Error = TryReserveError;
 
+    open spec fn has_written(&self) -> Seq<u8> {
+        self@
+    }
+
+    open spec fn capacity(&self) -> Option<nat> {
+        Some(usize::MAX as nat)
+    }
+
     fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, TryReserveError> {
         let held = self.len();
         let free = usize::MAX - held;
@@ -37,8 +45,7 @@ impl ByteSink for VecDeque<u8> {
     }
 }
 
-}
-
+} // verus!
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
@@ -57,8 +64,15 @@ mod tests {
         let held: Vec<u8> = queue.iter().copied().collect();
         let mut pushed = *bytes;
         assert_eq!(queue.write(&RefCell::new(&mut pushed[..moved])), Ok(moved));
-        assert_eq!(queue.capacity(), capacity, "the write fit in the room the drain left at the front");
-        assert!(!queue.as_slices().1.is_empty(), "the queue wraps around its buffer");
+        assert_eq!(
+            queue.capacity(),
+            capacity,
+            "the write fit in the room the drain left at the front"
+        );
+        assert!(
+            !queue.as_slices().1.is_empty(),
+            "the queue wraps around its buffer"
+        );
         assert_eq!(queue, [held.as_slice(), &bytes[..moved]].concat());
     }
 }

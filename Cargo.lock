@@ -3356,6 +3356,7 @@ version = "0.1.0"
 dependencies = [
  "thiserror",
  "vstd",
+ "wcontainers-slice",
  "wcontainers-standard-library-assumptions",
  "wcontainers-volatile-bytes",
 ]
@@ -3365,6 +3366,7 @@ name = "wcontainers-byte-sink-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-byte-sink",
+ "wcontainers-slice",
 ]
 
 [[package]]
@@ -3400,6 +3402,13 @@ dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
  "wcontainers-standard-library-assumptions",
+]
+
+[[package]]
+name = "wcontainers-chain"
+version = "0.1.0"
+dependencies = [
+ "vstd",
 ]
 
 [[package]]
@@ -4145,6 +4154,13 @@ dependencies = [
  "wcontainers-graphics-test",
  "wgpu",
  "windows",
+]
+
+[[package]]
+name = "wcontainers-slice"
+version = "0.1.0"
+dependencies = [
+ "vstd",
 ]
 
 [[package]]
