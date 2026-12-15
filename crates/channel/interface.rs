@@ -178,54 +178,71 @@ pub trait ChannelReader<M: Message> {
     /// The history of the channel, as far as this reader knows.
     spec fn history(&self) -> ChannelHistory<M>;
 
-    /// Each message or close that `read` or `peek` returns next, at most `limit` of them, oldest first, as its position in `history().written`.
-    spec fn readable(&self, limit: NonZeroU64) -> Seq<nat>;
+    /// Each message or close that `read` or `peek` will return next, at most `limit` bytes together, oldest first, as its position in `history().written`.
+    spec fn will_read(&self, limit: NonZeroU64) -> Seq<nat>;
 
     broadcast proof fn lemma_always_true(&self, first: NonZeroU64, second: NonZeroU64)
         ensures
-            #![trigger self.readable(first), self.readable(second)]
-            self.readable(first).len() > 0 <==> self.readable(second).len() > 0,
-            self.readable(first).len() <= first.get(),
+            #![trigger self.will_read(first), self.will_read(second)]
+            first.get() <= second.get() ==> self.will_read(first).is_prefix_of(
+                self.will_read(second),
+            ),
+            (self.will_read(second).len() > 0 && match self.history().written[self.will_read(
+                second,
+            )[0] as int] {
+                Written::Message(message) => message.length() <= first.get(),
+                Written::Close => true,
+            }) ==> self.will_read(first).len() > 0,
+            are_messages(self.history().written, self.will_read(first)) ==> total_length(
+                delivered_messages(messages_of(self.history().written), self.will_read(first)),
+            ) <= first.get(),
             forall|index: int|
                 0 <= index < self.history().written.len() - 1
                     ==> #[trigger] self.history().written[index] is Message,
             forall|index: int|
-                0 <= index < self.readable(first).len()
-                    && self.history().written[#[trigger] self.readable(
+                0 <= index < self.will_read(first).len()
+                    && self.history().written[#[trigger] self.will_read(
                     first,
-                )[index] as int] is Close ==> self.readable(first).len() == 1,
+                )[index] as int] is Close ==> self.will_read(first).len() == 1,
             !delivers_each(
                 Self::delivery_guarantee().count,
                 self.history().written.len(),
                 self.history().deliveries,
-            ) ==> exists|index: int|
-                0 <= index < self.readable(first).len() && !self.history().deliveries.contains(
-                    #[trigger] self.readable(first)[index],
+            ) ==> exists|limit: NonZeroU64| (#[trigger] self.will_read(limit)).len() > 0,
+            (!delivers_each(
+                Self::delivery_guarantee().count,
+                self.history().written.len(),
+                self.history().deliveries,
+            ) && self.will_read(first).len() > 0) ==> exists|index: int|
+                0 <= index < self.will_read(first).len() && !self.history().deliveries.contains(
+                    #[trigger] self.will_read(first)[index],
                 ),
             delivers(
                 Self::delivery_guarantee(),
                 self.history().written.len(),
-                self.history().deliveries + self.readable(first),
+                self.history().deliveries + self.will_read(first),
             ),
             is_closed(self.history().written) && self.history().deliveries.contains(
                 (self.history().written.len() - 1) as nat,
-            ) ==> self.readable(first).len() == 0,
+            ) ==> self.will_read(first).len() == 0,
     ;
 
-    /// Reads at most `limit` messages into the sink, returning the number of bytes that ended up being sent to the sink, and counts them as delivered.
+    /// Reads at most `limit` bytes of whole messages into the sink, returning the number of bytes, and counts them as delivered.
     fn read<Sink: ByteSink>(&mut self, sink: &mut Sink, limit: NonZeroU64) -> (read: Result<
         Written<usize>,
         ReadToSinkError<Self::ReadError, Sink::Error>,
     >)
         requires
-            old(self).readable(limit).len() > 0,
-            accepts(*old(sink), old(self).history().written, old(self).readable(limit)),
+            exists|any: NonZeroU64| (#[trigger] old(self).will_read(any)).len() > 0,
+            old(sink).capacity() matches Some(capacity) ==> old(sink).has_written().len()
+                + limit.get() <= capacity,
         ensures
             final(sink).capacity() == old(sink).capacity(),
             match read {
                 Ok(read) => {
+                    &&& old(self).will_read(limit).len() > 0
                     &&& final(self).history() == (ChannelHistory {
-                        deliveries: old(self).history().deliveries + old(self).readable(limit),
+                        deliveries: old(self).history().deliveries + old(self).will_read(limit),
                         ..old(self).history()
                     })
                     &&& wrote_messages(
@@ -233,36 +250,50 @@ pub trait ChannelReader<M: Message> {
                         final(sink).has_written(),
                         read,
                         old(self).history().written,
-                        old(self).readable(limit),
+                        old(self).will_read(limit),
                     )
                 },
-                Err(_) => {
+                Err(error) => {
                     &&& final(self).history() == old(self).history()
                     &&& old(sink).has_written().is_prefix_of(final(sink).has_written())
+                    &&& error is ExceedsLimit ==> {
+                        &&& final(sink).has_written() == old(sink).has_written()
+                        &&& old(self).will_read(limit).len() == 0
+                    }
                 },
             },
         no_unwind
     ;
 
-    /// Reads at most `limit` messages into the sink, returning the number of bytes that ended up being sent to the sink, and leaves them undelivered.
+    /// Reads at most `limit` bytes of whole messages into the sink, returning the number of bytes, and leaves them undelivered.
     fn peek<Sink: ByteSink>(&self, sink: &mut Sink, limit: NonZeroU64) -> (peeked: Result<
         Written<usize>,
         ReadToSinkError<Self::PeekError, Sink::Error>,
     >)
         requires
-            self.readable(limit).len() > 0,
-            accepts(*old(sink), self.history().written, self.readable(limit)),
+            exists|any: NonZeroU64| (#[trigger] self.will_read(any)).len() > 0,
+            old(sink).capacity() matches Some(capacity) ==> old(sink).has_written().len()
+                + limit.get() <= capacity,
         ensures
             final(sink).capacity() == old(sink).capacity(),
             match peeked {
-                Ok(peeked) => wrote_messages(
-                    old(sink).has_written(),
-                    final(sink).has_written(),
-                    peeked,
-                    self.history().written,
-                    self.readable(limit),
-                ),
-                Err(_) => old(sink).has_written().is_prefix_of(final(sink).has_written()),
+                Ok(peeked) => {
+                    &&& self.will_read(limit).len() > 0
+                    &&& wrote_messages(
+                        old(sink).has_written(),
+                        final(sink).has_written(),
+                        peeked,
+                        self.history().written,
+                        self.will_read(limit),
+                    )
+                },
+                Err(error) => {
+                    &&& old(sink).has_written().is_prefix_of(final(sink).has_written())
+                    &&& error is ExceedsLimit ==> {
+                        &&& final(sink).has_written() == old(sink).has_written()
+                        &&& self.will_read(limit).len() == 0
+                    }
+                },
             },
         no_unwind
     ;
@@ -278,7 +309,7 @@ pub trait ChannelReader<M: Message> {
             final(self).history().deliveries == old(self).history().deliveries,
             old(self).history().written.is_prefix_of(final(self).history().written),
             polled is Ok <==> exists|limit: NonZeroU64|
-                (#[trigger] final(self).readable(limit)).len() > 0,
+                (#[trigger] final(self).will_read(limit)).len() > 0,
         no_unwind
     ;
 }
@@ -290,6 +321,8 @@ pub enum ReadToSinkError<ChannelError, SinkError> {
     Channel(ChannelError),
     #[error(transparent)]
     Sink(SinkError),
+    #[error("the next message is longer than the limit")]
+    ExceedsLimit,
 }
 
 /// Whether the bytes are all that the source produces, each as expected.
@@ -301,16 +334,6 @@ pub open spec fn are_expected<Expected: ByteExpectation>(
     &&& bytes.len() == expected.len()
     &&& forall|index: int|
         0 <= index < bytes.len() ==> (#[trigger] expected[index]).is_met_by(bytes[index])
-}
-
-/// Whether the sink has capacity for the messages at the positions.
-pub open spec fn accepts<M: Message, Sink: ByteSink>(
-    sink: Sink,
-    written: Seq<Written<M>>,
-    positions: Seq<nat>,
-) -> bool {
-    (are_messages(written, positions) && sink.capacity() is Some) ==> sink.has_written().len()
-        + total_length(delivered_messages(messages_of(written), positions)) <= sink.capacity()->0
 }
 
 /// Whether the sink's bytes grew by exactly the messages at the positions, as many bytes as `read` holds, or by nothing for the close.
