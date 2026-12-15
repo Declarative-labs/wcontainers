@@ -2284,4 +2284,47 @@ mod made_up_tests {
             assert_eq!(writer.part(&method("N", vec![both()]), &both()).err(), Some("a structure in and out".to_string()));
         });
     }
+
+    /// The counting rules of a method's parameters, each refusing what it does not carry: a count of an array in and out
+    /// is dropped from the trait; a count by pointer is a UINT; an interface out takes the nearest GUID by pointer before
+    /// it as its id; an array out counted by pointer is the method's one out; a not-yet line needs a status and no out.
+    ///
+    /// Made up: in the Direct3D 11 set, methods `M` of COM's set of each shape, and a method `GetData` returning nothing
+    /// at Direct3D 11's not-yet line (`ID3D11DeviceContext::GetData`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_counting_rule_of_a_method_refuses_what_it_does_not_carry() {
+        let made = |read: &mut crate::metadata::Namespaces| {
+            let made = record("Made", "P", RecordKind::Struct, vec![("a", Type::U32)], Vec::new());
+            read.records.insert((made.namespace.clone(), made.name.clone()), made);
+        };
+        let apis: [&Api; 4] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11];
+        with_changed_writer(&apis, made, |writer| {
+            let counted = || vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+            let template = template(&writer.g.read);
+            let structure = Type::PtrConst(Box::new(named_type(&template, "Made", "P")), 1);
+            let guid = Type::PtrConst(Box::new(named_type(&template, GUID.0, GUID.1)), 1);
+            let glued = |params: Vec<Param>| writer.glue_of(&method("M", params), "IMade::M");
+            // A count of an array in and out is no argument of the trait.
+            let in_and_out = glued(vec![param("count", Type::U32, true, false, Vec::new()), param("both", Type::PtrConst(Box::new(Type::U32), 1), true, true, counted())]).expect("glued");
+            assert!(matches!(in_and_out.parts[0].1, Part::Count));
+            // A count by pointer of a UINT64.
+            let wide = glued(vec![param("pCount", Type::PtrMut(Box::new(Type::U64), 1), true, true, Vec::new()), param("pArray", Type::PtrMut(Box::new(Type::U32), 1), false, true, counted())]);
+            assert_eq!(wide.err(), Some("pCount: a count by pointer that is not a UINT".to_string()));
+            // The nearest GUID before the interface out, past a structure in.
+            let com_out = vec![Attribute { name: "ComOutPtr".to_string(), arguments: Vec::new() }];
+            let asked = glued(vec![param("riid", guid, true, false, Vec::new()), param("pDesc", structure, true, false, Vec::new()), param("ppv", Type::PtrMut(Box::new(Type::Void), 2), false, true, com_out)]).expect("glued");
+            assert!(matches!(asked.parts[2].1, Part::InterfaceOut { riid: 0 }));
+            // An array out counted by pointer beside another out.
+            let beside = glued(vec![
+                param("pCount", Type::PtrMut(Box::new(Type::U32), 1), true, true, Vec::new()),
+                param("pArray", Type::PtrMut(Box::new(Type::U32), 1), false, true, counted()),
+                param("pOther", Type::PtrMut(Box::new(Type::U32), 1), false, true, Vec::new()),
+            ]);
+            assert_eq!(beside.err(), Some("an array out counted by pointer beside other outs".to_string()));
+            // A not-yet line on a method with no status.
+            let not_yet = writer.glue_of(&method("GetData", Vec::new()), "ID3D11DeviceContext::GetData");
+            assert_eq!(not_yet.err(), Some("a not-yet exception line on a method with no status, or with an out-parameter but bytes".to_string()));
+        });
+    }
 }
