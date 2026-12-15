@@ -1796,7 +1796,11 @@ fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
         (k.calls("clear_buffer"), k.calls("dispatch")),
         (1, 1)
     );
-    assert_eq!(k.r.violations, ["WHICH"]);
+    // The summing program's first atomic add, into its workgroup's part.
+    assert_eq!(
+        k.r.violations,
+        ["statement Atomic { pointer: [31], fun: Add, value: [32], result: Some([33]) }"]
+    );
 }
 
 /// Where a pixel of the counting target reaches the counting format's exact bound (2048 in
