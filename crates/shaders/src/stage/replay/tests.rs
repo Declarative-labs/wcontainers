@@ -98,3 +98,59 @@ fn only_a_global_array_of_arrays_is_nested() {
         "struct S { a: array<f32, 2> }\nvar<private> s: array<S, 3>;"
     ));
 }
+
+/// The near plane the line replay cuts at: z = 0 where clip depth runs from 0 to w, z = -w where
+/// it runs from -w to w (the program measures `z + near_w * w`).
+#[test]
+fn lines_are_cut_at_the_near_plane_of_the_clip_depth() {
+    assert_eq!(near_w(true), 0.0);
+    assert_eq!(near_w(false), 1.0);
+}
+
+/// `name` of `tests/own` converted with `key`.
+fn keyed(name: &str, key: &wcontainers_gpu::reflect::VariantKey) -> Converted {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/own")
+        .join(name);
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    crate::convert(crate::Source::Dxbc(&bytes), key, None)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// The line route's records: the position, a slot for each location the pixel program reads, then
+/// one slot for the vertex shader's two clip distances (`vs_clip` writes two).
+#[test]
+fn the_line_routes_records_hold_the_clip_distances_slot() {
+    use wcontainers_gpu::reflect::{DrawBaseSource, LinkedValues, VariantFlags, VariantKey};
+    use wcontainers_gpu::state::VertexFormat;
+    let mut b = recorder();
+    let vs = keyed(
+        "vs_clip.dxbc",
+        &VariantKey {
+            pulled: vec![(0, VertexFormat::Float32x3), (1, VertexFormat::Float32x2)],
+            draw_base: DrawBaseSource::Helpers,
+            ..Default::default()
+        },
+    );
+    let location = vs
+        .reflection
+        .outputs
+        .iter()
+        .filter(|v| v.system.is_none())
+        .map(|v| v.location + 1)
+        .max()
+        .unwrap_or(0);
+    let lines = VariantKey {
+        flags: VariantFlags::LINE_COVERAGE,
+        linked: LinkedValues {
+            location,
+            clip_distances: 0,
+        },
+        ..Default::default()
+    };
+    let programs = super::super::line_capture_programs(&vs, &lines).unwrap();
+    assert_eq!(programs.clip_distances, 2);
+    let locations = programs.locations.len() as u32;
+    let replay = GeometryReplay::antialiased_lines(&mut b, &vs, &lines).unwrap();
+    assert_eq!(replay.in_slots, 1 + locations + 1);
+}

@@ -62,6 +62,13 @@ const CAPTURE_VIEWPORT: Viewport = Viewport {
     max_depth: 1.0f32.to_bits(),
 };
 
+/// The multiple of a clip-space position's w that its z is measured from for the near plane, as
+/// the line replay program cuts lines there: 0 where clip depth runs from 0 to w
+/// ([`Features::CLIP_DEPTH_ZERO_ONE`]), 1 where it runs from -w to w.
+fn near_w(clip_zero_one: bool) -> f32 {
+    if clip_zero_one { 0.0 } else { 1.0 }
+}
+
 /// The line replay program's values (`line_replay.wgsl`'s `Values`), read through its layout.
 #[repr(C)]
 #[allow(dead_code, reason = "read through its layout")]
@@ -753,8 +760,7 @@ impl<B: Gpu> GeometryReplay<B> {
             let at = |offset| word_at(offset);
             values[at(offset_of!(LineReplayValues, interpolated))] = lines.interpolated;
             values[at(offset_of!(LineReplayValues, linear))] = lines.linear;
-            values[at(offset_of!(LineReplayValues, near_w))] =
-                f32::from(u8::from(!clip_zero_one)).to_bits();
+            values[at(offset_of!(LineReplayValues, near_w))] = near_w(clip_zero_one).to_bits();
             values[at(offset_of!(LineReplayValues, ends))] = lines.diamond.into();
             values[at(offset_of!(LineReplayValues, half_width))] = (view_width / 2.0).to_bits();
             values[at(offset_of!(LineReplayValues, half_height))] = (view_height / 2.0).to_bits();
