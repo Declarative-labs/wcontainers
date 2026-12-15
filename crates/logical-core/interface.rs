@@ -223,9 +223,11 @@ pub trait LogicalCore<
                 old(self).memory_capabilities(),
             ),
             final(self).write_log_sequence() == old(self).write_log_sequence(),
-            borrowed matches Ok(bytes) ==> bytes.write_log_sequence() == old(
-                self,
-            ).write_log_sequence(),
+            borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
+                == wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
+                old(self).write_log_sequence(),
+                bytes.spec_view_target().ownership@,
+            ),
             borrowed matches Ok(bytes) ==> copy_lends_bytes(
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
@@ -264,11 +266,19 @@ pub trait LogicalCore<
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
             ),
-            borrowed matches Ok(bytes) ==> bytes.write_log_sequence() == old(
+            borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
+                == wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
+                old(self).write_log_sequence(),
+                bytes.spec_view_target().ownership@,
+            ),
+            borrowed matches Ok(bytes) ==> final(self).write_log_sequence() == old(
                 self,
-            ).write_log_sequence(),
-            borrowed matches Ok(bytes) ==> final(self).write_log_sequence()
-                == bytes.final_write_log_sequence(),
+            ).write_log_sequence() + bytes.final_write_log_sequence().skip(
+                wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
+                    old(self).write_log_sequence(),
+                    bytes.spec_view_target().ownership@,
+                ).len() as int,
+            ),
             borrowed is Err ==> final(self).write_log_sequence() == old(self).write_log_sequence(),
             borrowed matches Ok(bytes) ==> copy_lends_bytes(
                 final(self).translation_lookaside_buffer(),

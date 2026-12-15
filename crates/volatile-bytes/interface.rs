@@ -17,7 +17,7 @@ pub trait VolatileBytes {
     /// Which memory the bytes are a view of.
     spec fn spec_view_target(&self) -> MemoryViewTarget;
 
-    /// Every write that the owner of these bytes has made so far, in chronological order.
+    /// The writes that the owner of these bytes has made to the allocation that backs this instance, in chronological order.
     spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite>;
 
     fn len(&self) -> (length: u64)
