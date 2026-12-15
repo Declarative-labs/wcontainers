@@ -14,7 +14,26 @@ impl ByteSink for VecDeque<u8> {
     /// The queue could not grow by the bytes.
     type Error = TryReserveError;
 
-    fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, TryReserveError> {
+    open spec fn has_written(&self) -> Seq<u8> {
+        self@
+    }
+
+    open spec fn capacity(&self) -> Option<nat> {
+        Some(usize::MAX as nat)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<usize, TryReserveError> {
+        let free = usize::MAX - self.len();
+        let length = bytes.len().min(free);
+        self.try_reserve(length)?;
+        self.extend(&bytes[..length]);
+        Ok(length)
+    }
+
+    fn write_volatile<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<
+        usize,
+        TryReserveError,
+    > {
         let held = self.len();
         let free = usize::MAX - held;
         let length = if bytes.len() <= free as u64 {
@@ -37,14 +56,40 @@ impl ByteSink for VecDeque<u8> {
     }
 }
 
-}
-
+} // verus!
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
     use core::cell::RefCell;
 
     use super::*;
+
+    #[test]
+    fn a_queue_grows_at_its_back_by_the_bytes_where_they_wrap_around_its_buffer_from_volatile_bytes()
+     {
+        let bytes = b"bytes pushed to the back";
+        let moved = bytes.len() / size_of::<u16>();
+        let mut queue = VecDeque::with_capacity(bytes.len());
+        let capacity = queue.capacity();
+        queue.resize(capacity, u8::MIN);
+        queue.drain(..moved);
+        let held: Vec<u8> = queue.iter().copied().collect();
+        let mut pushed = *bytes;
+        assert_eq!(
+            queue.write_volatile(&RefCell::new(&mut pushed[..moved])),
+            Ok(moved)
+        );
+        assert_eq!(
+            queue.capacity(),
+            capacity,
+            "the write fit in the room the drain left at the front"
+        );
+        assert!(
+            !queue.as_slices().1.is_empty(),
+            "the queue wraps around its buffer"
+        );
+        assert_eq!(queue, [held.as_slice(), &bytes[..moved]].concat());
+    }
 
     #[test]
     fn a_queue_grows_at_its_back_by_the_bytes_where_they_wrap_around_its_buffer() {
@@ -55,10 +100,16 @@ mod tests {
         queue.resize(capacity, u8::MIN);
         queue.drain(..moved);
         let held: Vec<u8> = queue.iter().copied().collect();
-        let mut pushed = *bytes;
-        assert_eq!(queue.write(&RefCell::new(&mut pushed[..moved])), Ok(moved));
-        assert_eq!(queue.capacity(), capacity, "the write fit in the room the drain left at the front");
-        assert!(!queue.as_slices().1.is_empty(), "the queue wraps around its buffer");
+        assert_eq!(queue.write(&bytes[..moved]), Ok(moved));
+        assert_eq!(
+            queue.capacity(),
+            capacity,
+            "the write fit in the room the drain left at the front"
+        );
+        assert!(
+            !queue.as_slices().1.is_empty(),
+            "the queue wraps around its buffer"
+        );
         assert_eq!(queue, [held.as_slice(), &bytes[..moved]].concat());
     }
 }

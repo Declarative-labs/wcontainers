@@ -3,6 +3,8 @@
 extern crate alloc;
 
 mod foreign_implementation {
+    #[path = "byte/implementation.rs"]
+    mod byte;
     #[path = "queue/implementation.rs"]
     mod queue;
     #[path = "slice/implementation.rs"]
@@ -16,10 +18,39 @@ use wcontainers_volatile_bytes::VolatileBytesMut;
 verus! {
 
 pub trait ByteSource {
+    #[allow(reviewable::explicit_shared_error, reason = "`read` and `read_volatile` fail for the same reasons; only the buffer differs")]
     type Error;
 
+    type ExpectedByte: ByteExpectation;
+
+    /// The expectation of every byte that the source will produce, in order and with no byte after them, if it has one.
+    spec fn will_produce(&self) -> Option<Seq<Self::ExpectedByte>>;
+
     /// Reads bytes into the start of the buffer, once, and returns the number of bytes read.
-    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> (read: Result<
+    fn read(&mut self, into: &mut [u8]) -> (read: Result<usize, Self::Error>)
+        ensures
+            final(into)@.len() == old(into)@.len(),
+            read matches Ok(count) ==> {
+                &&& count <= old(into)@.len()
+                &&& old(self).will_produce() matches Some(expected) ==> {
+                    &&& count == vstd::math::min(expected.len() as int, old(into)@.len() as int)
+                    &&& forall|index: int|
+                        0 <= index < count ==> (#[trigger] expected[index]).is_met_by(
+                            final(into)@[index],
+                        )
+                    &&& final(self).will_produce() == Some(expected.skip(count as int))
+                }
+                &&& old(self).will_produce() is None ==> final(self).will_produce() is None
+                &&& final(into)@.skip(count as int) == old(into)@.skip(count as int)
+            },
+            old(self).will_produce() matches Some(expected) && expected.len() > 0 ==> read is Ok,
+            read is Err ==> final(into)@ == old(into)@,
+            read is Err ==> final(self).will_produce() == old(self).will_produce(),
+        no_unwind
+    ;
+
+    /// Reads bytes into the start of the volatile buffer, once, and returns the number of bytes read.
+    fn read_volatile<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> (read: Result<
         usize,
         Self::Error,
     >)
@@ -27,16 +58,36 @@ pub trait ByteSource {
             read matches Ok(count) ==> count <= old(into).spec_view_target().length,
             final(into).spec_view_target() == old(into).spec_view_target(),
             read matches Ok(count) ==> exists|bytes: Seq<u8>|
-                bytes.len() == count && final(into).write_log_sequence() == old(
-                    into,
-                ).write_log_sequence() + #[trigger] wcontainers_volatile_bytes::writes_to(
-                    old(into).spec_view_target(),
-                    0,
-                    bytes,
-                ),
+                {
+                    &&& bytes.len() == count
+                    &&& old(self).will_produce() matches Some(expected) ==> {
+                        &&& count == vstd::math::min(
+                            expected.len() as int,
+                            old(into).spec_view_target().length as int,
+                        )
+                        &&& forall|index: int|
+                            0 <= index < count ==> (#[trigger] expected[index]).is_met_by(
+                                bytes[index],
+                            )
+                        &&& final(self).will_produce() == Some(expected.skip(count as int))
+                    }
+                    &&& old(self).will_produce() is None ==> final(self).will_produce() is None
+                    &&& final(into).write_log_sequence() == old(into).write_log_sequence()
+                        + #[trigger] wcontainers_volatile_bytes::writes_to(
+                        old(into).spec_view_target(),
+                        0,
+                        bytes,
+                    )
+                },
+            old(self).will_produce() matches Some(expected) && expected.len() > 0 ==> read is Ok,
             read is Err ==> final(into).write_log_sequence() == old(into).write_log_sequence(),
+            read is Err ==> final(self).will_produce() == old(self).will_produce(),
         no_unwind
     ;
+}
+
+pub trait ByteExpectation {
+    spec fn is_met_by(&self, byte: u8) -> bool;
 }
 
 #[derive(Debug, Error, PartialEq)]
