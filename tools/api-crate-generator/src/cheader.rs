@@ -258,9 +258,9 @@ pub fn read(texts: &[String]) -> Header {
             if rest.is_empty() {
                 break;
             }
-            // The text up to the first `;`, and what follows it: a body opened before that `;` holds it. Text after the
-            // last `;` declares nothing: C ends every declaration with one.
-            let Some((statement, after)) = rest.split_once(';') else { break };
+            // The text up to the first `;`, and what follows it: a body opened before that `;` holds it. The text after
+            // the last `;` is the last statement.
+            let (statement, after) = rest.split_once(';').unwrap_or((rest, ""));
             let Some(open) = statement.find('{') else {
                 rest = after;
                 if let Some(name) = statement.trim().strip_prefix("struct ")
@@ -734,10 +734,11 @@ mod made_up_headers {
     ///
     /// An enumeration is named by its tag, else its typedef name, else its place; each enumerator keeps the expression
     /// it is given. A body-less `struct wc_...` is a handle, freed when `<name>_free` is declared; a `static inline`
-    /// function's body ends at its brace; only a lone `void` is a list of no parameters.
+    /// function's body ends at its brace; only a lone `void` is a list of no parameters; the last declaration needs no
+    /// `;`.
     #[test]
     fn enumerations_handles_and_functions_are_read_as_c_declares_them() {
-        let text = "typedef enum { RED, GREEN = 4, BLUE } color;\nenum shape { SQUARE = 1, ROUND };\nenum { LONE };\nstruct wc_made;\nstruct wc_kept;\nvoid wc_made_free(struct wc_made *made);\nstatic inline int twice(int x) { return x + x; }\nint after(void);\nint sum(int, unsigned, void *);\n";
+        let text = "typedef enum { RED, GREEN = 4, BLUE } color;\nenum shape { SQUARE = 1, ROUND };\nenum { LONE };\nstruct wc_made;\nstruct wc_kept;\nvoid wc_made_free(struct wc_made *made);\nstatic inline int twice(int x) { return x + x; }\nint after(void);\nint sum(int, unsigned, void *)\n";
         let header = read(&[text.to_string()]);
         let given = |value: Option<&str>| value.map(str::to_string);
         let expected_enumerators = vec![
