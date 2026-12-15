@@ -11,6 +11,48 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-15: his main followed; the cut-off run's survivors closed; glue.rs's slice
+
+His main is 8bb8415ef, merged (64248c2f6); every interface file of his is byte-identical to it. Evidence:
+d3d/evidence/run-1242/, and run-1241/ for the run of 2026-12-14 that a usage limit cut off before its report (its ten
+commits, 78cd63297 to d86bc261c, are pushed and carried here).
+
+- The cut-off run's work, now reported: his `warnings = deny` main merged; the doc links it rejects repaired; every
+  metal and shader converter error case given its text; each generated manifest names only the packages its code names
+  (test-only ones as dev-dependencies; directx's Windows-only ones under its Windows target); the name de-duplication no
+  set needs removed; trust.rs's text parsers walked by iterators and tested; a pointer classified by its parts.
+- The cut-off run's own lines had 27 surviving and 11 unreached argument plants (its gacAa1, never reported). Each is
+  closed: a failure carried through each `?` of the dependency pass (a missing manifest, a folder that may not be listed,
+  a file taken in that is missing or is a folder; at generation, a crate file that cannot be read, now named
+  `DEPENDENCIES:`); a codec's field read and written under one carrier (a field with no writing has no reading); a
+  nested record's byte form found in one place (`nested_codec`); a path from no crate taken by `outside_data_path`,
+  `outside_guid_path`, `outside_status_path` and `outside_enum_path` instead of a `NOWHERE` that equals the far value;
+  the lent record found in one step; made-up tests for a held text, a nested array in a dotted namespace, a GUID by
+  pointer and by value, the picked member's offset, a lent line on another structure and on one not read.
+- glue.rs's whole-file misses (its slice): the pointer written through is one local (`written`) with its truth table
+  tested; an interface by pointer is judged by the interfaces read (IUnknown's namespace is always read), the forwarding
+  `uint64s` method is gone, and the counted-by-pointer and not-yet rules lost clauses they imply. Made-up tests state a
+  refusal's writes, unjudged numbers reached by parameter, structure and return, each counting rule, and objects out of
+  several kinds (the most derived first).
+- Dropped or weakened: none of what is generated changed (the written tree is identical). The two rules above now check
+  fewer clauses: an array out counted by pointer must be the one out (the count of such arrays and of counts followed
+  from it), and a not-yet line needs a status and no out (a status already means no other return).
+- Claims (fresh clones, rented ARM64). Generator at 8d9a97f97: 200+1+3 passed, clippy 0. Bar at e77400c4f (later
+  commits change generator src only): CHECKED 68; Direct3D 12's known 4; C caller 0 bad acceptances; IDENTICAL, SAME
+  5/5; windows-gnu directx status 0; lock file unchanged. Warnings at e77400c4f: check 0, rustdoc 0 over 68 packages.
+  cargo-mutants over the run's lines at e725e0151: 198 tested, 183 caught, 0 missed, 15 unviable. Guard plants at
+  aceeda952: 136 sites, 134 caught, 2 unviable. Hand plants at 8d9a97f97: 7 caught, 6 not applied (code removed; P03's
+  line changed, rewritten in plants1242.py). The machine was lost at 15:05 UTC with the final runs at 29a6b91c6 in
+  flight (two-value and guard plants, cargo-mutants over the run's lines and over glue.rs, emit.rs, glue_call.rs and
+  glue_write.rs whole, hand plants): those claims are owed. The last two-value run with a verdict (e725e0151) had 7
+  survivors and 3 unreached; each is closed by a later commit, not yet measured.
+- Backlog (whole file: tested, caught, missed, timeouts): glue_call.rs 245, 227, 0, 0 (e725e0151, while the disk was
+  low: its unviable count is not checked); trust.rs 183, 177, 0, 0 (1a04d826, the cut-off run; was 237, 182, 42, 7); glue_call.rs and glue_record.rs 493, 465, 0, 0
+  (b5ed45b15); emit.rs 670, 627, 0, 0 (9396c5d85, was 636, 591, 0, 2); glue_write.rs 374, 350, 0, 0 (9396c5d85);
+  glue.rs 387, 334, 22, 0 (9396c5d85, was 399, 332, 34, 2), and at 0e7170509 3 missed of the runs that finished (the
+  disk filled during it), each closed since. Runs during the full disk (glue.rs at 0e7170509, emit.rs and glue_write.rs
+  at e725e0151) counted build failures as unviable and are not claims.
+
 ## Run of 2026-12-14 (third): the check's non-blocking items; the C caller's misses; four files measured whole
 
 His main is still 0aa6cf409, merged; every interface file of his is byte-identical to it. Evidence:
