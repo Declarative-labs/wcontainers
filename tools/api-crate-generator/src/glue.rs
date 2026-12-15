@@ -2094,7 +2094,7 @@ mod made_up_tests {
     }
 
     /// A structure holding a structure with a text, by value or in an array, has no byte form, and an array of a
-    /// structure with a text crosses in only; an array of a nested structure is read and written element by element through the nested structure's own
+    /// structure with a text crosses in only, counted by a parameter; an array of a nested structure is read and written element by element through the nested structure's own
     /// byte form, named after the structure holding it, each element passed as the reference it already is.
     ///
     /// Made up: in COM's set, `Made.TEXTED` (a `PSTR`), `Made.HOLDS_TEXT` and `Made.TEXTS` holding it by value and in an
@@ -2129,9 +2129,20 @@ mod made_up_tests {
             // An array of TEXTED crosses in only.
             let texted = Type::PtrMut(Box::new(named_type(&template(&writer.g.read), "Made", "TEXTED")), 1);
             let counted = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
-            let arrays = method("M", vec![param("count", Type::U32, true, false, Vec::new()), param("pIn", texted.clone(), true, false, counted.clone()), param("pOut", texted, false, true, counted)]);
+            let fixed = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountConst".to_string(), Literal::Integer(2))] }];
+            let arrays = method(
+                "M",
+                vec![
+                    param("count", Type::U32, true, false, Vec::new()),
+                    param("pIn", texted.clone(), true, false, counted.clone()),
+                    param("pOut", texted.clone(), false, true, counted),
+                    param("pFixed", texted, true, false, fixed),
+                ],
+            );
             assert!(matches!(writer.part(&arrays, &arrays.params[1]), Ok(Part::ValuesIn { .. })));
-            assert_eq!(writer.part(&arrays, &arrays.params[2]).err(), Some("a structure holding texts (name) other than in an array in".to_string()));
+            let refused = Some("a structure holding texts (name) other than in an array in".to_string());
+            assert_eq!(writer.part(&arrays, &arrays.params[2]).err(), refused);
+            assert_eq!(writer.part(&arrays, &arrays.params[3]).err(), refused);
             let coded = writer.codec_of(&key("Made", "ARRAY_NESTED")).expect("a byte form");
             assert_eq!((coded.ident.as_str(), coded.mirror.as_str()), ("made_array_nested", "MadeArrayNestedLayout"));
             let codecs = writer.codecs.borrow().clone();
@@ -2257,7 +2268,8 @@ mod made_up_tests {
     }
 
     /// A pointer the callee writes through is one out only, or in and out to memory that is not const: an array it writes
-    /// is an array out, any other an array in; a structure both in and out is refused.
+    /// is an array out, any other an array in, and an array of void is bytes in or refused out; a structure both in and out
+    /// is refused.
     ///
     /// Made up: in COM's set, a method counting `u32` arrays by its first parameter: in to memory that is not const, out
     /// to const memory, in and out to const memory, and in and out to memory that is not const; and one taking a structure
@@ -2285,6 +2297,10 @@ mod made_up_tests {
             );
             let out: Vec<bool> = arrays.params[1..].iter().map(|param| matches!(writer.part(&arrays, param), Ok(Part::ValuesOut { .. }))).collect();
             assert_eq!(out, [false, true, false, true]);
+            // An array of void is bytes in, and refused out.
+            let bytes = method("V", vec![param("count", Type::U32, true, false, Vec::new()), param("pIn", Type::PtrConst(Box::new(Type::Void), 1), true, false, counted()), param("pOut", Type::PtrMut(Box::new(Type::Void), 1), false, true, counted())]);
+            assert!(matches!(writer.part(&bytes, &bytes.params[1]), Ok(Part::ValuesIn { size: 1, .. })));
+            assert_eq!(writer.part(&bytes, &bytes.params[2]).err(), Some("an array of void out".to_string()));
             let both = || param("pBoth", Type::PtrMut(Box::new(named_type(&template(&writer.g.read), "Made", "P")), 1), true, true, Vec::new());
             assert_eq!(writer.part(&method("N", vec![both()]), &both()).err(), Some("a structure in and out".to_string()));
         });
