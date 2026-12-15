@@ -258,11 +258,11 @@ pub fn read(texts: &[String]) -> Header {
             if rest.is_empty() {
                 break;
             }
-            // The text up to the first `;`, and what follows it: a body opened before that `;` holds it. The text after
-            // the last `;` is the last statement.
-            let (statement, after) = rest.split_once(';').unwrap_or((rest, ""));
-            let Some(open) = statement.find('{') else {
-                rest = after;
+            let end = rest.find(';').unwrap_or(rest.len());
+            let open = rest.find('{').filter(|&open| open < end);
+            let Some(open) = open else {
+                let statement = &rest[..end];
+                rest = rest.get(end + 1..).unwrap_or("");
                 if let Some(name) = statement.trim().strip_prefix("struct ")
                     && name.starts_with("wc_")
                     && !name.contains(char::is_whitespace)
