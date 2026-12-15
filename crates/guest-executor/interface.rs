@@ -3,7 +3,6 @@
 use vstd::prelude::*;
 use wcontainers_interrupter::InterruptFlag;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
-use wcontainers_memory_shard::Access;
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
 use wcontainers_processor_architecture::ProcessorArchitecture;
 
@@ -15,14 +14,11 @@ pub trait GuestExecutor<
     Memory: wcontainers_memory::Memory,
     Interrupter: wcontainers_interrupter::Interrupter,
 > {
-    type ProcessorException;
-
     type RunError;
 
     // VERUS: no `impl Trait` in a trait, so the returned execution is a named type.
     type Execution<'execution>: Execution<
         Architecture,
-        Self::ProcessorException,
         Self::RunError,
         Memory,
         Interrupter::InterruptFlag,
@@ -52,7 +48,6 @@ pub trait GuestExecutor<
 /// One run of guest instructions.
 pub trait Execution<
     Architecture: ProcessorArchitecture,
-    ProcessorException,
     Error,
     Memory: wcontainers_memory::Memory,
     Flag: InterruptFlag,
@@ -74,7 +69,7 @@ pub trait Execution<
         memory_capabilities: &MemoryCapabilities,
         precise_instruction_set: &PreciseSet,
         processor_state: &mut Architecture::ProcessorState,
-    ) -> (stopped: Result<Stop<ProcessorException, Flag::InterruptReceipt>, Error>)
+    ) -> (stopped: Result<Stop<Flag::InterruptReceipt>, Error>)
         requires
             old(core).memory_capabilities() == *memory_capabilities,
             wcontainers_logical_core::has_joined_every_address_space(
@@ -102,13 +97,9 @@ pub trait Execution<
 }
 
 /// Why a run stopped.
-pub enum Stop<ProcessorException, InterruptReceipt> {
-    /// A guest instruction made a system call.
-    SystemCall,
-    /// A guest instruction's access was refused, a sign that it may be a bad one.
-    MemoryFault { address: u64, access: Access },
-    /// A guest instruction raised an exception other than a system call or a memory fault.
-    ProcessorException(ProcessorException),
+pub enum Stop<InterruptReceipt> {
+    /// A guest instruction raised an exception, which the processor state holds.
+    Exception,
     /// The execution's interrupter stopped it.
     Interrupt(InterruptReceipt),
 }

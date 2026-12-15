@@ -1002,17 +1002,16 @@ impl<
 
     fn run<
         Architecture: wcontainers_processor_architecture::ProcessorArchitecture,
-        ProcessorException,
         RunError,
         Flag: wcontainers_interrupter::InterruptFlag,
-        Run: Execution<Architecture, ProcessorException, RunError, Machine::Memory, Flag>,
+        Run: Execution<Architecture, RunError, Machine::Memory, Flag>,
         PreciseSet: wcontainers_precise_instruction_set::PreciseInstructionSet<Architecture>,
     >(
         &mut self,
         task: &mut Task<Tables, Architecture::ProcessorState>,
         execution: Run,
         precise_instruction_set: &PreciseSet,
-    ) -> (ran: Result<Stop<ProcessorException, Flag::InterruptReceipt>, RunError>) {
+    ) -> (ran: Result<Stop<Flag::InterruptReceipt>, RunError>) {
         let ran = match &mut task.saved_processor_state {
             Some(processor_state) => execution.run(
                 &mut self.core,

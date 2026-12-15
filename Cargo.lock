@@ -4586,6 +4586,7 @@ dependencies = [
  "rangemap",
  "thiserror",
  "vstd",
+ "wcontainers-memory-shard",
 ]
 
 [[package]]
