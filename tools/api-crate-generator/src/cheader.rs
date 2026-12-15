@@ -258,8 +258,9 @@ pub fn read(texts: &[String]) -> Header {
             if rest.is_empty() {
                 break;
             }
-            // The text up to the first `;`, and what follows it: a body opened before that `;` holds it.
-            let (statement, after) = rest.split_once(';').unwrap_or((rest, ""));
+            // The text up to the first `;`, and what follows it: a body opened before that `;` holds it. Text after the
+            // last `;` declares nothing: C ends every declaration with one.
+            let Some((statement, after)) = rest.split_once(';') else { break };
             let Some(open) = statement.find('{') else {
                 rest = after;
                 if let Some(name) = statement.trim().strip_prefix("struct ")
