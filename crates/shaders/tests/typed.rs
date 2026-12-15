@@ -213,3 +213,63 @@ fn typed_buffers_of_a_module_are_refused_by_name() {
         Err(ConvertError::Unsupported(refusal::STAGE))
     ));
 }
+
+/// Whether the made module's global `name` is an array of atomic words.
+fn atomic_words(c: &Converted, name: &str) -> bool {
+    let m = &c.modules[0].module;
+    let (_, g) = m
+        .global_variables
+        .iter()
+        .find(|(_, g)| g.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("{name}"));
+    match m.types[g.ty].inner {
+        TypeInner::Array { base, .. } => matches!(m.types[base].inner, TypeInner::Atomic(_)),
+        ref other => panic!("{name}: {other:?}"),
+    }
+}
+
+/// A view written without atomics is a buffer of atomic words only where its elements are narrower
+/// than a word (as the DXBC route makes it): `written` as `r8unorm` (1 byte) is, as `rgba16float`
+/// (8 bytes) or `r16float` read only (`floats`, 2 bytes, never written) is not.
+#[test]
+fn only_written_views_of_narrow_elements_take_atomic_words() {
+    let mut k = key(TexelBufferRoute::Storage);
+    let wide = typed_texels(&k, &["written"]).unwrap();
+    assert!(!atomic_words(&wide, "written"), "rgba16float written");
+    k.storage_formats[0].1 = Format::R8Unorm;
+    let narrow = typed_texels(&k, &["written"]).unwrap();
+    assert!(atomic_words(&narrow, "written"), "r8unorm written");
+    k.texel_formats[0].1 = Format::R16Float;
+    let read = typed_texels(&k, &["floats"]).unwrap();
+    assert!(!atomic_words(&read, "floats"), "r16float read only");
+}
+
+/// A store is taken only into a view at a storage slot bound to be written: `floats`, at a texture
+/// slot, given a store is malformed even where its variable allows writes.
+#[test]
+fn a_store_into_a_texture_slots_view_is_malformed_whatever_its_access() {
+    let (mut m, _) = forms::module("typed_texels");
+    let floats = forms::variable(&m, "floats");
+    m.global_variables.get_mut(floats).space = AddressSpace::Storage {
+        access: naga::StorageAccess::LOAD | naga::StorageAccess::STORE,
+    };
+    let mut reflection = forms::typed_texels_reflection();
+    let buffer = TypedBuffer {
+        global: floats,
+        kind: naga::ScalarKind::Float,
+        load: Some(forms::function(&m, "floats_load")),
+        store: Some(forms::function(&m, "written_store")),
+        length: None,
+        atomics: Vec::new(),
+    };
+    let made = typed::buffers(
+        &mut m,
+        &mut reflection,
+        &key(TexelBufferRoute::Storage),
+        &[buffer],
+    );
+    assert!(
+        matches!(made, Err(ConvertError::Malformed(_))),
+        "{made:?}"
+    );
+}
