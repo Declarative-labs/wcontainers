@@ -2094,11 +2094,12 @@ mod made_up_tests {
     }
 
     /// A structure holding a structure with a text, by value or in an array, has no byte form, and an array of a
-    /// structure with a text crosses in only, counted by a parameter; an array of a nested structure is read and written element by element through the nested structure's own
-    /// byte form, named after the structure holding it, each element passed as the reference it already is.
+    /// structure with a text crosses in only, counted by a parameter. An array of a nested structure is read and written
+    /// element by element through the nested structure's own byte form, named after the structure holding it and its
+    /// namespace, each element passed as the reference it already is; a nested type the structure does not nest has none.
     ///
     /// Made up: in COM's set, `Made.TEXTED` (a `PSTR`), `Made.HOLDS_TEXT` and `Made.TEXTS` holding it by value and in an
-    /// array of two, and `Made.ARRAY_NESTED` holding an array of two of its nested `ANON` (a `u32`).
+    /// array of two, and `made.up.ARRAY_NESTED` holding an array of two of its nested `ANON` (a `u32`).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_held_text_has_no_byte_form_and_a_nested_array_is_coded_by_element() {
@@ -2111,7 +2112,7 @@ mod made_up_tests {
                 record("Made", "HOLDS_TEXT", RecordKind::Struct, vec![("a", made("TEXTED"))], Vec::new()),
                 record("Made", "TEXTS", RecordKind::Struct, vec![("a", Type::ArrayFixed(Box::new(made("TEXTED")), 2))], Vec::new()),
                 record(
-                    "Made",
+                    "made.up",
                     "ARRAY_NESTED",
                     RecordKind::Struct,
                     vec![("a", Type::ArrayFixed(Box::new(named_type(&template, "", "ANON")), 2))],
@@ -2143,15 +2144,20 @@ mod made_up_tests {
             let refused = Some("a structure holding texts (name) other than in an array in".to_string());
             assert_eq!(writer.part(&arrays, &arrays.params[2]).err(), refused);
             assert_eq!(writer.part(&arrays, &arrays.params[3]).err(), refused);
-            let coded = writer.codec_of(&key("Made", "ARRAY_NESTED")).expect("a byte form");
-            assert_eq!((coded.ident.as_str(), coded.mirror.as_str()), ("made_array_nested", "MadeArrayNestedLayout"));
+            let nesting = key("made.up", "ARRAY_NESTED");
+            let coded = writer.codec_of(&nesting).expect("a byte form");
+            assert_eq!((coded.ident.as_str(), coded.mirror.as_str()), ("made_up_array_nested", "MadeUpArrayNestedLayout"));
             let codecs = writer.codecs.borrow().clone();
-            let element = "offset_of!(MadeArrayNestedLayout, a) + index * size_of::<MadeArrayNestedAnonLayout>()";
-            let bytes = format!("&bytes[{element}..{element} + size_of::<MadeArrayNestedAnonLayout>()]");
-            let read = format!("        a: core::array::from_fn(|index| decode_made_array_nested_anon({bytes})),\n");
-            let write = format!("    for (index, item) in value.a.iter().enumerate() {{ encode_made_array_nested_anon(item, &mut {}); }}\n", &bytes[1..]);
-            assert!(codecs.contains(&read), "{codecs}");
-            assert!(codecs.contains(&write), "{codecs}");
+            let element = "offset_of!(MadeUpArrayNestedLayout, a) + index * size_of::<MadeUpArrayNestedAnonLayout>()";
+            let bytes = format!("&bytes[{element}..{element} + size_of::<MadeUpArrayNestedAnonLayout>()]");
+            let read = format!("        a: core::array::from_fn(|index| decode_made_up_array_nested_anon({bytes})),\n");
+            let write = format!("    for (index, item) in value.a.iter().enumerate() {{ encode_made_up_array_nested_anon(item, &mut {}); }}\n", &bytes[1..]);
+            let nested = "pub fn decode_made_up_array_nested_anon(bytes: &[u8]) -> component_object_model::structures::ArrayNestedAnon {\n";
+            assert!(codecs.contains(&read) && codecs.contains(&write) && codecs.contains(nested), "{codecs}");
+            let outer = writer.g.read.records.get(&nesting).expect("the structure");
+            let missing = named_type(&template(&writer.g.read), "", "MISSING");
+            assert_eq!(writer.read_value(&missing, outer, "ArrayNested", "0"), None);
+            assert_eq!(writer.write_value(&missing, outer, "ArrayNested", "0", "value"), None);
         });
     }
 
@@ -2249,21 +2255,27 @@ mod made_up_tests {
     }
 
     /// A Direct3D 12 method reaching a UINT64 no line of src/api.rs judges, as a parameter or as a field of a structure it
-    /// points at, is refused, naming each.
+    /// points at or returns, is refused, naming each once.
     ///
-    /// Made up: `ID3D12Made::M` taking a UINT64 `Planted` and a pointer to `Made.S`, whose field `Wide` is a UINT64.
+    /// Made up: `ID3D12Made::M` taking a UINT64 `Planted` and two pointers to `Made.S`, whose field `Wide` is a UINT64, and
+    /// returning a pointer to `Made.T`, which holds a UINT64 `Long` and an `S`.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_unjudged_uint64_a_direct3d_12_method_reaches_refuses_it() {
         let made = |read: &mut crate::metadata::Namespaces| {
-            let made = record("Made", "S", RecordKind::Struct, vec![("Wide", Type::U64)], Vec::new());
-            read.records.insert((made.namespace.clone(), made.name.clone()), made);
+            let template = template(read);
+            let s = record("Made", "S", RecordKind::Struct, vec![("Wide", Type::U64)], Vec::new());
+            let t = record("Made", "T", RecordKind::Struct, vec![("Long", Type::U64), ("Inner", named_type(&template, "Made", "S"))], Vec::new());
+            for made in [s, t] {
+                read.records.insert((made.namespace.clone(), made.name.clone()), made);
+            }
         };
         with_changed_writer(&[&COMPONENT_OBJECT_MODEL], made, |writer| {
-            let structure = named_type(&template(&writer.g.read), "Made", "S");
-            let reaching = method("M", vec![param("Planted", Type::U64, true, false, Vec::new()), param("pS", Type::PtrConst(Box::new(structure), 1), true, false, Vec::new())]);
+            let to = |name: &str| Type::PtrConst(Box::new(named_type(&template(&writer.g.read), "Made", name)), 1);
+            let params = vec![param("Planted", Type::U64, true, false, Vec::new()), param("pS", to("S"), true, false, Vec::new()), param("pAgain", to("S"), true, false, Vec::new())];
+            let reaching = Method { return_type: to("T"), ..method("M", params) };
             let unjudged = |owner: &str| format!("{owner}: a UINT64 src/api.rs has not judged an address or a number");
-            assert_eq!(writer.glue_of(&reaching, "ID3D12Made::M").err(), Some(format!("{}; {}", unjudged("ID3D12Made::M.Planted"), unjudged("S.Wide"))));
+            assert_eq!(writer.glue_of(&reaching, "ID3D12Made::M").err(), Some([unjudged("ID3D12Made::M.Planted"), unjudged("S.Wide"), unjudged("T.Long")].join("; ")));
         });
     }
 
