@@ -338,6 +338,7 @@ shared!(
     each_face_takes_its_own_stencil_operations,
     near_clipping_and_the_viewport_depth_range,
     linear_filtering_and_address_modes,
+    each_uniform_block_reads_its_own_binding,
     instances_start_at_the_first_instance,
     a_stream_of_stride_zero_reads_its_first_element,
     comparison_samplers_compare_with_the_stored_depth,

@@ -2663,6 +2663,89 @@ pub fn linear_filtering_and_address_modes<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Each uniform block of a program reads the buffer bound at its own binding: a program taking red
+/// from the first word of its first block and green from the second word of its second draws
+/// yellow where the first holds (1, 0) and the second (0, 1); the two swapped would draw black.
+pub fn each_uniform_block_reads_its_own_binding<B: Gpu>(mut b: B) {
+    const TWO: &str = "
+    struct Params { v: vec4<f32> }
+    @group(0) @binding(0) var<uniform> first: Params;
+    @group(0) @binding(1) var<uniform> second: Params;
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs() -> @location(0) vec4<f32> {
+        return vec4<f32>(first.v.x, second.v.y, 0.0, 1.0);
+    }
+    ";
+    const N: u32 = 2;
+    let (t, v) = rgba8_target(&mut b, N);
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let make = |b: &mut B, values: [f32; 4]| {
+        let u = buffer(b, 16, BufferUsage::UNIFORM | BufferUsage::COPY_DST);
+        b.write_buffer(&u, 0, &floats(&values), WriteMode::Discard);
+        u
+    };
+    let one = make(&mut b, [1.0, 0.0, 0.0, 0.0]);
+    let two = make(&mut b, [0.0, 1.0, 0.0, 0.0]);
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 0,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: &one,
+                    offset: 0,
+                    size: 16,
+                }),
+            },
+            BindingEntry {
+                binding: 1,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: &two,
+                    offset: 0,
+                    size: 16,
+                }),
+            },
+        ])
+        .expect("create_binding_set");
+    let p = program(&mut b, TWO, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
+    b.draw(&DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            DrawRange::Vertices {
+                first: 0,
+                count: 4,
+                first_instance: 0,
+                instances: 1,
+            },
+        )
+    });
+    b.end_pass();
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+    assert_eq!(got, [255u8, 255, 0, 255].repeat((N * N) as usize));
+    ok(&mut b);
+}
+
 /// Per-instance streams start at the draw's first instance, and the program's `instance_index`
 /// includes it: two instances from instance 2 of a stream of four values, each drawn into its own half.
 /// Where the back end has no [`Features::BASE_VERTEX_INSTANCE`] the first instance is 0 and the test
@@ -18299,6 +18382,11 @@ macro_rules! tests {
         #[test]
         fn linear_filtering_and_address_modes() {
             $crate::linear_filtering_and_address_modes($value);
+        }
+
+        #[test]
+        fn each_uniform_block_reads_its_own_binding() {
+            $crate::each_uniform_block_reads_its_own_binding($value);
         }
 
         #[test]
