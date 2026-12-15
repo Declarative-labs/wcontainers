@@ -801,3 +801,50 @@ fn a_patch_holds_its_control_points_then_its_constants_then_its_factors() {
     );
     stages.destroy(&mut b);
 }
+
+/// The tessellator takes every declaration its numbering has and refuses the others before any
+/// pass: a domain past isolines (2), a partitioning past fractional even (3), an output past
+/// counter-clockwise triangles (3), and isolines output as triangles. After a run its counts,
+/// points and indices are there to draw from.
+#[test]
+fn the_tessellator_refuses_declarations_past_its_numbering() {
+    let mut b = device();
+    let mut t = Tessellator::new(&mut b).unwrap();
+    let hull = b
+        .create_buffer(&BufferDesc {
+            size: 256,
+            usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    let declared = |domain, partitioning, output| Tessellation {
+        domain,
+        partitioning,
+        output,
+        max_factor: 1.0,
+    };
+    let mut run = |b: &mut WebGpu, d: Tessellation| {
+        let range = BufferRange {
+            buffer: &hull,
+            offset: 0,
+            size: 256,
+        };
+        t.run(b, &d, range, 1, 1, 0)
+    };
+    for bad in [
+        declared(3, 0, 3),
+        declared(0, 4, 3),
+        declared(0, 0, 4),
+        declared(2, 0, 2),
+    ] {
+        assert!(
+            matches!(run(&mut b, bad), Err(StageError::Declaration)),
+            "{bad:?}"
+        );
+    }
+    for good in [declared(2, 3, 1), declared(1, 1, 3), declared(0, 2, 0)] {
+        assert!(run(&mut b, good).is_ok(), "{good:?}");
+    }
+    assert!(t.counts().is_some() && t.points().is_some() && t.indices().is_some());
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
