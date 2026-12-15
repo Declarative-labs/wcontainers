@@ -232,33 +232,24 @@ struct Function {
     body: String,
 }
 
-/// Returns the position just after the bracket closing the one at `open`, skipping string literals.
+/// Returns the position just after the bracket closing the one at `open`, in text whose string literals
+/// `without_comments` blanked (so no bracket in a string counts).
 fn closing(text: &[u8], open: usize) -> Option<usize> {
-    let (opening, close) = match text[open] {
+    let (opening, close) = match text.get(open)? {
         b'(' => (b'(', b')'),
         b'{' => (b'{', b'}'),
         _ => return None,
     };
     let mut depth = 0_usize;
-    let mut at = open;
-    while at < text.len() {
-        match text[at] {
-            b'"' => {
-                at += 1;
-                while at < text.len() && text[at] != b'"' {
-                    at += if text[at] == b'\\' { 2 } else { 1 };
-                }
+    for (at, byte) in text.iter().enumerate().skip(open) {
+        if *byte == opening {
+            depth += 1;
+        } else if *byte == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(at + 1);
             }
-            byte if byte == opening => depth += 1,
-            byte if byte == close => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(at + 1);
-                }
-            }
-            _ => {}
         }
-        at += 1;
     }
     None
 }
@@ -290,19 +281,17 @@ fn functions(text: &str) -> Vec<Function> {
     let flat: String = without_comments(text).split_whitespace().collect::<Vec<_>>().join(" ");
     let bytes = flat.as_bytes();
     let mut found = Vec::new();
-    let mut from = 0;
-    while let Some(at) = flat[from..].find("fn ").map(|at| at + from) {
-        from = at + 3;
-        if at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_') {
+    for (at, keyword) in flat.match_indices("fn ") {
+        if flat[..at].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
             continue;
         }
-        let name: String = flat[at + 3..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let after = &flat[at + keyword.len()..];
+        let name: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
         let Some(open) = flat[at..].find('(').map(|o| o + at) else { break };
         let Some(close) = closing(bytes, open) else { continue };
-        // The body opens at the first `{` after the parameters at no depth of `<`; a `;` first means no body.
-        let rest = &flat[close..];
-        let Some(brace) = rest.find('{').map(|b| b + close) else { continue };
-        if rest.find(';').is_some_and(|semi| semi + close < brace) {
+        // The body opens at the first `{` after the parameters; a `;` first means no body.
+        let Some(brace) = flat[close..].find(['{', ';']).map(|b| b + close) else { continue };
+        if bytes[brace] == b';' {
             continue;
         }
         let Some(end) = closing(bytes, brace) else { continue };
@@ -341,7 +330,7 @@ fn on_value(body: &str, at: usize, name: &str) -> Vec<&'static str> {
         if bytes.get(open) == Some(&b'(')
             && let Some(close) = closing(bytes, open)
         {
-            let inside = &body[open + 1..close - 1];
+            let inside = &body[open..close];
             if let Some(bar) = inside.find('|') {
                 let binding: String = inside[bar + 1..].chars().take_while(|c| *c != '|').collect();
                 found.extend(calls_on(inside, binding.trim()));
@@ -373,9 +362,7 @@ fn calls_on(text: &str, binding: &str) -> Vec<&'static str> {
     }
     for method in METHODS {
         let call = format!("{binding}.{method}(");
-        let mut from = 0;
-        while let Some(at) = text[from..].find(&call).map(|at| at + from) {
-            from = at + call.len();
+        for (at, _) in text.match_indices(&call) {
             if alone(text, at, binding) {
                 found.push(method);
             }
@@ -431,9 +418,7 @@ fn calls(function: &Function) -> BTreeMap<(String, &'static str), usize> {
         if !ty.contains("VolatileBytes") {
             continue;
         }
-        let mut from = 0;
-        while let Some(at) = body[from..].find(name.as_str()).map(|at| at + from) {
-            from = at + name.len();
+        for (at, _) in body.match_indices(name.as_str()) {
             if !alone(body, at, name) {
                 continue;
             }
@@ -446,10 +431,8 @@ fn calls(function: &Function) -> BTreeMap<(String, &'static str), usize> {
     let mut forms: Vec<(String, &'static str)> = METHODS.iter().map(|method| (format!("VolatileBytes::{method}("), *method)).collect();
     forms.extend(HELPERS.iter().map(|(helper, method)| ((*helper).to_string(), *method)));
     for (form, method) in &forms {
-        let mut from = 0;
-        while let Some(at) = body[from..].find(form.as_str()).map(|at| at + from) {
-            from = at + form.len();
-            let open = at + form.len() - 1;
+        for (at, found) in body.match_indices(form.as_str()) {
+            let open = at + found.len() - 1;
             let Some(close) = closing(bytes, open) else { continue };
             let receiver = body[open + 1..close - 1].trim().trim_start_matches('&').trim().to_string();
             *counted.entry((receiver, *method)).or_default() += 1;
@@ -538,7 +521,7 @@ pub fn check(out: &Path, ledger: Option<&Ledger>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{IDENTITY_ASKS, Ledger, Model, OTHER_PARTY, TEMPLATE_ASKS, functions, twice};
+    use super::{IDENTITY_ASKS, Ledger, Model, OTHER_PARTY, TEMPLATE_ASKS, alone, closing, functions, on_value, parameters, twice};
     use std::cell::RefCell;
 
     fn failures(asks: &[(&str, &str, &str, &str)]) -> Vec<String> {
@@ -698,6 +681,64 @@ mod tests {
         let (failures, seen) = twice("t.rs", text);
         assert!(failures.is_empty(), "{failures:?}");
         assert_eq!(seen, 2);
+    }
+
+    /// The bracket closing the one asked, counted past nested pairs of its kind only; none for a byte that opens
+    /// nothing, a position past the text, or a bracket never closed.
+    #[test]
+    fn the_closing_bracket_is_found_past_nested_pairs() {
+        // Positions: `f` 0, `(` 1, `a` 2, `,` 3, ` ` 4, `(` 5, `b` 6, `)` 7, `)` 8, ` ` 9, `x` 10.
+        assert_eq!(closing(b"f(a, (b)) x", 1), Some(9));
+        assert_eq!(closing(b"f(a, (b)) x", 5), Some(8));
+        // Positions: `{` 0, `(` 1, `{` 2, `}` 3, `)` 4, `}` 5: a parenthesis inside braces is not counted.
+        assert_eq!(closing(b"{({})}", 0), Some(6));
+        assert_eq!(closing(b"{({})}", 1), Some(5));
+        assert_eq!(closing(b"x(y)", 0), None);
+        assert_eq!(closing(b"x(y)", 4), None);
+        assert_eq!(closing(b"(()", 0), None);
+    }
+
+    /// A parameter list splits at its top-level commas only, each part into its name (without `mut`) and type; a part
+    /// with no `:` (a receiver) is left out.
+    #[test]
+    fn a_parameter_list_splits_at_its_top_level_commas() {
+        let split = parameters("&self, a: u32, mut b: Vec<(u8, u16)>, c: [u8; 2], d: Option<{ N }>");
+        let expected = [("a", "u32"), ("b", "Vec<(u8, u16)>"), ("c", "[u8; 2]"), ("d", "Option<{ N }>")];
+        assert_eq!(split, expected.map(|(name, ty)| (name.to_string(), ty.to_string())));
+    }
+
+    /// A word stands alone where neither an identifier character nor a `.` comes before it and no identifier character
+    /// comes after it.
+    #[test]
+    fn a_word_stands_alone_between_non_identifier_characters() {
+        assert!(alone("b", 0, "b"));
+        assert!(alone("f(b)", 2, "b"));
+        assert!(alone("(b.len", 1, "b"));
+        assert!(!alone("ab", 1, "b"));
+        assert!(!alone("_b", 1, "b"));
+        assert!(!alone(".b", 1, "b"));
+        assert!(!alone("ba", 0, "b"));
+        assert!(!alone("b_", 0, "b"));
+    }
+
+    /// Every function with a body, by its name, its parameters and its body, whitespace collapsed; a declaration ending
+    /// at `;` and a `fn ` inside a longer name are none.
+    #[test]
+    fn every_function_with_a_body_is_found_by_name_parameters_and_body() {
+        let text = "fn one(a: u32) -> u32 {\n    let b = a; b\n}\nfn two(c: u8);\nimpl X { fn three(&self, d: &dyn VolatileBytes) { d.len() } }\nlet my_fn (e) = 1; defn four(f: u8) {}";
+        let found: Vec<(String, Vec<(String, String)>, String)> = functions(text).into_iter().map(|f| (f.name, f.parameters, f.body)).collect();
+        let expected = vec![
+            ("one".to_string(), vec![("a".to_string(), "u32".to_string())], "{ let b = a; b }".to_string()),
+            ("three".to_string(), vec![("d".to_string(), "&dyn VolatileBytes".to_string())], "{ d.len() }".to_string()),
+        ];
+        assert_eq!(found, expected);
+    }
+
+    /// A method asked of a value through a combinator's closure is found by the closure's binding.
+    #[test]
+    fn a_method_asked_through_a_closures_binding_is_found() {
+        let body = "{ x.map_or(0, |bytes| bytes.len()) }";
+        assert_eq!(on_value(body, 2, "x"), vec!["len"]);
     }
 
     #[test]
