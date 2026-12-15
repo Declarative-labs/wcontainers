@@ -314,7 +314,8 @@ fn an_array_longer_than_its_kind_binds_is_refused_by_name() {
 }
 
 /// An array of storage textures as long as the storage slots, from the first storage slot, splits
-/// into a binding per storage slot (the storage kind's own range, not the textures').
+/// into the storage kind's own range (not the textures'): its last element, the one it uses, is
+/// bound at the last storage slot.
 #[test]
 fn an_array_of_storage_textures_as_long_as_their_slots_splits_into_them() {
     let range = SLOT_KINDS[SlotKind::Storage as usize];
@@ -323,10 +324,12 @@ fn an_array_of_storage_textures_as_long_as_their_slots_splits_into_them() {
 enable wgpu_binding_array;
 @group(1) @binding({}) var a: binding_array<texture_storage_2d<rgba8unorm, write>, {}>;
 @compute @workgroup_size(1) fn ENTRY() {{
-    textureStore(a[3], vec2(0), vec4<f32>(1.0));
+    textureStore(a[{}], vec2(0), vec4<f32>(1.0));
 }}
 ",
-        range.first_binding, range.slots
+        range.first_binding,
+        range.slots,
+        range.slots - 1
     );
     let module = parse(&source);
     let reflection = compute_reflection(&module);
@@ -339,8 +342,7 @@ enable wgpu_binding_array;
         .filter_map(|(_, g)| g.binding.filter(|b| b.group == 1).map(|b| b.binding))
         .collect();
     split.sort();
-    let want: Vec<u32> = (range.first_binding..range.first_binding + range.slots).collect();
-    assert_eq!(split, want);
+    assert_eq!(split, [range.first_binding + range.slots - 1]);
 }
 
 #[test]
