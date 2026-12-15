@@ -245,4 +245,25 @@ fn programs_from_a_module_are_refused_by_name() {
         empty.unwrap_err(),
         ConvertError::Unsupported(wcontainers_shaders::refusal::DOMAIN_WITHOUT_CONTROL_POINTS)
     );
+    // A domain program whose one entry point is not a vertex stage is malformed, before anything
+    // else of it is looked at.
+    let (mut m, key) = forms::module("staged_domain");
+    m.entry_points.truncate(1);
+    m.entry_points[0].stage = naga::ShaderStage::Fragment;
+    let fragment = staged::domain(
+        m,
+        &DomainProgram {
+            domain: staged::TessellationDomain::Triangle,
+            input_points: 0,
+            values: Vec::new(),
+        },
+        forms::bare(wcontainers_gpu::reflect::SourceStage::Domain, Vec::new()),
+        &plain,
+        &key,
+    );
+    assert!(
+        matches!(fragment, Err(ConvertError::Malformed(_))),
+        "{:?}",
+        fragment.map(|_| ())
+    );
 }

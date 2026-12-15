@@ -313,6 +313,50 @@ fn an_array_longer_than_its_kind_binds_is_refused_by_name() {
     }
 }
 
+/// An array as long as the slots of its kind, from its kind's first slot, splits into a binding per
+/// slot of that kind's own range: samplers, textures and storage textures each take theirs.
+#[test]
+fn an_array_as_long_as_its_kind_binds_splits_into_its_kinds_slots() {
+    let arrays = [
+        ("sampler", SlotKind::Sampler),
+        ("texture_2d<f32>", SlotKind::Texture),
+        ("texture_storage_2d<rgba8unorm, write>", SlotKind::Storage),
+    ];
+    for (ty, kind) in arrays {
+        let range = SLOT_KINDS[kind as usize];
+        let source = ARRAYS
+            .replace(
+                "@group(0) @binding(SAMPLER) var s: binding_array<sampler, 4>;",
+                "@group(0) @binding(SAMPLER) var s: sampler;",
+            )
+            .replace(
+                "@group(0) @binding(TEXTURE) var t: binding_array<texture_2d<f32>, 4>;",
+                "@group(0) @binding(TEXTURE) var t: texture_2d<f32>;",
+            )
+            .replace("t[i], s[i]", "t, s")
+            .replace("t[2]", "t")
+            .replace("t[1], s[i]", "t, s")
+            + &format!(
+                "@group(1) @binding({}) var a: binding_array<{ty}, {}>;",
+                range.first_binding, range.slots
+            );
+        let source = source.replace("out[2] = ", "_ = a[u.i]; out[2] = ");
+        let module = parse(&source);
+        let reflection = compute_reflection(&module);
+        let converted = rewrite(module, reflection, &VariantKey::default(), &ROUTE_KEY)
+            .unwrap_or_else(|e| panic!("{ty} x {}: {e:?}", range.slots));
+        let mut split: Vec<u32> = converted.modules[0]
+            .module
+            .global_variables
+            .iter()
+            .filter_map(|(_, g)| g.binding.filter(|b| b.group == 1).map(|b| b.binding))
+            .collect();
+        split.sort();
+        let want: Vec<u32> = (range.first_binding..range.first_binding + range.slots).collect();
+        assert_eq!(split, want, "{ty}");
+    }
+}
+
 #[test]
 fn an_array_of_buffers_is_refused_by_name() {
     let source = "
@@ -472,6 +516,34 @@ fn gathers_with_run_time_offsets_gather_at_a_moved_coordinate() {
     assert_eq!(gathers, 1);
     assert_eq!(m.module.entry_points[0].stage, NagaStage::Compute);
     written("gathers", &m.module, &m.info);
+
+    // A depth texture's gather (no component) at a run-time offset is moved too.
+    let depth = GATHER
+        .replace("texture_2d<f32>", "texture_depth_2d")
+        .replace("textureGather(1, t, s,", "textureGather(t, s,");
+    let mut module = parse(&depth);
+    offsets_at_run_time(&mut module);
+    let reflection = compute_reflection(&module);
+    let converted = rewrite(module, reflection, &VariantKey::default(), &ROUTE_KEY)
+        .expect("the depth gather is moved");
+    let m = &converted.modules[0];
+    let offsets: Vec<_> = m
+        .module
+        .functions
+        .iter()
+        .map(|(_, f)| f)
+        .chain(m.module.entry_points.iter().map(|ep| &ep.function))
+        .flat_map(|f| f.expressions.iter())
+        .filter_map(|(_, e)| match e {
+            Expression::ImageSample {
+                gather: Some(_),
+                offset,
+                ..
+            } => Some(*offset),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(offsets, [None]);
 }
 
 const STORAGE_TEXTURE: &str = "

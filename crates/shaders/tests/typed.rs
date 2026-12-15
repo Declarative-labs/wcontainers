@@ -184,4 +184,32 @@ fn typed_buffers_of_a_module_are_refused_by_name() {
         ),
         "a load taking a signed index"
     );
+
+    // The module's one entry point is named `ENTRY_POINT` and is a vertex, fragment or compute
+    // stage: another name is malformed, a task stage refused by name.
+    let staged = |change: &dyn Fn(&mut naga::EntryPoint)| {
+        let (mut m, _) = forms::module("typed_texels");
+        change(&mut m.entry_points[0]);
+        let mut reflection = forms::typed_texels_reflection();
+        let buffer = TypedBuffer {
+            global: forms::variable(&m, "floats"),
+            kind: naga::ScalarKind::Float,
+            load: Some(forms::function(&m, "floats_load")),
+            store: None,
+            length: None,
+            atomics: Vec::new(),
+        };
+        typed::buffers(&mut m, &mut reflection, &plain, &[buffer])
+    };
+    assert!(matches!(
+        staged(&|ep| ep.name = "other".into()),
+        Err(ConvertError::Malformed(_))
+    ));
+    for stage in [naga::ShaderStage::Vertex, naga::ShaderStage::Fragment] {
+        assert!(staged(&|ep| ep.stage = stage).is_ok(), "{stage:?}");
+    }
+    assert!(matches!(
+        staged(&|ep| ep.stage = naga::ShaderStage::Task),
+        Err(ConvertError::Unsupported(refusal::STAGE))
+    ));
 }
