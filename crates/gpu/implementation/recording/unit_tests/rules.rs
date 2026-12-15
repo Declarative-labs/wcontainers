@@ -4239,7 +4239,10 @@ fn regions_lie_inside_their_texture() {
 #[test]
 fn a_block_past_a_small_levels_edge_is_inside_the_level() {
     let mut r = with_caps(|c| {
-        c.formats.uses[Format::Bc1RgbaUnorm as usize] = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+        let at = Format::Bc1RgbaUnorm as usize;
+        c.formats.uses[at] = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+        // One sample (bit n for 2^n samples).
+        c.formats.samples[at] = 1;
     });
     let t = r
         .create_texture(&TextureDesc {

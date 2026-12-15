@@ -1336,3 +1336,103 @@ fn the_occlusion_counter_sums_on_the_gpu_only_with_every_ability_it_needs() {
         assert_eq!(caps.occlusion_sums(1, 10, 2048), single, "{name}");
     }
 }
+
+/// A kept draw of `topology` over vertices `first..first + count`, instances
+/// `first_instance..first_instance + instances`, of no buffers.
+fn kept(
+    topology: Topology,
+    (first, count): (u32, u32),
+    (first_instance, instances): (u32, u32),
+) -> crate::occlusion::KeptDraw<Recorder> {
+    crate::occlusion::KeptDraw {
+        program: 0,
+        alpha_to_coverage: false,
+        depth_stencil: 0,
+        raster: 0,
+        vertex_layout: 0,
+        bindings: [None; crate::MAX_BINDING_SETS],
+        vertex_buffers: Vec::new(),
+        index: None,
+        topology,
+        restart: false,
+        viewports: Vec::new(),
+        scissors: Vec::new(),
+        stencil_reference: [0; 2],
+        immediates: Vec::new(),
+        range: crate::occlusion::KeptRange::Vertices {
+            first,
+            count,
+            first_instance,
+            instances,
+        },
+        instances_step_by_one: true,
+    }
+}
+
+/// A kept draw's vertices and instances: (first, count, first instance, instances).
+fn span(k: &crate::occlusion::KeptDraw<Recorder>) -> (u32, u32, u32, u32) {
+    match k.range {
+        crate::occlusion::KeptRange::Vertices {
+            first,
+            count,
+            first_instance,
+            instances,
+        } => (first, count, first_instance, instances),
+        _ => panic!("a kept draw of vertices"),
+    }
+}
+
+/// The primitives a counted draw draws at most, by topology: points one per vertex, a line list
+/// one per two, a strip of lines one per vertex after the first, a triangle list one per three, a
+/// strip or fan of triangles one per vertex after the second, a loop one per vertex; each times
+/// its instances.
+#[test]
+fn the_occlusion_counter_counts_each_topologys_primitives() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let of = |topology, count, instances| {
+        Counter::primitives(&[kept(topology, (0, count), (0, instances))])
+    };
+    assert_eq!(of(Topology::PointList, 10, 3), 30);
+    assert_eq!(of(Topology::LineList, 10, 3), 15);
+    assert_eq!(of(Topology::LineStrip, 10, 1), 9);
+    assert_eq!(of(Topology::LineLoop, 10, 1), 10);
+    assert_eq!(of(Topology::TriangleList, 9, 2), 6);
+    assert_eq!(of(Topology::TriangleStrip, 9, 1), 7);
+    assert_eq!(of(Topology::TriangleFan, 9, 1), 7);
+}
+
+/// One draw reaching the counting format's bound is counted again in halves of its primitives:
+/// points 2 to 11 as 2 to 6 and 7 to 11; a list of 5 lines as 2 lines and 3; a strip of 10 lines
+/// (11 vertices) as 5 lines and 5, the vertex between them in both.
+#[test]
+fn the_occlusion_counter_halves_points_and_lines_by_primitives() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let halves = |topology, first, count| {
+        let [a, c] = Counter::halves(&[kept(topology, (first, count), (0, 1))], false)
+            .unwrap_or_else(|| panic!("{topology:?} not split"));
+        assert_eq!((a.len(), c.len()), (1, 1));
+        (span(&a[0]), span(&c[0]))
+    };
+    assert_eq!(
+        halves(Topology::PointList, 2, 10),
+        ((2, 5, 0, 1), (7, 5, 0, 1))
+    );
+    assert_eq!(
+        halves(Topology::LineList, 0, 10),
+        ((0, 4, 0, 1), (4, 6, 0, 1))
+    );
+    assert_eq!(
+        halves(Topology::LineStrip, 0, 11),
+        ((0, 6, 0, 1), (5, 6, 0, 1))
+    );
+}
+
+/// Where the first instance can be raised, one draw's instances are halved instead: instances 2
+/// to 8 as 2 to 4 and 5 to 8.
+#[test]
+fn the_occlusion_counter_halves_a_draws_instances_from_its_first() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let [a, c] = Counter::halves(&[kept(Topology::TriangleStrip, (0, 4), (2, 7))], true)
+        .expect("split by instances");
+    assert_eq!((span(&a[0]), span(&c[0])), ((0, 4, 2, 3), (0, 4, 5, 4)));
+}

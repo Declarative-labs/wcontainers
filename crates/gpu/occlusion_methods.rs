@@ -755,7 +755,7 @@ impl<B: Gpu> OcclusionCounter<B> {
 
     /// How many primitives the draws draw at most, which bounds how many fragments pass at one sample;
     /// an indirect draw's is unknown.
-    fn primitives(draws: &[KeptDraw<B>]) -> u64 {
+    pub(crate) fn primitives(draws: &[KeptDraw<B>]) -> u64 {
         draws
             .iter()
             .map(|k| {
@@ -783,7 +783,7 @@ impl<B: Gpu> OcclusionCounter<B> {
     /// The draws split into two halves; one draw into its halves of instances where the first instance
     /// can be raised without changing what any instance reads (`bases` is [`Features::BASE_VERTEX_INSTANCE`]),
     /// otherwise into its halves of primitives, each drawn for every instance.
-    fn halves(draws: &[KeptDraw<B>], bases: bool) -> Option<[Vec<KeptDraw<B>>; 2]> {
+    pub(crate) fn halves(draws: &[KeptDraw<B>], bases: bool) -> Option<[Vec<KeptDraw<B>>; 2]> {
         if draws.len() > 1 {
             let (a, c) = draws.split_at(draws.len() / 2);
             return Some([a.to_vec(), c.to_vec()]);
