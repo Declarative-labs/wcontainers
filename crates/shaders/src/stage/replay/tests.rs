@@ -113,8 +113,7 @@ fn keyed(name: &str, key: &wcontainers_gpu::reflect::VariantKey) -> Converted {
         .join("tests/own")
         .join(name);
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    crate::convert(crate::Source::Dxbc(&bytes), key, None)
-        .unwrap_or_else(|e| panic!("{name}: {e}"))
+    crate::convert(crate::Source::Dxbc(&bytes), key, None).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 /// The line route's records: the position, a slot for each location the pixel program reads, then

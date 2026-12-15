@@ -1792,10 +1792,7 @@ fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
         counter.end(&mut k.r, &mut passes),
         Err(GpuError::Invalid("dispatch refused"))
     );
-    assert_eq!(
-        (k.calls("clear_buffer"), k.calls("dispatch")),
-        (1, 1)
-    );
+    assert_eq!((k.calls("clear_buffer"), k.calls("dispatch")), (1, 1));
     // The summing program's first atomic add, into its workgroup's part.
     assert_eq!(
         k.r.violations,

@@ -333,8 +333,8 @@ enable wgpu_binding_array;
     );
     let module = parse(&source);
     let reflection = compute_reflection(&module);
-    let converted = rewrite(module, reflection, &VariantKey::default(), &ROUTE_KEY)
-        .expect("the array splits");
+    let converted =
+        rewrite(module, reflection, &VariantKey::default(), &ROUTE_KEY).expect("the array splits");
     let mut split: Vec<u32> = converted.modules[0]
         .module
         .global_variables

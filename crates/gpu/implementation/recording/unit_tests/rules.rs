@@ -4262,7 +4262,10 @@ fn a_block_past_a_small_levels_edge_is_inside_the_level() {
     assert_eq!((bytes.len(), &bytes[8..16]), (24, &[5u8; 8][..]));
     // A corner one texel off the grid, across or down, is refused.
     for origin in [Origin { x: 1, y: 0, z: 0 }, Origin { x: 0, y: 1, z: 0 }] {
-        let off = TextureRegion { origin, ..region(&t) };
+        let off = TextureRegion {
+            origin,
+            ..region(&t)
+        };
         r.write_texture(&off, extent(4), &[6; 8], 8, 1, WriteMode::Ordered);
     }
     assert_eq!(

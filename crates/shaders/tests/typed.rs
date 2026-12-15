@@ -268,8 +268,5 @@ fn a_store_into_a_texture_slots_view_is_malformed_whatever_its_access() {
         &key(TexelBufferRoute::Storage),
         &[buffer],
     );
-    assert!(
-        matches!(made, Err(ConvertError::Malformed(_))),
-        "{made:?}"
-    );
+    assert!(matches!(made, Err(ConvertError::Malformed(_))), "{made:?}");
 }
