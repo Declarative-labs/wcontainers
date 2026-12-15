@@ -4944,9 +4944,9 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - The mutation bar (cargo-mutants 27.1.0 at 855a2aaba, each mutant in its own copy and target folder, the shaders
   suite): cache.rs 121 (38 caught, 0 missed, 83 unviable), common.rs 36 (20, 3, 13), stage/tessellate.rs 116 (25,
   18, 73), staged.rs 35 (20, 1, 14), typed.rs 34 (24, 7, 3), refusal.rs 0 mutants; no timeouts. The 29 misses
-  planted again with new tests: 21 CAUGHT (typed entry stages and atomic words, a texture slot's store, the domain
+  planted again with new tests: 18 CAUGHT (typed entry stages and atomic words, a texture slot's store, the domain
   stage, a full storage texture array, a depth gather, the tessellator's declarations and buffers); 3 equivalent
-  (`|` made `^` of disjoint usage bits); open 5 sizes of the tessellator's buffers, its scan dispatch, and the
+  (`|` made `^` of disjoint usage bits); open 8: 6 sizes of the tessellator's buffers, its scan dispatch, and the
   gather offset's sign shift.
 - C++ (run 59's 34 and the check's C01, C03, at 855a2aaba): 3 CAUGHT (X12, L02, L92), 33 survive; of them C02 is
   equivalent and L49, L53 only change what the cache holds: 30 open.
