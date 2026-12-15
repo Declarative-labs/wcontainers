@@ -382,9 +382,11 @@ impl Classifier<'_, '_> {
             // them, is the glue's own, read for the call).
             return if pointee(&param.ty).is_some() { Kind::Lends { what: Box::new(Kind::Number), out: false } } else { Kind::Number };
         }
-        if let Some(Exception::InitialData { bytes, .. }) = self.g.initial_data(place, &param.name)
-            && let Some(pointer) = pointee(&param.ty)
-        {
+        if let Some(Exception::InitialData { bytes, .. }) = self.g.initial_data(place, &param.name) {
+            let Some(pointer) = pointee(&param.ty) else {
+                self.fail(format!("NO KIND: {param_place}: its initial data line names no pointer"));
+                return Kind::Trusted("an initial data line's parameter that is no pointer".to_string());
+            };
             return self.of_pointer(pointer, &param.attributes, false, None, &param_place, &Override::InitialBytes((*bytes).to_string()), false);
         }
         if self.g.mapped_data(place, &param.name) {
@@ -1291,6 +1293,24 @@ mod failure_tests {
         let method = Method { name: "M".to_string(), return_type: Type::Void, params: vec![param], library: None, attributes: Vec::new() };
         let width = Kind::Trusted("an integer of pointer width, which the system may take as an address".to_string());
         assert_eq!(classifier(&g).parameter("A::M", &method, 0, &BTreeSet::new()), Kind::Lends { what: Box::new(width), out: true });
+    }
+
+    /// An initial data line on a parameter that is no pointer fails the classification, naming its place.
+    ///
+    /// Made up: Direct3D 11's CreateBuffer taking its `pInitialData` as a number.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_initial_data_line_on_no_pointer_fails_the_classification() {
+        use windows_metadata::Type;
+
+        use super::Kind;
+        use crate::metadata::{Method, Param};
+        let g = direct3d_11();
+        let classifier = classifier(&g);
+        let param = Param { name: "pInitialData".to_string(), ty: Type::U32, is_in: true, is_out: false, is_optional: false, attributes: Vec::new() };
+        let method = Method { name: "CreateBuffer".to_string(), return_type: Type::Void, params: vec![param], library: None, attributes: Vec::new() };
+        assert_eq!(classifier.parameter("ID3D11Device::CreateBuffer", &method, 0, &BTreeSet::new()), Kind::Trusted("an initial data line's parameter that is no pointer".to_string()));
+        assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: ID3D11Device::CreateBuffer(pInitialData): its initial data line names no pointer".to_string()]);
     }
 
     /// A made-up COM reading Direct3D 11's records, judging D3D11_MAP_FLAG by any value with one special value: cleared.

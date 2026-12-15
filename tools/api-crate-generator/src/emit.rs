@@ -2494,9 +2494,7 @@ fn code_taken_in(mut files: Vec<std::path::PathBuf>) -> Result<String, String> {
             continue;
         }
         let text = std::fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-        if let Some(base) = file.parent() {
-            files.extend(path_attributes(&text).map(|taken| base.join(taken)));
-        }
+        files.extend(path_attributes(&text).map(|taken| file.with_file_name(taken)));
         code.push_str(&text);
     }
     Ok(code)
@@ -2561,7 +2559,7 @@ fn names_word(code: &str, word: &str) -> bool {
 
 #[cfg(test)]
 mod dependency_tests {
-    use super::{names_word, path_attributes, test_paths, with_dependencies_named};
+    use super::{drop_unused_dependencies, names_word, path_attributes, test_paths, with_dependencies_named};
 
     /// A file taken in is each `#[path = "..."]` line's path, as written, wherever the line is indented.
     #[test]
@@ -2607,6 +2605,30 @@ mod dependency_tests {
             with_dependencies_named(&without_dev, library, "wcontainers_a_direct::f()"),
             format!("{head}[dependencies]\nwcontainers-a = {{ path = \"../a\" }}\nwcontainers-b = {{ path = \"../b\" }}\n\n[dev-dependencies]\nwcontainers-a-direct = {{ path = \"../a/direct\" }}\n\n{lints}")
         );
+    }
+
+    /// Over a package's folder: a dependency its library's Rust files (one taken in by path from outside the folder too)
+    /// name stays, one only a test file names moves to the dev-dependencies, and one only a file that is not Rust names
+    /// goes.
+    #[test]
+    fn a_packages_dependencies_are_judged_by_its_rust_files() {
+        let root = std::env::temp_dir().join(format!("gac-dependencies-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let folder = root.join("package");
+        let write = |path: &std::path::Path, text: &str| {
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+            std::fs::write(path, text).expect("a file");
+        };
+        let manifest = "[lib]\npath = \"lib.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-b = { path = \"../b\" }\nwcontainers-c = { path = \"../c\" }\nwcontainers-d = { path = \"../d\" }\nwcontainers-e = { path = \"../e\" }\n\n[lints]\nworkspace = true\n";
+        write(&folder.join("Cargo.toml"), manifest);
+        write(&folder.join("lib.rs"), "#[path = \"../outside.rs\"]\nmod outside;\nuse wcontainers_a as a;\n");
+        write(&root.join("outside.rs"), "use wcontainers_b as b;\n");
+        write(&folder.join("t.rs"), "use wcontainers_c as c;\n");
+        write(&folder.join("tests").join("more.rs"), "use wcontainers_d as d;\n");
+        write(&folder.join("notes.txt"), "wcontainers_e\n");
+        let answer = drop_unused_dependencies(&folder).and_then(|()| std::fs::read_to_string(folder.join("Cargo.toml")).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_dir_all(&root);
+        let expected = "[lib]\npath = \"lib.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-b = { path = \"../b\" }\n\n[dev-dependencies]\nwcontainers-c = { path = \"../c\" }\nwcontainers-d = { path = \"../d\" }\n\n[lints]\nworkspace = true\n";
+        assert_eq!(answer, Ok(expected.to_string()));
     }
 
     /// A test's path is a `[[test]]` section's `path` line only.

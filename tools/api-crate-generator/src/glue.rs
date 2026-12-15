@@ -794,11 +794,10 @@ impl<'g, 'a> Writer<'g, 'a> {
         // Every byte of the layout is written: zeros first, so that no byte a field does not cover (padding, a union's
         // rest, a field the calling glue fills) holds what the buffer held before.
         let _ = writeln!(text, "pub fn encode_{ident}{encode_bound}(value: &{encode_typed}, bytes: &mut [u8]) {{\n{unwritten}    bytes[..size_of::<{mirror}>()].fill(u8::MIN);\n{encode}}}\n");
-        if selected_kind.is_none() {
-            // The same value written over a buffer of zeros and one of ones gives the same bytes.
-            let test = format!("/// `{}`: every byte of its layout is written, whatever the buffer held.\n#[cfg(test)]\n#[test]\nfn {ident}_writes_every_byte_of_its_layout() {{\n    let value = decode_{ident}(&[u8::MAX; size_of::<{mirror}>()]);\n    let mut over_zeros = [u8::MIN; size_of::<{mirror}>()];\n    let mut over_ones = [u8::MAX; size_of::<{mirror}>()];\n    encode_{ident}(&value, &mut over_zeros);\n    encode_{ident}(&value, &mut over_ones);\n    assert_eq!(over_zeros, over_ones);\n}}\n", record.name);
-            self.union_tests.borrow_mut().push((ident.to_string(), test));
-        }
+        // The same value written over a buffer of zeros and one of ones gives the same bytes (src/glue_write.rs
+        // `write_direct` keeps it only for a record whose codec takes no generic: none with a selected member).
+        let test = format!("/// `{}`: every byte of its layout is written, whatever the buffer held.\n#[cfg(test)]\n#[test]\nfn {ident}_writes_every_byte_of_its_layout() {{\n    let value = decode_{ident}(&[u8::MAX; size_of::<{mirror}>()]);\n    let mut over_zeros = [u8::MIN; size_of::<{mirror}>()];\n    let mut over_ones = [u8::MAX; size_of::<{mirror}>()];\n    encode_{ident}(&value, &mut over_zeros);\n    encode_{ident}(&value, &mut over_ones);\n    assert_eq!(over_zeros, over_ones);\n}}\n", record.name);
+        self.union_tests.borrow_mut().push((ident.to_string(), test));
         self.codecs.borrow_mut().push_str(&text);
         let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), texts, fields: rust_fields, addresses, indirect, selected: selected_kind.zip(selector_at.as_ref()).map(|(kind, (_, at))| Selected { kind, at: *at, members: selected_members }) };
         self.coded.borrow_mut().insert(ident.to_string(), Some(coded.clone()));

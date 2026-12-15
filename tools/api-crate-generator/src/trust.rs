@@ -289,11 +289,9 @@ fn functions(text: &str) -> Vec<Function> {
         let name: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
         let Some(open) = flat[at..].find('(').map(|o| o + at) else { break };
         let Some(close) = closing(bytes, open) else { continue };
-        // The body opens at the first `{` after the parameters; a `;` first means no body.
-        let Some(brace) = flat[close..].find(['{', ';']).map(|b| b + close) else { continue };
-        if bytes[brace] == b';' {
-            continue;
-        }
+        // The body opens at the first `{` after the parameters; a `;` first, or neither, means no body (`closing` closes
+        // only a bracket).
+        let brace = flat[close..].find(['{', ';']).map_or(flat.len(), |b| b + close);
         let Some(end) = closing(bytes, brace) else { continue };
         found.push(Function { name, parameters: parameters(&flat[open + 1..close - 1]), body: flat[brace..end].to_string() });
     }
@@ -727,10 +725,10 @@ mod tests {
     }
 
     /// Every function with a body, by its name, its parameters and its body, whitespace collapsed; a declaration ending
-    /// at `;` and a `fn ` inside a longer name are none.
+    /// at `;`, one at the end of the text, and a `fn ` inside a longer name are none.
     #[test]
     fn every_function_with_a_body_is_found_by_name_parameters_and_body() {
-        let text = "fn one(a: u32) -> u32 {\n    let b = a; b\n}\nfn two(c: u8);\nimpl X { fn three(&self, d: &dyn VolatileBytes) { d.len() } }\nlet my_fn (e) = 1; defn four(f: u8) {}";
+        let text = "fn one(a: u32) -> u32 {\n    let b = a; b\n}\nfn two(c: u8);\nimpl X { fn three(&self, d: &dyn VolatileBytes) { d.len() } }\nlet my_fn (e) = 1; defn four(f: u8) {} my_fn five(g: u8) { g } fn six(h: u8)";
         let found = functions(text);
         let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["one", "three"]);
