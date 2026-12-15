@@ -702,6 +702,36 @@ fn integer_multisampled_targets_need_multisample_reads_to_be_fitted() {
     }
 }
 
+/// Where the back end reads samples in programs, integer samples, unsigned and signed, are fitted
+/// sample by sample through a program reading them as their own type: the pass takes the smaller
+/// target's size and the larger one keeps every sample.
+#[test]
+fn integer_multisampled_targets_are_fitted_sample_by_sample() {
+    for format in [Format::Rgba8Uint, Format::Rgba8Sint] {
+        let mut k = Kit::new();
+        let mut passes = PassTracker::default();
+        let small = k.target_of(2, 2, format, 4);
+        let large = k.target_of(3, 3, format, 4);
+        let before = texture_bytes(&k.r, large.texture).unwrap().to_vec();
+        let mut targets = colors(small);
+        targets.colors[1] = Some(ColorTarget {
+            target: large.clone(),
+            resolve: None,
+        });
+        passes.set_targets(&mut k.r, targets).unwrap();
+        let area = passes.before_draw(&mut k.r, &[]).unwrap();
+        assert_eq!(
+            area.map(|a| (a.width, a.height)),
+            Some((2, 2)),
+            "{format:?}"
+        );
+        passes.close(&mut k.r).unwrap();
+        let after = texture_bytes(&k.r, large.texture).unwrap().to_vec();
+        assert_eq!(after, before, "{format:?}");
+        k.healthy();
+    }
+}
+
 /// An explicit pass on a colour target and a depth buffer cleared to 1.0 with `depth` ops, whose
 /// first draw writes storage and depth 0.25 in the left column and whose second reads the storage
 /// with depth Less at 0.5 over everything, writing (7, 0, 0). Gives the tracker's answer to the
@@ -1824,6 +1854,21 @@ fn the_occlusion_counter_counts_past_its_formats_bound_in_halves() {
             "indexed {indexed}"
         );
     }
+    // A list whose halves differ: 2,100 triangles over the target, then 500 beside it. Whole it
+    // reaches the bound; its halves of 1,300 triangles each count their own: 5,200 and 3,200.
+    let mut beside: Vec<f32> = [-1.0f32, -1.0, 3.0, -1.0, -1.0, 3.0].repeat(2100);
+    beside.extend([2.0f32, 2.0, 3.0, 2.0, 2.0, 3.0].repeat(500));
+    let beside: Vec<u8> = beside.iter().flat_map(|f| f.to_le_bytes()).collect();
+    let uneven =
+        k.r.create_buffer(&BufferDesc {
+            size: beside.len() as u64,
+            usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    k.r.write_buffer(&uneven, 0, &beside, WriteMode::Discard);
+    let uneven_draw = (&uneven, Topology::TriangleList, 7800, 1, false);
+    assert_eq!(counted(&mut k, &[uneven_draw]), (8_400, 3));
     // Three draws of 1,000 instances: whole, then the first alone and the other two together.
     let thousand = (&quad, strip, 4, 1000, false);
     assert_eq!(
