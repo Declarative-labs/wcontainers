@@ -1002,16 +1002,15 @@ impl<
 
     fn run<
         Architecture: wcontainers_processor_architecture::ProcessorArchitecture,
-        RunError,
         Flag: wcontainers_interrupter::InterruptFlag,
-        Run: Execution<Architecture, RunError, Machine::Memory, Flag>,
+        Run: Execution<Architecture, Machine::Memory, Flag>,
         PreciseSet: wcontainers_precise_instruction_set::PreciseInstructionSet<Architecture>,
     >(
         &mut self,
         task: &mut Task<Tables, Architecture::ProcessorState>,
         execution: Run,
         precise_instruction_set: &PreciseSet,
-    ) -> (ran: Result<Stop<Flag::InterruptReceipt>, RunError>) where
+    ) -> (ran: Stop<Flag::InterruptReceipt>) where
         Architecture::PreciseInstruction: wcontainers_processor_architecture::InstructionBehavior<
             Architecture,
         >,

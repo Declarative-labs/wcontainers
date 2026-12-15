@@ -19,15 +19,11 @@ pub trait GuestExecutor<
     Memory: wcontainers_memory::Memory,
     Interrupter: wcontainers_interrupter::Interrupter,
 > {
-    type RunError;
-
     // VERUS: no `impl Trait` in a trait, so the returned execution is a named type.
-    type Execution<'execution>: Execution<
-        Architecture,
-        Self::RunError,
-        Memory,
-        Interrupter::InterruptFlag,
-    > where Self: 'execution, Interrupter: 'execution;
+    type Execution<'execution>: Execution<Architecture, Memory, Interrupter::InterruptFlag> where
+        Self: 'execution,
+        Interrupter: 'execution,
+    ;
 
     spec fn supported_instructions(&self) -> Seq<Architecture::PreciseInstruction>;
 
@@ -53,7 +49,6 @@ pub trait GuestExecutor<
 /// One run of guest instructions.
 pub trait Execution<
     Architecture: ProcessorArchitecture,
-    Error,
     Memory: wcontainers_memory::Memory,
     Flag: InterruptFlag,
 >: Sized {
@@ -74,7 +69,7 @@ pub trait Execution<
         memory_capabilities: &MemoryCapabilities,
         precise_instruction_set: &PreciseSet,
         processor_state: &mut Architecture::ProcessorState,
-    ) -> (stopped: Result<Stop<Flag::InterruptReceipt>, Error>) where
+    ) -> (stopped: Stop<Flag::InterruptReceipt>) where
         Architecture::PreciseInstruction: InstructionBehavior<Architecture>,
 
         requires
@@ -97,7 +92,7 @@ pub trait Execution<
                 final(core).translation_lookaside_buffer(),
                 *memory_capabilities,
             ),
-            stopped matches Ok(Stop::Interrupt(interrupt_receipt))
+            stopped matches Stop::Interrupt(interrupt_receipt)
                 ==> self.interrupt_flag().was_interrupted(interrupt_receipt),
             exists|
                 processors: Seq<Architecture::ProcessorState>,
@@ -119,7 +114,7 @@ pub trait Execution<
                     &&& processors.last() == *final(processor_state)
                     &&& write_logs[0] == old(core).write_log_sequence()
                     &&& write_logs.last() == final(core).write_log_sequence()
-                    &&& is_expected_stop::<Architecture, _, _>(processors, stopped)
+                    &&& is_expected_stop::<Architecture, _>(processors, stopped)
                 },
         no_unwind
     ;
@@ -243,9 +238,9 @@ pub open spec fn reads<
 }
 
 /// Whether the stop is the one the processors call for: an exception that the last one holds, or an interrupt with none.
-pub open spec fn is_expected_stop<Architecture: ProcessorArchitecture, InterruptReceipt, Error>(
+pub open spec fn is_expected_stop<Architecture: ProcessorArchitecture, InterruptReceipt>(
     processors: Seq<Architecture::ProcessorState>,
-    stopped: Result<Stop<InterruptReceipt>, Error>,
+    stopped: Stop<InterruptReceipt>,
 ) -> bool {
     let last = processors.len() - 1;
     let raised = processors[last].exception_cause() is Some;
@@ -253,9 +248,8 @@ pub open spec fn is_expected_stop<Architecture: ProcessorArchitecture, Interrupt
     &&& forall|index: int|
         0 < index < last ==> (#[trigger] processors[index]).exception_cause() is None
     &&& match stopped {
-        Ok(Stop::Exception) => raised,
-        Ok(Stop::Interrupt(_)) => !raised,
-        Err(_) => false,
+        Stop::Exception => raised,
+        Stop::Interrupt(_) => !raised,
     }
 }
 
