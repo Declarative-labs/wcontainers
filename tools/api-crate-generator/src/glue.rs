@@ -869,6 +869,17 @@ impl<'g, 'a> Writer<'g, 'a> {
         self.codec_of(&named_key)
     }
 
+    /// The byte form of the record nested in `outer` (whose Rust name is `outer_name`) named `name`, named after `outer`;
+    /// none where `outer` nests no such record or the glues carry no form of it.
+    fn nested_codec(&self, outer: &Record, outer_name: &str, name: &str) -> Option<Coded> {
+        let nested = outer.nested.iter().find(|nested| nested.name == name)?;
+        let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
+        let rust = nested_name(outer_name, &nested.name);
+        let path = self.g.outside_data_path(owner, Module::Structures, &rust);
+        let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
+        self.codec(nested, &path, &ident, &rust)
+    }
+
     /// The type a field of `ty` has in a record's `#[repr(C)]` mirror: C's primitive, the mirror of a record, an array of
     /// those; none where the byte forms have no reading either.
     fn mirror_type(&self, ty: &Type, outer: &Record, outer_name: &str) -> Option<String> {
@@ -878,12 +889,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         match ty {
             Type::ArrayFixed(inner, length) => Some(format!("[{}; {length}]", self.mirror_type(inner, outer, outer_name)?)),
             Type::Name(name) if name.namespace.is_empty() => {
-                let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
-                let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
-                let rust = nested_name(outer_name, &nested.name);
-                let path = self.g.outside_data_path(owner, Module::Structures, &rust);
-                let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
-                Some(self.codec(nested, &path, &ident, &rust)?.mirror)
+                Some(self.nested_codec(outer, outer_name, &name.name)?.mirror)
             }
             Type::Name(_) => {
                 let named_key = named(ty)?;
@@ -921,12 +927,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 Some(format!("core::array::from_fn(|index| {element})"))
             }
             Type::Name(name) if name.namespace.is_empty() => {
-                let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
-                let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
-                let rust = nested_name(outer_name, &nested.name);
-                let path = self.g.outside_data_path(owner, Module::Structures, &rust);
-                let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
-                let coded = self.codec(nested, &path, &ident, &rust)?;
+                let coded = self.nested_codec(outer, outer_name, &name.name)?;
                 if !coded.texts.is_empty() {
                     return None;
                 }
@@ -979,12 +980,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 Some(format!("for (index, item) in {value}.iter().enumerate() {{ {element} }}"))
             }
             Type::Name(name) if name.namespace.is_empty() => {
-                let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
-                let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
-                let rust = nested_name(outer_name, &nested.name);
-                let path = self.g.outside_data_path(owner, Module::Structures, &rust);
-                let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
-                let coded = self.codec(nested, &path, &ident, &rust)?;
+                let coded = self.nested_codec(outer, outer_name, &name.name)?;
                 // An array's element is already a reference: `*item` is passed as `item`, not reborrowed.
                 let reference = value.strip_prefix('*').map_or_else(|| format!("&{value}"), str::to_string);
                 Some(format!("encode_{}({reference}, &mut bytes[{at}..{}]);", coded.ident, end_of(at, &coded.mirror)))
@@ -2077,7 +2073,7 @@ mod made_up_tests {
     use windows_metadata::Type;
 
     use super::by_value_tests::{named_type, record};
-    use super::{FOUNDATION, GUID, Generator, Part, Writer, Writes, key};
+    use super::{FOUNDATION, GUID, GUID_ABI, Generator, Part, ValueForm, Writer, Writes, key};
     use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE};
     use crate::metadata::{Attribute, Field, Literal, Method, Param, RecordKind};
 
@@ -2143,9 +2139,9 @@ mod made_up_tests {
     }
 
     /// A GUID by pointer, in or out, is COM's `Guid` laid out in its 16 bytes, holding no text, field, GPU address, pointer
-    /// or picked member.
+    /// or picked member; a GUID by value is COM's `Guid` crossing as its C form.
     ///
-    /// Made up: a method `M` taking a `const GUID*` in and a `GUID*` out.
+    /// Made up: a method `M` taking a `const GUID*` in and a `GUID*` out, and one taking a GUID by value.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_guid_by_pointer_is_the_sixteen_bytes_of_coms_guid() {
@@ -2170,6 +2166,9 @@ mod made_up_tests {
                 assert_eq!((coded.size, coded.mirror.as_str(), coded.ident.as_str(), coded.path.as_str()), (16, "GuidLayout", "guid", "component_object_model::structures::Guid"));
                 assert!(coded.texts.is_empty() && coded.fields.is_empty() && coded.addresses.is_empty() && coded.indirect.is_empty() && coded.selected.is_none());
             }
+            let by_value = Method { name: "N".to_string(), return_type: Type::Void, params: vec![param("value", named_type(&template(&writer.g.read), GUID.0, GUID.1), false)], library: None, attributes: Vec::new() };
+            let value = writer.part(&by_value, &by_value.params[0]);
+            assert!(matches!(value, Ok(Part::Value { c, rust, form: ValueForm::Guid }) if c == GUID_ABI && rust == "component_object_model::structures::Guid"));
         });
     }
 

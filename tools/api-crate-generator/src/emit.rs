@@ -2337,7 +2337,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         // Each recorder, served and hostile crate depends only on the packages its code names.
         for &(_, spec) in &topped {
             for form in ["recorder", "served", "hostile"] {
-                drop_unused_dependencies(&out.join("crates").join(spec.folder).join("implementation").join(form))?;
+                drop_unused_dependencies(&out.join("crates").join(spec.folder).join("implementation").join(form)).map_err(|failure| format!("DEPENDENCIES: {failure}"))?;
             }
         }
         let mut glued = writer.glued.borrow().clone();
@@ -3080,7 +3080,8 @@ mod version_tests {
         assert_eq!(g.outside_enum_path(&resource, "Object"), "direct3d_11::ResourceObject");
     }
 
-    /// Generation fails where a crate it writes holds a Rust file it cannot read, naming the file and the system's reason.
+    /// Generation fails where a crate it writes holds a Rust file it cannot read while finding the packages the crate
+    /// names, naming the file and the system's reason.
     ///
     /// Made up: before generation, Direct3D 12's hostile crate holds `stray.rs`, a link to a file that does not exist.
     #[test]
@@ -3098,7 +3099,7 @@ mod version_tests {
         let why = std::fs::canonicalize(&stray).expect_err("a link to nothing");
         let answer = super::generate_over(super::read_of(&index, &apis), &apis, &out, true).map(|_| ());
         let _ = std::fs::remove_dir_all(&out);
-        assert_eq!(answer, Err(format!("{}: {why}", stray.display())));
+        assert_eq!(answer, Err(format!("DEPENDENCIES: {}: {why}", stray.display())));
     }
 }
 
