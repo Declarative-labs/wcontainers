@@ -200,13 +200,16 @@ impl Classifier<'_, '_> {
         {
             return self.enumeration(&enumeration, place);
         }
+        // A pointer is classified by what it points at.
+        if let Some(pointer) = pointee(ty) {
+            return self.of_pointer(pointer, attributes, out, outer, place, &Override::None, false);
+        }
         match ty {
             Type::Bool | Type::Char | Type::I8 | Type::U8 | Type::I16 | Type::U16 | Type::I32 | Type::U32 | Type::I64 | Type::U64 | Type::F32 | Type::F64 => Kind::Number,
             // A size the system hands back is a number; one passed in may be an address the system acts on.
             Type::ISize | Type::USize if out => Kind::Number,
             Type::ISize | Type::USize => Kind::Trusted("an integer of pointer width, which the system may take as an address".to_string()),
             Type::ArrayFixed(inner, _) => self.of_value(inner, &[], out, outer, place),
-            Type::PtrConst(..) | Type::PtrMut(..) => self.of_pointer(ty, attributes, out, outer, place, &Override::None, false),
             Type::Name(name) if name.namespace.is_empty() => {
                 let Some((record, id)) = outer else {
                     self.fail(format!("NO KIND: {place}: a nested type {} outside its record", name.name));
@@ -268,8 +271,8 @@ impl Classifier<'_, '_> {
 
     /// The kind of a pointer: memory lent for the call, an object, or a trusted address.
     #[allow(clippy::too_many_arguments, reason = "the pointer's own facts")]
-    fn of_pointer(&self, ty: &Type, attributes: &[Attribute], out: bool, outer: Option<(&Record, &str)>, place: &str, over: &Override, in_field: bool) -> Kind {
-        let Some((inner, depth, is_const)) = pointee(ty) else { return self.of_value(ty, attributes, out, outer, place) };
+    fn of_pointer(&self, pointer: (&Type, usize, bool), attributes: &[Attribute], out: bool, outer: Option<(&Record, &str)>, place: &str, over: &Override, in_field: bool) -> Kind {
+        let (inner, depth, is_const) = pointer;
         let written = out || !is_const && !in_field;
         let sized = attribute_named(attributes, "MemorySize").is_some() || attribute_named(attributes, "NativeArrayInfo").is_some();
         if depth >= 2 {
@@ -339,12 +342,12 @@ impl Classifier<'_, '_> {
                 Override::Lent(lent, until) if *lent == field.name => Kind::LentUntil { what: format!("memory the system lends until {until}"), line: true },
                 // Bytes of the length another field states (an exception line of src/api.rs), which the system reads.
                 _ if self.g.bytes_field(&record.name, &field.name).is_some() => Kind::Lends { what: Box::new(Kind::Number), out },
-                _ => match &field.ty {
-                    Type::PtrConst(..) | Type::PtrMut(..) => self.of_pointer(&field.ty, &field.attributes, out, Some((record, id)), &field_place, &Override::None, true),
+                _ => match (pointee(&field.ty), &field.ty) {
+                    (Some(pointer), _) => self.of_pointer(pointer, &field.attributes, out, Some((record, id)), &field_place, &Override::None, true),
                     // A field of pointer width src/api.rs `UINT64_JUDGED` judges a number by the header's declaration (an
                     // offset, a size): never an address.
-                    Type::ISize | Type::USize if crate::api::UINT64_JUDGED.iter().any(|(owner, name, judged)| *owner == record.name && *name == field.name && *judged == crate::api::Uint64::Number) => Kind::Number,
-                    other => self.of_value(other, &field.attributes, out, Some((record, id)), &field_place),
+                    (None, Type::ISize | Type::USize) if crate::api::UINT64_JUDGED.iter().any(|(owner, name, judged)| *owner == record.name && *name == field.name && *judged == crate::api::Uint64::Number) => Kind::Number,
+                    (None, other) => self.of_value(other, &field.attributes, out, Some((record, id)), &field_place),
                 },
             };
             fields.push((field.name.clone(), kind));
@@ -379,22 +382,24 @@ impl Classifier<'_, '_> {
             // them, is the glue's own, read for the call).
             return if pointee(&param.ty).is_some() { Kind::Lends { what: Box::new(Kind::Number), out: false } } else { Kind::Number };
         }
-        if let Some(Exception::InitialData { bytes, .. }) = self.g.initial_data(place, &param.name) {
-            return self.of_pointer(&param.ty, &param.attributes, false, None, &param_place, &Override::InitialBytes((*bytes).to_string()), false);
+        if let Some(Exception::InitialData { bytes, .. }) = self.g.initial_data(place, &param.name)
+            && let Some(pointer) = pointee(&param.ty)
+        {
+            return self.of_pointer(pointer, &param.attributes, false, None, &param_place, &Override::InitialBytes((*bytes).to_string()), false);
         }
         if self.g.mapped_data(place, &param.name) {
             // The Mapped line's `void**`: memory the system lends until the line's Unmap (src/api.rs).
             return Kind::LentUntil { what: "memory the system lends until its Unmap".to_string(), line: true };
         }
         if let Some(Exception::Lent { record, field, until, .. }) = self.g.lent_of(place)
-            && let Some((inner, 1, _)) = pointee(&param.ty)
+            && let Some(pointer @ (inner, 1, _)) = pointee(&param.ty)
             && named(inner).is_some_and(|k| k.1 == *record)
         {
-            return self.of_pointer(&param.ty, &param.attributes, true, None, &param_place, &Override::Lent((*field).to_string(), (*until).to_string()), false);
+            return self.of_pointer(pointer, &param.attributes, true, None, &param_place, &Override::Lent((*field).to_string(), (*until).to_string()), false);
         }
-        let kind = match &param.ty {
-            Type::PtrConst(..) | Type::PtrMut(..) => self.of_pointer(&param.ty, &param.attributes, out, None, &param_place, &Override::None, false),
-            other => self.of_value(other, &param.attributes, false, None, &param_place),
+        let kind = match pointee(&param.ty) {
+            Some(pointer) => self.of_pointer(pointer, &param.attributes, out, None, &param_place, &Override::None, false),
+            None => self.of_value(&param.ty, &param.attributes, false, None, &param_place),
         };
         // A number named as flags, a mask or options that the metadata links to no enumeration: judged as one of its own.
         if kind == Kind::Number && matches!(param.ty, Type::I32 | Type::U32 | Type::I64 | Type::U64) && ["Flag", "Mask", "Option"].iter().any(|part| param.name.contains(part)) {
@@ -1183,11 +1188,12 @@ mod failure_tests {
         use super::{Kind, Override};
         let g = direct3d_11();
         let classifier = classifier(&g);
-        let constant = Type::PtrConst(Box::new(Type::U32), 1);
-        let mutable = Type::PtrMut(Box::new(Type::U32), 1);
-        let cases = [(&constant, false, false, false), (&constant, true, false, true), (&mutable, false, false, true), (&mutable, false, true, false), (&constant, false, true, false)];
-        for (ty, out, in_field, written) in cases {
-            assert_eq!(classifier.of_pointer(ty, &[], out, None, "A::M(p)", &Override::None, in_field), Kind::Lends { what: Box::new(Kind::Number), out: written }, "{ty:?} out {out} in a field {in_field}");
+        // A pointer's parts: what it points at, its depth, and whether it is const.
+        let constant = (&Type::U32, 1, true);
+        let mutable = (&Type::U32, 1, false);
+        let cases = [(constant, false, false, false), (constant, true, false, true), (mutable, false, false, true), (mutable, false, true, false), (constant, false, true, false)];
+        for (pointer, out, in_field, written) in cases {
+            assert_eq!(classifier.of_pointer(pointer, &[], out, None, "A::M(p)", &Override::None, in_field), Kind::Lends { what: Box::new(Kind::Number), out: written }, "{pointer:?} out {out} in a field {in_field}");
         }
     }
 
@@ -1197,16 +1203,13 @@ mod failure_tests {
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_pointer_to_a_text_pointer_is_trusted_or_lent_until_later() {
-        use windows_metadata::Type;
-
         use super::{Kind, Override};
         let g = direct3d_11();
         let classifier = classifier(&g);
         let text = field_type(&g, "D3D11_INPUT_ELEMENT_DESC", "SemanticName");
-        let pointer = Type::PtrConst(Box::new(text), 1);
-        assert_eq!(classifier.of_pointer(&pointer, &[], false, None, "A::M(p)", &Override::None, false), Kind::Trusted("a pointer to a text pointer, which the system follows".to_string()));
+        assert_eq!(classifier.of_pointer((&text, 1, true), &[], false, None, "A::M(p)", &Override::None, false), Kind::Trusted("a pointer to a text pointer, which the system follows".to_string()));
         assert_eq!(
-            classifier.of_pointer(&pointer, &[], true, None, "A::M(p)", &Override::None, false),
+            classifier.of_pointer((&text, 1, true), &[], true, None, "A::M(p)", &Override::None, false),
             Kind::LentUntil { what: "a text pointer the system writes, valid until a later call the metadata does not name".to_string(), line: false }
         );
     }
