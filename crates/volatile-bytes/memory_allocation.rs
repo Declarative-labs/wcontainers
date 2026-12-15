@@ -52,6 +52,40 @@ pub open spec fn is_write_to(allocation: MemoryAllocationIdentifier, position: i
     |write: MemoryWrite| write.allocation == allocation && write.position == position
 }
 
+/// The writes of the log that are to the allocation, in order.
+pub open spec fn writes_to_allocation(
+    write_log: Seq<MemoryWrite>,
+    allocation: MemoryAllocationIdentifier,
+) -> Seq<MemoryWrite> {
+    write_log.filter(|write: MemoryWrite| write.allocation == allocation)
+}
+
+/// Shows that a log narrowed to an allocation keeps every write to each of the allocation's bytes.
+pub broadcast proof fn lemma_writes_to_allocation_keep_writes_to_byte(
+    write_log: Seq<MemoryWrite>,
+    allocation: MemoryAllocationIdentifier,
+    position: int,
+)
+    ensures
+        #[trigger] writes_to_allocation(write_log, allocation).filter(
+            is_write_to(allocation, position),
+        ) == write_log.filter(is_write_to(allocation, position)),
+    decreases write_log.len(),
+{
+    reveal(Seq::filter);
+    if write_log.len() > 0 {
+        let rest = write_log.drop_last();
+        let last = write_log.last();
+        let to_allocation = |write: MemoryWrite| write.allocation == allocation;
+        lemma_writes_to_allocation_keep_writes_to_byte(rest, allocation, position);
+        if to_allocation(last) {
+            assert(rest.filter(to_allocation).push(last).drop_last() =~= rest.filter(
+                to_allocation,
+            ));
+        }
+    }
+}
+
 /// Shows that writes to other bytes are not among the writes to this byte.
 pub proof fn lemma_other_bytes_are_filtered_out(
     allocation: MemoryAllocationIdentifier,
