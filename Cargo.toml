@@ -10,7 +10,7 @@ on = ["proofs"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/stack1ng/wcontainers"
 
@@ -19,8 +19,6 @@ wcontainers-abi = { path = "crates/abi" }
 bitflags = { version = "2", default-features = false }
 zerocopy = { version = "0.8", default-features = false, features = ["derive"] }
 naga = { version = "30.0.2", default-features = false }
-etherparse = { version = "0.21.0", default-features = false }
-mitsein = { version = "0.10.0", default-features = false }
 itertools = { version = "0.14", default-features = false, features = ["use_alloc"] }
 
 # naga 30.0.2 as published, plus our changes (listed in docs/status-graphics-shaders.md), until upstream has them.
@@ -35,7 +33,7 @@ warnings = { level = "deny", priority = -1 }
 # A build without Verus drops specifications, so it calls what only they use unused.
 unused_imports = "allow"
 unsafe_code = "forbid"
-unexpected_cfgs = { level = "deny", check-cfg = ['cfg(verus_keep_ghost)'] }
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(verus_keep_ghost)', 'cfg(kani)'] }
 unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]

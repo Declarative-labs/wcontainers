@@ -11,5 +11,9 @@ path = "conformance.rs"
 name = "standard_library"
 path = "tests/standard_library.rs"
 
+[dev-dependencies]
+wcontainers-standard-library-assumptions = { path = ".." }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
 [lints]
 workspace = true

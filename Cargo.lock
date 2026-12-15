@@ -4746,6 +4746,10 @@ dependencies = [
 [[package]]
 name = "wcontainers-standard-library-assumptions-conformance"
 version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-standard-library-assumptions",
+]
 
 [[package]]
 name = "wcontainers-test-window"
