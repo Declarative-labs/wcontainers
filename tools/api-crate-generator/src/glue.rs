@@ -2327,4 +2327,32 @@ mod made_up_tests {
             assert_eq!(not_yet.err(), Some("a not-yet exception line on a method with no status, or with an out-parameter but bytes".to_string()));
         });
     }
+
+    /// An object made of an interface several kinds derive is of one of them, asked for the most derived first (of kinds
+    /// equally derived, the first found); an array of such objects out is refused. Both hold where the interface is recorded
+    /// as one of those kinds' own.
+    ///
+    /// Made up: in the Direct3D 11 set, ID3D11Asynchronous (the base of the counter, of the query and of the query's
+    /// predicate, the predicate and the query each of five interfaces and the counter of four) recorded as the counter's
+    /// own, and a method making one and handing out an array of them.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_several_kinds_derive_is_asked_for_the_most_derived_first() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis: [&Api; 4] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11];
+        let mut generator = Generator::over(super::super::read_of(&index, &apis), &apis).expect("a generator of the APIs");
+        let asynchronous = key("Windows.Win32.Graphics.Direct3D11", "ID3D11Asynchronous");
+        let counter = generator.kinds.iter().position(|kind| kind.root.1 == "ID3D11Counter").expect("the counter's kind");
+        generator.kind_of.insert(asynchronous.clone(), counter);
+        let writer = Writer::new(&generator);
+        let interface = Type::PtrMut(Box::new(named_type(&template(&writer.g.read), &asynchronous.0, &asynchronous.1)), 1);
+        let made = vec![Attribute { name: "ComOutPtr".to_string(), arguments: Vec::new() }];
+        let counted = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+        let handing = method("M", vec![param("count", Type::U32, true, false, Vec::new()), param("ppOne", interface.clone(), false, true, made), param("ppMany", interface, false, true, counted)]);
+        let Ok(Part::ObjectOut { kinds, made: true }) = writer.part(&handing, &handing.params[1]) else { panic!("an object made") };
+        let roots: Vec<&str> = kinds.iter().map(|&kind| generator.kinds[kind].root.1.as_str()).collect();
+        assert_eq!(roots, ["ID3D11Predicate", "ID3D11Query", "ID3D11Counter"]);
+        assert_eq!(writer.part(&handing, &handing.params[2]).err(), Some("an array out of objects of several kinds".to_string()));
+    }
 }
