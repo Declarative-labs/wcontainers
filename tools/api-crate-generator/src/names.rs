@@ -136,6 +136,17 @@ mod tests {
         assert_eq!(interface_id_name("ID3D11", "Device"), "IID_ID3D11_DEVICE");
     }
 
+    /// A keyword gets a trailing underscore and never a raw identifier's `r#`, so a name joined from it (a served
+    /// function's `direct3d11_type_`) is a plain identifier; any other name is kept.
+    #[test]
+    fn a_keyword_gets_a_trailing_underscore() {
+        assert_eq!(escaped("type".to_string()), "type_");
+        assert_eq!(escaped("final".to_string()), "final_");
+        assert_eq!(escaped("draw".to_string()), "draw");
+        assert_eq!(value_name("pType"), "type_");
+        assert!(KEYWORDS.iter().all(|keyword| escaped(keyword.to_string()) == format!("{keyword}_")));
+    }
+
     /// The texts' constants as the header writes their parts: a leading run of capitals kept whole, every other word apart.
     #[test]
     fn texts_named_by_their_parts() {

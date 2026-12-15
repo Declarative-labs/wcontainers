@@ -2213,6 +2213,41 @@ mod made_up_tests {
         });
     }
 
+    /// A fixed array the callee writes is out: one out only, through a const pointer or not, and one in and out through a
+    /// pointer that is not const. One in only, or in and out through a const pointer, is in.
+    ///
+    /// Made up: in COM's set, a method taking six fixed arrays of four `u32`s, one for each of those cases.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_fixed_array_is_out_when_the_callee_writes_it() {
+        with_changed_writer(&[&COMPONENT_OBJECT_MODEL], |_| {}, |writer| {
+            let fixed = || vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountConst".to_string(), Literal::Integer(4))] }];
+            let mutable = || Type::PtrMut(Box::new(Type::U32), 1);
+            let constant = || Type::PtrConst(Box::new(Type::U32), 1);
+            let arrays = method(
+                "M",
+                vec![
+                    param("outMutable", mutable(), false, true, fixed()),
+                    param("outConst", constant(), false, true, fixed()),
+                    param("bothMutable", mutable(), true, true, fixed()),
+                    param("bothConst", constant(), true, true, fixed()),
+                    param("inMutable", mutable(), true, false, fixed()),
+                    param("inConst", constant(), true, false, fixed()),
+                ],
+            );
+            let out: Vec<Option<bool>> = arrays
+                .params
+                .iter()
+                .map(|param| match writer.part(&arrays, param) {
+                    Ok(Part::FixedOut { length: 4, size: 4, .. }) => Some(true),
+                    Ok(Part::FixedIn { length: 4, size: 4, .. }) => Some(false),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(out, [Some(true), Some(true), Some(true), Some(false), Some(false), Some(false)]);
+        });
+    }
+
     /// A parameter of `ty` named `name`, in or out as `is_in` and `is_out` say, with `attributes`.
     fn param(name: &str, ty: Type, is_in: bool, is_out: bool, attributes: Vec<Attribute>) -> Param {
         Param { name: name.to_string(), ty, is_in, is_out, is_optional: false, attributes }
