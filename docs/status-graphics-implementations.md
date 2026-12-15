@@ -4870,3 +4870,31 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   failures; clippy (track, shaders, fronts), fmt and wasm32 exit 0; fmt of the fronts 13 known differences.
   `unsafe` lines per crate identical to 2edf29bde (9443 in all, MEASURED). No hostile-guest suite exists; none
   was run.
+
+## The sixty-ninth run (2026-12-15): the check's signed insert, WebGL's last native misses, the replay route's and the gpu crate's open misses planted
+
+- His main is still 8bb8415ef (fetched at the start and at the end; an ancestor of the tip). Every owner interface or
+  data file identical to it (MEASURED with `git diff`). This run changed tests only; no production code.
+- The check's blocking item: a signed `insertBits` that ignored its new bits survived. The evaluator test now
+  inserts non-zero signed bits (`insertBits(0i, 0xabi, 4u, 8u)` is 0xab0, `insertBits(0x0fffffffi, -1i, 28u, 4u)`
+  is -1). The check's own plant P05: CAUGHT by `insert_bits_replaces_the_field_wgsl_names` (MEASURED at 7ce41899c).
+- WebGL, three of the four open misses stated (MEASURED at 7ce41899c, each plant alone after a clean baseline of
+  866): a draw from a twin's vertices after a copy reached only its index buffer reads the copied vertices
+  (`stale_buffers > 0` made `== 0` CAUGHT); generating every level of a new texture sets no level range (the new
+  texture's range made `levels + 1` and `levels / 1`, both CAUGHT). Open 1: `wait_read`'s browser-only branch.
+- Trace: its 5 open misses are stated (a read back pending until a later submit, disjoint timestamps as the back
+  end answers them, a resource table write refused by name): T01 to T05 CAUGHT (MEASURED at a5bc7af5a).
+- gpu crate (plants that make the same edit as each open mutant, on the recording packages; MEASURED at a5bc7af5a
+  and 8a874e7dc): new tests for the slow-path warning, the ring's very end and empty parts, a fan with restart, a
+  tracker's open pass and generations, snorm integer twins mipped from -1, foreign twins refused, integer samples
+  fitted, and a list whose halves differ. Of 37 open, 21 CAUGHT; 3 equivalent (READ: an empty part at the ring's
+  end or at 0, both inside it; a primitive count over-estimated, which only splits more or sums on the host).
+  Open 13: the GPU summing of the occlusion counter (9: `end`, `end_into`, `sum_on_gpu`), which the recorder never
+  takes (no workgroup memory) and only WebGPU runs; a line list's primitive count; an instance half's first
+  instance; and the three point and line arms of `halves`.
+- replay.rs (plants, shaders library and stage_routes, MEASURED at 8a874e7dc): the filled block's size and the
+  counts' place on the replay route (6) and the records texture's byte size, growth and reuse (3) CAUGHT; the
+  records texture remade when it still fits (`/`) is equivalent (READ: only a texture made again). The limit's two
+  plants, `nested_array` and near-plane w: see the end of this entry. Open before them: the line route's clip slots.
+- Open misses, one number: see below. C++ plants and the whole-file bar over new files: not reached; the rented
+  machine's disk was full (under 1 GB free at its lowest) from other jobs for most of the run.
