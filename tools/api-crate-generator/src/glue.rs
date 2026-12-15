@@ -1238,12 +1238,10 @@ impl<'g, 'a> Writer<'g, 'a> {
             parts.push((name, part));
         }
         // An array out counted by pointer is asked twice of the system (its count, then its elements): only when it is
-        // the method's one out-parameter, and its count names it alone.
+        // the method's one out-parameter (each such array is an out of its own, counted by a pointer of its own).
         if parts.iter().any(|(_, part)| matches!(part, Part::CountByPointer)) {
             let outs = parts.iter().filter(|(_, part)| !matches!(part, Part::Value { .. } | Part::Count | Part::CountByPointer | Part::StructIn { .. } | Part::ValuesIn { .. } | Part::ObjectIn { .. })).count();
-            let counted = parts.iter().filter(|(_, part)| matches!(part, Part::ValuesOut { by_pointer: true, .. })).count();
-            let alone = outs == 1 && counted == 1 && parts.iter().filter(|(_, part)| matches!(part, Part::CountByPointer)).count() == 1;
-            if !alone {
+            if outs != 1 {
                 return Err("an array out counted by pointer beside other outs".to_string());
             }
         }
@@ -2360,9 +2358,13 @@ mod made_up_tests {
             assert_eq!(beside.err(), Some("an array out counted by pointer beside other outs".to_string()));
             let alone = glued(vec![param("pCount", Type::PtrMut(Box::new(Type::U32), 1), true, true, Vec::new()), param("pArray", Type::PtrMut(Box::new(Type::U32), 1), false, true, counted())]).expect("glued");
             assert!(matches!(alone.parts[0].1, Part::CountByPointer) && matches!(alone.parts[1].1, Part::ValuesOut { by_pointer: true, .. }));
-            // A not-yet line on a method with no status.
-            let not_yet = writer.glue_of(&method("GetData", Vec::new()), "ID3D11DeviceContext::GetData");
-            assert_eq!(not_yet.err(), Some("a not-yet exception line on a method with no status, or with an out-parameter but bytes".to_string()));
+            // A not-yet line on a method with no status, or with a status and an out; with a status alone it is carried.
+            let not_yet = |return_type: Type, params: Vec<Param>| writer.glue_of(&Method { return_type, ..method("GetData", params) }, "ID3D11DeviceContext::GetData");
+            let refused = Some("a not-yet exception line on a method with no status, or with an out-parameter but bytes".to_string());
+            let status = || named_type(&template, FOUNDATION, "HRESULT");
+            assert_eq!(not_yet(Type::Void, Vec::new()).err(), refused);
+            assert_eq!(not_yet(status(), vec![param("pOut", Type::PtrMut(Box::new(Type::U32), 1), false, true, Vec::new())]).err(), refused);
+            assert!(not_yet(status(), Vec::new()).is_ok_and(|glued| glued.status && glued.not_yet.is_some()));
         });
     }
 
