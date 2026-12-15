@@ -4133,3 +4133,124 @@ fn a_blit_is_judged_keeping_only_when_its_copy_ran_and_read_back_as_written() {
     ));
     b.gl.failing_sources.set(false);
 }
+
+/// A program reading the face towards -x of a cube in column 0 and towards +y in column 1.
+const TWO_FACES: &str = "
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(36) var t: texture_cube<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let towards = select(vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), at.x > 1.0);
+    return textureSampleLevel(t, s, towards, 0.0);
+}
+";
+
+/// Faces of a block-compressed cube written at once reach their own faces where GL has no blocks of
+/// the format and the back end uploads them decoded (`bc1-rgba-unorm` without
+/// WEBGL_compressed_texture_s3tc): faces 1 (-x) and 2 (+y) of a 4 by 4 cube written in one write,
+/// one solid block each (red, then blue), are sampled as red towards -x and blue towards +y.
+#[test]
+fn faces_of_a_decoded_cube_written_at_once_reach_their_own_faces() {
+    use crate::kept::{Draw, draw};
+    let (_, s3tc, _) = crate::host::compressed(Format::Bc1RgbaUnorm).expect("BC1 is compressed");
+    let mut b = recorded_without(&[s3tc]);
+    assert!(!b.extensions.contains(s3tc));
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Bc1RgbaUnorm,
+            width: 4,
+            height: 4,
+            depth_or_layers: 6,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+            cube: true,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    // Solid blocks: colour 0 in RGB565, colour 1 zero, every index 0.
+    let red = (31u16 << 11).to_le_bytes();
+    let blue = 31u16.to_le_bytes();
+    let faces = [
+        red[0], red[1], 0, 0, 0, 0, 0, 0, blue[0], blue[1], 0, 0, 0, 0, 0, 0,
+    ];
+    let two = Extent {
+        width: 4,
+        height: 4,
+        depth_or_layers: 2,
+    };
+    b.write_texture(&region_at(&t, 0, 1), two, &faces, 8, 1, WriteMode::Ordered);
+    let v = b
+        .create_view(
+            &t,
+            &TextureViewDesc {
+                format: Format::Bc1RgbaUnorm,
+                dimension: ViewDimension::Cube,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 6,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0, 0x7f7f_ffff],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 16,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Sampler(&sampler),
+            },
+            BindingEntry {
+                binding: 36,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&v),
+            },
+        ])
+        .expect("create_binding_set");
+    let vs = shader(&mut b, TWO_FACES, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, TWO_FACES, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let (target, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    b.begin_pass(&colour_pass(&tv, None));
+    draw(
+        &mut b,
+        &Draw {
+            program: &p,
+            blocks: &blocks,
+            layout: &layout,
+            vertices: &vertices,
+            set: Some(&set),
+            size: 2,
+        },
+    );
+    b.end_pass();
+    let row = Extent {
+        width: 2,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    assert_eq!(
+        read_now(&mut b, region_at(&target, 0, 0), row, 8),
+        [255, 0, 0, 255, 0, 0, 255, 255]
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
