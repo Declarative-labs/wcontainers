@@ -55,6 +55,7 @@ pub trait ByteSource {
                         bytes,
                     )
                 },
+            old(self).will_produce() matches Some(expected) && expected.len() > 0 ==> read is Ok,
             read is Err ==> final(into).write_log_sequence() == old(into).write_log_sequence(),
             read is Err ==> final(self).will_produce() == old(self).will_produce(),
         no_unwind

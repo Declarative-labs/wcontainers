@@ -3415,8 +3415,10 @@ dependencies = [
 name = "wcontainers-channel"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
- "wcontainers-volatile-bytes",
+ "wcontainers-byte-sink",
+ "wcontainers-byte-source",
 ]
 
 [[package]]

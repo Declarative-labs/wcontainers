@@ -7,8 +7,10 @@ mod foreign_implementation {
 
 use core::num::NonZeroU64;
 use core::task::{Context, Poll};
+use thiserror::Error;
 use vstd::prelude::*;
-use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+use wcontainers_byte_sink::ByteSink;
+use wcontainers_byte_source::{ByteExpectation, ByteSource};
 
 verus! {
 
@@ -40,43 +42,6 @@ pub trait Message: Sized {
     spec fn length(&self) -> nat;
 }
 
-/// Bytes that `read` or `peek` lends.
-pub trait LentBytes {
-    /// How many bytes there are.
-    spec fn length(&self) -> u64;
-
-    /// Whether the byte at the index held the value at some moment.
-    spec fn ever_held(&self, index: int, value: u8) -> bool;
-
-    fn len(&self) -> (length: u64)
-        ensures
-            length == self.length(),
-        no_unwind
-    ;
-
-    fn is_empty(&self) -> (empty: bool)
-        ensures
-            empty == (self.length() == 0),
-        no_unwind
-    {
-        self.len() == u64::MIN
-    }
-
-    /// Copies bytes from the offset into the whole buffer.
-    fn read_at(&self, offset: u64, into: &mut [u8])
-        requires
-            offset + old(into)@.len() <= self.length(),
-        ensures
-            final(into)@.len() == old(into)@.len(),
-            forall|index: int|
-                0 <= index < final(into)@.len() ==> self.ever_held(
-                    offset + index,
-                    #[trigger] final(into)@[index],
-                ),
-        no_unwind
-    ;
-}
-
 /// A carrier of messages from a writer to a reader.
 pub trait Channel<M: Message> {
     type Writer: ChannelWriter<M>;
@@ -87,7 +52,6 @@ pub trait Channel<M: Message> {
         ensures
             halves.0.history().channel_identifier == halves.1.history().channel_identifier,
             halves.0.history().written.len() == 0,
-            halves.0.history().written_from.len() == 0,
             halves.1.history().deliveries.len() == 0,
             halves.0.is_writable(),
         no_unwind
@@ -99,7 +63,6 @@ pub trait Channel<M: Message> {
             writer.history().channel_identifier == reader.history().channel_identifier,
         ensures
             reader.history().written.is_prefix_of(writer.history().written),
-            reader.history().written_from.is_prefix_of(writer.history().written_from),
             writer.history().deliveries.is_prefix_of(reader.history().deliveries),
     ;
 }
@@ -116,8 +79,6 @@ pub ghost struct ChannelHistory<M> {
     pub channel_identifier: vstd::resource::Loc,
     /// The messages that `write` has accepted, oldest first, and after them the close if the writer has closed.
     pub written: Seq<Written<M>>,
-    /// Memory inside the buffers of the write that each message in `written` came from, oldest first.
-    pub written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
     /// Each message or close that `read` has returned, oldest first, as its position in `written`.
     pub deliveries: Seq<nat>,
 }
@@ -129,48 +90,36 @@ pub trait ChannelWriter<M: Message> {
 
     type WriteError;
 
-    /// The bytes that a write hands over, which the channel may lend to a reader.
-    type WriteBuffer: VolatileBytes;
+    /// The source that a write moves into the channel.
+    type Source: ByteSource;
 
     /// The history of the channel, as far as this writer knows.
     spec fn history(&self) -> ChannelHistory<M>;
 
     spec fn is_writable(&self) -> bool;
 
-    /// Writes whole messages from the buffers in order, once, and returns the number of bytes written.
-    fn write(&mut self, buffers: &[Self::WriteBuffer]) -> (wrote: Result<usize, Self::WriteError>)
+    /// Writes the `length` bytes of the source as whole messages, all of them or none.
+    fn write(&mut self, source: Self::Source, length: usize) -> (wrote: Result<
+        (),
+        Self::WriteError,
+    >)
         requires
             old(self).is_writable(),
             !is_closed(old(self).history().written),
+            source.will_produce() matches Some(expected) && expected.len() == length,
         ensures
-            final(self).history().channel_identifier == old(self).history().channel_identifier,
-            final(self).history().deliveries == old(self).history().deliveries,
-            old(self).history().written_from.is_prefix_of(final(self).history().written_from),
-            forall|index: int|
-                old(self).history().written.len() <= index < final(self).history().written.len()
-                    ==> lies_in(
-                    #[trigger] final(self).history().written_from[index],
-                    messages_of(final(self).history().written)[index].length(),
-                    view_targets(buffers@),
-                ),
             match wrote {
-                Ok(count) => {
-                    &&& count == 0 ==> are_empty(view_targets(buffers@))
-                    &&& old(self).history().written.is_prefix_of(final(self).history().written)
-                    &&& deserializes_to(
-                        view_targets(buffers@),
-                        count,
-                        messages_of(
-                            final(self).history().written.skip(
-                                old(self).history().written.len() as int,
+                Ok(()) => exists|bytes: Seq<u8>|
+                    {
+                        &&& are_expected(source.will_produce(), bytes)
+                        &&& #[trigger] M::deserialize(bytes) matches Some(messages)
+                        &&& final(self).history() == (ChannelHistory {
+                            written: old(self).history().written + messages.map_values(
+                                |message: M| Written::Message(message),
                             ),
-                        ),
-                    )
-                    &&& forall|index: int|
-                        old(self).history().written.len() <= index
-                            < final(self).history().written.len()
-                            ==> #[trigger] final(self).history().written[index] is Message
-                },
+                            ..old(self).history()
+                        })
+                    },
                 Err(_) => final(self).history() == old(self).history(),
             },
         no_unwind
@@ -197,7 +146,6 @@ pub trait ChannelWriter<M: Message> {
         ensures
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().written == old(self).history().written,
-            final(self).history().written_from == old(self).history().written_from,
             old(self).history().deliveries.is_prefix_of(final(self).history().deliveries),
             polled is Ok <==> final(self).is_writable(),
         no_unwind
@@ -209,7 +157,6 @@ pub trait ChannelWriter<M: Message> {
         ensures
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().written == old(self).history().written,
-            final(self).history().written_from == old(self).history().written_from,
             old(self).history().deliveries.is_prefix_of(final(self).history().deliveries),
             polled is Ready <==> forall|position: nat|
                 position < final(self).history().written.len()
@@ -218,21 +165,13 @@ pub trait ChannelWriter<M: Message> {
     ;
 }
 
-/// The operations of a channel that lend its messages to a reader.
+/// The operations of a channel that stream its messages to a reader.
 pub trait ChannelReader<M: Message> {
-    #[allow(
-        reviewable::explicit_shared_error,
-        reason = "read_into only runs read and passes its error on unchanged"
-    )]
     type ReadError;
 
     type PeekError;
 
     type NotReadableError;
-
-    type Borrowed<'channel>: LentBytes where Self: 'channel;
-
-    type Peeked<'channel>: LentBytes where Self: 'channel;
 
     spec fn delivery_guarantee() -> DeliveryGuarantee;
 
@@ -273,67 +212,62 @@ pub trait ChannelReader<M: Message> {
             ) ==> self.readable(first).len() == 0,
     ;
 
-    /// Lends the next messages, at most `limit` of them, or returns the close, and counts them as delivered.
-    fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<
-        Written<Self::Borrowed<'_>>,
-        Self::ReadError,
+    /// Reads at most `limit` messages into the sink, returning the number of bytes that ended up being sent to the sink, and counts them as delivered.
+    fn read<Sink: ByteSink>(&mut self, sink: &mut Sink, limit: NonZeroU64) -> (read: Result<
+        Written<usize>,
+        ReadToSinkError<Self::ReadError, Sink::Error>,
     >)
         requires
             old(self).readable(limit).len() > 0,
+            accepts(*old(sink), old(self).history().written, old(self).readable(limit)),
         ensures
-            match borrowed {
+            final(sink).capacity() == old(sink).capacity(),
+            match read {
                 Ok(read) => {
                     &&& final(self).history() == (ChannelHistory {
                         deliveries: old(self).history().deliveries + old(self).readable(limit),
                         ..old(self).history()
                     })
-                    &&& match read {
-                        Written::Message(bytes) => {
-                            &&& are_messages(old(self).history().written, old(self).readable(limit))
-                            &&& lends(
-                                bytes,
-                                messages_of(old(self).history().written),
-                                old(self).history().written_from,
-                                old(self).readable(limit),
-                            )
-                        },
-                        Written::Close => !are_messages(
-                            old(self).history().written,
-                            old(self).readable(limit),
-                        ),
-                    }
+                    &&& wrote_messages(
+                        old(sink).has_written(),
+                        final(sink).has_written(),
+                        read,
+                        old(self).history().written,
+                        old(self).readable(limit),
+                    )
                 },
-                Err(_) => final(self).history() == old(self).history(),
+                Err(_) => {
+                    &&& final(self).history() == old(self).history()
+                    &&& old(sink).has_written().is_prefix_of(final(sink).has_written())
+                },
             },
         no_unwind
     ;
 
-    /// Lends the next messages, at most `limit` of them, or returns the close, and leaves them undelivered.
-    fn peek(&self, limit: NonZeroU64) -> (peeked: Result<
-        Written<Self::Peeked<'_>>,
-        Self::PeekError,
+    /// Reads at most `limit` messages into the sink, returning the number of bytes that ended up being sent to the sink, and leaves them undelivered.
+    fn peek<Sink: ByteSink>(&self, sink: &mut Sink, limit: NonZeroU64) -> (peeked: Result<
+        Written<usize>,
+        ReadToSinkError<Self::PeekError, Sink::Error>,
     >)
         requires
             self.readable(limit).len() > 0,
+            accepts(*old(sink), self.history().written, self.readable(limit)),
         ensures
-            peeked matches Ok(peeked) ==> {
-                &&& match peeked {
-                    Written::Message(bytes) => {
-                        &&& are_messages(self.history().written, self.readable(limit))
-                        &&& lends(
-                            bytes,
-                            messages_of(self.history().written),
-                            self.history().written_from,
-                            self.readable(limit),
-                        )
-                    },
-                    Written::Close => !are_messages(self.history().written, self.readable(limit)),
-                }
+            final(sink).capacity() == old(sink).capacity(),
+            match peeked {
+                Ok(peeked) => wrote_messages(
+                    old(sink).has_written(),
+                    final(sink).has_written(),
+                    peeked,
+                    self.history().written,
+                    self.readable(limit),
+                ),
+                Err(_) => old(sink).has_written().is_prefix_of(final(sink).has_written()),
             },
         no_unwind
     ;
 
-    /// Returns Ok exactly when a `read` would lend messages or return the close, and otherwise the reason.
+    /// Returns Ok exactly when a `read` would read messages or return the close, and otherwise the reason.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_readable(&mut self, context: &mut Context<'_>) -> (polled: Result<
         (),
@@ -343,233 +277,69 @@ pub trait ChannelReader<M: Message> {
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().deliveries == old(self).history().deliveries,
             old(self).history().written.is_prefix_of(final(self).history().written),
-            old(self).history().written_from.is_prefix_of(final(self).history().written_from),
             polled is Ok <==> exists|limit: NonZeroU64|
                 (#[trigger] final(self).readable(limit)).len() > 0,
         no_unwind
     ;
-
-    /// Copies the next messages, at most `limit` of them, into the buffer and returns the number of bytes copied, or returns the close.
-    // VERUS: a loop keeps only its invariants, so the body is checked as one piece to keep what `read` ensured.
-    #[verifier::loop_isolation(false)]
-    fn read_into<Bytes: VolatileBytesMut>(
-        &mut self,
-        buffer: &mut Bytes,
-        limit: NonZeroU64,
-    ) -> (read: Result<Written<usize>, Self::ReadError>)
-        requires
-            old(self).readable(limit).len() > 0,
-            byte_origins(messages_of(old(self).history().written), old(self).readable(limit)).len()
-                <= old(buffer).spec_view_target().length,
-        ensures
-            final(buffer).spec_view_target() == old(buffer).spec_view_target(),
-            match read {
-                Ok(read) => {
-                    &&& final(self).history() == (ChannelHistory {
-                        deliveries: old(self).history().deliveries + old(self).readable(limit),
-                        ..old(self).history()
-                    })
-                    &&& match read {
-                        Written::Message(count) => {
-                            &&& are_messages(old(self).history().written, old(self).readable(limit))
-                            &&& count == vstd::math::min(
-                                byte_origins(
-                                    messages_of(old(self).history().written),
-                                    old(self).readable(limit),
-                                ).len() as int,
-                                usize::MAX as int,
-                            )
-                            &&& wrote_written_bytes::<M>(
-                                old(buffer).write_log_sequence(),
-                                final(buffer).write_log_sequence(),
-                                old(buffer).spec_view_target(),
-                                count,
-                                messages_of(old(self).history().written),
-                                old(self).history().written_from,
-                                old(self).readable(limit),
-                            )
-                        },
-                        Written::Close => !are_messages(
-                            old(self).history().written,
-                            old(self).readable(limit),
-                        ) && *final(buffer) == *old(buffer),
-                    }
-                },
-                Err(_) => final(self).history() == old(self).history() && *final(buffer) == *old(
-                    buffer,
-                ),
-            },
-        no_unwind
-    {
-        // VERUS: `?` on a `Result` may unwind in vstd's description, so the failure is matched and returned.
-        let borrowed = match self.read(limit) {
-            Ok(Written::Message(borrowed)) => borrowed,
-            Ok(Written::Close) => {
-                return Ok(Written::Close);
-            },
-            Err(error) => {
-                return Err(error);
-            },
-        };
-        let ghost length = buffer.spec_view_target().length;
-        let lent = borrowed.len();
-        let mut count = usize::MIN;
-        let ghost target = old(buffer).spec_view_target();
-        let ghost mut placed = Seq::<u8>::empty();
-        while (count as u64) < lent
-            invariant
-                count as u64 <= lent == borrowed.length() <= length,
-                buffer.spec_view_target() == target,
-                buffer.write_log_sequence() == old(buffer).write_log_sequence()
-                    + wcontainers_volatile_bytes::writes_to(target, 0, placed),
-                placed.len() == count,
-                wcontainers_volatile_bytes::ever_holds(target, 0, placed),
-                forall|index: int|
-                    0 <= index < count ==> borrowed.ever_held(index, #[trigger] placed[index]),
-            decreases lent - count as u64,
-        {
-            if count == usize::MAX {
-                return Ok(Written::Message(count));
-            }
-            let mut byte = [u8::MIN];
-            borrowed.read_at(count as u64, &mut byte);
-            buffer.write_array_at(count as u64, byte);
-            proof {
-                placed = placed.push(byte[0]);
-            }
-            count += 1;
-        }
-        Ok(Written::Message(count))
-    }
 }
 
-/// The memory that each buffer is a view of.
-pub open spec fn view_targets<Bytes: VolatileBytes>(buffers: Seq<Bytes>) -> Seq<
-    wcontainers_volatile_bytes::MemoryViewTarget,
-> {
-    buffers.map_values(|buffer: Bytes| buffer.spec_view_target())
+#[derive(Debug, Error, PartialEq)]
+#[verifier::external_derive]
+pub enum ReadToSinkError<ChannelError, SinkError> {
+    #[error(transparent)]
+    Channel(ChannelError),
+    #[error(transparent)]
+    Sink(SinkError),
 }
 
-/// Whether the lent bytes held the messages at the positions, and every value they held was held by the buffers each message was written from.
-pub open spec fn lends<M: Message, Bytes: LentBytes>(
-    bytes: Bytes,
-    written: Seq<M>,
-    written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
+/// Whether the bytes are all that the source produces, each as expected.
+pub open spec fn are_expected<Expected: ByteExpectation>(
+    will_produce: Option<Seq<Expected>>,
+    bytes: Seq<u8>,
+) -> bool {
+    &&& will_produce matches Some(expected)
+    &&& bytes.len() == expected.len()
+    &&& forall|index: int|
+        0 <= index < bytes.len() ==> (#[trigger] expected[index]).is_met_by(bytes[index])
+}
+
+/// Whether the sink has capacity for the messages at the positions.
+pub open spec fn accepts<M: Message, Sink: ByteSink>(
+    sink: Sink,
+    written: Seq<Written<M>>,
     positions: Seq<nat>,
 ) -> bool {
-    &&& bytes.length() == byte_origins(written, positions).len()
-    &&& exists|values: Seq<u8>|
-        {
-            &&& values.len() == bytes.length()
-            &&& forall|index: int|
-                0 <= index < values.len() ==> bytes.ever_held(index, #[trigger] values[index])
-            &&& M::deserialize(values) == Some(delivered_messages(written, positions))
-        }
-    &&& forall|index: int, value: u8| #[trigger]
-        bytes.ever_held(index, value) ==> {
-            let (position, offset) = byte_origins(written, positions)[index];
-            wcontainers_volatile_bytes::ever_holds(
-                written_from[position as int],
-                offset as u64,
-                seq![value],
-            )
-        }
+    (are_messages(written, positions) && sink.capacity() is Some) ==> sink.has_written().len()
+        + total_length(delivered_messages(messages_of(written), positions)) <= sink.capacity()->0
 }
 
-/// Whether the write log grew by exactly `count` bytes from the start of the target, each a value that its message's byte in `written_from` held.
-pub open spec fn wrote_written_bytes<M: Message>(
-    earlier: Seq<wcontainers_volatile_bytes::memory_allocation::MemoryWrite>,
-    later: Seq<wcontainers_volatile_bytes::memory_allocation::MemoryWrite>,
-    target: wcontainers_volatile_bytes::MemoryViewTarget,
-    count: usize,
-    written: Seq<M>,
-    written_from: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
+/// Whether the sink's bytes grew by exactly the messages at the positions, as many bytes as `read` holds, or by nothing for the close.
+pub open spec fn wrote_messages<M: Message>(
+    earlier: Seq<u8>,
+    later: Seq<u8>,
+    read: Written<usize>,
+    written: Seq<Written<M>>,
     positions: Seq<nat>,
 ) -> bool {
-    exists|values: Seq<u8>|
-        {
-            &&& values.len() == count
-            &&& #[trigger] wcontainers_volatile_bytes::ever_holds(target, 0, values)
-            &&& later == earlier + wcontainers_volatile_bytes::writes_to(target, 0, values)
-            &&& forall|index: int|
-                0 <= index < count ==> {
-                    let (position, offset) = byte_origins(written, positions)[index];
-                    wcontainers_volatile_bytes::ever_holds(
-                        written_from[position as int],
-                        offset as u64,
-                        seq![#[trigger] values[index]],
+    match read {
+        Written::Message(count) => {
+            &&& are_messages(written, positions)
+            &&& exists|bytes: Seq<u8>|
+                {
+                    &&& bytes.len() == count
+                    &&& later == earlier + bytes
+                    &&& #[trigger] M::deserialize(bytes) == Some(
+                        delivered_messages(messages_of(written), positions),
                     )
                 }
-        }
-}
-
-/// Each byte of the messages at the positions, one after another, as its message's position and its offset in the message.
-pub open spec fn byte_origins<M: Message>(written: Seq<M>, positions: Seq<nat>) -> Seq<(nat, nat)> {
-    positions.map_values(
-        |position: nat|
-            Seq::new(written[position as int].length(), |offset: int| (position, offset as nat)),
-    ).flatten()
-}
-
-/// Whether the first `length` bytes from the start of the memory lie inside one of the buffers.
-pub open spec fn lies_in(
-    memory: wcontainers_volatile_bytes::MemoryViewTarget,
-    length: nat,
-    targets: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
-) -> bool {
-    exists|index: int|
-        0 <= index < targets.len() && {
-            &&& #[trigger] targets[index].ownership@ == memory.ownership@
-            &&& targets[index].start <= memory.start
-            &&& memory.start + length <= targets[index].start + targets[index].length
-        }
-}
-
-/// Whether none of the buffers has a byte.
-pub open spec fn are_empty(targets: Seq<wcontainers_volatile_bytes::MemoryViewTarget>) -> bool {
-    forall|index: int| 0 <= index < targets.len() ==> #[trigger] targets[index].length == 0
-}
-
-/// Whether the first `count` bytes of the buffers, taken in order, deserialize to exactly the messages.
-pub open spec fn deserializes_to<M: Message>(
-    targets: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
-    count: usize,
-    messages: Seq<M>,
-) -> bool {
-    exists|held: Seq<Seq<u8>>|
-        {
-            &&& #[trigger] held.len() == targets.len()
-            &&& held.flatten().len() == count
-            &&& forall|index: int|
-                0 <= index < held.len() ==> #[trigger] is_held_in_order(targets, held, index)
-            &&& deserialize_each(held) == Some(messages)
-        }
-}
-
-/// Whether the buffer at the index held the bytes from its start, with every buffer before it processed whole.
-pub open spec fn is_held_in_order(
-    targets: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
-    held: Seq<Seq<u8>>,
-    index: int,
-) -> bool {
-    &&& held[index].len() <= targets[index].length
-    &&& wcontainers_volatile_bytes::ever_holds(targets[index], 0, held[index])
-    &&& held[index].len() > 0 ==> forall|earlier: int|
-        0 <= earlier < index ==> #[trigger] held[earlier].len() == targets[earlier].length
-}
-
-/// The messages that the bytes of each buffer are, buffer after buffer, if each holds whole messages and nothing else.
-pub open spec fn deserialize_each<M: Message>(held: Seq<Seq<u8>>) -> Option<Seq<M>>
-    decreases held.len(),
-{
-    if held.len() == 0 {
-        Some(Seq::empty())
-    } else {
-        match (deserialize_each::<M>(held.drop_last()), M::deserialize(held.last())) {
-            (Some(earlier), Some(last)) => Some(earlier + last),
-            _ => None,
-        }
+        },
+        Written::Close => !are_messages(written, positions) && later == earlier,
     }
+}
+
+/// The number of bytes that the messages take together.
+pub open spec fn total_length<M: Message>(messages: Seq<M>) -> nat {
+    messages.fold_left(0nat, |sum: nat, message: M| sum + message.length())
 }
 
 /// Whether the last of the written entries is the close.
