@@ -304,7 +304,7 @@ impl Classifier<'_, '_> {
             return Kind::Trusted("a pointer to a text pointer, which the system follows".to_string());
         }
         let what = match (inner_key, over) {
-            (Some(inner_key), Override::InitialBytes(_) | Override::Lent(..)) => match self.g.read.records.get(&inner_key) {
+            (Some(inner_key), Override::InitialBytes(_)) => match self.g.read.records.get(&inner_key) {
                 Some(record) => self.structure(record, &inner_key.1, out, over, place),
                 None => self.of_value(inner, attributes, out, outer, place),
             },
@@ -393,11 +393,14 @@ impl Classifier<'_, '_> {
             // The Mapped line's `void**`: memory the system lends until the line's Unmap (src/api.rs).
             return Kind::LentUntil { what: "memory the system lends until its Unmap".to_string(), line: true };
         }
+        // The lent structure the system writes, its field classified by the line.
         if let Some(Exception::Lent { record, field, until, .. }) = self.g.lent_of(place)
-            && let Some(pointer @ (inner, 1, _)) = pointee(&param.ty)
-            && named(inner).is_some_and(|k| k.1 == *record)
+            && let Some((inner, 1, _)) = pointee(&param.ty)
+            && let Some(lent_key) = named(inner).filter(|k| k.1 == *record)
+            && let Some(lent) = self.g.read.records.get(&lent_key)
         {
-            return self.of_pointer(pointer, &param.attributes, true, None, &param_place, &Override::Lent((*field).to_string(), (*until).to_string()), false);
+            let what = self.structure(lent, &lent_key.1, true, &Override::Lent((*field).to_string(), (*until).to_string()), &param_place);
+            return Kind::Lends { what: Box::new(what), out: true };
         }
         let kind = match pointee(&param.ty) {
             Some(pointer) => self.of_pointer(pointer, &param.attributes, out, None, &param_place, &Override::None, false),
@@ -1293,6 +1296,97 @@ mod failure_tests {
         let method = Method { name: "M".to_string(), return_type: Type::Void, params: vec![param], library: None, attributes: Vec::new() };
         let width = Kind::Trusted("an integer of pointer width, which the system may take as an address".to_string());
         assert_eq!(classifier(&g).parameter("A::M", &method, 0, &BTreeSet::new()), Kind::Lends { what: Box::new(width), out: true });
+    }
+
+    /// `template`, a named type, renamed `namespace`.`name`.
+    fn renamed(template: &windows_metadata::Type, namespace: &str, name: &str) -> windows_metadata::Type {
+        let mut ty = template.clone();
+        if let windows_metadata::Type::Name(type_name) = &mut ty {
+            type_name.namespace = namespace.to_string();
+            type_name.name = name.to_string();
+        }
+        ty
+    }
+
+    /// What a pointer points at is classified with the pointer's own facts and place: its size attribute, whether the
+    /// system writes it, the structure whose nested type it names, and the place a failure names; as a value, in a
+    /// structure's field, and as a parameter.
+    ///
+    /// Made up: a structure `S` with a nested `INNER`, pointers to bytes of a stated size, to `INNER` and to an array of
+    /// `void` (no kind), a `void` field, and parameters of those types.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_pointers_facts_and_place_reach_what_it_points_at() {
+        use windows_metadata::Type;
+
+        use super::{Kind, Override};
+        use crate::metadata::{Attribute, Field, Method, Param, Record, RecordKind};
+        let g = direct3d_11();
+        let classifier = classifier(&g);
+        let text = field_type(&g, "D3D11_INPUT_ELEMENT_DESC", "SemanticName");
+        let sized = vec![Attribute { name: "MemorySize".to_string(), arguments: Vec::new() }];
+        let bytes = Type::PtrConst(Box::new(Type::Void), 1);
+        let to_inner = Type::PtrConst(Box::new(renamed(&text, "", "INNER")), 1);
+        let to_no_kind = Type::PtrConst(Box::new(Type::ArrayFixed(Box::new(Type::Void), 2)), 1);
+        let record = |name: &str, fields: Vec<(&str, Type, Vec<Attribute>)>, nested: Vec<Record>| Record {
+            namespace: "Made".to_string(),
+            name: name.to_string(),
+            kind: RecordKind::Struct,
+            fields: fields.into_iter().map(|(field, ty, attributes)| Field { name: field.to_string(), ty, constant: None, attributes }).collect(),
+            nested,
+            attributes: Vec::new(),
+            underlying: None,
+            packing: None,
+        };
+        let inner = record("INNER", vec![("a", Type::U32, Vec::new())], Vec::new());
+        let s = record("S", vec![("sized", bytes.clone(), sized.clone()), ("inner", to_inner.clone(), Vec::new()), ("bad", to_no_kind.clone(), Vec::new()), ("nothing", Type::Void, Vec::new())], vec![inner]);
+        let number = |out: bool| Kind::Lends { what: Box::new(Kind::Number), out };
+        let no_kind = Kind::Trusted("a type of no kind".to_string());
+        let inner_kind = Kind::Lends { what: Box::new(Kind::Structure("S.INNER".to_string())), out: false };
+        // As a value.
+        assert_eq!(classifier.of_value(&bytes, &sized, false, None, "A::V(p)"), number(false));
+        assert_eq!(classifier.of_value(&Type::PtrConst(Box::new(Type::U32), 1), &[], true, None, "A::V(p)"), number(true));
+        assert_eq!(classifier.of_value(&to_inner, &[], false, Some((&s, "S")), "A::V(p)"), inner_kind.clone());
+        assert_eq!(classifier.of_value(&to_no_kind, &[], false, None, "A::V(p)"), Kind::Lends { what: Box::new(no_kind.clone()), out: false });
+        // In a structure's fields.
+        let _ = classifier.structure(&s, "S", false, &Override::None, "A::F(p)");
+        let found: Vec<Kind> = classifier.structures.borrow().get("S").map(|fields| fields.iter().map(|(_, kind)| kind.clone()).collect()).unwrap_or_default();
+        assert_eq!(found, vec![number(false), inner_kind, Kind::Lends { what: Box::new(no_kind.clone()), out: false }, no_kind.clone()]);
+        // As parameters, of no line and of Direct3D 11's initial data line.
+        let param = |name: &str, ty: &Type, attributes: &[Attribute]| Param { name: name.to_string(), ty: ty.clone(), is_in: true, is_out: false, is_optional: false, attributes: attributes.to_vec() };
+        let method = |name: &str, params: Vec<Param>| Method { name: name.to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() };
+        let plain = method("M", vec![param("p0", &to_no_kind, &[]), param("p1", &Type::Void, &[])]);
+        assert_eq!(classifier.parameter("A::M", &plain, 0, &BTreeSet::new()), Kind::Lends { what: Box::new(no_kind.clone()), out: false });
+        assert_eq!(classifier.parameter("A::M", &plain, 1, &BTreeSet::new()), no_kind);
+        let sized_data = method("CreateBuffer", vec![param("pInitialData", &bytes, &sized)]);
+        assert_eq!(classifier.parameter("ID3D11Device::CreateBuffer", &sized_data, 0, &BTreeSet::new()), number(false));
+        let bad_data = method("CreateBuffer", vec![param("pInitialData", &to_no_kind, &[])]);
+        let _ = classifier.parameter("ID3D11Device::CreateBuffer", &bad_data, 0, &BTreeSet::new());
+        let failed = |place: &str| format!("NO KIND: {place}: the type Void fits no kind");
+        assert_eq!(classifier.failures.into_inner(), vec![failed("A::V(p)"), failed("A::F(p)/S.bad"), failed("A::F(p)/S.nothing"), failed("A::M(p0)"), failed("A::M(p1)"), failed("ID3D11Device::CreateBuffer(pInitialData)")]);
+    }
+
+    /// The lent structure of a Lent line is classified at the parameter's place, its field by the line.
+    ///
+    /// Made up: Direct3D 11's D3D11_MAPPED_SUBRESOURCE with one more field, of no kind.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_lent_structures_fields_are_classified_at_the_parameters_place() {
+        use windows_metadata::Type;
+
+        use super::Kind;
+        use crate::metadata::{Field, Method, Param};
+        let mut g = direct3d_11();
+        let mapped = g.read.records.values_mut().find(|r| r.name == "D3D11_MAPPED_SUBRESOURCE").expect("the record");
+        mapped.fields.push(Field { name: "Extra".to_string(), ty: Type::Void, constant: None, attributes: Vec::new() });
+        let namespace = mapped.namespace.clone();
+        let mapped_type = renamed(&field_type(&g, "D3D11_INPUT_ELEMENT_DESC", "SemanticName"), &namespace, "D3D11_MAPPED_SUBRESOURCE");
+        let classifier = classifier(&g);
+        let param = Param { name: "pMappedResource".to_string(), ty: Type::PtrMut(Box::new(mapped_type), 1), is_in: false, is_out: true, is_optional: false, attributes: Vec::new() };
+        let method = Method { name: "Map".to_string(), return_type: Type::Void, params: vec![param], library: None, attributes: Vec::new() };
+        let label = "D3D11_MAPPED_SUBRESOURCE out (its pData: lent until ID3D11DeviceContext::Unmap by its exception line)".to_string();
+        assert_eq!(classifier.parameter("ID3D11DeviceContext::Map", &method, 0, &BTreeSet::new()), Kind::Lends { what: Box::new(Kind::Structure(label)), out: true });
+        assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: ID3D11DeviceContext::Map(pMappedResource)/D3D11_MAPPED_SUBRESOURCE.Extra: the type Void fits no kind".to_string()]);
     }
 
     /// An initial data line on a parameter that is no pointer fails the classification, naming its place.

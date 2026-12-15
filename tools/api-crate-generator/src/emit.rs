@@ -898,19 +898,30 @@ impl<'a> Generator<'a> {
     }
 
     fn data_path(&self, api: usize, module: Module, name: &str, from: usize) -> String {
-        if api == from {
-            format!("crate::{}::{name}", module.file())
-        } else {
-            format!("{}::{}::{name}", alias(self.apis[api]), module.file())
-        }
+        if api == from { format!("crate::{}::{name}", module.file()) } else { self.outside_data_path(api, module, name) }
+    }
+
+    /// The path of `name` in API `api`'s data module `module` from any other crate: through its interface crate's name.
+    fn outside_data_path(&self, api: usize, module: Module, name: &str) -> String {
+        format!("{}::{}::{name}", alias(self.apis[api]), module.file())
     }
 
     fn guid_path(&self, from: usize) -> String {
         self.data_path(0, Module::Structures, "Guid", from)
     }
 
+    /// The path of COM's `Guid` from any crate but COM's interface crate.
+    fn outside_guid_path(&self) -> String {
+        self.outside_data_path(0, Module::Structures, "Guid")
+    }
+
     fn status_path(&self, from: usize) -> String {
         self.data_path(0, Module::Structures, "HResult", from)
+    }
+
+    /// The path of COM's `HResult` from any crate but COM's interface crate.
+    fn outside_status_path(&self) -> String {
+        self.outside_data_path(0, Module::Structures, "HResult")
     }
 
     /// The crate a record goes to: its own API's, or the first crate (COM's) for one met in another namespace.
@@ -1165,7 +1176,12 @@ impl<'a> Generator<'a> {
     fn enum_path(&self, interface_key: &Key, suffix: &str, from: usize) -> String {
         let api = self.interface_api[interface_key];
         let name = format!("{}{suffix}", self.trait_names[interface_key]);
-        if api == from { format!("crate::{name}") } else { format!("{}::{name}", alias(self.apis[api])) }
+        if api == from { format!("crate::{name}") } else { self.outside_enum_path(interface_key, suffix) }
+    }
+
+    /// The path of the enumeration `enum_path` names, from any crate but its interface's API's interface crate.
+    fn outside_enum_path(&self, interface_key: &Key, suffix: &str) -> String {
+        format!("{}::{}{suffix}", alias(self.apis[self.interface_api[interface_key]]), self.trait_names[interface_key])
     }
 
     fn unknown_ref_path(&self, api: usize, from: usize) -> String {
@@ -2502,7 +2518,7 @@ fn code_taken_in(mut files: Vec<std::path::PathBuf>) -> Result<String, String> {
 
 /// The files `code` takes in by `#[path = "..."]`, as written.
 fn path_attributes(code: &str) -> impl Iterator<Item = &str> {
-    code.lines().filter_map(|line| line.trim().strip_prefix("#[path = \"")?.strip_suffix("\"]"))
+    code.lines().filter_map(|line| line.trim().strip_prefix("#[path = \"").and_then(|rest| rest.strip_suffix("\"]")))
 }
 
 /// The path of each `[[test]]` of `manifest`, as written.
@@ -2512,8 +2528,7 @@ fn test_paths(manifest: &str) -> impl Iterator<Item = &str> {
         if line.starts_with('[') {
             section = line;
         }
-        let path = line.strip_prefix("path = \"")?.strip_suffix('"')?;
-        (section == "[[test]]").then_some(path)
+        line.strip_prefix("path = \"").and_then(|rest| rest.strip_suffix('"')).filter(|_| section == "[[test]]")
     })
 }
 
@@ -2564,7 +2579,7 @@ mod dependency_tests {
     /// A file taken in is each `#[path = "..."]` line's path, as written, wherever the line is indented.
     #[test]
     fn a_file_taken_in_is_each_path_lines_path() {
-        let code = "#[path = \"../direct/data.rs\"]\nmod data;\n    #[path = \"inner.rs\"]\n    mod inner;\n// #[path] in prose\n#[path(other)]\n";
+        let code = "#[path = \"../direct/data.rs\"]\nmod data;\n    #[path = \"inner.rs\"]\n    mod inner;\n// #[path] in prose\n#[path(other)]\n#[doc = \"a\"]\n";
         assert_eq!(path_attributes(code).collect::<Vec<_>>(), vec!["../direct/data.rs", "inner.rs"]);
     }
 
@@ -2599,6 +2614,15 @@ mod dependency_tests {
         );
         let everything = "use wcontainers_a as a;\nuse wcontainers_a_direct as d;\nuse wcontainers_b as b;";
         assert_eq!(with_dependencies_named(&manifest, everything, ""), manifest);
+        // Dev-dependencies that end the manifest gain the moved line at its end.
+        let dev_last = format!("{head}{dependencies}[dev-dependencies]\nwcontainers-c = {{ path = \"../c\" }}\n");
+        assert_eq!(
+            with_dependencies_named(&dev_last, library, "wcontainers_a_direct::f()"),
+            format!("{head}[dependencies]\nwcontainers-a = {{ path = \"../a\" }}\nwcontainers-b = {{ path = \"../b\" }}\n\n[dev-dependencies]\nwcontainers-c = {{ path = \"../c\" }}\nwcontainers-a-direct = {{ path = \"../a/direct\" }}\n")
+        );
+        // With neither dev-dependencies nor lints, they are made at the end.
+        let alone = "[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-a-direct = { path = \"../a/direct\" }\n";
+        assert_eq!(with_dependencies_named(alone, library, "wcontainers_a_direct::f()"), "[dependencies]\nwcontainers-a = { path = \"../a\" }\n[dev-dependencies]\nwcontainers-a-direct = { path = \"../a/direct\" }\n\n");
         // With no dev-dependencies, they are made before the lints.
         let without_dev = format!("{head}{dependencies}{lints}");
         assert_eq!(
@@ -2636,6 +2660,57 @@ mod dependency_tests {
     fn a_tests_path_is_its_sections_path_line() {
         let manifest = "[lib]\npath = \"x.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n[[bench]]\npath = \"b.rs\"\n\n[[test]]\npath = \"u.rs\"\n";
         assert_eq!(test_paths(manifest).collect::<Vec<_>>(), vec!["t.rs", "u.rs"]);
+    }
+
+    /// A package that cannot be read fails, naming the path and the system's own reason: its manifest missing, a folder
+    /// it may not list, a file its library or a test takes in by path missing, and a file taken in that is a folder.
+    #[test]
+    fn a_package_that_cannot_be_read_fails_naming_the_path_and_why() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = std::env::temp_dir().join(format!("gac-unreadable-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let write = |path: &std::path::Path, text: &str| {
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+            std::fs::write(path, text).expect("a file");
+        };
+        let package = |name: &str, library: &str, test: &str| {
+            let folder = root.join(name);
+            write(&folder.join("Cargo.toml"), "[lib]\npath = \"lib.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\n");
+            write(&folder.join("lib.rs"), library);
+            write(&folder.join("tests").join("t.rs"), test);
+            folder
+        };
+        let failure = |path: &std::path::Path, why: std::io::Error| -> Result<(), String> { Err(format!("{}: {why}", path.display())) };
+        // Its manifest missing.
+        let bare = root.join("bare");
+        std::fs::create_dir_all(&bare).expect("a folder");
+        let manifest = bare.join("Cargo.toml");
+        assert_eq!(drop_unused_dependencies(&bare), failure(&manifest, std::fs::read_to_string(&manifest).expect_err("no manifest")));
+        // A folder it may not list.
+        let listing = package("shut", "", "");
+        let shut = listing.join("shut");
+        std::fs::create_dir_all(&shut).expect("a folder");
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).expect("the folder shut");
+        let listed = std::fs::read_dir(&shut).map(|_| ());
+        let answer = drop_unused_dependencies(&listing);
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).expect("the folder open");
+        assert_eq!(answer, failure(&shut, listed.expect_err("a folder no one may list")));
+        // A file the library or a test takes in missing, and one that is a folder.
+        let taken = |library: &str, test: &str, at: &str| {
+            let folder = package(at, library, test);
+            std::fs::create_dir_all(folder.join("inner")).expect("a folder");
+            let answer = drop_unused_dependencies(&folder);
+            (answer, std::fs::canonicalize(&folder).expect("the folder"))
+        };
+        let (answer, folder) = taken("#[path = \"gone.rs\"]\nmod gone;\n", "", "library");
+        let gone = folder.join("gone.rs");
+        assert_eq!(answer, failure(&gone, std::fs::canonicalize(&gone).expect_err("no such file")));
+        let (answer, folder) = taken("", "#[path = \"gone.rs\"]\nmod gone;\n", "test");
+        let gone = folder.join("tests").join("gone.rs");
+        assert_eq!(answer, failure(&gone, std::fs::canonicalize(&gone).expect_err("no such file")));
+        let (answer, folder) = taken("#[path = \"inner\"]\nmod inner;\n", "", "folder");
+        let inner = folder.join("inner");
+        assert_eq!(answer, failure(&inner, std::fs::read_to_string(&inner).expect_err("a folder")));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
@@ -2988,6 +3063,27 @@ mod version_tests {
         assert!(call.contains("device:Option<std::sync::Arc<ForeignObject<Device1Table>>>"));
         let device = between(&interface, "typeDevice:", ";");
         assert_eq!(device, "typeDevice:Device5<Api=Self>+directx_graphics_infrastructure::Device2<Api=Self>+Multithread+direct3d_common::DestructionNotifier");
+    }
+
+    /// Generation fails where a crate it writes holds a Rust file it cannot read, naming the file and the system's reason.
+    ///
+    /// Made up: before generation, Direct3D 12's hostile crate holds `stray.rs`, a link to a file that does not exist.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_crate_file_that_cannot_be_read_fails_generation() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12];
+        let out = std::env::temp_dir().join(format!("gac-stray-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        let hostile = out.join("crates").join("direct3d-12").join("implementation").join("hostile");
+        std::fs::create_dir_all(&hostile).expect("a folder");
+        let stray = hostile.join("stray.rs");
+        std::os::unix::fs::symlink(hostile.join("missing.rs"), &stray).expect("a link");
+        let why = std::fs::canonicalize(&stray).expect_err("a link to nothing");
+        let answer = super::generate_over(super::read_of(&index, &apis), &apis, &out, true).map(|_| ());
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(answer, Err(format!("{}: {why}", stray.display())));
     }
 }
 

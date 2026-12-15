@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use super::{Glued, MOST_ELEMENTS, NOWHERE, Part, Writer, direct_alias, snake};
+use super::{Glued, MOST_ELEMENTS, Part, Writer, direct_alias, snake};
 use crate::api::{Exception, Hold};
 use crate::emit::{At, HEADER, Key, alias};
 use crate::metadata::Method;
@@ -250,7 +250,7 @@ impl Writer<'_, '_> {
         if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
             return self.nothing_of(element).map(|value| format!("core::array::from_fn(|_| {value})"));
         }
-        if ty == self.g.guid_path(NOWHERE) {
+        if ty == self.g.outside_guid_path() {
             return Some("Default::default()".to_string());
         }
         if ty.contains("::structures::") {

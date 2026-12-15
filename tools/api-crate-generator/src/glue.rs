@@ -490,7 +490,7 @@ impl<'g, 'a> Writer<'g, 'a> {
 
     fn record_path(&self, record_key: &Key) -> String {
         let owner = self.g.record_owner(record_key);
-        self.g.data_path(owner, Module::Structures, &self.g.record_name(record_key), NOWHERE)
+        self.g.outside_data_path(owner, Module::Structures, &self.g.record_name(record_key))
     }
 
     fn codec_of(&self, record_key: &Key) -> Option<Coded> {
@@ -542,7 +542,8 @@ impl<'g, 'a> Writer<'g, 'a> {
             let name = all_names[field_index].clone();
             mirror_names.push(name.clone());
             let at = format!("offset_of!({mirror}, {name})");
-            let field_at = places.get(field_index).map_or(0, |place| place.0);
+            // (`field_places` gives each field its place.)
+            let (field_at, field_size) = places.get(field_index).copied().unwrap_or_default();
             if let Some((selector, union_name, members)) = selected {
                 if field.name == selector {
                     let field_mirror = self.mirror_type(&field.ty, record, rust_name)?;
@@ -561,7 +562,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                     let _ = writeln!(mirror_fields, "    {name}: [{word}; {words}],");
                     let picking = selector_at.clone()?.0;
                     let owner = self.g.record_owner(&key(&record.namespace, &record.name));
-                    let enum_path = self.g.data_path(owner, Module::Structures, &nested_name(rust_name, &nested.name), NOWHERE);
+                    let enum_path = self.g.outside_data_path(owner, Module::Structures, &nested_name(rust_name, &nested.name));
                     for (value, member) in members {
                         let member_field = nested.fields.iter().find(|f| f.name == *member)?;
                         let coded = self.field_coded(&member_field.ty)?;
@@ -677,15 +678,15 @@ impl<'g, 'a> Writer<'g, 'a> {
             }
             let field_mirror = self.mirror_type(&field.ty, record, rust_name)?;
             let _ = writeln!(mirror_fields, "    {name}: {field_mirror},");
-            let read = self.read_value(&field.ty, record, rust_name, &at)?;
+            // (A value with no writing has no reading either: one carrier for both.)
+            let (read, statement) = self.read_value(&field.ty, record, rust_name, &at).zip(self.write_value(&field.ty, record, rust_name, &at, &format!("value.{name}")))?;
             let _ = writeln!(decode, "        {name}: {read},");
             let _ = writeln!(decode_with, "        {name}: {read},");
-            let statement = self.write_value(&field.ty, record, rust_name, &at, &format!("value.{name}"))?;
             if union {
                 // A union is written as the largest of its members that is not all zeros, the first declared of
                 // members of one size: exact for a value read from C (every member holds the same bytes) and for one
                 // built with the other members zeroed.
-                union_members.push((name.clone(), places.get(field_index).map_or(0, |place| place.1)));
+                union_members.push((name.clone(), field_size));
                 let _ = writeln!(encode, "    {{\n        let mut scratch = [u8::MIN; size_of::<{mirror}>()];\n        {{\n            let bytes = &mut scratch[..];\n            {statement}\n        }}");
                 let _ = writeln!(encode, "        if scratch != [u8::MIN; size_of::<{mirror}>()] && size_of::<{field_mirror}>() > chosen.0 {{\n            chosen = (size_of::<{field_mirror}>(), scratch);\n        }}\n    }}");
             } else {
@@ -880,7 +881,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
                 let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
                 let rust = nested_name(outer_name, &nested.name);
-                let path = self.g.data_path(owner, Module::Structures, &rust, NOWHERE);
+                let path = self.g.outside_data_path(owner, Module::Structures, &rust);
                 let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
                 Some(self.codec(nested, &path, &ident, &rust)?.mirror)
             }
@@ -923,7 +924,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
                 let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
                 let rust = nested_name(outer_name, &nested.name);
-                let path = self.g.data_path(owner, Module::Structures, &rust, NOWHERE);
+                let path = self.g.outside_data_path(owner, Module::Structures, &rust);
                 let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
                 let coded = self.codec(nested, &path, &ident, &rust)?;
                 if !coded.texts.is_empty() {
@@ -940,12 +941,12 @@ impl<'g, 'a> Writer<'g, 'a> {
                 match record.kind {
                     RecordKind::Enum => {
                         let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
-                        let path = self.g.data_path(self.g.record_owner(&named_key), Module::Enumerations, &self.g.record_name(&named_key), NOWHERE);
+                        let path = self.g.outside_data_path(self.g.record_owner(&named_key), Module::Enumerations, &self.g.record_name(&named_key));
                         Some(format!("{path}(get_{underlying}(bytes, {at}))"))
                     }
                     RecordKind::Typedef => match self.g.typedef_form(&named_key) {
                         Typedef::Bool => Some(format!("get_i32(bytes, {at}) != 0")),
-                        Typedef::Status => Some(format!("{}(get_i32(bytes, {at}))", self.g.status_path(NOWHERE))),
+                        Typedef::Status => Some(format!("{}(get_i32(bytes, {at}))", self.g.outside_status_path())),
                         Typedef::Newtype => {
                             let inner = record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") });
                             Some(format!("{}(get_{inner}(bytes, {at}))", self.record_path(&named_key)))
@@ -981,7 +982,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
                 let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
                 let rust = nested_name(outer_name, &nested.name);
-                let path = self.g.data_path(owner, Module::Structures, &rust, NOWHERE);
+                let path = self.g.outside_data_path(owner, Module::Structures, &rust);
                 let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
                 let coded = self.codec(nested, &path, &ident, &rust)?;
                 // An array's element is already a reference: `*item` is passed as `item`, not reborrowed.
@@ -1041,7 +1042,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         match record.kind {
             RecordKind::Enum => {
                 let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
-                let path = self.g.data_path(self.g.record_owner(&named_key), Module::Enumerations, &self.g.record_name(&named_key), NOWHERE);
+                let path = self.g.outside_data_path(self.g.record_owner(&named_key), Module::Enumerations, &self.g.record_name(&named_key));
                 Ok(Part::Value { c: underlying.to_string(), rust: path, form: ValueForm::Newtype })
             }
             RecordKind::Typedef => match self.g.typedef_form(&named_key) {
@@ -1070,7 +1071,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return Err(format!("no object kind of the set is an {}", interface_key.1));
         }
         let single = kinds.len() == 1 && self.g.kind_of.get(interface_key) == kinds.first();
-        let enum_path = (!single).then(|| self.g.enum_path(interface_key, "Ref", NOWHERE));
+        let enum_path = (!single).then(|| self.g.outside_enum_path(interface_key, "Ref"));
         Ok((kinds, enum_path))
     }
 
@@ -1406,7 +1407,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 return Ok(Part::ObjectIn { optional: param.is_optional, kinds, enum_path });
             }
             if named(&param.ty).is_some_and(|k| k == key(GUID.0, GUID.1)) {
-                return Ok(Part::Value { c: GUID_ABI.to_string(), rust: self.g.guid_path(NOWHERE), form: ValueForm::Guid });
+                return Ok(Part::Value { c: GUID_ABI.to_string(), rust: self.g.outside_guid_path(), form: ValueForm::Guid });
             }
             if let Some(named_key) = named(&param.ty)
                 && self.g.read.records.get(&named_key).is_some_and(|record| record.kind == RecordKind::Typedef)
@@ -1531,7 +1532,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return Ok(Part::StructIn { optional: param.is_optional, coded });
         }
         if named_key.as_ref().is_some_and(|k| *k == key(GUID.0, GUID.1)) {
-            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.guid_path(NOWHERE), texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None };
+            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.outside_guid_path(), texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None };
             if is_out {
                 return Ok(Part::StructOut { coded });
             }
@@ -1987,7 +1988,7 @@ mod by_value_tests {
     use crate::metadata::{Field, Record, RecordKind};
 
     /// A type naming `namespace`.`name`, made from `template`, a named type the metadata holds.
-    fn named_type(template: &Type, namespace: &str, name: &str) -> Type {
+    pub(super) fn named_type(template: &Type, namespace: &str, name: &str) -> Type {
         let mut ty = template.clone();
         if let Type::Name(type_name) = &mut ty {
             type_name.namespace = namespace.to_string();
@@ -1997,7 +1998,7 @@ mod by_value_tests {
     }
 
     /// A record of `kind` with `fields` (name, type) and the nested records `nested`.
-    fn record(namespace: &str, name: &str, kind: RecordKind, fields: Vec<(&str, Type)>, nested: Vec<Record>) -> Record {
+    pub(super) fn record(namespace: &str, name: &str, kind: RecordKind, fields: Vec<(&str, Type)>, nested: Vec<Record>) -> Record {
         Record {
             namespace: namespace.to_string(),
             name: name.to_string(),
@@ -2072,5 +2073,125 @@ mod by_value_tests {
         }
         assert_eq!(writer.by_value_c(&named_type(&template, FOUNDATION, "PSTR")), Ok("*const u8".to_string()));
         assert_eq!(writer.by_value_c(&named_type(&template, FOUNDATION, "HRESULT")), Err("a HRESULT by value".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod codec_tests {
+    use windows_metadata::Type;
+
+    use super::by_value_tests::{named_type, record};
+    use super::{FOUNDATION, GUID, Generator, Part, Writer, key};
+    use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE};
+    use crate::metadata::{Field, Method, Param, RecordKind};
+
+    /// Runs `test` with a writer over a generator of `apis`, read from the pinned metadata (`GAC_WINMD`), its records
+    /// changed by `change` first.
+    fn with_changed_writer(apis: &[&Api], change: impl FnOnce(&mut crate::metadata::Namespaces), test: impl FnOnce(&Writer<'_, '_>)) {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let mut read = super::super::read_of(&index, apis);
+        change(&mut read);
+        let generator = Generator::over(read, apis).expect("a generator of the APIs");
+        test(&Writer::new(&generator));
+    }
+
+    /// A named field type the metadata holds, to make named types from.
+    fn template(read: &crate::metadata::Namespaces) -> Type {
+        read.records.values().flat_map(|r| &r.fields).map(|f| &f.ty).find(|ty| matches!(ty, Type::Name(name) if !name.namespace.is_empty())).cloned().expect("a named field type")
+    }
+
+    /// A structure holding a structure with a text, by value or in an array, has no byte form (only an array in carries
+    /// texts); an array of a nested structure is read and written element by element through the nested structure's own
+    /// byte form, named after the structure holding it, each element passed as the reference it already is.
+    ///
+    /// Made up: in COM's set, `Made.TEXTED` (a `PSTR`), `Made.HOLDS_TEXT` and `Made.TEXTS` holding it by value and in an
+    /// array of two, and `Made.ARRAY_NESTED` holding an array of two of its nested `ANON` (a `u32`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_held_text_has_no_byte_form_and_a_nested_array_is_coded_by_element() {
+        let made_records = |read: &mut crate::metadata::Namespaces| {
+            let template = template(read);
+            let made = |name: &str| named_type(&template, "Made", name);
+            let records = [
+                record(FOUNDATION, "PSTR", RecordKind::Typedef, vec![("Value", Type::PtrMut(Box::new(Type::U8), 1))], Vec::new()),
+                record("Made", "TEXTED", RecordKind::Struct, vec![("name", named_type(&template, FOUNDATION, "PSTR"))], Vec::new()),
+                record("Made", "HOLDS_TEXT", RecordKind::Struct, vec![("a", made("TEXTED"))], Vec::new()),
+                record("Made", "TEXTS", RecordKind::Struct, vec![("a", Type::ArrayFixed(Box::new(made("TEXTED")), 2))], Vec::new()),
+                record(
+                    "Made",
+                    "ARRAY_NESTED",
+                    RecordKind::Struct,
+                    vec![("a", Type::ArrayFixed(Box::new(named_type(&template, "", "ANON")), 2))],
+                    vec![record("", "ANON", RecordKind::Struct, vec![("x", Type::U32)], Vec::new())],
+                ),
+            ];
+            for made_record in records {
+                read.records.insert((made_record.namespace.clone(), made_record.name.clone()), made_record);
+            }
+        };
+        with_changed_writer(&[&COMPONENT_OBJECT_MODEL], made_records, |writer| {
+            assert!(writer.codec_of(&key("Made", "TEXTED")).is_some_and(|coded| coded.texts.len() == 1));
+            assert!(writer.codec_of(&key("Made", "HOLDS_TEXT")).is_none());
+            assert!(writer.codec_of(&key("Made", "TEXTS")).is_none());
+            let coded = writer.codec_of(&key("Made", "ARRAY_NESTED")).expect("a byte form");
+            assert_eq!((coded.ident.as_str(), coded.mirror.as_str()), ("made_array_nested", "MadeArrayNestedLayout"));
+            let codecs = writer.codecs.borrow().clone();
+            let element = "offset_of!(MadeArrayNestedLayout, a) + index * size_of::<MadeArrayNestedAnonLayout>()";
+            let bytes = format!("&bytes[{element}..{element} + size_of::<MadeArrayNestedAnonLayout>()]");
+            let read = format!("        a: core::array::from_fn(|index| decode_made_array_nested_anon({bytes})),\n");
+            let write = format!("    for (index, item) in value.a.iter().enumerate() {{ encode_made_array_nested_anon(item, &mut {}); }}\n", &bytes[1..]);
+            assert!(codecs.contains(&read), "{codecs}");
+            assert!(codecs.contains(&write), "{codecs}");
+        });
+    }
+
+    /// A GUID by pointer, in or out, is COM's `Guid` laid out in its 16 bytes, holding no text, field, GPU address, pointer
+    /// or picked member.
+    ///
+    /// Made up: a method `M` taking a `const GUID*` in and a `GUID*` out.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_guid_by_pointer_is_the_sixteen_bytes_of_coms_guid() {
+        with_changed_writer(&[&COMPONENT_OBJECT_MODEL], |_| {}, |writer| {
+            let guid = named_type(&template(&writer.g.read), GUID.0, GUID.1);
+            let param = |name: &str, ty: Type, is_out: bool| Param { name: name.to_string(), ty, is_in: !is_out, is_out, is_optional: false, attributes: Vec::new() };
+            let method = Method {
+                name: "M".to_string(),
+                return_type: Type::Void,
+                params: vec![param("pIn", Type::PtrConst(Box::new(guid.clone()), 1), false), param("pOut", Type::PtrMut(Box::new(guid), 1), true)],
+                library: None,
+                attributes: Vec::new(),
+            };
+            let coded_of = |part: Result<Part, String>| match part {
+                Ok(Part::StructIn { optional: false, coded } | Part::StructOut { coded }) => Some(coded),
+                _ => None,
+            };
+            let in_and_out: Vec<bool> = method.params.iter().map(|param| matches!(writer.part(&method, param), Ok(Part::StructOut { .. }))).collect();
+            assert_eq!(in_and_out, [false, true]);
+            for param in &method.params {
+                let coded = coded_of(writer.part(&method, param)).expect("a structure");
+                assert_eq!((coded.size, coded.mirror.as_str(), coded.ident.as_str(), coded.path.as_str()), (16, "GuidLayout", "guid", "component_object_model::structures::Guid"));
+                assert!(coded.texts.is_empty() && coded.fields.is_empty() && coded.addresses.is_empty() && coded.indirect.is_empty() && coded.selected.is_none());
+            }
+        });
+    }
+
+    /// The offset of the field that picks a union's member is the field's own, wherever it lies.
+    ///
+    /// Made up from the Direct3D set: D3D12_RESOURCE_BARRIER has a `u32` before its `Type`, which then lies at 4.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn the_picking_fields_offset_is_its_own() {
+        let barrier = key("Windows.Win32.Graphics.Direct3D12", "D3D12_RESOURCE_BARRIER");
+        let apis: [&Api; 5] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12];
+        let moved = |read: &mut crate::metadata::Namespaces| {
+            let record = read.records.get_mut(&barrier).expect("the structure");
+            record.fields.insert(0, Field { name: "Before".to_string(), ty: Type::U32, constant: None, attributes: Vec::new() });
+        };
+        with_changed_writer(&apis, moved, |writer| {
+            let at = writer.codec_of(&barrier).and_then(|coded| coded.selected).map(|selected| selected.at);
+            assert_eq!(at, Some(4));
+        });
     }
 }

@@ -291,8 +291,7 @@ fn functions(text: &str) -> Vec<Function> {
         let Some(close) = closing(bytes, open) else { continue };
         // The body opens at the first `{` after the parameters; a `;` first, or neither, means no body (`closing` closes
         // only a bracket).
-        let brace = flat[close..].find(['{', ';']).map_or(flat.len(), |b| b + close);
-        let Some(end) = closing(bytes, brace) else { continue };
+        let Some((brace, end)) = flat[close..].find(['{', ';']).map(|b| b + close).and_then(|brace| closing(bytes, brace).map(|end| (brace, end))) else { continue };
         found.push(Function { name, parameters: parameters(&flat[open + 1..close - 1]), body: flat[brace..end].to_string() });
     }
     found
@@ -767,15 +766,15 @@ mod tests {
         let more_in_text = super::check(&folder, Some(&Ledger::default())).expect_err("one call the models did not record");
         assert!(more_in_text.contains("2 calls of VolatileBytes found (1 in the templates)"), "{more_in_text}");
         assert!(more_in_text.contains("NOT MODELED: the generated files hold 1 calls of VolatileBytes by name and the models recorded 0: an emission went around `Model::ask`"), "{more_in_text}");
-        std::fs::write(planted.join("serve.rs"), "fn g(&self) {}").expect("a file");
         let ledger = RefCell::new(Ledger::default());
         {
             let model = Model::new(&ledger, "test fn");
             let _ = model.ask("parameter 2 (pData)", "caller-bytes", "len", "data.len()");
             let _ = model.ask("parameter 3 (pOther)", "caller-bytes", "len", "other.len()");
+            let _ = model.ask("parameter 4 (pThird)", "caller-bytes", "len", "third.len()");
         }
         let more_in_models = super::check(&folder, Some(&ledger.into_inner())).expect_err("asks the text does not hold");
-        assert!(more_in_models.contains("NOT MODELED: the generated files hold 0 calls of VolatileBytes by name and the models recorded 2: the models recorded asks the text holds under names the text check cannot follow"), "{more_in_models}");
+        assert!(more_in_models.contains("NOT MODELED: the generated files hold 1 calls of VolatileBytes by name and the models recorded 3: the models recorded asks the text holds under names the text check cannot follow"), "{more_in_models}");
         std::fs::remove_dir_all(&folder).expect("removed");
     }
 
