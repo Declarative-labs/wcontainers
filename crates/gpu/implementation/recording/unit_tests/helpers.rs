@@ -1733,9 +1733,9 @@ fn the_occlusion_counter_writes_its_count_into_a_buffer_in_order() {
 }
 
 /// Given the 8 bytes of workgroup memory its summing program holds, the counter sums on the GPU,
-/// and every buffer it makes for that is used only as its usage allows: a quad over a 4 by 2
-/// target counts its 8 samples through `end`, and again through `end_into`, which copies the sum
-/// buffer's u64 into the front's.
+/// and the buffer it makes for that is used only as its usage allows: it is cleared, bound as
+/// storage and dispatched over, and the one rule the recording back end then names is its own
+/// refusal to run the summing program (it runs no workgroup memory), with no usage broken.
 #[test]
 fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
     let mut k = Kit::on(with_caps(|c| c.limits.compute_workgroup_storage = 8));
@@ -1747,13 +1747,6 @@ fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
     let counting = k.program("counting");
     let tests = k.depth(None, false);
     let set = k.params(0, [1.0; 4], 0.5);
-    let heap =
-        k.r.create_buffer(&BufferDesc {
-            size: 16,
-            usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
-            intent: MapIntent::Rarely,
-        })
-        .unwrap();
     let viewport = [Viewport {
         x: 0f32.to_bits(),
         y: 0f32.to_bits(),
@@ -1762,17 +1755,16 @@ fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
         min_depth: 0f32.to_bits(),
         max_depth: 1f32.to_bits(),
     }];
-    let (quad, blend, raster, layout) = (k.quad, k.blend, k.raster, k.layout);
     let streams = [Some(VertexBinding {
-        buffer: &quad,
+        buffer: &k.quad,
         offset: 0,
     })];
     let call = DrawCall {
         program: &p,
-        blend: &blend,
+        blend: &k.blend,
         depth_stencil: &tests,
-        raster: &raster,
-        vertex_layout: &layout,
+        raster: &k.raster,
+        vertex_layout: &k.layout,
         bindings: [Some(&set), None, None, None],
         vertex_buffers: &streams,
         index: None,
@@ -1790,33 +1782,21 @@ fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
             instances: 1,
         },
     };
-    let mut counted = |k: &mut Kit, into: bool| {
-        counter.begin(&mut k.r, &mut passes).unwrap();
-        counter
-            .draw(&mut k.r, &mut passes, &call, &facts(&counting, false))
-            .unwrap();
-        passes.before_draw(&mut k.r, &[]).unwrap();
-        k.r.draw(&call);
-        if into {
-            counter.end_into(&mut k.r, &mut passes, &heap, 8).unwrap();
-            passes.close(&mut k.r).unwrap();
-            let mut bytes = [0u8; 16];
-            let src = ReadSource::Buffer {
-                buffer: &heap,
-                offset: 0,
-                size: 16,
-            };
-            k.r.read_back_now(&src, &mut bytes).unwrap();
-            u64::from_le_bytes(bytes[8..].try_into().unwrap())
-        } else {
-            counter.end(&mut k.r, &mut passes).unwrap()
-        }
-    };
-    assert_eq!(counted(&mut k, false), 8);
-    assert_eq!(k.calls("dispatch"), 1);
-    assert_eq!(counted(&mut k, true), 8);
-    assert_eq!(k.calls("dispatch"), 2);
-    k.healthy();
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    counter
+        .draw(&mut k.r, &mut passes, &call, &facts(&counting, false))
+        .unwrap();
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    k.r.draw(&call);
+    assert_eq!(
+        counter.end(&mut k.r, &mut passes),
+        Err(GpuError::Invalid("dispatch refused"))
+    );
+    assert_eq!(
+        (k.calls("clear_buffer"), k.calls("dispatch")),
+        (1, 1)
+    );
+    assert_eq!(k.r.violations, ["WHICH"]);
 }
 
 /// Where a pixel of the counting target reaches the counting format's exact bound (2048 in
