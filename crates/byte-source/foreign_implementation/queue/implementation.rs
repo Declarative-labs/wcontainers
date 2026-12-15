@@ -20,7 +20,18 @@ impl ByteSource for VecDeque<u8> {
         Some(self@)
     }
 
-    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<
+    fn read(&mut self, into: &mut [u8]) -> Result<usize, BoundedSourceError<Infallible>> {
+        if self.is_empty() {
+            return Err(BoundedSourceError::Empty);
+        }
+        let count = self.len().min(into.len());
+        for (to, from) in into.iter_mut().zip(self.drain(..count)) {
+            *to = from;
+        }
+        Ok(count)
+    }
+
+    fn read_volatile<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<
         usize,
         BoundedSourceError<Infallible>,
     > {
@@ -57,14 +68,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_bytes_read_leave_the_front_of_the_queue() {
+    fn the_bytes_read_leave_the_front_of_the_queue_into_volatile_bytes() {
         let bytes = b"queued bytes";
         let mut queue = VecDeque::from(*bytes);
         let mut buffer = [u8::MIN; size_of::<u64>()];
         assert_eq!(
-            queue.read(&mut RefCell::new(&mut buffer[..])),
+            queue.read_volatile(&mut RefCell::new(&mut buffer[..])),
             Ok(size_of::<u64>())
         );
+        assert_eq!(buffer, bytes[..buffer.len()]);
+        assert_eq!(queue, &bytes[buffer.len()..]);
+    }
+
+    #[test]
+    fn a_queue_that_wraps_around_is_read_whole_in_order_into_volatile_bytes() {
+        let bytes = b"queued bytes";
+        let moved = bytes.len() / size_of::<u16>();
+        let mut queue = VecDeque::with_capacity(bytes.len());
+        queue.extend(bytes);
+        queue.drain(..moved);
+        queue.extend(&bytes[..moved]);
+        let held: Vec<u8> = queue.iter().copied().collect();
+        let mut buffer = [u8::MIN; b"queued bytes".len()];
+        assert_eq!(
+            queue.read_volatile(&mut RefCell::new(&mut buffer[..])),
+            Ok(bytes.len())
+        );
+        assert_eq!(buffer, held.as_slice());
+        assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn an_empty_queue_is_empty_until_its_holder_pushes_into_volatile_bytes() {
+        let mut queue = VecDeque::new();
+        let mut buffer = [u8::MIN; size_of::<u64>()];
+        assert_eq!(
+            queue.read_volatile(&mut RefCell::new(&mut buffer[..])),
+            Err(BoundedSourceError::Empty)
+        );
+        queue.push_back(u8::MAX);
+        assert_eq!(
+            queue.read_volatile(&mut RefCell::new(&mut buffer[..])),
+            Ok(size_of::<u8>())
+        );
+    }
+
+    #[test]
+    fn the_bytes_read_leave_the_front_of_the_queue() {
+        let bytes = b"queued bytes";
+        let mut queue = VecDeque::from(*bytes);
+        let mut buffer = [u8::MIN; size_of::<u64>()];
+        assert_eq!(queue.read(&mut buffer[..]), Ok(size_of::<u64>()));
         assert_eq!(buffer, bytes[..buffer.len()]);
         assert_eq!(queue, &bytes[buffer.len()..]);
     }
@@ -79,10 +133,7 @@ mod tests {
         queue.extend(&bytes[..moved]);
         let held: Vec<u8> = queue.iter().copied().collect();
         let mut buffer = [u8::MIN; b"queued bytes".len()];
-        assert_eq!(
-            queue.read(&mut RefCell::new(&mut buffer[..])),
-            Ok(bytes.len())
-        );
+        assert_eq!(queue.read(&mut buffer[..]), Ok(bytes.len()));
         assert_eq!(buffer, held.as_slice());
         assert!(queue.is_empty());
     }
@@ -91,14 +142,8 @@ mod tests {
     fn an_empty_queue_is_empty_until_its_holder_pushes() {
         let mut queue = VecDeque::new();
         let mut buffer = [u8::MIN; size_of::<u64>()];
-        assert_eq!(
-            queue.read(&mut RefCell::new(&mut buffer[..])),
-            Err(BoundedSourceError::Empty)
-        );
+        assert_eq!(queue.read(&mut buffer[..]), Err(BoundedSourceError::Empty));
         queue.push_back(u8::MAX);
-        assert_eq!(
-            queue.read(&mut RefCell::new(&mut buffer[..])),
-            Ok(size_of::<u8>())
-        );
+        assert_eq!(queue.read(&mut buffer[..]), Ok(size_of::<u8>()));
     }
 }
