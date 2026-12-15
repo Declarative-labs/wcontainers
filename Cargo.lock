@@ -3544,7 +3544,6 @@ dependencies = [
  "wcontainers-direct3d-11-conformance",
  "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
  "wcontainers-direct3d-common-hostile",
@@ -3567,7 +3566,6 @@ dependencies = [
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-direct3d-common-recorder",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-direct",
@@ -3581,7 +3579,6 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-12",
  "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-volatile-bytes",
@@ -3654,7 +3651,6 @@ dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-12-conformance",
  "wcontainers-direct3d-12-direct",
@@ -3662,7 +3658,6 @@ dependencies = [
  "wcontainers-direct3d-common-direct",
  "wcontainers-direct3d-common-hostile",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3674,15 +3669,12 @@ dependencies = [
  "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-12-conformance",
  "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-direct3d-common-recorder",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3691,7 +3683,6 @@ name = "wcontainers-direct3d-12-served"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
- "wcontainers-direct3d-11",
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure",
@@ -3746,13 +3737,9 @@ dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3763,13 +3750,10 @@ dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3778,10 +3762,7 @@ name = "wcontainers-direct3d-common-served"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
- "wcontainers-direct3d-11",
- "wcontainers-direct3d-12",
  "wcontainers-direct3d-common",
- "wcontainers-directx-graphics-infrastructure",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3844,11 +3825,8 @@ dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-direct",
@@ -3863,11 +3841,8 @@ dependencies = [
  "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-direct",
@@ -3879,9 +3854,6 @@ name = "wcontainers-directx-graphics-infrastructure-served"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
- "wcontainers-direct3d-11",
- "wcontainers-direct3d-12",
- "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-volatile-bytes",
 ]
