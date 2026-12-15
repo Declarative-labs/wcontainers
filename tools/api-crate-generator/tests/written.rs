@@ -191,10 +191,10 @@ fn khronos_written_equals_the_tree() {
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
 
-/// What the generator writes for the Mesa compiler from the tree's bridge headers (bridge.h and flat.h) is, byte for byte,
-/// the tree's crates/mesa-compiler files it writes, and the report it prints is the one kept beside this test.
+/// Checks the Mesa compiler's written files and report against the tree.
 ///
-/// It needs `GAC_TREE`, and fails when asked for without it.
+/// What the generator writes from the tree's bridge headers (bridge.h and flat.h) is, byte for byte, the tree's
+/// crates/mesa-compiler files it writes, and the report it prints is the one kept beside this test. It needs `GAC_TREE`, and fails when asked for without it.
 #[test]
 #[ignore = "needs GAC_TREE"]
 fn mesa_compiler_written_equals_the_tree() {

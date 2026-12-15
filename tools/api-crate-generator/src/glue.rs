@@ -2213,10 +2213,11 @@ mod made_up_tests {
         });
     }
 
-    /// A fixed array the callee writes is out: one out only, through a const pointer or not, and one in and out through a
-    /// pointer that is not const. One in only, or in and out through a const pointer, is in.
+    /// Checks that a fixed array is out exactly when the callee writes it.
     ///
-    /// Made up: in COM's set, a method taking six fixed arrays of four `u32`s, one for each of those cases.
+    /// Out: one out only, through a const pointer or not, and one in and out through a pointer that is not const. In: one
+    /// in only, and one in and out through a const pointer. Made up: in COM's set, a method taking six fixed arrays of four
+    /// `u32`s, one for each of those cases.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_fixed_array_is_out_when_the_callee_writes_it() {

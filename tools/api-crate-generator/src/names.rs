@@ -136,8 +136,10 @@ mod tests {
         assert_eq!(interface_id_name("ID3D11", "Device"), "IID_ID3D11_DEVICE");
     }
 
-    /// A keyword gets a trailing underscore and never a raw identifier's `r#`, so a name joined from it (a served
-    /// function's `direct3d11_type_`) is a plain identifier; any other name is kept.
+    /// Checks that a keyword gets a trailing underscore.
+    ///
+    /// Never a raw identifier's `r#`, so a name joined from it (a served function's `direct3d11_type_`) is a plain
+    /// identifier; any other name is kept.
     #[test]
     fn a_keyword_gets_a_trailing_underscore() {
         assert_eq!(escaped("type".to_string()), "type_");
