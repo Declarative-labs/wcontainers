@@ -373,6 +373,42 @@ fn f32s(v: [f32; 4]) -> [u32; 4] {
     v.map(f32::to_bits)
 }
 
+/// A tracker's pass is open from the draw or explicit pass that opens it to its close or end, and
+/// its generation changes at each target change, depth-stencil clear and explicit pass (four
+/// generations, each its own), never at a colour clear.
+#[test]
+fn a_tracker_tells_its_open_pass_and_each_target_generation() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let t = k.target(2, 2, Format::Rgba8Unorm);
+    let mut generations = vec![passes.generation()];
+    let mut open = vec![passes.is_open()];
+    passes.set_targets(&mut k.r, colors(t.clone())).unwrap();
+    generations.push(passes.generation());
+    open.push(passes.is_open());
+    passes.before_draw(&mut k.r, &[]).unwrap();
+    open.push(passes.is_open());
+    passes.close(&mut k.r).unwrap();
+    open.push(passes.is_open());
+    passes.clear_depth_stencil(&mut k.r, None, None).unwrap();
+    generations.push(passes.generation());
+    passes
+        .begin(&mut k.r, colors(t.clone()), PassOps::LOAD_STORE)
+        .unwrap();
+    generations.push(passes.generation());
+    open.push(passes.is_open());
+    passes.end(&mut k.r).unwrap();
+    open.push(passes.is_open());
+    passes
+        .clear_color(&mut k.r, 0, f32s([0.0, 0.0, 1.0, 1.0]))
+        .unwrap();
+    assert_eq!(open, [false, false, true, false, true, false]);
+    let distinct: std::collections::BTreeSet<u64> = generations.iter().copied().collect();
+    assert_eq!(distinct.len(), 4, "{generations:?}");
+    assert_eq!(passes.generation(), generations[3]);
+    k.healthy();
+}
+
 #[test]
 fn an_implicit_fronts_clear_becomes_the_passs_load() {
     let mut k = Kit::new();

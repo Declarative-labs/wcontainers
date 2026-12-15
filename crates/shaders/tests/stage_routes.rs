@@ -1382,11 +1382,12 @@ fn probed<B: Gpu>(b: &mut B, last: &FinalDraw<B>, layout: &VertexLayoutDesc) -> 
             index: None,
             topology: Topology::PointList,
             restart: false,
+            // Nothing is drawn; one texel fits the narrowest back end a test makes.
             viewports: &[Viewport {
                 x: 0,
                 y: 0,
-                width: 16.0f32.to_bits(),
-                height: 16.0f32.to_bits(),
+                width: 1.0f32.to_bits(),
+                height: 1.0f32.to_bits(),
                 min_depth: 0,
                 max_depth: 1.0f32.to_bits(),
             }],
