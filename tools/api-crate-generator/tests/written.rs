@@ -15,6 +15,10 @@ const KHRONOS_REPORT: &str = "tools/api-crate-generator/tests/report-khronos.txt
 /// The stand-in OpenGL ES and EGL library the generator writes for the Khronos fuzz (fuzz-khronos.sh), kept in the tree
 /// for review.
 const KHRONOS_FAKE: &str = "tools/api-crate-generator/tests/fake-egl-opengl-es.c";
+/// The report the generator prints for the Mesa compiler, kept in the tree for review.
+const MESA_COMPILER_REPORT: &str = "tools/api-crate-generator/tests/report-mesa-compiler.txt";
+/// The files the generator writes for the Mesa compiler, under crates/mesa-compiler; the rest of that crate is hand-written.
+const MESA_COMPILER_FILES: [&str; 5] = ["Cargo.toml", "constants.rs", "implementation/direct/Cargo.toml", "implementation/direct/implementation.rs", "interface.rs"];
 
 /// The API folders the set writes.
 const FOLDERS: [&str; 5] = ["component-object-model", "direct3d-common", "directx-graphics-infrastructure", "direct3d-11", "direct3d-12"];
@@ -184,5 +188,46 @@ fn khronos_written_equals_the_tree() {
     }
     let _ = std::fs::remove_dir_all(&out);
     assert!(compared > 0, "no file written");
+    assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
+}
+
+/// What the generator writes for the Mesa compiler from the tree's bridge headers (bridge.h and flat.h) is, byte for byte,
+/// the tree's crates/mesa-compiler files it writes, and the report it prints is the one kept beside this test.
+///
+/// It needs `GAC_TREE`, and fails when asked for without it.
+#[test]
+#[ignore = "needs GAC_TREE"]
+fn mesa_compiler_written_equals_the_tree() {
+    let Some(tree) = std::env::var_os("GAC_TREE") else {
+        panic!("GAC_TREE (the repository's root) must be set");
+    };
+    let kept_root = Path::new(&tree).join("crates").join("mesa-compiler");
+    let bridge = kept_root.join("implementation").join("direct").join("bridge");
+    let out = std::env::temp_dir().join(format!("gac-mesa-compiler-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator"))
+        .arg("mesa-compiler")
+        .arg(bridge.join("flat.h"))
+        .arg(bridge.join("bridge.h"))
+        .arg(&out)
+        .stderr(Stdio::null())
+        .output()
+        .expect("the generator runs");
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    let written_root = out.join("crates").join("mesa-compiler");
+    let mut differing = Vec::new();
+    if std::fs::read(Path::new(&tree).join(MESA_COMPILER_REPORT)).ok().as_ref() != Some(&run.stdout) {
+        differing.push(format!("the report ({MESA_COMPILER_REPORT})"));
+    }
+    let written = files(&written_root);
+    if written != MESA_COMPILER_FILES.map(PathBuf::from) {
+        differing.push(format!("the files written: {written:?}"));
+    }
+    for file in written {
+        if std::fs::read(written_root.join(&file)).ok() != std::fs::read(kept_root.join(&file)).ok() {
+            differing.push(format!("mesa-compiler/{}", file.display()));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&out);
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
