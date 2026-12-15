@@ -4817,3 +4817,56 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - Open misses, one number: 119 (was 170): WebGL implementation.rs 73, GeometryReplay 0 (was 6), the other areas of
   earlier runs 45 (not measured again), nir lib.rs 1 (not run). C++: 30, not reached.
 - `unsafe` lines per crate identical to run 66 (9443 in all, MEASURED). No hostile-guest suite exists; none was run.
+
+## The sixty-eighth run (2026-12-14): WebGL's misses from 73 to 4, the replay route's and the gpu crate's files measured whole
+
+- His main e9b2da2ec merged (18211421b): his guest executor, kernel core and processor architecture interfaces,
+  nothing of graphics. Every owner interface or data file identical to his main (MEASURED with `git diff`); at
+  18211421b and at the tip e1368cdc5 the track's 13 packages check with all targets and document with 0 errors
+  under his `warnings = deny` (MEASURED, fresh clones).
+- The check's blocking plants at cd63109fa (fresh clone, each alone after a clean baseline): R01, R03, R04, R05 and
+  G01 to G08 CAUGHT (R02 does not compile), and W04 CAUGHT by the new binding test (MEASURED).
+- WebGL, behaviour changed and stated: `present` on a lost device gives `DeviceLost` whatever the loss (the
+  interface's rule that every later call fails the same way; it gave `OutOfMemory` for a memory loss); a copy
+  within one subresource of a format GL neither copies out nor keeps on the host (32-bit floats without
+  EXT_color_buffer_float) is refused by name as not built (its old route through a texture ended in a refusal
+  anyway, MEASURED); the reset of the program in use when a program is destroyed is gone (ids are never reused).
+  The depth sampling probe's judgement is a function of its own, stated like the storage probe's.
+- WebGL, new tests (each from the interface's or GL's rule): eight colour targets with depth and stencil discarded,
+  a query used again after its read back, a resolve into level 1 of a host-kept texture, a float copy of two
+  wide layers, two 3D slices copied within a level, an empty pass's sample count, a drawn level's read leaving
+  the other levels' host copy, attribute arrays across draws and buffers, immediates at their limit, fans and
+  loops whatever the call's topology, point and line lists captured while drawn, a capture below vertex 0 and
+  one short of room for its instances, indices copied from three layers and drawn, cube faces copied from a
+  texture and from a buffer, a read back pending on its sync object, a timestamp's 64 bits, the stencil read
+  with WEBGL_stencil_texturing (GL ES 3.2 has it), decoded cube faces written at once, a probe row judged lost
+  when its copy fails, and GL's bindings kept after a bound texture is destroyed.
+- Mutation, WebGL implementation.rs, whole file (cargo-mutants 27.1.0, 1368 mutants, each in its own copy and
+  target folder): first half at 0e8b0ba99 and second half at 28f195533, the first half's misses and the 7
+  mutants whose run met a full disk again at e1368cdc5; implementation.rs is the same at all three. 968 caught,
+  70 missed, 320 unviable, 10 timeouts (hangs). Of the 70, 66 are equivalent (READ): usage requests of the back
+  end's own textures and buffers (it reads only STORAGE, INDEX, CAPTURE and whether another use is there), `|`
+  made `^` over disjoint bits, counters that only skip scans of no-ops (`twins`, `stale_buffers`), oversized
+  scratch sizes and extents that draws clip and uploads clamp, `POINT_SAMPLER` made `Id::MAX` (the unit then
+  holds that sampler), no two floats exactly half a 24-bit step apart, a `unit` uniform every depth copy program
+  has, a resize to the same length, a never-read `size`, `reinterpret` and source sample count, the captured
+  draw's index, and run 67's `gl_rect`, `begin_pass` and `binding_layout_key`. Open 4 (was 73): the draw's
+  refresh gate (`stale_buffers > 0`, made `== 0`), the initial level range of a new texture (2), and
+  `wait_read`'s browser-only branch (not compiled natively).
+- Mutation, newly measured whole files: shaders stage/replay.rs 277 mutants at 0e8b0ba99 (177 caught, 44 missed,
+  56 unviable), the misses again at cd63109fa and one at e1368cdc5: 30 caught, 11 equivalent (`^` over disjoint
+  flags 8, the depth convention of a capture nothing draws, a whole-word floor of 0, a parity of `i + start`),
+  15 open (the line route's clip slots, the records texture's growth and its limit, stream output's filled-size
+  edges and advance, `nested_array`, near-plane clipping of lines, the records' byte size). gpu crate's own
+  files (interface.rs, occlusion_methods, passes_methods, helpers_methods, reflect, reflect_methods, defaults,
+  format, format_methods, caps_methods, resource_methods, shader_methods, slow) at f276c98f8, tested by the
+  recording packages only: 466 mutants, 267 caught, 50 missed (13 `^` over disjoint bits), 149 unviable; trace
+  implementation.rs: 87, 6 caught, 5 missed, 76 unviable.
+- Open misses, one number: 107. On last run's measure 50 (was 119): WebGL 4, the other areas of earlier runs 45
+  (not measured again), nir lib.rs 1. Newly measured: replay.rs 15, the gpu crate's files 37, trace 5. C++: the
+  32 plants not reached (their job was stopped when the machine's disk filled).
+- Suites at e1368cdc5 (fresh clone, --no-fail-fast, MEASURED): WebGL 864, GLES direct 18, recording 863, lavapipe 498
+  and the 3 known failures, shaders 298 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
+  failures; clippy (track, shaders, fronts), fmt and wasm32 exit 0; fmt of the fronts 13 known differences.
+  `unsafe` lines per crate identical to 2edf29bde (9443 in all, MEASURED). No hostile-guest suite exists; none
+  was run.
