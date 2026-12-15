@@ -15,7 +15,8 @@ crate-type = ["cdylib", "rlib"]
 # The library drawing through the WebGL 2 back end on ANGLE in place of WebGPU (plan section 10).
 webgl = ["dep:wcontainers-gpu-webgl"]
 
-[dependencies]
+[target.'cfg(windows)'.dependencies]
+# The library's own code (src/com), its tests and examples are Windows-only, and so is each of its dependencies.
 wcontainers-directx-graphics-infrastructure = { path = "../directx-graphics-infrastructure/implementation/translated", package = "wcontainers-directx-graphics-infrastructure-translated" }
 wcontainers-gpu = { path = "../gpu" }
 # The generated types the front's argument checks take (its served module).
@@ -26,9 +27,6 @@ wcontainers-gpu-webgl = { path = "../gpu/implementation/webgl", optional = true 
 wcontainers-shaders = { path = "../shaders" }
 blake3 = { version = "1", default-features = false }
 wgpu = { version = "30.0.2", default-features = false }
-
-[target.'cfg(windows)'.dependencies]
-# The library's own code (src/com), its tests and examples are Windows-only.
 wcontainers-direct3d-11 = { path = "../direct3d-11/implementation/translated", package = "wcontainers-direct3d-11-translated" }
 wcontainers-gpu-webgpu = { path = "../gpu/implementation/webgpu" }
 pollster = "1.0.1"

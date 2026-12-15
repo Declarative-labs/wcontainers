@@ -2454,10 +2454,15 @@ pub(crate) fn with_dev_dependencies(manifest: &str, dev: &[String]) -> String {
     text
 }
 
-/// Rewrites the manifest of the package in `folder` to keep, of its `[dependencies]`, only those its Rust files name: each
-/// file under the folder, and each file one of them takes in by `#[path = "..."]`.
+/// Rewrites the manifest of the package in `folder` so that each of its `[dependencies]` is one its library names, one
+/// only its tests name moves to `[dev-dependencies]`, and one nothing names goes. A test is a file under `tests/` or the
+/// path of a `[[test]]`; the library is every other Rust file under the folder; each takes in the files its
+/// `#[path = "..."]` lines name.
 fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
-    let mut files = Vec::new();
+    let manifest_path = folder.join("Cargo.toml");
+    let manifest = std::fs::read_to_string(&manifest_path).map_err(|error| format!("{}: {error}", manifest_path.display()))?;
+    let mut tests: Vec<std::path::PathBuf> = test_paths(&manifest).map(|path| folder.join(path)).collect();
+    let mut library = Vec::new();
     let mut folders = vec![folder.to_path_buf()];
     while let Some(at) = folders.pop() {
         for entry in std::fs::read_dir(&at).map_err(|error| format!("{}: {error}", at.display()))?.flatten() {
@@ -2465,10 +2470,21 @@ fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
             if path.is_dir() {
                 folders.push(path);
             } else if path.extension().is_some_and(|extension| extension == "rs") {
-                files.push(path);
+                if path.starts_with(folder.join("tests")) || tests.contains(&path) {
+                    tests.push(path);
+                } else {
+                    library.push(path);
+                }
             }
         }
     }
+    let library_code = code_taken_in(library)?;
+    let test_code = code_taken_in(tests)?;
+    std::fs::write(&manifest_path, with_dependencies_named(&manifest, &library_code, &test_code)).map_err(|error| format!("{}: {error}", manifest_path.display()))
+}
+
+/// The text of `files` and of every file they take in by `#[path = "..."]`, each read once.
+fn code_taken_in(mut files: Vec<std::path::PathBuf>) -> Result<String, String> {
     let mut read = BTreeSet::new();
     let mut code = String::new();
     while let Some(file) = files.pop() {
@@ -2478,13 +2494,12 @@ fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
             continue;
         }
         let text = std::fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-        let base = file.parent().unwrap_or(folder);
-        files.extend(path_attributes(&text).map(|taken| base.join(taken)));
+        if let Some(base) = file.parent() {
+            files.extend(path_attributes(&text).map(|taken| base.join(taken)));
+        }
         code.push_str(&text);
     }
-    let manifest_path = folder.join("Cargo.toml");
-    let manifest = std::fs::read_to_string(&manifest_path).map_err(|error| format!("{}: {error}", manifest_path.display()))?;
-    std::fs::write(&manifest_path, without_unused_dependencies(&manifest, &code)).map_err(|error| format!("{}: {error}", manifest_path.display()))
+    Ok(code)
 }
 
 /// The files `code` takes in by `#[path = "..."]`, as written.
@@ -2492,18 +2507,47 @@ fn path_attributes(code: &str) -> impl Iterator<Item = &str> {
     code.lines().filter_map(|line| line.trim().strip_prefix("#[path = \"")?.strip_suffix("\"]"))
 }
 
-/// `manifest` keeping, of its `[dependencies]`, only the packages `code` names by their crate name (the dependency's
-/// name with `_` for `-`), as a whole word.
-fn without_unused_dependencies(manifest: &str, code: &str) -> String {
+/// The path of each `[[test]]` of `manifest`, as written.
+fn test_paths(manifest: &str) -> impl Iterator<Item = &str> {
+    let mut section = "";
+    manifest.lines().filter_map(move |line| {
+        if line.starts_with('[') {
+            section = line;
+        }
+        let path = line.strip_prefix("path = \"")?.strip_suffix('"')?;
+        (section == "[[test]]").then_some(path)
+    })
+}
+
+/// `manifest` with each of its `[dependencies]` kept where `library` names it by its crate name (the dependency's name
+/// with `_` for `-`) as a whole word, moved to the end of `[dev-dependencies]` (made before `[lints]` where there is
+/// none) where only `tests` names it, and dropped where neither does.
+fn with_dependencies_named(manifest: &str, library: &str, tests: &str) -> String {
     let mut section = "";
     let mut kept = String::new();
+    let mut moved = String::new();
     for line in manifest.split_inclusive('\n') {
         if line.starts_with('[') {
             section = line.trim_end();
         }
         let dependency = line.split(" = ").next().unwrap_or_default().replace('-', "_");
-        if section != "[dependencies]" || !line.contains(" = ") || names_word(code, &dependency) {
+        if section != "[dependencies]" || !line.contains(" = ") || names_word(library, &dependency) {
             kept.push_str(line);
+        } else if names_word(tests, &dependency) {
+            moved.push_str(line);
+        }
+    }
+    if moved.is_empty() {
+        return kept;
+    }
+    match kept.find("[dev-dependencies]\n") {
+        Some(at) => {
+            let end = kept[at..].find("\n\n").map_or(kept.len(), |blank| at + blank + 1);
+            kept.insert_str(end, &moved);
+        }
+        None => {
+            let at = kept.find("\n[lints]").map_or(kept.len(), |lints| lints + 1);
+            kept.insert_str(at, &format!("[dev-dependencies]\n{moved}\n"));
         }
     }
     kept
@@ -2517,7 +2561,7 @@ fn names_word(code: &str, word: &str) -> bool {
 
 #[cfg(test)]
 mod dependency_tests {
-    use super::{names_word, path_attributes, without_unused_dependencies};
+    use super::{names_word, path_attributes, test_paths, with_dependencies_named};
 
     /// A file taken in is each `#[path = "..."]` line's path, as written, wherever the line is indented.
     #[test]
@@ -2540,14 +2584,36 @@ mod dependency_tests {
         assert!(!names_word("", "wcontainers_a"));
     }
 
-    /// Only a dependency the code does not name goes: the package's own lines, other sections and named dependencies
-    /// stay, in order.
+    /// Only a dependency nothing names goes, and one only the tests name moves to the end of the dev-dependencies: the
+    /// package's own lines, other sections and the library's dependencies stay, in order.
     #[test]
-    fn only_a_dependency_the_code_does_not_name_goes() {
-        let manifest = "[package]\nname = \"wcontainers-x\"\n\n[lib]\npath = \"x.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-a-direct = { path = \"../a/direct\" }\nwcontainers-b = { path = \"../b\" }\n\n[dev-dependencies]\nwcontainers-c = { path = \"../c\" }\n\n[lints]\nworkspace = true\n";
-        let kept = "[package]\nname = \"wcontainers-x\"\n\n[lib]\npath = \"x.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-b = { path = \"../b\" }\n\n[dev-dependencies]\nwcontainers-c = { path = \"../c\" }\n\n[lints]\nworkspace = true\n";
-        assert_eq!(without_unused_dependencies(manifest, "use wcontainers_a as a;\nfn f() { wcontainers_b::g() }"), kept);
-        assert_eq!(without_unused_dependencies(manifest, "use wcontainers_a as a;\nuse wcontainers_a_direct as d;\nuse wcontainers_b as b;"), manifest);
+    fn a_dependency_stays_moves_to_the_tests_or_goes_by_who_names_it() {
+        let head = "[package]\nname = \"wcontainers-x\"\n\n[lib]\npath = \"x.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n";
+        let dependencies = "[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-a-direct = { path = \"../a/direct\" }\nwcontainers-b = { path = \"../b\" }\n\n";
+        let dev = "[dev-dependencies]\nwcontainers-c = { path = \"../c\" }\n\n";
+        let lints = "[lints]\nworkspace = true\n";
+        let manifest = format!("{head}{dependencies}{dev}{lints}");
+        let library = "use wcontainers_a as a;\nfn f() { wcontainers_b::g() }";
+        assert_eq!(with_dependencies_named(&manifest, library, ""), format!("{head}[dependencies]\nwcontainers-a = {{ path = \"../a\" }}\nwcontainers-b = {{ path = \"../b\" }}\n\n{dev}{lints}"));
+        assert_eq!(
+            with_dependencies_named(&manifest, library, "use wcontainers_a_direct as d;"),
+            format!("{head}[dependencies]\nwcontainers-a = {{ path = \"../a\" }}\nwcontainers-b = {{ path = \"../b\" }}\n\n[dev-dependencies]\nwcontainers-c = {{ path = \"../c\" }}\nwcontainers-a-direct = {{ path = \"../a/direct\" }}\n\n{lints}")
+        );
+        let everything = "use wcontainers_a as a;\nuse wcontainers_a_direct as d;\nuse wcontainers_b as b;";
+        assert_eq!(with_dependencies_named(&manifest, everything, ""), manifest);
+        // With no dev-dependencies, they are made before the lints.
+        let without_dev = format!("{head}{dependencies}{lints}");
+        assert_eq!(
+            with_dependencies_named(&without_dev, library, "wcontainers_a_direct::f()"),
+            format!("{head}[dependencies]\nwcontainers-a = {{ path = \"../a\" }}\nwcontainers-b = {{ path = \"../b\" }}\n\n[dev-dependencies]\nwcontainers-a-direct = {{ path = \"../a/direct\" }}\n\n{lints}")
+        );
+    }
+
+    /// A test's path is a `[[test]]` section's `path` line only.
+    #[test]
+    fn a_tests_path_is_its_sections_path_line() {
+        let manifest = "[lib]\npath = \"x.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n[[bench]]\npath = \"b.rs\"\n\n[[test]]\npath = \"u.rs\"\n";
+        assert_eq!(test_paths(manifest).collect::<Vec<_>>(), vec!["t.rs", "u.rs"]);
     }
 }
 
