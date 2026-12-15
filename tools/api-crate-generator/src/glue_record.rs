@@ -1693,7 +1693,7 @@ mod made_value_failure_tests {
     const UNKNOWN: &str = "a::structures::Unknown";
 
     fn unknown_structure() -> Coded {
-        Coded { size: 4, mirror: "UnknownLayout".to_string(), ident: "unknown".to_string(), path: UNKNOWN.to_string(), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None }
+        Coded { size: 4, mirror: "UnknownLayout".to_string(), ident: "unknown".to_string(), path: UNKNOWN.to_string(), texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None }
     }
 
     fn method(params: &[&str]) -> Method {

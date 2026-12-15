@@ -11,12 +11,12 @@
 //! operation with its own mark, its reason naming the metadata fact it rests on.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 
 use windows_metadata::Type;
 
-use super::{FOUNDATION, GUID, Generator, Key, Module, Typedef, UNKNOWN, alias, key, named, nested_name, pointee, primitive};
+use super::{FOUNDATION, GUID, Generator, Key, Module, Typedef, UNKNOWN, alias, key, named, nested_name, pointee, primitive, unused_name};
 use crate::api::{Exception, Shape};
 use crate::layout::Layouts;
 use crate::metadata::{Method, Param, Record, RecordKind, attribute_named};
@@ -106,8 +106,7 @@ fn direct_alias(api_folder: &str) -> String {
     format!("{}_direct", api_folder.replace('-', "_"))
 }
 
-/// A record's byte form: its size, the name of its functions, and whether only reading it is generated (a union
-/// read back cannot know which member was written).
+/// A record's byte form: its size and the name of its functions.
 #[derive(Clone)]
 struct Coded {
     size: u64,
@@ -115,7 +114,6 @@ struct Coded {
     mirror: String,
     ident: String,
     path: String,
-    decode_only: bool,
     /// The record's own text fields (`PSTR`), each by its name, its offset as the mirror gives it and as a number, and
     /// whether it may be null (src/api.rs `Exception::TextOrNull`): carried only in an array in, the calling glue passing
     /// each text's address (null for none) and the serving glue copying each text once (none for a null one that may be).
@@ -518,27 +516,15 @@ impl<'g, 'a> Writer<'g, 'a> {
         let mut decode = String::new();
         let mut encode = String::new();
         let union = record.kind == RecordKind::Union;
-        let mut decode_only = false;
         let mut texts: Vec<(String, String, u64, bool)> = Vec::new();
         let mut decode_with = String::new();
-        let mut used = BTreeSet::new();
         // A lent record crosses with its memory's address: `Record<usize>`.
         let lent_field = match self.g.lent_record(&record.name) {
             Some(Exception::Lent { field, .. }) => Some(*field),
             _ => None,
         };
         // Every field's name in the mirror, first: a count may come after the field it counts.
-        let all_names: Vec<String> = record
-            .fields
-            .iter()
-            .map(|field| {
-                let mut name = names::value_name(&field.name);
-                while !used.insert(name.clone()) {
-                    name.push('_');
-                }
-                name
-            })
-            .collect();
+        let all_names: Vec<String> = record.fields.iter().map(|field| names::value_name(&field.name)).collect();
         let mut rust_fields: Vec<String> = Vec::new();
         let mut indirect: Vec<Indirect> = Vec::new();
         // A union whose member a field picks (src/api.rs `Selected`): the picking field's offset, then each member's decoding,
@@ -691,25 +677,22 @@ impl<'g, 'a> Writer<'g, 'a> {
             }
             let field_mirror = self.mirror_type(&field.ty, record, rust_name)?;
             let _ = writeln!(mirror_fields, "    {name}: {field_mirror},");
-            let (read, only) = self.read_value(&field.ty, record, rust_name, &at)?;
-            decode_only |= only;
+            let read = self.read_value(&field.ty, record, rust_name, &at)?;
             let _ = writeln!(decode, "        {name}: {read},");
             let _ = writeln!(decode_with, "        {name}: {read},");
-            if !decode_only {
-                let statement = self.write_value(&field.ty, record, rust_name, &at, &format!("value.{name}"))?;
-                if union {
-                    // A union is written as the largest of its members that is not all zeros, the first declared of
-                    // members of one size: exact for a value read from C (every member holds the same bytes) and for one
-                    // built with the other members zeroed.
-                    union_members.push((name.clone(), places.get(field_index).map_or(0, |place| place.1)));
-                    let _ = writeln!(encode, "    {{\n        let mut scratch = [u8::MIN; size_of::<{mirror}>()];\n        {{\n            let bytes = &mut scratch[..];\n            {statement}\n        }}");
-                    let _ = writeln!(encode, "        if scratch != [u8::MIN; size_of::<{mirror}>()] && size_of::<{field_mirror}>() > chosen.0 {{\n            chosen = (size_of::<{field_mirror}>(), scratch);\n        }}\n    }}");
-                } else {
-                    let _ = writeln!(encode, "    {statement}");
-                }
+            let statement = self.write_value(&field.ty, record, rust_name, &at, &format!("value.{name}"))?;
+            if union {
+                // A union is written as the largest of its members that is not all zeros, the first declared of
+                // members of one size: exact for a value read from C (every member holds the same bytes) and for one
+                // built with the other members zeroed.
+                union_members.push((name.clone(), places.get(field_index).map_or(0, |place| place.1)));
+                let _ = writeln!(encode, "    {{\n        let mut scratch = [u8::MIN; size_of::<{mirror}>()];\n        {{\n            let bytes = &mut scratch[..];\n            {statement}\n        }}");
+                let _ = writeln!(encode, "        if scratch != [u8::MIN; size_of::<{mirror}>()] && size_of::<{field_mirror}>() > chosen.0 {{\n            chosen = (size_of::<{field_mirror}>(), scratch);\n        }}\n    }}");
+            } else {
+                let _ = writeln!(encode, "    {statement}");
             }
         }
-        if union && !decode_only {
+        if union {
             encode = format!("    let mut chosen = (usize::MIN, [u8::MIN; size_of::<{mirror}>()]);\n{encode}    bytes[..size_of::<{mirror}>()].copy_from_slice(&chosen.1);\n");
             // Each member alone (the others zero) is the one written: read from bytes of 1 to 126, written, read back.
             let mut test = format!("/// `{}`: each member alone, the others zero, is the member written.\n#[cfg(test)]\n#[test]\nfn {ident}_writes_each_member_alone() {{\n    let pattern: [u8; size_of::<{mirror}>()] = core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));\n    let full = decode_{ident}(&pattern);\n", record.name);
@@ -776,11 +759,6 @@ impl<'g, 'a> Writer<'g, 'a> {
             _ => None,
         });
         let generic = generic.or_else(|| selected_kind.map(|kind| self.g.outside_top_path(self.g.kinds[kind].api)));
-        // A structure holding an object and a union, which the glue only reads, is not carried: the calling glue cannot
-        // write it, and both glues compare the object's owner.
-        if generic.is_some() && decode_only {
-            return None;
-        }
         // (Its objects are borrowed for the structure's lifetime, `'a`: none decoded, so any.)
         let (bound, typed, expression, encode_bound, encode_typed) = match &generic {
             Some(top) => (format!("<'a, A: {top}>"), format!("{path}<'a, A>"), path.to_string(), format!("<A: {top}>"), format!("{path}<'_, A>")),
@@ -810,21 +788,19 @@ impl<'g, 'a> Writer<'g, 'a> {
             let _ = writeln!(text, "/// Reads `{}` from the {size} bytes C lays it out in, its texts the ones given, in the order of its fields{}.", record.name, if texts.iter().any(|text| text.3) { " (none for a null one that may be)" } else { "" });
             let _ = writeln!(text, "pub fn decode_{ident}_with(bytes: &[u8], texts: Vec<Option<std::ffi::CString>>) -> {path} {{\n    let mut texts = texts.into_iter();\n    {expression} {{\n{decode_with}    }}\n}}\n");
         }
-        if !decode_only {
-            let left = if indirect.is_empty() { "" } else { "; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them)" };
-            let _ = writeln!(text, "/// Writes `{}` as the {size} bytes C lays it out in{left}.", record.name);
-            let unwritten = if encode.trim().is_empty() { "    let _ = value;\n" } else { "" };
-            // Every byte of the layout is written: zeros first, so that no byte a field does not cover (padding, a union's
-            // rest, a field the calling glue fills) holds what the buffer held before.
-            let _ = writeln!(text, "pub fn encode_{ident}{encode_bound}(value: &{encode_typed}, bytes: &mut [u8]) {{\n{unwritten}    bytes[..size_of::<{mirror}>()].fill(u8::MIN);\n{encode}}}\n");
-            if selected_kind.is_none() {
-                // The same value written over a buffer of zeros and one of ones gives the same bytes.
-                let test = format!("/// `{}`: every byte of its layout is written, whatever the buffer held.\n#[cfg(test)]\n#[test]\nfn {ident}_writes_every_byte_of_its_layout() {{\n    let value = decode_{ident}(&[u8::MAX; size_of::<{mirror}>()]);\n    let mut over_zeros = [u8::MIN; size_of::<{mirror}>()];\n    let mut over_ones = [u8::MAX; size_of::<{mirror}>()];\n    encode_{ident}(&value, &mut over_zeros);\n    encode_{ident}(&value, &mut over_ones);\n    assert_eq!(over_zeros, over_ones);\n}}\n", record.name);
-                self.union_tests.borrow_mut().push((ident.to_string(), test));
-            }
+        let left = if indirect.is_empty() { "" } else { "; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them)" };
+        let _ = writeln!(text, "/// Writes `{}` as the {size} bytes C lays it out in{left}.", record.name);
+        let unwritten = if encode.trim().is_empty() { "    let _ = value;\n" } else { "" };
+        // Every byte of the layout is written: zeros first, so that no byte a field does not cover (padding, a union's
+        // rest, a field the calling glue fills) holds what the buffer held before.
+        let _ = writeln!(text, "pub fn encode_{ident}{encode_bound}(value: &{encode_typed}, bytes: &mut [u8]) {{\n{unwritten}    bytes[..size_of::<{mirror}>()].fill(u8::MIN);\n{encode}}}\n");
+        if selected_kind.is_none() {
+            // The same value written over a buffer of zeros and one of ones gives the same bytes.
+            let test = format!("/// `{}`: every byte of its layout is written, whatever the buffer held.\n#[cfg(test)]\n#[test]\nfn {ident}_writes_every_byte_of_its_layout() {{\n    let value = decode_{ident}(&[u8::MAX; size_of::<{mirror}>()]);\n    let mut over_zeros = [u8::MIN; size_of::<{mirror}>()];\n    let mut over_ones = [u8::MAX; size_of::<{mirror}>()];\n    encode_{ident}(&value, &mut over_zeros);\n    encode_{ident}(&value, &mut over_ones);\n    assert_eq!(over_zeros, over_ones);\n}}\n", record.name);
+            self.union_tests.borrow_mut().push((ident.to_string(), test));
         }
         self.codecs.borrow_mut().push_str(&text);
-        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts, fields: rust_fields, addresses, indirect, selected: selected_kind.zip(selector_at.as_ref()).map(|(kind, (_, at))| Selected { kind, at: *at, members: selected_members }) };
+        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), texts, fields: rust_fields, addresses, indirect, selected: selected_kind.zip(selector_at.as_ref()).map(|(kind, (_, at))| Selected { kind, at: *at, members: selected_members }) };
         self.coded.borrow_mut().insert(ident.to_string(), Some(coded.clone()));
         Some(coded)
     }
@@ -930,19 +906,19 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
     }
 
-    /// The expression reading a value of `ty` at byte offset `at` of `bytes`, and whether it holds a union.
-    fn read_value(&self, ty: &Type, outer: &Record, outer_name: &str, at: &str) -> Option<(String, bool)> {
+    /// The expression reading a value of `ty` at byte offset `at` of `bytes`.
+    fn read_value(&self, ty: &Type, outer: &Record, outer_name: &str, at: &str) -> Option<String> {
         if let Some(p) = primitive(ty) {
             if p == "bool" {
                 return None;
             }
-            return Some((format!("get_{p}(bytes, {at})"), false));
+            return Some(format!("get_{p}(bytes, {at})"));
         }
         match ty {
             Type::ArrayFixed(inner, _) => {
                 let element_type = self.mirror_type(inner, outer, outer_name)?;
-                let (element, only) = self.read_value(inner, outer, outer_name, &element_at(at, &element_type))?;
-                Some((format!("core::array::from_fn(|index| {element})"), only))
+                let element = self.read_value(inner, outer, outer_name, &element_at(at, &element_type))?;
+                Some(format!("core::array::from_fn(|index| {element})"))
             }
             Type::Name(name) if name.namespace.is_empty() => {
                 let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
@@ -954,26 +930,26 @@ impl<'g, 'a> Writer<'g, 'a> {
                 if !coded.texts.is_empty() {
                     return None;
                 }
-                Some((format!("decode_{}(&bytes[{at}..{}])", coded.ident, end_of(at, &coded.mirror)), coded.decode_only))
+                Some(format!("decode_{}(&bytes[{at}..{}])", coded.ident, end_of(at, &coded.mirror)))
             }
             Type::Name(_) => {
                 let named_key = named(ty)?;
                 if named_key == key(GUID.0, GUID.1) {
-                    return Some((format!("get_guid(bytes, {at})"), false));
+                    return Some(format!("get_guid(bytes, {at})"));
                 }
                 let record = self.g.read.records.get(&named_key)?;
                 match record.kind {
                     RecordKind::Enum => {
                         let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
                         let path = self.g.data_path(self.g.record_owner(&named_key), Module::Enumerations, &self.g.record_name(&named_key), NOWHERE);
-                        Some((format!("{path}(get_{underlying}(bytes, {at}))"), false))
+                        Some(format!("{path}(get_{underlying}(bytes, {at}))"))
                     }
                     RecordKind::Typedef => match self.g.typedef_form(&named_key) {
-                        Typedef::Bool => Some((format!("get_i32(bytes, {at}) != 0"), false)),
-                        Typedef::Status => Some((format!("{}(get_i32(bytes, {at}))", self.g.status_path(NOWHERE)), false)),
+                        Typedef::Bool => Some(format!("get_i32(bytes, {at}) != 0")),
+                        Typedef::Status => Some(format!("{}(get_i32(bytes, {at}))", self.g.status_path(NOWHERE))),
                         Typedef::Newtype => {
                             let inner = record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") });
-                            Some((format!("{}(get_{inner}(bytes, {at}))", self.record_path(&named_key)), false))
+                            Some(format!("{}(get_{inner}(bytes, {at}))", self.record_path(&named_key)))
                         }
                         _ => None,
                     },
@@ -982,7 +958,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                         if !coded.texts.is_empty() {
                             return None;
                         }
-                        Some((format!("decode_{}(&bytes[{at}..{}])", coded.ident, end_of(at, &coded.mirror)), coded.decode_only))
+                        Some(format!("decode_{}(&bytes[{at}..{}])", coded.ident, end_of(at, &coded.mirror)))
                     }
                     RecordKind::Delegate => None,
                 }
@@ -1009,11 +985,9 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let path = self.g.data_path(owner, Module::Structures, &rust, NOWHERE);
                 let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
                 let coded = self.codec(nested, &path, &ident, &rust)?;
-                (!coded.decode_only).then(|| {
-                    // An array's element is already a reference: `*item` is passed as `item`, not reborrowed.
-                    let reference = value.strip_prefix('*').map_or_else(|| format!("&{value}"), str::to_string);
-                    format!("encode_{}({reference}, &mut bytes[{at}..{}]);", coded.ident, end_of(at, &coded.mirror))
-                })
+                // An array's element is already a reference: `*item` is passed as `item`, not reborrowed.
+                let reference = value.strip_prefix('*').map_or_else(|| format!("&{value}"), str::to_string);
+                Some(format!("encode_{}({reference}, &mut bytes[{at}..{}]);", coded.ident, end_of(at, &coded.mirror)))
             }
             Type::Name(_) => {
                 let named_key = named(ty)?;
@@ -1038,11 +1012,9 @@ impl<'g, 'a> Writer<'g, 'a> {
                     },
                     RecordKind::Struct | RecordKind::Union => {
                         let coded = self.codec_of(&named_key)?;
-                        (!coded.decode_only).then(|| {
-                    // An array's element is already a reference: `*item` is passed as `item`, not reborrowed.
-                    let reference = value.strip_prefix('*').map_or_else(|| format!("&{value}"), str::to_string);
-                    format!("encode_{}({reference}, &mut bytes[{at}..{}]);", coded.ident, end_of(at, &coded.mirror))
-                })
+                        // An array's element is already a reference: `*item` is passed as `item`, not reborrowed.
+                        let reference = value.strip_prefix('*').map_or_else(|| format!("&{value}"), str::to_string);
+                        Some(format!("encode_{}({reference}, &mut bytes[{at}..{}]);", coded.ident, end_of(at, &coded.mirror)))
                     }
                     RecordKind::Delegate => None,
                 }
@@ -1247,12 +1219,9 @@ impl<'g, 'a> Writer<'g, 'a> {
             }
         }
         let mut parts = Vec::new();
-        let mut used = BTreeSet::new();
+        let mut used = HashSet::new();
         for (position, param) in method.params.iter().enumerate() {
-            let mut name = names::value_name(&param.name);
-            while !used.insert(name.clone()) {
-                name.push('_');
-            }
+            let name = unused_name(&names::value_name(&param.name), &mut used);
             let part = if by_pointer.contains(&position) {
                 if counts.contains(&position) {
                     return Err(format!("{}: a count passed by pointer of bytes or an array in", param.name));
@@ -1417,9 +1386,6 @@ impl<'g, 'a> Writer<'g, 'a> {
             if !coded.indirect.is_empty() {
                 return Err(format!("an array of {}, which points at memory of its own", named_key.1));
             }
-            if coded.decode_only {
-                return Err(format!("an array of {} holding a union, which the glue only reads", named_key.1));
-            }
             return Ok((Part::StructIn { optional: false, coded }, size));
         }
         Err(format!("an array of {}", named_key.1))
@@ -1566,7 +1532,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return Ok(Part::StructIn { optional: param.is_optional, coded });
         }
         if named_key.as_ref().is_some_and(|k| *k == key(GUID.0, GUID.1)) {
-            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.guid_path(NOWHERE), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None };
+            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.guid_path(NOWHERE), texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None };
             if is_out {
                 return Ok(Part::StructOut { coded });
             }
@@ -1909,7 +1875,7 @@ mod size_tests {
     }
 
     fn structure(size: u64) -> Part {
-        let coded = Coded { size, mirror: "ThingLayout".to_string(), ident: "thing".to_string(), path: "Thing".to_string(), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None };
+        let coded = Coded { size, mirror: "ThingLayout".to_string(), ident: "thing".to_string(), path: "Thing".to_string(), texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None };
         Part::StructIn { optional: false, coded }
     }
 

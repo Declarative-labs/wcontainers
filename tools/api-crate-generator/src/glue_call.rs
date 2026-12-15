@@ -549,15 +549,6 @@ impl Writer<'_, '_> {
                     args.push(name.clone());
                 }
                 Part::StructIn { optional, coded } => {
-                    if coded.decode_only {
-                        for (input, _) in inputs {
-                            let _ = writeln!(text, "        let _ = {input};");
-                        }
-                        let _ = writeln!(text, "        // Refused: a structure holding a union, which the glue only reads.\n        {}", refused.0);
-                        self.calling_outcome(place, format!("refused: a structure holding a union, which the glue only reads; answers {}", refused.1));
-                        text.push_str("    }\n");
-                        return text;
-                    }
                     let size = format!("{{ size_of::<{}>() }}", coded.mirror);
                     if !coded.addresses.is_empty() {
                         // Its GPU addresses (the GPU address line): each the system's address of a buffer this glue
