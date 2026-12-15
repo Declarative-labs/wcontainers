@@ -4254,3 +4254,24 @@ fn faces_of_a_decoded_cube_written_at_once_reach_their_own_faces() {
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// Destroying a texture whose framebuffers are bound leaves the framebuffers the back end keeps as
+/// bound those GL holds ([`crate::held::agree`]): GL unbinds a deleted framebuffer, so the back end
+/// forgets it, while another texture's framebuffer is still kept.
+#[test]
+fn destroying_a_bound_texture_keeps_the_bindings_gls() {
+    use wcontainers_gpu::Object;
+    let mut b = recorded();
+    let (_kept, kv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let (gone, gv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    b.begin_pass(&colour_pass(&kv, None));
+    b.end_pass();
+    b.begin_pass(&colour_pass(&gv, None));
+    b.end_pass();
+    assert_eq!(texel(&mut b, &gone, 0, false, 4), [0, 0, 0, 255]);
+    assert!(b.applied.draw_framebuffer.is_some() && b.applied.read_framebuffer.is_some());
+    b.destroy(Object::TextureView(gv));
+    b.destroy(Object::Texture(gone));
+    crate::held::agree(&b);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
