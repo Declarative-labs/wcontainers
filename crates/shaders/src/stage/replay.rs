@@ -1354,3 +1354,6 @@ fn nested_array(module: &naga::Module) -> bool {
         .iter()
         .any(|(_, g)| array(g.ty).and_then(array).is_some())
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;
