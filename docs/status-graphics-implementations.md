@@ -4889,16 +4889,23 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   tracker's open pass and generations, snorm integer twins mipped from -1, foreign twins refused, integer samples
   fitted, and a list whose halves differ. Of 37 open, 18 CAUGHT; 3 equivalent (READ: an empty part at the ring's
   end or at 0, both inside it; a primitive count over-estimated (2), which only splits more or sums on the host).
-  Open 16: the GPU summing of the occlusion counter (11: `end`, `end_into`, `sum_on_gpu`), which the recorder
-  never takes (it has no workgroup memory) and only WebGPU runs; a line list's primitive count; an instance half's
-  first instance; and the three point and line arms of `halves`.
+  The GPU summing of the occlusion counter (11), which the recorder never takes (it has no workgroup memory), was
+  planted again on the WebGPU suite over lavapipe at da7124496 (baseline 498 passed and the 3 known failures): 8
+  CAUGHT by the occlusion counter's tests; `end_into`'s copy on the GPU deleted is equivalent (READ: the other arm
+  writes the same count after reading it back, it only waits). Open 7: the summing buffer's two usage flags made
+  `&`, a line list's primitive count, an instance half's first instance, and the three point and line arms of
+  `halves`.
 - replay.rs (plants, shaders library and stage_routes, MEASURED at 8a874e7dc): the filled block's size and the
   counts' place on the replay route (6) and the records texture's byte size, growth and reuse (3) CAUGHT; the
   records texture remade when it still fits (`/`) is equivalent (READ: only a texture made again). At 301180625:
   the texture's limit (2) and `nested_array` CAUGHT, each by its own named test. Open 2: the line route's clip
   slots and the near-plane w of lines (no test draws a line with clip distances or across the near plane).
-- Open misses, one number: 65 (was 107): WebGL 1, replay.rs 2, the gpu crate's files 16, trace 0, the other areas
+- Open misses, one number: 56 (was 107): WebGL 1, replay.rs 2, the gpu crate's files 7, trace 0, the other areas
   of earlier runs 45 (not measured again), nir lib.rs 1. C++ plants (32) and the whole-file bar over new files: not
   reached; the rented machine's disk was full from other jobs for most of the run (under 1 GB free three times;
   each time this run's job was stopped and its folders deleted).
-- Recording suite at 301180625 (fresh clone, --no-fail-fast): 873 passed, 0 failed (MEASURED).
+- Suites at da7124496 (fresh clone, --no-fail-fast, MEASURED): WebGL 866, GLES direct 18, recording 873, lavapipe
+  498 and the 3 known failures, shaders 301 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
+  failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; fmt of the fronts 13 known
+  differences; `cargo check --all-targets` and `cargo doc` with `-D warnings` of the 13 track packages 0 errors under
+  his `warnings = deny`. Cargo.lock 486de8c0f4514bb8 before and after.
