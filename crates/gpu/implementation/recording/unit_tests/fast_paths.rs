@@ -646,7 +646,10 @@ fn generate_mips_of_an_integer_twin_reads_snorm_values_from_minus_one() {
         -32768, -32768, 1000, 2000, -32768, 0, 3000, 4000, -100, -200, 32767, 32767, -300, -400,
         32767, 32767,
     ];
-    let texels: Vec<u8> = below.iter().flat_map(|v| v.to_le_bytes().repeat(4)).collect();
+    let texels: Vec<u8> = below
+        .iter()
+        .flat_map(|v| v.to_le_bytes().repeat(4))
+        .collect();
     let got = mipped(&mut r, Format::Rgba16Sint, Format::Rgba16Snorm, &texels, 8);
     let values: Vec<i16> = got
         .chunks(2)
