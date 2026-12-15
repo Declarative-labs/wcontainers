@@ -4953,3 +4953,9 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - W02 and V03 (accepted as equivalent earlier) are CAUGHT by today's tests.
 - Open misses, one number: 50 (was 56). Measured: WebGL's browser-only branch 1, `report` 1, `polygon_mode` 1, the
   shaders files' 8. INFERRED: 38 of the earlier areas, nir lib.rs 1.
+- Suites at 4a3609b71 (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 884, lavapipe
+  501 and the 3 known failures, shaders 307 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
+  failures; clippy (track, shaders, fronts) and wasm32 exit 0; `cargo check --all-targets` and `cargo doc` with `-D
+  warnings` of the 13 track packages 0 errors; the ring's and the gpu crate's 17 plants CAUGHT again. At f1ca38d8c
+  (the new tests formatted): fmt and fmt-shaders exit 0, recording 884, the shaders library with typed, rewrite and
+  staged 93, clippy exit 0. Cargo.lock 0a0746d4cfbf2737 (his main's new crates) before and after each.
