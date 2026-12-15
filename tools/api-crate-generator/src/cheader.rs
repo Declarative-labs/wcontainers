@@ -655,3 +655,125 @@ mod continued {
         assert_eq!(header.field_families, vec![("s".to_string(), "func".to_string(), "PIPE_FUNC_".to_string())]);
     }
 }
+
+#[cfg(test)]
+mod made_up_headers {
+    use super::{CParam, read};
+
+    /// A parameter or field as a tuple: name, type words, stars, array length and bit-field width.
+    type Parts = (String, String, usize, Option<String>, Option<String>);
+
+    /// Returns `param` as its parts.
+    fn parts(param: &CParam) -> Parts {
+        (param.name.clone(), param.base.clone(), param.pointers, param.array.clone(), param.bits.clone())
+    }
+
+    /// Parts written by hand: name, type words, stars, array length and width.
+    type Written<'a> = (&'a str, &'a str, usize, Option<&'a str>, Option<&'a str>);
+
+    /// Returns the parts written by hand as parts.
+    fn expected(rows: &[Written<'_>]) -> Vec<Parts> {
+        rows.iter().map(|(name, base, pointers, array, bits)| (name.to_string(), base.to_string(), *pointers, array.map(str::to_string), bits.map(str::to_string))).collect()
+    }
+
+    /// Checks that only the branches the C preprocessor takes on Linux with GCC or Clang are read.
+    ///
+    /// `__cplusplus`, `_WIN32` and big-endian do not hold, `__GNUC__` and an undefined `#ifndef` do; an `#elif` is taken
+    /// only when no branch before it was, and `#else` only when none was.
+    #[test]
+    fn only_the_branches_taken_on_linux_are_read() {
+        let text = "#ifdef __cplusplus\nint cpp_only(void);\n#endif\n#if defined(_WIN32)\nint windows(void);\n#elif defined(__GNUC__)\nint gnu(void);\n#else\nint other(void);\n#endif\n#if defined(__GNUC__)\nint first(void);\n#elif defined(__linux__)\nint second(void);\n#else\nint third(void);\n#endif\n#if UTIL_ARCH_BIG_ENDIAN\nint big(void);\n#else\nint little(void);\n#endif\n#ifndef NOT_DEFINED\nint not_defined(void);\n#endif\n";
+        let header = read(&[text.to_string()]);
+        let names: Vec<&str> = header.functions.iter().map(|function| function.name.as_str()).collect();
+        assert_eq!(names, ["gnu", "first", "little", "not_defined"]);
+        assert!(header.functions.iter().all(|function| function.params.is_empty() && function.ret.base == "int"));
+    }
+
+    /// Checks a structure's members: function pointers, a typedef'd function pointer, bit-fields, arrays and nested bodies.
+    ///
+    /// Each function pointer member is a callback named by its member, a `(void)` list taking nothing and a parameter's
+    /// own parentheses kept inside it; a nested named body is a structure `outer.name` (a union listed as one), one
+    /// body declaring two members gives each its copy, and an anonymous body's fields are the outer structure's.
+    #[test]
+    fn a_structures_members_are_read_as_c_declares_them() {
+        let text = "typedef void (*draw_func)(struct screen *screen, unsigned count, void (*done)(int, int));\nstruct screen {\n   int (*create)(struct screen *, const char *name, unsigned flags);\n   draw_func draw;\n   void (*flush)(void);\n   void (*resize)(struct screen *, unsigned);\n   unsigned width : 4;\n   unsigned mode : MODE_BITS;\n   int sizes[8];\n   union { int a; float b; } value;\n   struct { int x; int y; } dst, src;\n   struct { int inner_a; };\n};\n";
+        let header = read(&[text.to_string()]);
+        let typed = &header.function_types["draw_func"];
+        assert_eq!((typed.name.as_str(), typed.ret.base.as_str(), typed.params.len()), ("draw_func", "void", 3));
+        assert_eq!(typed.params[..2].iter().map(parts).collect::<Vec<_>>(), expected(&[("screen", "struct screen", 1, None, None), ("count", "unsigned", 0, None, None)]));
+        let callbacks = &header.callbacks["screen"];
+        let names: Vec<&str> = callbacks.iter().map(|function| function.name.as_str()).collect();
+        assert_eq!(names, ["create", "draw", "flush", "resize"]);
+        assert_eq!(
+            callbacks[0].params.iter().map(parts).collect::<Vec<_>>(),
+            expected(&[("", "struct screen", 1, None, None), ("name", "const char", 1, None, None), ("flags", "unsigned", 0, None, None)])
+        );
+        assert_eq!(callbacks[0].ret.base, "int");
+        assert_eq!(callbacks[1].params.len(), 3);
+        assert!(callbacks[2].params.is_empty());
+        assert_eq!(callbacks[3].params.iter().map(parts).collect::<Vec<_>>(), expected(&[("", "struct screen", 1, None, None), ("", "unsigned", 0, None, None)]));
+        let fields: Vec<Parts> = header.structures["screen"].iter().map(parts).collect();
+        assert_eq!(
+            fields,
+            expected(&[
+                ("width", "unsigned", 0, None, Some("4")),
+                ("mode", "unsigned", 0, None, Some("MODE_BITS")),
+                ("sizes", "int", 0, Some("8"), None),
+                ("value", "union screen.value", 0, None, None),
+                ("dst", "struct screen.dst", 0, None, None),
+                ("src", "struct screen.src", 0, None, None),
+                ("inner_a", "int", 0, None, None),
+            ])
+        );
+        assert_eq!(header.structures["screen.value"].iter().map(parts).collect::<Vec<_>>(), expected(&[("a", "int", 0, None, None), ("b", "float", 0, None, None)]));
+        assert_eq!(header.structures["screen.src"].iter().map(parts).collect::<Vec<_>>(), expected(&[("x", "int", 0, None, None), ("y", "int", 0, None, None)]));
+        assert_eq!(header.unions, ["screen.value"]);
+    }
+
+    /// Checks enumerations, handles, frees and a function after an inline body.
+    ///
+    /// An enumeration is named by its tag, else its typedef name, else its place; each enumerator keeps the expression
+    /// it is given. A body-less `struct wc_...` is a handle, freed when `<name>_free` is declared; a `static inline`
+    /// function's body ends at its brace.
+    #[test]
+    fn enumerations_handles_and_functions_are_read_as_c_declares_them() {
+        let text = "typedef enum { RED, GREEN = 4, BLUE } color;\nenum shape { SQUARE = 1, ROUND };\nenum { LONE };\nstruct wc_made;\nstruct wc_kept;\nvoid wc_made_free(struct wc_made *made);\nstatic inline int twice(int x) { return x + x; }\nint after(void);\n";
+        let header = read(&[text.to_string()]);
+        let given = |value: Option<&str>| value.map(str::to_string);
+        let expected_enumerators = vec![
+            ("color".to_string(), vec![("RED".to_string(), None), ("GREEN".to_string(), given(Some("4"))), ("BLUE".to_string(), None)]),
+            ("shape".to_string(), vec![("SQUARE".to_string(), given(Some("1"))), ("ROUND".to_string(), None)]),
+            ("anonymous 2".to_string(), vec![("LONE".to_string(), None)]),
+        ];
+        assert_eq!(header.enumerators, expected_enumerators);
+        assert_eq!(header.enumerations.keys().collect::<Vec<_>>(), ["shape"]);
+        assert_eq!(header.handles, ["wc_made", "wc_kept"]);
+        assert!(header.freed("wc_made") && !header.freed("wc_kept"));
+        let functions: Vec<(&str, &str, usize)> = header.functions.iter().map(|function| (function.name.as_str(), function.ret.base.as_str(), function.params.len())).collect();
+        assert_eq!(functions, [("wc_made_free", "void", 1), ("after", "int", 0)]);
+    }
+
+    /// Checks that a field's values are found in the innermost named structure around it.
+    ///
+    /// A declaration ending in `;` names no body, and a nested named structure that has closed no longer holds the
+    /// fields after it.
+    #[test]
+    fn a_fields_values_are_found_in_the_innermost_named_structure() {
+        let text = "struct outer_state {\n   struct inner_state {\n      unsigned a;\n   } inner;\n   struct inner_state *link;\n   union {\n      unsigned blend_mode:2; /**< PIPE_BLEND_x */\n   };\n   unsigned func:3; /**< PIPE_FUNC_x */\n};\n";
+        let header = read(&[text.to_string()]);
+        let family = |name: &str, prefix: &str| ("outer_state".to_string(), name.to_string(), prefix.to_string());
+        assert_eq!(header.field_families, vec![family("blend_mode", "PIPE_BLEND_"), family("func", "PIPE_FUNC_")]);
+    }
+
+    /// Checks that a C type's declared value type is found with or without `const` and `enum`, and a field's by its place.
+    #[test]
+    fn a_declared_values_type_is_found_by_its_name() {
+        let mut header = read(&[]);
+        header.value_types.insert("pipe_format".to_string(), ("values::Format".to_string(), "u32"));
+        header.field_value_types.insert(("pipe_blend".to_string(), "func".to_string()), ("values::Func".to_string(), "u8"));
+        let format = Some(("values::Format".to_string(), "u32"));
+        assert_eq!((header.value_type("const enum pipe_format"), header.value_type("pipe_format"), header.value_type("enum other")), (format.clone(), format, None));
+        assert_eq!(header.field_value_type("pipe_blend", "func"), Some(("values::Func".to_string(), "u8")));
+        assert_eq!(header.field_value_type("pipe_blend", "mode"), None);
+    }
+}
