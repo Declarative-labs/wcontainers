@@ -2318,6 +2318,12 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         }
         // The hostile C caller over every table and export (src/glue_c_caller.rs).
         report.push_str(&glue::write_c_caller(&writer, &out.join("crates"))?);
+        // Each recorder, served and hostile crate depends only on the packages its code names.
+        for &(_, spec) in &topped {
+            for form in ["recorder", "served", "hostile"] {
+                drop_unused_dependencies(&out.join("crates").join(spec.folder).join("implementation").join(form))?;
+            }
+        }
         let mut glued = writer.glued.borrow().clone();
         glued.sort();
         let _ = writeln!(report, "GLUED {} (the serving glue's entry or export calls the implementation): {}", glued.len(), glued.join(", "));
@@ -2446,6 +2452,77 @@ pub(crate) fn with_dev_dependencies(manifest: &str, dev: &[String]) -> String {
         text.insert_str(at, &format!("\n[dev-dependencies]\n{lines}"));
     }
     text
+}
+
+/// Rewrites the manifest of the package in `folder` to keep, of its `[dependencies]`, only those its Rust files name.
+fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
+    let mut code = String::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(at) = folders.pop() {
+        for entry in std::fs::read_dir(&at).map_err(|error| format!("{}: {error}", at.display()))?.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                code.push_str(&std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?);
+            }
+        }
+    }
+    let manifest_path = folder.join("Cargo.toml");
+    let manifest = std::fs::read_to_string(&manifest_path).map_err(|error| format!("{}: {error}", manifest_path.display()))?;
+    std::fs::write(&manifest_path, without_unused_dependencies(&manifest, &code)).map_err(|error| format!("{}: {error}", manifest_path.display()))
+}
+
+/// `manifest` keeping, of its `[dependencies]`, only the packages `code` names by their crate name (the dependency's
+/// name with `_` for `-`), as a whole word.
+fn without_unused_dependencies(manifest: &str, code: &str) -> String {
+    let mut section = "";
+    let mut kept = String::new();
+    for line in manifest.split_inclusive('\n') {
+        if line.starts_with('[') {
+            section = line.trim_end();
+        }
+        let dependency = line.split(" = ").next().unwrap_or_default().replace('-', "_");
+        if section != "[dependencies]" || !line.contains(" = ") || names_word(code, &dependency) {
+            kept.push_str(line);
+        }
+    }
+    kept
+}
+
+/// Whether `code` holds `word` with no letter, digit or `_` on either side.
+fn names_word(code: &str, word: &str) -> bool {
+    let part_of_a_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    code.match_indices(word).any(|(at, _)| !part_of_a_word(code[..at].chars().next_back()) && !part_of_a_word(code[at + word.len()..].chars().next()))
+}
+
+#[cfg(test)]
+mod dependency_tests {
+    use super::{names_word, without_unused_dependencies};
+
+    /// A word is named only whole: never as a part of a longer name, on either side.
+    #[test]
+    fn a_word_is_named_only_whole() {
+        assert!(names_word("use wcontainers_a as a;", "wcontainers_a"));
+        assert!(names_word("wcontainers_a::X", "wcontainers_a"));
+        assert!(names_word("wcontainers_a", "wcontainers_a"));
+        assert!(names_word("wcontainers_a_direct::X; wcontainers_a::Y", "wcontainers_a"));
+        assert!(!names_word("wcontainers_a_direct::X", "wcontainers_a"));
+        assert!(!names_word("wcontainers_a2::X", "wcontainers_a"));
+        assert!(!names_word("xwcontainers_a::X", "wcontainers_a"));
+        assert!(!names_word("_wcontainers_a::X", "wcontainers_a"));
+        assert!(!names_word("", "wcontainers_a"));
+    }
+
+    /// Only a dependency the code does not name goes: the package's own lines, other sections and named dependencies
+    /// stay, in order.
+    #[test]
+    fn only_a_dependency_the_code_does_not_name_goes() {
+        let manifest = "[package]\nname = \"wcontainers-x\"\n\n[lib]\npath = \"x.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-a-direct = { path = \"../a/direct\" }\nwcontainers-b = { path = \"../b\" }\n\n[dev-dependencies]\nwcontainers-c = { path = \"../c\" }\n\n[lints]\nworkspace = true\n";
+        let kept = "[package]\nname = \"wcontainers-x\"\n\n[lib]\npath = \"x.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-b = { path = \"../b\" }\n\n[dev-dependencies]\nwcontainers-c = { path = \"../c\" }\n\n[lints]\nworkspace = true\n";
+        assert_eq!(without_unused_dependencies(manifest, "use wcontainers_a as a;\nfn f() { wcontainers_b::g() }"), kept);
+        assert_eq!(without_unused_dependencies(manifest, "use wcontainers_a as a;\nuse wcontainers_a_direct as d;\nuse wcontainers_b as b;"), manifest);
+    }
 }
 
 /// A structure a COM method returns by value is, in the method's C form (d3d12.h's `RetVal`), written through a pointer
