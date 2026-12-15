@@ -174,12 +174,10 @@ pub trait TaskRunner<
     /// Runs the task on the logical core from the processor state saved in it until it stops or fails, and returns why.
     fn run<
         Architecture: wcontainers_processor_architecture::ProcessorArchitecture,
-        ProcessorException,
         RunError,
         Flag: wcontainers_interrupter::InterruptFlag,
         Run: wcontainers_guest_executor::Execution<
             Architecture,
-            ProcessorException,
             RunError,
             Memory,
             Flag,
@@ -191,7 +189,7 @@ pub trait TaskRunner<
         execution: Run,
         precise_instruction_set: &PreciseSet,
     ) -> (ran: Result<
-        wcontainers_guest_executor::Stop<ProcessorException, Flag::InterruptReceipt>,
+        wcontainers_guest_executor::Stop<Flag::InterruptReceipt>,
         RunError,
     >)
         requires

@@ -15,13 +15,14 @@ use core::ptr;
 use rangemap::RangeMap;
 use thiserror::Error;
 use vstd::prelude::*;
+use wcontainers_memory_shard::Access;
 
 verus! {
 
 /// One processor architecture, as a program running on it sees it.
 pub trait ProcessorArchitecture: Sized + Clone {
     /// All stateful components of the processor.
-    type ProcessorState: Clone + Eq;
+    type ProcessorState: ProcessorState;
 
     /// What a behavior expects the processor to hold after an instruction.
     type ProcessorStateExpectation: Clone + Eq;
@@ -85,6 +86,26 @@ pub ghost enum NoInstruction {
     NotExecutable,
     #[error("the bytes at the program counter are no instruction of the architecture")]
     NotAnInstruction,
+}
+
+/// All stateful components of one processor.
+pub trait ProcessorState: Clone + Eq {
+    /// Why the processor's last instruction raised an exception, if it raised one.
+    spec fn exception_cause(&self) -> Option<ExceptionCause>;
+
+    fn read_exception_cause(&self) -> (cause: Option<ExceptionCause>)
+        ensures
+            cause == self.exception_cause(),
+        no_unwind
+    ;
+}
+
+/// Why an instruction raised an exception.
+pub enum ExceptionCause {
+    SystemCall,
+    MemoryFault { address: u64, access: Access },
+    /// An exception other than a system call or a memory fault.
+    Other,
 }
 
 /// The processor state and the memory that an instruction runs on.
