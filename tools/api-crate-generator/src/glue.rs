@@ -1242,7 +1242,8 @@ impl<'g, 'a> Writer<'g, 'a> {
         if parts.iter().any(|(_, part)| matches!(part, Part::CountByPointer)) {
             let outs = parts.iter().filter(|(_, part)| !matches!(part, Part::Value { .. } | Part::Count | Part::CountByPointer | Part::StructIn { .. } | Part::ValuesIn { .. } | Part::ObjectIn { .. })).count();
             let counted = parts.iter().filter(|(_, part)| matches!(part, Part::ValuesOut { by_pointer: true, .. })).count();
-            if outs != 1 || counted != 1 || parts.iter().filter(|(_, part)| matches!(part, Part::CountByPointer)).count() != 1 {
+            let alone = outs == 1 && counted == 1 && parts.iter().filter(|(_, part)| matches!(part, Part::CountByPointer)).count() == 1;
+            if !alone {
                 return Err("an array out counted by pointer beside other outs".to_string());
             }
         }
@@ -1268,7 +1269,8 @@ impl<'g, 'a> Writer<'g, 'a> {
         let not_yet = self.g.not_yet_of(place);
         if not_yet.is_some() {
             let outs = parts.iter().any(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. }));
-            if !status || returned.is_some() || outs {
+            // (A method with a status returns nothing else.)
+            if !status || outs {
                 return Err("a not-yet exception line on a method with no status, or with an out-parameter but bytes".to_string());
             }
         }
@@ -2320,7 +2322,8 @@ mod made_up_tests {
 
     /// The counting rules of a method's parameters, each refusing what it does not carry: a count of an array in and out
     /// is dropped from the trait; a count by pointer is a UINT; an interface out takes the nearest GUID by pointer before
-    /// it as its id; an array out counted by pointer is the method's one out; a not-yet line needs a status and no out.
+    /// it as its id; an array out counted by pointer is carried only as the method's one out; a not-yet line needs a
+    /// status and no out.
     ///
     /// Made up: in the Direct3D 11 set, methods `M` of COM's set of each shape, and a method `GetData` returning nothing
     /// at Direct3D 11's not-yet line (`ID3D11DeviceContext::GetData`).
@@ -2355,6 +2358,8 @@ mod made_up_tests {
                 param("pOther", Type::PtrMut(Box::new(Type::U32), 1), false, true, Vec::new()),
             ]);
             assert_eq!(beside.err(), Some("an array out counted by pointer beside other outs".to_string()));
+            let alone = glued(vec![param("pCount", Type::PtrMut(Box::new(Type::U32), 1), true, true, Vec::new()), param("pArray", Type::PtrMut(Box::new(Type::U32), 1), false, true, counted())]).expect("glued");
+            assert!(matches!(alone.parts[0].1, Part::CountByPointer) && matches!(alone.parts[1].1, Part::ValuesOut { by_pointer: true, .. }));
             // A not-yet line on a method with no status.
             let not_yet = writer.glue_of(&method("GetData", Vec::new()), "ID3D11DeviceContext::GetData");
             assert_eq!(not_yet.err(), Some("a not-yet exception line on a method with no status, or with an out-parameter but bytes".to_string()));
