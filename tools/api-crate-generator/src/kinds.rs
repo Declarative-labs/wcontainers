@@ -396,10 +396,9 @@ impl Classifier<'_, '_> {
         // The lent structure the system writes, its field classified by the line.
         if let Some(Exception::Lent { record, field, until, .. }) = self.g.lent_of(place)
             && let Some((inner, 1, _)) = pointee(&param.ty)
-            && let Some(lent_key) = named(inner).filter(|k| k.1 == *record)
-            && let Some(lent) = self.g.read.records.get(&lent_key)
+            && let Some(lent) = named(inner).filter(|k| k.1 == *record).and_then(|k| self.g.read.records.get(&k))
         {
-            let what = self.structure(lent, &lent_key.1, true, &Override::Lent((*field).to_string(), (*until).to_string()), &param_place);
+            let what = self.structure(lent, &lent.name, true, &Override::Lent((*field).to_string(), (*until).to_string()), &param_place);
             return Kind::Lends { what: Box::new(what), out: true };
         }
         let kind = match pointee(&param.ty) {

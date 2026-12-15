@@ -2093,8 +2093,8 @@ mod made_up_tests {
         read.records.values().flat_map(|r| &r.fields).map(|f| &f.ty).find(|ty| matches!(ty, Type::Name(name) if !name.namespace.is_empty())).cloned().expect("a named field type")
     }
 
-    /// A structure holding a structure with a text, by value or in an array, has no byte form (only an array in carries
-    /// texts); an array of a nested structure is read and written element by element through the nested structure's own
+    /// A structure holding a structure with a text, by value or in an array, has no byte form, and an array of a
+    /// structure with a text crosses in only; an array of a nested structure is read and written element by element through the nested structure's own
     /// byte form, named after the structure holding it, each element passed as the reference it already is.
     ///
     /// Made up: in COM's set, `Made.TEXTED` (a `PSTR`), `Made.HOLDS_TEXT` and `Made.TEXTS` holding it by value and in an
@@ -2126,6 +2126,12 @@ mod made_up_tests {
             assert!(writer.codec_of(&key("Made", "TEXTED")).is_some_and(|coded| coded.texts.len() == 1));
             assert!(writer.codec_of(&key("Made", "HOLDS_TEXT")).is_none());
             assert!(writer.codec_of(&key("Made", "TEXTS")).is_none());
+            // An array of TEXTED crosses in only.
+            let texted = Type::PtrMut(Box::new(named_type(&template(&writer.g.read), "Made", "TEXTED")), 1);
+            let counted = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+            let arrays = method("M", vec![param("count", Type::U32, true, false, Vec::new()), param("pIn", texted.clone(), true, false, counted.clone()), param("pOut", texted, false, true, counted)]);
+            assert!(matches!(writer.part(&arrays, &arrays.params[1]), Ok(Part::ValuesIn { .. })));
+            assert_eq!(writer.part(&arrays, &arrays.params[2]).err(), Some("a structure holding texts (name) other than in an array in".to_string()));
             let coded = writer.codec_of(&key("Made", "ARRAY_NESTED")).expect("a byte form");
             assert_eq!((coded.ident.as_str(), coded.mirror.as_str()), ("made_array_nested", "MadeArrayNestedLayout"));
             let codecs = writer.codecs.borrow().clone();
