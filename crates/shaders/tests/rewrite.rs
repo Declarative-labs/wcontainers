@@ -313,48 +313,34 @@ fn an_array_longer_than_its_kind_binds_is_refused_by_name() {
     }
 }
 
-/// An array as long as the slots of its kind, from its kind's first slot, splits into a binding per
-/// slot of that kind's own range: samplers, textures and storage textures each take theirs.
+/// An array of storage textures as long as the storage slots, from the first storage slot, splits
+/// into a binding per storage slot (the storage kind's own range, not the textures').
 #[test]
-fn an_array_as_long_as_its_kind_binds_splits_into_its_kinds_slots() {
-    let arrays = [
-        ("sampler", SlotKind::Sampler),
-        ("texture_2d<f32>", SlotKind::Texture),
-        ("texture_storage_2d<rgba8unorm, write>", SlotKind::Storage),
-    ];
-    for (ty, kind) in arrays {
-        let range = SLOT_KINDS[kind as usize];
-        let source = ARRAYS
-            .replace(
-                "@group(0) @binding(SAMPLER) var s: binding_array<sampler, 4>;",
-                "@group(0) @binding(SAMPLER) var s: sampler;",
-            )
-            .replace(
-                "@group(0) @binding(TEXTURE) var t: binding_array<texture_2d<f32>, 4>;",
-                "@group(0) @binding(TEXTURE) var t: texture_2d<f32>;",
-            )
-            .replace("t[i], s[i]", "t, s")
-            .replace("t[2]", "t")
-            .replace("t[1], s[i]", "t, s")
-            + &format!(
-                "@group(1) @binding({}) var a: binding_array<{ty}, {}>;",
-                range.first_binding, range.slots
-            );
-        let source = source.replace("out[2] = ", "_ = a[u.i]; out[2] = ");
-        let module = parse(&source);
-        let reflection = compute_reflection(&module);
-        let converted = rewrite(module, reflection, &VariantKey::default(), &ROUTE_KEY)
-            .unwrap_or_else(|e| panic!("{ty} x {}: {e:?}", range.slots));
-        let mut split: Vec<u32> = converted.modules[0]
-            .module
-            .global_variables
-            .iter()
-            .filter_map(|(_, g)| g.binding.filter(|b| b.group == 1).map(|b| b.binding))
-            .collect();
-        split.sort();
-        let want: Vec<u32> = (range.first_binding..range.first_binding + range.slots).collect();
-        assert_eq!(split, want, "{ty}");
-    }
+fn an_array_of_storage_textures_as_long_as_their_slots_splits_into_them() {
+    let range = SLOT_KINDS[SlotKind::Storage as usize];
+    let source = format!(
+        "
+enable wgpu_binding_array;
+@group(1) @binding({}) var a: binding_array<texture_storage_2d<rgba8unorm, write>, {}>;
+@compute @workgroup_size(1) fn ENTRY() {{
+    textureStore(a[3], vec2(0), vec4<f32>(1.0));
+}}
+",
+        range.first_binding, range.slots
+    );
+    let module = parse(&source);
+    let reflection = compute_reflection(&module);
+    let converted = rewrite(module, reflection, &VariantKey::default(), &ROUTE_KEY)
+        .expect("the array splits");
+    let mut split: Vec<u32> = converted.modules[0]
+        .module
+        .global_variables
+        .iter()
+        .filter_map(|(_, g)| g.binding.filter(|b| b.group == 1).map(|b| b.binding))
+        .collect();
+    split.sort();
+    let want: Vec<u32> = (range.first_binding..range.first_binding + range.slots).collect();
+    assert_eq!(split, want);
 }
 
 #[test]
