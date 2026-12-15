@@ -1133,7 +1133,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let counted = attribute_named(&param.attributes, "NativeArrayInfo").is_some() || attribute_named(&param.attributes, "MemorySize").is_some();
                 let writes = if !only_out || counted {
                     Writes::Nothing
-                } else if depth >= 2 || named(inner).is_some_and(|k| self.is_object(&k) || self.g.read.interfaces.contains_key(&k)) {
+                } else if depth >= 2 || named(inner).is_some_and(|k| self.g.read.interfaces.contains_key(&k)) {
                     Writes::Null
                 } else if *inner == Type::Void {
                     Writes::Nothing
@@ -1141,8 +1141,8 @@ impl<'g, 'a> Writer<'g, 'a> {
                     primitive_or_record_size(&self.layouts, inner).map_or(Writes::Nothing, |(size, _)| Writes::Zeros(size))
                 };
                 ("*mut u8".to_string(), writes)
-            } else if named(&param.ty).is_some_and(|k| self.is_object(&k) || self.g.read.interfaces.contains_key(&k)) {
-                // An interface pointer, of the set or of an interface a slice leaves out.
+            } else if named(&param.ty).is_some_and(|k| self.g.read.interfaces.contains_key(&k)) {
+                // An interface pointer, of the set or of an interface a slice leaves out (IUnknown's namespace is always read).
                 ("Raw".to_string(), Writes::Nothing)
             } else if named(&param.ty).is_some_and(|k| k == key(GUID.0, GUID.1)) {
                 (GUID_ABI.to_string(), Writes::Nothing)
@@ -1173,12 +1173,6 @@ impl<'g, 'a> Writer<'g, 'a> {
         Ok(Refusal { params, returned, answer, stated })
     }
 
-    /// Every UINT64 `ty` reaches, as (method or structure, parameter or field): the type itself (a parameter of
-    /// `owner` named `name`), what it points at, and the fields of each structure or union it holds, once per structure.
-    fn uint64s(&self, owner: &str, name: &str, ty: &Type, seen: &mut BTreeSet<String>, found: &mut Vec<(String, String)>) {
-        uint64s(&self.g.read.records, owner, name, ty, seen, found);
-    }
-
     fn glue_of(&self, method: &Method, place: &str) -> Result<Glued, String> {
         // Direct3D 12's GPU virtual addresses (D3D12_GPU_VIRTUAL_ADDRESS, a UINT64 the metadata does not name) and its
         // descriptor handles' addresses are addresses, not numbers: each UINT64 and SIZE_T the method reaches is judged
@@ -1189,9 +1183,9 @@ impl<'g, 'a> Writer<'g, 'a> {
             let mut found = Vec::new();
             // A descriptor's address is carried by its own line, as (heap, index).
             for param in method.params.iter().filter(|param| self.g.descriptor_of(place, &param.name).is_none()) {
-                self.uint64s(place, &param.name, &param.ty, &mut seen, &mut found);
+                uint64s(&self.g.read.records, place, &param.name, &param.ty, &mut seen, &mut found);
             }
-            self.uint64s(place, "return", &method.return_type, &mut seen, &mut found);
+            uint64s(&self.g.read.records, place, "return", &method.return_type, &mut seen, &mut found);
             // A GPU address is carried by its own line, as (resource, offset).
             found.retain(|(owner, field)| self.g.address_of(owner, field).is_none());
             let refused = uint64_refusals(found, crate::api::UINT64_JUDGED);
@@ -1423,9 +1417,11 @@ impl<'g, 'a> Writer<'g, 'a> {
         if depth != 1 {
             return Err(format!("a pointer of depth {depth}"));
         }
+        // The callee writes through the pointer: out only, or in and out through a pointer to memory that is not const.
+        let written = param.is_out && (!param.is_in || !is_const);
         if let Some(array) = array {
             // A structure holding texts crosses only in an array in (each text copied once by the serving glue).
-            let in_array = !(is_out || !is_const && param.is_out) && super::integer_argument(array, "CountConst").is_none();
+            let in_array = !written && super::integer_argument(array, "CountConst").is_none();
             if !in_array && let Some(texts) = self.texts_of(inner) {
                 return Err(format!("a structure holding texts ({texts}) other than in an array in"));
             }
@@ -1435,18 +1431,18 @@ impl<'g, 'a> Writer<'g, 'a> {
                     return Err("a fixed array of objects".to_string());
                 }
                 let (element, size) = self.element_part(inner)?;
-                if is_out || !is_const && param.is_out {
+                if written {
                     return Ok(Part::FixedOut { element: Box::new(element), length, size });
                 }
                 return Ok(Part::FixedIn { element: Box::new(element), length, size, optional: param.is_optional });
             }
             let count = super::integer_argument(array, "CountParamIndex").ok_or("an array whose count is neither a parameter nor a constant")?;
             let count = usize::try_from(count).map_err(|_| "a negative count")?;
-            if *inner == Type::Void && !(is_out || !is_const && param.is_out) {
+            if *inner == Type::Void && !written {
                 // An array of void in is bytes (the trait's `&[u8]`), its count a byte count.
                 return Ok(Part::ValuesIn { count, element: Box::new(bytes_element()), size: 1, optional: param.is_optional, as_option: param.is_optional });
             }
-            if is_out || !is_const && param.is_out {
+            if written {
                 let by_pointer = method.params.get(count).is_some_and(|c| pointee(&c.ty).is_some());
                 if let Some(interface_key) = named(inner).filter(|k| self.is_object(k)) {
                     if by_pointer {
@@ -1479,7 +1475,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return Err(format!("a structure holding texts ({texts}) other than in an array in"));
         }
         if let Some(bytes) = bytes {
-            if !(is_out || param.is_out && !is_const) {
+            if !written {
                 // Bytes in (the trait's `&[u8]`): copied once from C, as an array of bytes of that count.
                 let count = super::integer_argument(bytes, "BytesParamIndex").ok_or("bytes whose count is not a parameter")?;
                 let count = usize::try_from(count).map_err(|_| "a negative count")?;
@@ -2077,13 +2073,13 @@ mod by_value_tests {
 }
 
 #[cfg(test)]
-mod codec_tests {
+mod made_up_tests {
     use windows_metadata::Type;
 
     use super::by_value_tests::{named_type, record};
-    use super::{FOUNDATION, GUID, Generator, Part, Writer, key};
+    use super::{FOUNDATION, GUID, Generator, Part, Writer, Writes, key};
     use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE};
-    use crate::metadata::{Field, Method, Param, RecordKind};
+    use crate::metadata::{Attribute, Field, Literal, Method, Param, RecordKind};
 
     /// Runs `test` with a writer over a generator of `apis`, read from the pinned metadata (`GAC_WINMD`), its records
     /// changed by `change` first.
@@ -2192,6 +2188,100 @@ mod codec_tests {
         with_changed_writer(&apis, moved, |writer| {
             let at = writer.codec_of(&barrier).and_then(|coded| coded.selected).map(|selected| selected.at);
             assert_eq!(at, Some(4));
+        });
+    }
+
+    /// A parameter of `ty` named `name`, in or out as `is_in` and `is_out` say, with `attributes`.
+    fn param(name: &str, ty: Type, is_in: bool, is_out: bool, attributes: Vec<Attribute>) -> Param {
+        Param { name: name.to_string(), ty, is_in, is_out, is_optional: false, attributes }
+    }
+
+    /// A method named `name` taking `params` and returning nothing.
+    fn method(name: &str, params: Vec<Param>) -> Method {
+        Method { name: name.to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() }
+    }
+
+    /// A refusing entry writes through each pointer out only and not counted: null for an object of the set or not, or for
+    /// an address (a pointer to a pointer); zeros of a value's size; nothing through a pointer to void, one in, or one
+    /// counted.
+    ///
+    /// Made up: in COM's set, a method out-pointing at IStream (an interface of IUnknown's namespace outside the set), at
+    /// IUnknown, at a pointer, at a `u32` and at void, and in-pointing and counted-pointing at a `u32`.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_refusal_writes_null_zeros_or_nothing_by_what_a_pointer_out_points_at() {
+        with_changed_writer(&[&COMPONENT_OBJECT_MODEL], |_| {}, |writer| {
+            let com = |name: &str| named_type(&template(&writer.g.read), "Windows.Win32.System.Com", name);
+            let to = |ty: Type| Type::PtrMut(Box::new(ty), 1);
+            let counted = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+            let refused = method(
+                "M",
+                vec![
+                    param("stream", to(com("IStream")), false, true, Vec::new()),
+                    param("unknown", to(com("IUnknown")), false, true, Vec::new()),
+                    param("address", Type::PtrMut(Box::new(Type::Void), 2), false, true, Vec::new()),
+                    param("number", to(Type::U32), false, true, Vec::new()),
+                    param("bytes", to(Type::Void), false, true, Vec::new()),
+                    param("read", to(Type::U32), true, false, Vec::new()),
+                    param("counted", to(Type::U32), false, true, counted),
+                ],
+            );
+            let writes: Vec<(String, Writes)> = writer.refusal(&refused).expect("a refusal").params.into_iter().map(|(name, _, writes)| (name, writes)).collect();
+            let expected = [("stream", Writes::Null), ("unknown", Writes::Null), ("address", Writes::Null), ("number", Writes::Zeros(4)), ("bytes", Writes::Nothing), ("read", Writes::Nothing), ("counted", Writes::Nothing)];
+            assert!(writes.iter().map(|(name, writes)| (name.as_str(), writes)).eq(expected.iter().map(|(name, writes)| (*name, writes))));
+        });
+    }
+
+    /// A Direct3D 12 method reaching a UINT64 no line of src/api.rs judges, as a parameter or as a field of a structure it
+    /// points at, is refused, naming each.
+    ///
+    /// Made up: `ID3D12Made::M` taking a UINT64 `Planted` and a pointer to `Made.S`, whose field `Wide` is a UINT64.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_unjudged_uint64_a_direct3d_12_method_reaches_refuses_it() {
+        let made = |read: &mut crate::metadata::Namespaces| {
+            let made = record("Made", "S", RecordKind::Struct, vec![("Wide", Type::U64)], Vec::new());
+            read.records.insert((made.namespace.clone(), made.name.clone()), made);
+        };
+        with_changed_writer(&[&COMPONENT_OBJECT_MODEL], made, |writer| {
+            let structure = named_type(&template(&writer.g.read), "Made", "S");
+            let reaching = method("M", vec![param("Planted", Type::U64, true, false, Vec::new()), param("pS", Type::PtrConst(Box::new(structure), 1), true, false, Vec::new())]);
+            let unjudged = |owner: &str| format!("{owner}: a UINT64 src/api.rs has not judged an address or a number");
+            assert_eq!(writer.glue_of(&reaching, "ID3D12Made::M").err(), Some(format!("{}; {}", unjudged("ID3D12Made::M.Planted"), unjudged("S.Wide"))));
+        });
+    }
+
+    /// A pointer the callee writes through is one out only, or in and out to memory that is not const: an array it writes
+    /// is an array out, any other an array in; a structure both in and out is refused.
+    ///
+    /// Made up: in COM's set, a method counting `u32` arrays by its first parameter: in to memory that is not const, out
+    /// to const memory, in and out to const memory, and in and out to memory that is not const; and one taking a structure
+    /// `Made.P` (a `u32`) in and out.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_pointer_written_through_is_out_only_or_in_and_out_not_const() {
+        let made = |read: &mut crate::metadata::Namespaces| {
+            let made = record("Made", "P", RecordKind::Struct, vec![("a", Type::U32)], Vec::new());
+            read.records.insert((made.namespace.clone(), made.name.clone()), made);
+        };
+        with_changed_writer(&[&COMPONENT_OBJECT_MODEL], made, |writer| {
+            let counted = || vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+            let mutable = Type::PtrMut(Box::new(Type::U32), 1);
+            let constant = Type::PtrConst(Box::new(Type::U32), 1);
+            let arrays = method(
+                "M",
+                vec![
+                    param("count", Type::U32, true, false, Vec::new()),
+                    param("inMutable", mutable.clone(), true, false, counted()),
+                    param("outConst", constant.clone(), false, true, counted()),
+                    param("bothConst", constant, true, true, counted()),
+                    param("bothMutable", mutable, true, true, counted()),
+                ],
+            );
+            let out: Vec<bool> = arrays.params[1..].iter().map(|param| matches!(writer.part(&arrays, param), Ok(Part::ValuesOut { .. }))).collect();
+            assert_eq!(out, [false, true, false, true]);
+            let both = || param("pBoth", Type::PtrMut(Box::new(named_type(&template(&writer.g.read), "Made", "P")), 1), true, true, Vec::new());
+            assert_eq!(writer.part(&method("N", vec![both()]), &both()).err(), Some("a structure in and out".to_string()));
         });
     }
 }
