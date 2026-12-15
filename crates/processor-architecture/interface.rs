@@ -15,7 +15,7 @@ use core::ptr;
 use rangemap::RangeMap;
 use thiserror::Error;
 use vstd::prelude::*;
-use wcontainers_memory_shard::Access;
+use wcontainers_memory_shard::{Access, MemoryPermissions};
 
 verus! {
 
@@ -65,6 +65,9 @@ pub trait ProcessorArchitecture: Sized + Clone {
         NoInstruction,
     >;
 
+    /// A mapping function from the generic MemoryPermissions concept (what our kernel uses) to the architecture specific PagePermission.
+    spec fn page_permission(permissions: MemoryPermissions) -> Self::PagePermission;
+
     /// Returns whether the observed processor has every value the expectation holds.
     fn meets_expectations(
         observed: &Self::ProcessorState,
@@ -98,6 +101,9 @@ pub trait ProcessorState: Clone + Eq {
             cause == self.exception_cause(),
         no_unwind
     ;
+
+    /// The processor as if it found no instruction to run next for the reason.
+    spec fn as_if_no_instruction(self, reason: NoInstruction) -> Self;
 }
 
 /// Why an instruction raised an exception.

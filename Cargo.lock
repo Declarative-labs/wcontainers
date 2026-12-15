@@ -4147,6 +4147,7 @@ dependencies = [
  "wcontainers-memory-shard",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]

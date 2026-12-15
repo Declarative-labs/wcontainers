@@ -104,6 +104,11 @@ pub trait LogicalCore<
         wcontainers_memory::allocation_log::MemoryAllocationChange,
     >;
 
+    /// The writes made through the bytes this core gave out for writing, in chronological order.
+    spec fn write_log_sequence(&self) -> Seq<
+        wcontainers_volatile_bytes::memory_allocation::MemoryWrite,
+    >;
+
     proof fn borrow_allocation_log(tracked &self) -> (tracked log:
         &wcontainers_memory::allocation_log::MemoryAllocationLog)
         ensures
@@ -217,6 +222,10 @@ pub trait LogicalCore<
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
             ),
+            final(self).write_log_sequence() == old(self).write_log_sequence(),
+            borrowed matches Ok(bytes) ==> bytes.write_log_sequence() == old(
+                self,
+            ).write_log_sequence(),
             borrowed matches Ok(bytes) ==> copy_lends_bytes(
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
@@ -255,6 +264,12 @@ pub trait LogicalCore<
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
             ),
+            borrowed matches Ok(bytes) ==> bytes.write_log_sequence() == old(
+                self,
+            ).write_log_sequence(),
+            borrowed matches Ok(bytes) ==> final(self).write_log_sequence()
+                == bytes.final_write_log_sequence(),
+            borrowed is Err ==> final(self).write_log_sequence() == old(self).write_log_sequence(),
             borrowed matches Ok(bytes) ==> copy_lends_bytes(
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
@@ -499,7 +514,7 @@ pub open spec fn has_joined_every_address_space<
         )
 }
 
-/// Whether a core kept the address spaces it has joined and added copies only of those the task's memory capabilities hold.
+/// Whether a core kept the address spaces it has joined and every copy it holds, and added copies only of those the task's memory capabilities hold.
 pub open spec fn copies_only_through<
     Memory: wcontainers_memory::Memory,
     MemoryCapabilities: MemoryCapabilityTable<Memory>,
@@ -509,6 +524,10 @@ pub open spec fn copies_only_through<
     memory_capabilities: MemoryCapabilities,
 ) -> bool {
     &&& after.dom() == before.dom()
+    &&& forall|capability: AddressSpaceCapability<Memory, MemoryCapabilities>| #[trigger]
+        before.contains_key(capability) ==> before.index(capability).subset_of(
+            after.index(capability),
+        )
     &&& forall|capability: AddressSpaceCapability<Memory, MemoryCapabilities>| #[trigger]
         after.contains_key(capability) && !memory_capabilities.state().values().contains(capability)
             ==> after.index(capability).subset_of(before.index(capability))
@@ -604,6 +623,72 @@ pub open spec fn copy_lends_bytes<
             shard.backing,
             address - start_in_task - start,
             length as int,
+        )
+}
+
+/// Whether the value was read at the address through a copy the core holds that allows the access, when the core's writes to that byte were the log's.
+pub open spec fn copy_read_value<
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+>(
+    copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+    address: u64,
+    value: u8,
+    access: Access,
+    write_log: Seq<wcontainers_volatile_bytes::memory_allocation::MemoryWrite>,
+) -> bool {
+    exists|
+        start_in_task: u64,
+        start: u64,
+        shard: wcontainers_memory_shard::MemoryShard<Memory::View>,
+    | #[trigger]
+        copy_allows_access(
+            copies,
+            memory_capabilities,
+            start_in_task,
+            start,
+            shard,
+            address,
+            1,
+            access,
+        ) && wcontainers_volatile_bytes::holds_since_last_write(
+            shard.backing.spec_view_target(),
+            (address - start_in_task - start) as u64,
+            seq![value],
+            write_log,
+        )
+}
+
+/// Whether the log entry is the value written at the address through a copy the core holds that allows writing.
+pub open spec fn copy_wrote_value<
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+>(
+    copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+    address: u64,
+    value: u8,
+    write: wcontainers_volatile_bytes::memory_allocation::MemoryWrite,
+) -> bool {
+    exists|
+        start_in_task: u64,
+        start: u64,
+        shard: wcontainers_memory_shard::MemoryShard<Memory::View>,
+    | #[trigger]
+        copy_allows_access(
+            copies,
+            memory_capabilities,
+            start_in_task,
+            start,
+            shard,
+            address,
+            1,
+            Access::Write,
+        ) && seq![write] == wcontainers_volatile_bytes::writes_to(
+            shard.backing.spec_view_target(),
+            (address - start_in_task - start) as u64,
+            seq![value],
         )
 }
 
