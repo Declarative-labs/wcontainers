@@ -4909,3 +4909,47 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; fmt of the fronts 13 known
   differences; `cargo check --all-targets` and `cargo doc` with `-D warnings` of the 13 track packages 0 errors under
   his `warnings = deny`. Cargo.lock 486de8c0f4514bb8 before and after.
+
+## The seventieth run (2026-12-15): the ring's aligned fit, every `next_multiple_of` planted, the gpu crate's and the replay route's last misses, six shaders files under the mutation bar
+
+- His main: 4a0b92c4a merged first (609fe0249), 9a07f6295 before the last commit (8f2cd90bd: byte sink and source,
+  the channel on them, chain and slice crates). Every owner interface and data file is byte-identical to his main;
+  this track builds against none of his new crates. At 609fe0249 the 13 track packages give 0 errors under `cargo
+  check --all-targets` and `cargo doc` with `-D warnings` (his `warnings = deny`), no `#[allow]` added.
+- The check's blocking item: `write_buffer_ring`'s fit now has a test whose alignment (6) does not divide the
+  ring's 4 MiB: 8 bytes before the end the part wraps to 0 with a discard (`a_part_that_fits_only_before_its_alignment_wraps`).
+  The check's K04 (A01 here) is CAUGHT. Siblings, one plant per `next_multiple_of` of the track's compiled code
+  (the call dropped): the ring's padded total (`parts_padded_to_their_alignment_wrap_where_their_bytes_alone_fit`),
+  its word floor for alignments under 4 (`parts_aligned_below_a_word_take_a_word_each`), the empty part's offset
+  (now stated as 0), the part heads, `color_target_bytes`, the recorder's block-grid fit (a block format given by
+  caps: `a_block_past_a_small_levels_edge_is_inside_the_level`; the recorder now refuses a corner off the block
+  grid, which the comment there had assumed), WebGL's region fit and restart maxima (3), and WebGPU's 20 sites.
+  All CAUGHT but one: the immediates size of a program, `.next_multiple_of(4)`, is equivalent (READ naga 30.0.2
+  valid/type.rs:304-312: f16, the only scalar under a word, is refused in immediates, so every immediate type's size
+  is a multiple of 4). New tests: immediates of 14 bytes reach the program padded (`immediates_short_of_a_word_reach_the_program_padded`),
+  shadow attributes start at whole words (`shadow_attributes_start_at_whole_words`). The opengl crate's 13 sites
+  are in no crate that builds under `forbid` (GI8 part B).
+- The gpu crate's 7: the occlusion counter's primitives per topology, its halves of points, lines and strips and of
+  instances (`defaults::tests`), and its GPU summing within its sum buffer's usage on the recording back end given
+  8 bytes of workgroup memory (the dispatch's one refusal is its workgroup atomic, stated). All 7 CAUGHT.
+- replay.rs's 2: the line route's records hold the clip distances' slot (`the_line_routes_records_hold_the_clip_distances_slot`);
+  the near plane's multiple of w is now `near_w` with its test. CAUGHT (M07, R01, R02).
+- The earlier areas, measured again where this machine reaches them (WebGL, at b5c1099e0 and 280352e10):
+  `block_index` answering 0 is CAUGHT by a new suite test of three uniform blocks (Mesa lists blocks so that two
+  swap back unseen); `report` writing nothing is open (it writes only to standard error); Held's `Debug` text, the
+  EGL library cache found for another folder (it loads the same library again) and a configuration attribute EGL
+  does not give read as 1 (EGL gives every attribute asked) are equivalent; `polygon_mode` is reached only on ANGLE.
+  depth.rs's one is test code. Not measurable here: WebGPU's browser code 6, its window code 9, the four WGSL
+  survivors, the 12 shaders plants of the Windows draw suites, nir 7 (INFERRED from their runs).
+- The mutation bar (cargo-mutants 27.1.0 at 855a2aaba, each mutant in its own copy and target folder, the shaders
+  suite): cache.rs 121 (38 caught, 0 missed, 83 unviable), common.rs 36 (20, 3, 13), stage/tessellate.rs 116 (25,
+  18, 73), staged.rs 35 (20, 1, 14), typed.rs 34 (24, 7, 3), refusal.rs 0 mutants; no timeouts. The 29 misses
+  planted again with new tests: 21 CAUGHT (typed entry stages and atomic words, a texture slot's store, the domain
+  stage, a full storage texture array, a depth gather, the tessellator's declarations and buffers); 3 equivalent
+  (`|` made `^` of disjoint usage bits); open 5 sizes of the tessellator's buffers, its scan dispatch, and the
+  gather offset's sign shift.
+- C++ (run 59's 34 and the check's C01, C03, at 855a2aaba): 3 CAUGHT (X12, L02, L92), 33 survive; of them C02 is
+  equivalent and L49, L53 only change what the cache holds: 30 open.
+- W02 and V03 (accepted as equivalent earlier) are CAUGHT by today's tests.
+- Open misses, one number: 50 (was 56). Measured: WebGL's browser-only branch 1, `report` 1, `polygon_mode` 1, the
+  shaders files' 8. INFERRED: 38 of the earlier areas, nir lib.rs 1.
