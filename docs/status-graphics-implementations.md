@@ -4774,3 +4774,43 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - Open misses, one number: 170 (was 187): WebGL implementation.rs 118 (MEASURED, was 140), GeometryReplay's usage 6
   (MEASURED, newly planted), helper.rs 0 (was 1), the other areas of earlier runs 45 (not measured again), nir lib.rs 1
   (not run). C++: 30, not reached.
+
+## The sixty-seventh run (2026-12-14): the geometry replay route on the recording back end, the recorder's broken rules stated in order, WebGL measured again
+
+- His main 930d54984 merged (9ab96092a): his four data crates for the network crates, nothing else. Every owner
+  interface or data file identical to his main (MEASURED with `git diff --name-status`; only graphics files his
+  main lacks are added). At 9ab96092a, under his `warnings = deny`, the track's 13 packages check with all targets and
+  document with 0 errors (MEASURED).
+- `Recorder::violations()` is now stated with two broken rules in order (the rules test of copies and clears inside
+  a pass) and through every `refused` check of the rules tests: the check's R03 (only the first rule given) and R04
+  are CAUGHT.
+- The geometry replay route (`GeometryReplay`, a front's route without compute) runs on the recording back end in
+  `tests/stage_routes.rs`, against the same Direct3D model as the stage helper: stream output and drawn primitives of
+  each geometry shader, a vertex shader alone streamed and drawn from its capture, indexed strips, cull distances,
+  primitive numbers, antialiased and aliased lines, and the refusals (topology, adjacent strips, lines). The recording
+  back end checks every rule as each call comes and finds none broken; a front's draw of the final records is checked
+  through a capture of them (each buffer's `VERTEX` usage among them). The check's G01, G03, G06 and their siblings
+  G02, G04, G05, G07, G08 (the records' texture without `SAMPLE` or `COPY_DST`) are all CAUGHT.
+- The recording back end's evaluator runs private globals (each invocation its own, shared by the functions it calls)
+  and WGSL's `extractBits` and `insertBits`; each stated by a test from WGSL's definition. With them the stage helper's
+  replay no longer needs the private-store exception in `rules_kept`, which is gone.
+- WebGL: new tests state the vertex stride limit, a 3D view's depth from its first level, a framebuffer name GL gives
+  again, a sampler's levels of detail, ending a query none runs, the canvas surface's life, four separate capture
+  targets, a query used again before its read back finishes, and every colour target written.
+  targets, a query used again before its read back finishes, and every colour target written. The shared suite's
+  four new tests pass on WebGL, the recording back end and lavapipe.
+- Plants (fresh clones, each alone after a clean baseline): R01, R03, R04, R05, G01 to G08 CAUGHT (b6ddec82d);
+  W01 to W03, W06 to W09, W12 to W16 and the compiling forms W05b, W10b CAUGHT (WebGL, 838 passed with no plant);
+  W05, W10, W11 do not compile under `warnings = deny` (written again as W05b, W10b, W11b); W04 (the kept draw
+  framebuffer not forgotten) SURVIVES: Mesa does not give the destroyed framebuffer's name again here; W11b
+  survived at 4fa07d034 and is stated since (the old handle's present).
+- Mutation (cargo-mutants 27.1.0): recording program.rs at b6ddec82d, whole file, 343 mutants, 277 caught, 2 missed
+  (`|` made `^` over the disjoint bits of `insertBits`; `-0.0` made `0.0`, equal as floats), 62 unviable, 2
+  timeouts (hangs). WebGL implementation.rs at 2f2c2a340, the 162 mutants missed at run 66: 123 still missed, 16
+  caught, 23 no longer compile under `warnings = deny`. Of the 123, 44 are run 66's equivalents and 6 more are
+  equivalent (READ): `binding_layout_key` already returns the default; a query read back never reads its `size`;
+  the pass size only clips scissors, which GL clips to the framebuffer anyway (`gl_rect` twice, `begin_pass`'s
+  level shift). 73 open (was 118).
+- Open misses, one number: 119 (was 170): WebGL implementation.rs 73, GeometryReplay 0 (was 6), the other areas of
+  earlier runs 45 (not measured again), nir lib.rs 1 (not run). C++: 30, not reached.
+- `unsafe` lines per crate identical to run 66 (9443 in all, MEASURED). No hostile-guest suite exists; none was run.
