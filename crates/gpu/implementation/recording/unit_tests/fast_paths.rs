@@ -994,7 +994,8 @@ fn the_ring_fills_to_its_very_end_before_wrapping() {
 }
 
 /// An empty part starts at a multiple of its alignment inside the ring, even where the head's next
-/// multiple lies past the ring's end: 2 bytes short of the end, the next multiple of 6 is past it.
+/// multiple lies past the ring's end: 2 bytes short of the end (4,194,302), the next multiple of 6
+/// is 4,194,306, past it, so the empty part starts at 0.
 #[test]
 fn an_empty_part_starts_inside_the_ring() {
     let mut r = full();
@@ -1005,10 +1006,84 @@ fn an_empty_part_starts_inside_the_ring() {
     let mut empty = [u64::MAX; 1];
     r.write_buffer_ring(RingKind::Data, &[&[]], 6, &mut empty)
         .unwrap();
-    assert!(
-        empty[0] % 6 == 0 && empty[0] <= 4 << 20,
-        "an empty part at {}",
-        empty[0]
+    assert_eq!(empty, [0]);
+    healthy(&mut r);
+}
+
+/// The modes of the buffer writes recorded since `from`.
+fn write_modes(r: &Recorder, from: usize) -> Vec<WriteMode> {
+    r.calls[from..]
+        .iter()
+        .map(|c| match c {
+            Call::WriteBuffer(_, _, _, mode) => *mode,
+            other => panic!("{} in the ring's write", other.name()),
+        })
+        .collect()
+}
+
+/// A part fits only if it fits after the head's next multiple of its alignment, which need not
+/// divide the ring's size: 8 bytes short of the end (4,194,296), the next multiple of 6 is
+/// 4,194,300, and 6 bytes from there end 2 bytes past the ring, so the part wraps to 0 with a
+/// discard.
+#[test]
+fn a_part_that_fits_only_before_its_alignment_wraps() {
+    let mut r = full();
+    let first = vec![0u8; (4 << 20) - 8];
+    let mut at = [0u64; 1];
+    r.write_buffer_ring(RingKind::Data, &[&first], 4, &mut at)
+        .unwrap();
+    let from = r.calls.len();
+    let mut last = [u64::MAX; 1];
+    r.write_buffer_ring(RingKind::Data, &[&[7; 6]], 6, &mut last)
+        .unwrap();
+    assert_eq!(last, [0]);
+    assert_eq!(
+        write_modes(&r, from),
+        [WriteMode::Discard, WriteMode::NoOverwrite]
+    );
+    healthy(&mut r);
+}
+
+/// The room parts take counts each padded to its alignment: 32 bytes before the end, parts of 8 and
+/// 20 bytes aligned to 16 take 16 + 32, more than is left (the second would start 16 bytes before
+/// the end and reach 4 bytes past it), so both wrap: to 0 and 16.
+#[test]
+fn parts_padded_to_their_alignment_wrap_where_their_bytes_alone_fit() {
+    let mut r = full();
+    let first = vec![0u8; (4 << 20) - 32];
+    let mut at = [0u64; 1];
+    r.write_buffer_ring(RingKind::Data, &[&first], 16, &mut at)
+        .unwrap();
+    let from = r.calls.len();
+    let mut two = [u64::MAX; 2];
+    r.write_buffer_ring(RingKind::Data, &[&[1; 8], &[2; 20]], 16, &mut two)
+        .unwrap();
+    assert_eq!(two, [0, 16]);
+    assert_eq!(
+        write_modes(&r, from),
+        [WriteMode::Discard, WriteMode::NoOverwrite]
+    );
+    healthy(&mut r);
+}
+
+/// The ring writes a part's last bytes as one whole 4-byte word, so parts start at multiples of 4
+/// even when asked for less: 4 bytes before the end, two 1-byte parts aligned to 1 take a word
+/// each, 8 bytes, so they wrap to 0 and 4 and no word reaches past the end.
+#[test]
+fn parts_aligned_below_a_word_take_a_word_each() {
+    let mut r = full();
+    let first = vec![0u8; (4 << 20) - 4];
+    let mut at = [0u64; 1];
+    r.write_buffer_ring(RingKind::Data, &[&first], 4, &mut at)
+        .unwrap();
+    let from = r.calls.len();
+    let mut two = [u64::MAX; 2];
+    r.write_buffer_ring(RingKind::Data, &[&[1], &[2]], 1, &mut two)
+        .unwrap();
+    assert_eq!(two, [0, 4]);
+    assert_eq!(
+        write_modes(&r, from),
+        [WriteMode::Discard, WriteMode::NoOverwrite]
     );
     healthy(&mut r);
 }
