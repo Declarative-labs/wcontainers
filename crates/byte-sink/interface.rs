@@ -18,6 +18,7 @@ use wcontainers_volatile_bytes::VolatileBytes;
 verus! {
 
 pub trait ByteSink {
+    #[allow(reviewable::explicit_shared_error, reason = "`write` and `write_volatile` fail for the same reasons; only the buffer differs")]
     type Error;
 
     /// The bytes that the sink has written, in order.
@@ -27,7 +28,24 @@ pub trait ByteSink {
     spec fn capacity(&self) -> Option<nat>;
 
     /// Writes bytes from the start of the buffer, once, and returns the number of bytes written.
-    fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> (written: Result<
+    fn write(&mut self, bytes: &[u8]) -> (written: Result<usize, Self::Error>)
+        ensures
+            written matches Ok(count) ==> final(self).has_written() == old(self).has_written()
+                + bytes@.take(count as int),
+            written matches Ok(count) ==> count == match old(self).capacity() {
+                Some(capacity) => vstd::math::min(
+                    capacity - old(self).has_written().len(),
+                    bytes@.len() as int,
+                ),
+                None => bytes@.len() as int,
+            },
+            written is Err ==> final(self).has_written() == old(self).has_written(),
+            final(self).capacity() == old(self).capacity(),
+        no_unwind
+    ;
+
+    /// Writes bytes from the start of the volatile buffer, once, and returns the number of bytes written.
+    fn write_volatile<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> (written: Result<
         usize,
         Self::Error,
     >)

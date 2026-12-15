@@ -9,15 +9,35 @@ const BYTES: [u8; size_of::<u16>()] = [u8::MAX; size_of::<u16>()];
 
 /// Checks that a write takes no more bytes than it is given.
 pub fn writes_at_most_the_bytes_given<T: ByteSink>(mut subject: T) {
-    let mut bytes = BYTES;
-    if let Ok(count) = subject.write(&RefCell::new(&mut bytes[..])) {
-        assert!(count <= BYTES.len(), "a write took {count} of {} bytes", BYTES.len());
+    if let Ok(count) = subject.write(&BYTES) {
+        assert!(
+            count <= BYTES.len(),
+            "a write took {count} of {} bytes",
+            BYTES.len()
+        );
     }
 }
 
 /// Checks that a write of no bytes takes none.
 pub fn writes_nothing_from_no_bytes<T: ByteSink>(mut subject: T) {
-    if let Ok(count) = subject.write(&RefCell::new(&mut [][..])) {
+    if let Ok(count) = subject.write(&[]) {
+        assert_eq!(count, usize::MIN);
+    }
+}
+
+pub fn writes_at_most_the_volatile_bytes_given<T: ByteSink>(mut subject: T) {
+    let mut bytes = BYTES;
+    if let Ok(count) = subject.write_volatile(&RefCell::new(&mut bytes[..])) {
+        assert!(
+            count <= BYTES.len(),
+            "a write took {count} of {} bytes",
+            BYTES.len()
+        );
+    }
+}
+
+pub fn writes_nothing_from_no_volatile_bytes<T: ByteSink>(mut subject: T) {
+    if let Ok(count) = subject.write_volatile(&RefCell::new(&mut [][..])) {
         assert_eq!(count, usize::MIN);
     }
 }
@@ -36,6 +56,16 @@ macro_rules! tests {
         #[test]
         fn writes_nothing_from_no_bytes() {
             $crate::writes_nothing_from_no_bytes($value);
+        }
+
+        #[test]
+        fn writes_at_most_the_volatile_bytes_given() {
+            $crate::writes_at_most_the_volatile_bytes_given($value);
+        }
+
+        #[test]
+        fn writes_nothing_from_no_volatile_bytes() {
+            $crate::writes_nothing_from_no_volatile_bytes($value);
         }
     };
 }
