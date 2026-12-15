@@ -778,8 +778,12 @@ fn fans_become_lists_in_the_ring() {
     assert!(d.index.is_some());
     // The ring is made once.
     let from = r.calls.len();
+    // A fan that restarts its strips is drawn as a list, which never restarts.
     r.draw_fan_or_loop(
-        &call,
+        &DrawCall {
+            restart: true,
+            ..call
+        },
         FanOrLoop::TriangleFan,
         IndexSource::Sequential { first: 0, count: 4 },
         ProvokingVertex::First,
@@ -788,6 +792,10 @@ fn fans_become_lists_in_the_ring() {
     )
     .unwrap();
     assert_eq!(names(&r, from), ["write_buffer", "draw"]);
+    let Some(Call::Draw(d)) = r.calls.last() else {
+        unreachable!()
+    };
+    assert!(!d.restart);
     r.end_pass();
     assert_eq!(r.slow_paths().counts[SlowPath::FanConverted as usize], 2);
     // Both triangles keep the fan's winding, so the back-face culling keeps them: all covered.
@@ -898,6 +906,72 @@ fn the_ring_writes_without_waiting() {
     };
     assert_eq!(*mode, WriteMode::NoOverwrite);
     healthy(&mut r);
+}
+
+/// Parts that end exactly at the ring's end still fit after the head: the ring (4 MiB) holds a
+/// first part to 16 bytes short of its end, then 16 bytes at that end, written without a discard.
+#[test]
+fn the_ring_fills_to_its_very_end_before_wrapping() {
+    let mut r = full();
+    let first = vec![0u8; (4 << 20) - 16];
+    let mut at = [0u64; 1];
+    let ring = r
+        .write_buffer_ring(RingKind::Data, &[&first], 16, &mut at)
+        .unwrap();
+    assert_eq!(at, [0]);
+    let from = r.calls.len();
+    let mut last = [0u64; 1];
+    let again = r
+        .write_buffer_ring(RingKind::Data, &[&[7; 16]], 16, &mut last)
+        .unwrap();
+    assert_eq!((again, last), (ring, [(4 << 20) - 16]));
+    let modes: Vec<WriteMode> = r.calls[from..]
+        .iter()
+        .map(|c| match c {
+            Call::WriteBuffer(_, _, _, mode) => *mode,
+            other => panic!("{} in the ring's write", other.name()),
+        })
+        .collect();
+    assert_eq!(modes, [WriteMode::NoOverwrite]);
+    healthy(&mut r);
+}
+
+/// An empty part starts at a multiple of its alignment inside the ring, even where the head's next
+/// multiple lies past the ring's end: 2 bytes short of the end, the next multiple of 6 is past it.
+#[test]
+fn an_empty_part_starts_inside_the_ring() {
+    let mut r = full();
+    let first = vec![0u8; (4 << 20) - 2];
+    let mut at = [0u64; 1];
+    r.write_buffer_ring(RingKind::Data, &[&first], 4, &mut at)
+        .unwrap();
+    let mut empty = [u64::MAX; 1];
+    r.write_buffer_ring(RingKind::Data, &[&[]], 6, &mut empty)
+        .unwrap();
+    assert!(
+        empty[0] % 6 == 0 && empty[0] <= 4 << 20,
+        "an empty part at {}",
+        empty[0]
+    );
+    healthy(&mut r);
+}
+
+/// Each slow path's first use queues one warning for the host and later uses only count: two uses
+/// of one path and one of another give two warnings, in the order first used, and counts 2 and 1.
+#[test]
+fn a_slow_path_warns_once_at_its_first_use() {
+    let mut r = full();
+    r.take_slow_path_warnings();
+    let (a, b) = (SlowPath::FanConverted, SlowPath::LoopConverted);
+    let before = [a, b].map(|p| r.slow_paths().counts[p as usize]);
+    assert_eq!(before, [0, 0]);
+    r.record_slow_path(a);
+    r.record_slow_path(a);
+    r.record_slow_path(b);
+    assert_eq!(r.take_slow_path_warnings(), [a, b]);
+    let after = [a, b].map(|p| r.slow_paths().counts[p as usize]);
+    assert_eq!(after, [2, 1]);
+    assert_eq!(r.take_slow_path_warnings(), Vec::<SlowPath>::new());
 }
 
 /// Where the parts do not fit after the head, the ring starts again at zero with a discard, so its
