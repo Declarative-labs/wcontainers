@@ -726,12 +726,13 @@ mod tests {
     #[test]
     fn every_function_with_a_body_is_found_by_name_parameters_and_body() {
         let text = "fn one(a: u32) -> u32 {\n    let b = a; b\n}\nfn two(c: u8);\nimpl X { fn three(&self, d: &dyn VolatileBytes) { d.len() } }\nlet my_fn (e) = 1; defn four(f: u8) {}";
-        let found: Vec<(String, Vec<(String, String)>, String)> = functions(text).into_iter().map(|f| (f.name, f.parameters, f.body)).collect();
-        let expected = vec![
-            ("one".to_string(), vec![("a".to_string(), "u32".to_string())], "{ let b = a; b }".to_string()),
-            ("three".to_string(), vec![("d".to_string(), "&dyn VolatileBytes".to_string())], "{ d.len() }".to_string()),
-        ];
-        assert_eq!(found, expected);
+        let found = functions(text);
+        let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["one", "three"]);
+        assert_eq!(found[0].parameters, [("a".to_string(), "u32".to_string())]);
+        assert_eq!(found[0].body, "{ let b = a; b }");
+        assert_eq!(found[1].parameters, [("d".to_string(), "&dyn VolatileBytes".to_string())]);
+        assert_eq!(found[1].body, "{ d.len() }");
     }
 
     /// A method asked of a value through a combinator's closure is found by the closure's binding.
