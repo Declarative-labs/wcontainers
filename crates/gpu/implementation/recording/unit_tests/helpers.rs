@@ -1762,8 +1762,9 @@ fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
         min_depth: 0f32.to_bits(),
         max_depth: 1f32.to_bits(),
     }];
+    let quad = k.quad;
     let streams = [Some(VertexBinding {
-        buffer: &k.quad,
+        buffer: &quad,
         offset: 0,
     })];
     let call = DrawCall {
