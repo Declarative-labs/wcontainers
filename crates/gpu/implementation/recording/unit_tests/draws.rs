@@ -311,8 +311,8 @@ impl Scene {
             stride: 32,
             step: StepMode::Vertex,
         });
-        for location in 0..2 {
-            desc.attributes[location] = Some(VertexAttribute {
+        for (location, attribute) in desc.attributes[..2].iter_mut().enumerate() {
+            *attribute = Some(VertexAttribute {
                 location: location as u32,
                 stream: 0,
                 offset: 16 * location as u32,

@@ -1010,9 +1010,9 @@ fn a_downlevel_device_takes_every_use_its_formats_are_answered_with() {
         operation: wgpu::BlendOperation::Add,
     };
     let mut blended = Vec::new();
-    for i in 0..wcontainers_gpu::format::FORMAT_COUNT {
+    for (i, uses) in caps.formats.uses.iter().enumerate() {
         let format = crate::format_at(i);
-        if !caps.formats.uses[i].contains(FormatUse::BLEND) {
+        if !uses.contains(FormatUse::BLEND) {
             continue;
         }
         // A converted format is blended as its held format.
