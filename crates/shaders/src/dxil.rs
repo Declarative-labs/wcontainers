@@ -19,9 +19,9 @@ mod tessellation;
 mod widths;
 
 use crate::ConvertError;
-use crate::variant::each_block;
 use crate::container::{self, Element, signature};
 use crate::converters::{self, Entry, Failure};
+use crate::variant::each_block;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -681,7 +681,6 @@ fn sample_mask_output(module: &mut Module) {
     });
     f.body = body;
 }
-
 
 /// Sets the flag naga's SPIR-V reader reads for `OpIsHelperInvocationEXT` (`IsHelperLane()` and the
 /// guards dxil-spirv puts around wave operations in pixel shaders). WGSL has no helper query, so a

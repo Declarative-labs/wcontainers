@@ -1,7 +1,8 @@
-//! Compute programs on typed buffers read as storage buffers (`TexelBufferRoute::Storage`), built on
-//! Linux (tests/linux/dxil.hlsl), run on a WebGPU device (lavapipe on the build machines, decision D6
-//! of the graphics brief): their atomic operations and their stores in either branch of an if give
-//! the values HLSL's rules give, worked out here apart from the conversion.
+//! Compute programs on typed buffers read as storage buffers (`TexelBufferRoute::Storage`) and on
+//! structured buffers, built on Linux (tests/linux/dxil.hlsl), run on a WebGPU device (lavapipe on
+//! the build machines, decision D6 of the graphics brief): their atomic operations, their stores in
+//! either branch of an if and their float to integer conversions give the values HLSL's and
+//! Direct3D's rules give, worked out here apart from the conversion.
 
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -445,4 +446,63 @@ fn every_atomic_of_a_typed_buffer_of_another_route_takes_its_own_operation() {
         ],
         "values before"
     );
+}
+
+/// `cs_float_to_int`, ten invocations each on its own value read at run time: Direct3D's float to
+/// integer conversion truncates, gives 0 for NaN, and the integer's limits at and past them (an
+/// unsigned conversion of a negative value is 0); the infinite constant of its comparison is made at
+/// run time, so the program also holds a function before its entry point.
+#[test]
+fn float_to_integer_conversions_take_direct3ds_rule() {
+    let inputs: [f32; 10] = [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        3e9,
+        -3e9,
+        2_147_483_520.0,
+        -2_147_483_648.0,
+        4_294_967_040.0,
+        1.5,
+        -1.5,
+    ];
+    let view = |register, words: Vec<u32>| View {
+        register,
+        words,
+        typed: false,
+    };
+    let views = [
+        view(0, vec![0xdead_beef; 10]),
+        view(1, vec![0xdead_beef; 10]),
+        view(2, inputs.iter().map(|x| x.to_bits()).collect()),
+        view(3, vec![0xdead_beef; 10]),
+    ];
+    let got = run("cs_float_to_int", &[], &views);
+    let signed: [i32; 10] = [
+        0,
+        i32::MAX,
+        i32::MIN,
+        i32::MAX,
+        i32::MIN,
+        2_147_483_520,
+        i32::MIN,
+        i32::MAX,
+        1,
+        -1,
+    ];
+    let unsigned: [u32; 10] = [
+        0,
+        u32::MAX,
+        0,
+        3_000_000_000,
+        0,
+        2_147_483_520,
+        0,
+        4_294_967_040,
+        1,
+        0,
+    ];
+    assert_eq!(got[0], signed.map(|v| v as u32), "int(x)");
+    assert_eq!(got[1], unsigned, "uint(x)");
+    assert_eq!(got[3], [0, 0, 0, 1, 1, 1, 1, 1, 1, 1], "|x| < infinity");
 }

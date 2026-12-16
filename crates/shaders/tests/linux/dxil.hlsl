@@ -326,3 +326,18 @@ void cs_constant_component(uint3 id : SV_DispatchThreadID) {
 float4 ps_infinity(float4 pos : SV_Position) : SV_Target {
     return float4(pos.x > 1.0 ? asfloat(0x7f800000u) : 0.0, 0, 0, 1);
 }
+
+// Float to integer conversions, by Direct3D's rule (NaN 0, the integer's limits at and past them),
+// of values read at run time; and a comparison with an infinite constant, which the route makes at
+// run time in a function of its own, so the conversions lie in an entry point after a function.
+RWStructuredBuffer<int> ftoi_out : register(u0);
+RWStructuredBuffer<uint> ftou_out : register(u1);
+RWStructuredBuffer<float> ftoi_in : register(u2);
+RWStructuredBuffer<uint> finite_out : register(u3);
+[numthreads(10, 1, 1)]
+void cs_float_to_int(uint3 id : SV_DispatchThreadID) {
+    float x = ftoi_in[id.x];
+    ftoi_out[id.x] = int(x);
+    ftou_out[id.x] = uint(x);
+    finite_out[id.x] = abs(x) < asfloat(0x7f800000u) ? 1 : 0;
+}
