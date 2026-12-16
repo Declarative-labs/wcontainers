@@ -9,6 +9,7 @@ verus! {
 /// The indexer that gives every message one tag.
 pub struct Unindexed<M> {
     received: Ghost<Seq<(M, ())>>,
+    malformed: Ghost<Seq<Seq<u8>>>,
 }
 
 /// The one tag that every message has.
@@ -32,7 +33,7 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
     type Config = ();
 
     fn new(_config: ()) -> Self {
-        Unindexed { received: Ghost(Seq::empty()) }
+        Unindexed { received: Ghost(Seq::empty()), malformed: Ghost(Seq::empty()) }
     }
 
     open spec fn tags(message: M) -> Set<()> {
@@ -63,6 +64,14 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
     fn receive_without_view(&mut self, _bytes: &[u8], _tag: &()) -> bool {
         self.received = Ghost(self.received@.push((M::deserialize(_bytes@)->0[0], ())));
         false
+    }
+
+    closed spec fn received_malformed(&self) -> Seq<Seq<u8>> {
+        self.malformed@
+    }
+
+    fn receive_malformed(&mut self, _bytes: &[u8], _reason: M::MalformedError) {
+        self.malformed = Ghost(self.malformed@.push(_bytes@));
     }
 }
 

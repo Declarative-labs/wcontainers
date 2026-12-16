@@ -87,17 +87,13 @@ pub trait DirectChannel<
             ),
             final(view).tag_history().deliveries == old(view).tag_history().deliveries,
             old(view).tag_history().dropped.is_prefix_of(final(view).tag_history().dropped),
-            final(view).tag_history().rejected == old(view).tag_history().rejected,
         no_unwind
     ;
 
-    /// Shows that the view has rejected nothing: what its writer wrote is never malformed.
-    proof fn lemma_nothing_is_rejected(
-        tracked view: &<Self::Reader as ChannelReader<M, Count, Order, Index>>::View,
-    )
+    /// Relates the reader to its writer: the indexer receives nothing malformed, since what the writer wrote never is.
+    proof fn lemma_nothing_is_malformed(tracked reader: &Self::Reader)
         ensures
-            view.tag_history().rejected.len() == 0,
-            view.will_reject() is None,
+            reader.indexer().received_malformed().len() == 0,
     ;
 }
 
@@ -247,8 +243,6 @@ pub ghost struct ChannelHistory<M> {
     pub deliveries: Seq<nat>,
     /// Each message or close that the channel has dropped and will never deliver, oldest first, as its position in `written`.
     pub dropped: Seq<nat>,
-    /// Each run of bytes that arrived and that the reader rejected as malformed, oldest first.
-    pub rejected: Seq<Seq<u8>>,
 }
 
 /// The operations of a channel that accept messages from a writer.
@@ -357,10 +351,6 @@ pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
 }
 
 /// The reader of the messages of a channel, scoped to one tag.
-#[allow(
-    reviewable::explicit_shared_error::M::MalformedError,
-    reason = "a read and a peek find the same reason in the same bytes"
-)]
 pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
     type Tag;
 
@@ -375,9 +365,6 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
 
     /// The history of the messages with this reader's tag, as far as this reader knows.
     spec fn tag_history(&self) -> ChannelHistory<M>;
-
-    /// The run of malformed bytes that the next `read` or `peek` rejects, if it rejects one.
-    spec fn will_reject(&self) -> Option<Seq<u8>>;
 
     /// Each message or close that `read` or `peek` will return next, at most `limit` bytes in all, oldest first, as its position in `tag_history().written`.
     spec fn will_read(&self, limit: NonZeroU64) -> Seq<nat>;
@@ -406,11 +393,6 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                     first,
                 )[index] as int] is Close ==> self.will_read(first).len() == 1,
             Count::minimum() == 0 || self.tag_history().dropped.len() == 0,
-            forall|index: int|
-                0 <= index < self.tag_history().rejected.len() ==> M::deserialize(
-                    #[trigger] self.tag_history().rejected[index],
-                ) is None,
-            self.will_reject() matches Some(bytes) ==> M::deserialize(bytes) is None,
             forall|index: int|
                 0 <= index < self.tag_history().dropped.len() ==> {
                     &&& #[trigger] self.tag_history().dropped[index]
@@ -447,7 +429,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
     /// Reads at most `limit` bytes of whole messages into the sink, returning the number of bytes, and counts them as delivered.
     fn read<Sink: ByteSink>(&mut self, sink: &mut Sink, limit: NonZeroU64) -> (read: Result<
         Written<usize>,
-        ReadToSinkError<M::MalformedError, Self::ReadError, Sink::Error>,
+        ReadToSinkError<Self::ReadError, Sink::Error>,
     >)
         requires
             exists|any: NonZeroU64| (#[trigger] old(self).will_read(any)).len() > 0,
@@ -472,15 +454,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                     )
                 },
                 Err(error) => {
-                    &&& if error is Malformed {
-                        &&& old(self).will_reject() matches Some(bytes)
-                        &&& final(self).tag_history() == (ChannelHistory {
-                            rejected: old(self).tag_history().rejected.push(bytes),
-                            ..old(self).tag_history()
-                        })
-                    } else {
-                        final(self).tag_history() == old(self).tag_history()
-                    }
+                    &&& final(self).tag_history() == old(self).tag_history()
                     &&& wrote_start_of_messages(
                         old(sink).has_written(),
                         final(sink).has_written(),
@@ -488,7 +462,6 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                         old(self).will_read(limit),
                     )
                     &&& error is ExceedsLimit ==> old(self).will_read(limit).len() == 0
-                    &&& error is Malformed ==> final(sink).has_written() == old(sink).has_written()
                 },
             },
         no_unwind
@@ -497,7 +470,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
     /// Reads at most `limit` bytes of whole messages into the sink, returning the number of bytes, and leaves them undelivered.
     fn peek<Sink: ByteSink>(&self, sink: &mut Sink, limit: NonZeroU64) -> (peeked: Result<
         Written<usize>,
-        ReadToSinkError<M::MalformedError, Self::PeekError, Sink::Error>,
+        ReadToSinkError<Self::PeekError, Sink::Error>,
     >)
         requires
             exists|any: NonZeroU64| (#[trigger] self.will_read(any)).len() > 0,
@@ -524,8 +497,6 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                         self.will_read(limit),
                     )
                     &&& error is ExceedsLimit ==> self.will_read(limit).len() == 0
-                    &&& error is Malformed ==> self.will_reject() is Some
-                    &&& error is Malformed ==> final(sink).has_written() == old(sink).has_written()
                 },
             },
         no_unwind
@@ -545,7 +516,6 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
             final(self).tag_history().deliveries == old(self).tag_history().deliveries,
             old(self).tag_history().written.is_prefix_of(final(self).tag_history().written),
             old(self).tag_history().dropped.is_prefix_of(final(self).tag_history().dropped),
-            old(self).tag_history().rejected.is_prefix_of(final(self).tag_history().rejected),
             polled is Ok <==> exists|limit: NonZeroU64|
                 (#[trigger] final(self).will_read(limit)).len() > 0,
         no_unwind
@@ -554,9 +524,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
 
 #[derive(Debug, Error, PartialEq)]
 #[verifier::external_derive]
-pub enum ReadToSinkError<MalformedError, TransmissionError, SinkError> {
-    #[error("the bytes that arrived are malformed: {0}")]
-    Malformed(MalformedError),
+pub enum ReadToSinkError<TransmissionError, SinkError> {
     #[error(transparent)]
     Transmission(TransmissionError),
     #[error(transparent)]
@@ -730,7 +698,6 @@ pub open spec fn has_grown_without_view<M: Message, Index: Indexer<M>>(
             Written::Message(#[trigger] received[index]),
         )
     &&& earlier.dropped.is_prefix_of(later.dropped)
-    &&& earlier.rejected.is_prefix_of(later.rejected)
 }
 
 /// Whether a message of the history has been neither delivered nor dropped.

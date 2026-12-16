@@ -16,6 +16,7 @@ pub trait Indexer<M: Message> {
     fn new(config: Self::Config) -> (indexer: Self) where Self: Sized
         ensures
             indexer.received_without_view().len() == 0,
+            indexer.received_malformed().len() == 0,
         no_unwind
     ;
 
@@ -54,6 +55,20 @@ pub trait Indexer<M: Message> {
             final(self).received_without_view() == old(self).received_without_view().push(
                 (M::deserialize(bytes@)->0[0], *tag),
             ),
+            final(self).received_malformed() == old(self).received_malformed(),
+        no_unwind
+    ;
+
+    /// Each run of malformed bytes that `receive_malformed` has received, oldest first.
+    spec fn received_malformed(&self) -> Seq<Seq<u8>>;
+
+    /// Receives a run of bytes that arrived malformed, with the reason, which no view reads.
+    fn receive_malformed(&mut self, bytes: &[u8], reason: M::MalformedError)
+        requires
+            M::deserialize(bytes@) is None,
+        ensures
+            final(self).received_malformed() == old(self).received_malformed().push(bytes@),
+            final(self).received_without_view() == old(self).received_without_view(),
         no_unwind
     ;
 }
