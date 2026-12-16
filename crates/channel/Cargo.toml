@@ -13,6 +13,8 @@ wcontainers-byte-sink = { path = "../byte-sink" }
 wcontainers-byte-source = { path = "../byte-source" }
 wcontainers-delivery-count = { path = "../delivery-count" }
 wcontainers-delivery-order = { path = "../delivery-order" }
+wcontainers-indexer = { path = "../indexer" }
+wcontainers-message = { path = "../message" }
 
 [package.metadata.verus]
 verify = true
