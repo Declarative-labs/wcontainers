@@ -51,6 +51,21 @@ pub open spec fn is_broadcast(addresses: Set<AssignedAddress>, address: IpAddres
         addresses.contains(assigned) && is_directed_broadcast(assigned, address)
 }
 
+// https://www.rfc-editor.org/rfc/rfc4291#section-2.7
+pub const MULTICAST_SCOPE_INDEX_V6: usize = 1;
+
+// https://www.rfc-editor.org/rfc/rfc4291#section-2.7
+pub const MULTICAST_SCOPE_BITS_V6: u8 = 4;
+
+/// Whether the address is a multicast group, other than an IPv6 one of the reserved scope that every node drops.
+// https://www.rfc-editor.org/rfc/rfc1122#section-3.2.1.3
+// https://www.rfc-editor.org/rfc/rfc4291#section-2.7
+pub open spec fn is_group(address: IpAddress) -> bool {
+    &&& address_form(address) is Multicast
+    &&& address matches IpAddress::V6 { bytes, .. } ==> bytes@[MULTICAST_SCOPE_INDEX_V6 as int] & (
+    u8::MAX >> MULTICAST_SCOPE_BITS_V6) != u8::MIN
+}
+
 /// Whether this instance may send a datagram from the source to the destination.
 // https://www.rfc-editor.org/rfc/rfc1122#section-3.2.1.3
 pub open spec fn is_source(
@@ -73,28 +88,34 @@ pub open spec fn is_source(
 // https://www.rfc-editor.org/rfc/rfc1122#section-3.2.1.3
 // https://www.rfc-editor.org/rfc/rfc1122#section-3.3.6
 // https://www.rfc-editor.org/rfc/rfc2131#section-4.1
+// https://www.rfc-editor.org/rfc/rfc4291#section-2.8
+// https://www.rfc-editor.org/rfc/rfc4862#section-5.4.2
 pub open spec fn is_arrival(
     addresses: Set<AssignedAddress>,
     source: IpAddress,
     destination: IpAddress,
 ) -> bool {
-    &&& is_assigned(addresses, destination) || is_broadcast(addresses, destination)
+    &&& is_assigned(addresses, destination) || is_broadcast(addresses, destination) || is_group(
+        destination,
+    )
     &&& !(address_form(destination) is Loopback)
-    &&& (address_form(source) is Unicast && !is_broadcast(addresses, source)) || (address_form(
-        source,
-    ) is Unspecified && address_form(destination) is LimitedBroadcast)
+    &&& {
+        ||| address_form(source) is Unicast && !is_broadcast(addresses, source)
+        ||| address_form(source) is Unspecified && address_form(destination) is LimitedBroadcast
+        ||| address_form(source) is Unspecified && source is V6 && is_group(destination)
+    }
     &&& !is_local(addresses, source)
     &&& is_same_version(source, destination)
 }
 
-/// Whether the link may give the datagram to this instance: an arrival, or a datagram that this instance sends to itself.
+/// Whether the link may give the datagram to this instance: an arrival, or one that this instance sends to itself or to a group.
 pub open spec fn is_for_this_instance(
     addresses: Set<AssignedAddress>,
     datagram: InternetProtocolDatagram,
 ) -> bool {
     let (source, destination) = (datagram.source, datagram.destination);
-    is_arrival(addresses, source, destination) || is_source(addresses, source, destination)
-        && is_local(addresses, destination)
+    is_arrival(addresses, source, destination) || is_source(addresses, source, destination) && (
+    is_local(addresses, destination) || is_group(destination))
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
