@@ -69,6 +69,11 @@ impl Expression<'_> {
         token
     }
 
+    /// Takes the next token where `wanted` holds for it, else leaves it.
+    fn next_if(&mut self, wanted: impl Fn(&str) -> bool) -> Option<String> {
+        if self.peek().is_some_and(wanted) { self.next() } else { None }
+    }
+
     fn primary(&mut self) -> Option<i64> {
         let token = self.next()?;
         match token.as_str() {
@@ -95,8 +100,7 @@ impl Expression<'_> {
             return self.primary();
         }
         let mut value = self.binary(level + 1)?;
-        while let Some(operator) = self.peek().filter(|token| LEVELS[level].contains(token)).map(str::to_string) {
-            self.at += 1;
+        while let Some(operator) = self.next_if(|token| LEVELS[level].contains(&token)) {
             let right = self.binary(level + 1)?;
             value = match operator.as_str() {
                 "|" => value | right,
