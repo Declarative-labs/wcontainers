@@ -360,7 +360,7 @@ fn comments(texts: &[String]) -> BTreeMap<String, String> {
         for line in text.lines() {
             let trimmed = line.trim();
             if let Some(rest) = trimmed.strip_prefix("/*") {
-                pending = rest.trim_end_matches("*/").trim().to_string();
+                pending = rest.trim_end_matches("*/").to_string();
                 continue;
             }
             if trimmed.starts_with('*') && !trimmed.starts_with("*/") {
@@ -441,8 +441,9 @@ fn read_out(header: &Header) -> Vec<String> {
     for function in &header.functions {
         for param in &function.params {
             let row = crate::cheader::row_of(function, param, header).unwrap_or_default();
+            // Both rows are of a pointer that is not const.
             if row.starts_with("the bridge's memory, copied out") || row.starts_with("plain data written") {
-                visit(param.base.trim_start_matches("const ").trim_start_matches("struct "), header, &mut out);
+                visit(param.base.trim_start_matches("struct "), header, &mut out);
             }
         }
     }
@@ -1166,8 +1167,18 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
 
 #[cfg(test)]
 mod made_up_bridges {
-    use super::{fields, generate, handles, return_of};
+    use super::{comments, fields, generate, handles, return_of};
     use crate::cheader::read;
+
+    /// A comment's text is its lines joined by one space, white space at their ends dropped, keyed by the declaration
+    /// after it.
+    #[test]
+    fn a_comments_lines_are_joined_by_one_space() {
+        let text = "/* First line   \n * second line.  \n */\nvoid wc_go(void);\n/*\n * Alone.\n */\nstruct wc_flat {\n";
+        let found: Vec<(String, String)> = comments(&[text.to_string()]).into_iter().collect();
+        let wanted = [("struct wc_flat", "Alone."), ("void wc_go(void)", "First line second line.")];
+        assert_eq!(found, wanted.map(|(key, text)| (key.to_string(), text.to_string())));
+    }
 
     /// The stages a bridge header declares: every bridge needs the ones `STAGES_TAKEN` names.
     const STAGES: &str = "enum wc_stage { WC_STAGE_VERTEX, WC_STAGE_TESS_EVALUATION, WC_STAGE_GEOMETRY, WC_STAGES };\n";

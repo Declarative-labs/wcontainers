@@ -222,8 +222,8 @@ fn split_parameters(text: &str) -> Vec<String> {
 /// `const struct nir_shader *const sources[WC_STAGES]` to its parts.
 fn declaration(text: &str) -> CParam {
     let text = text.trim();
-    let (text, bits) = match text.rsplit_once(':') {
-        Some((before, width)) if !width.trim().is_empty() && width.trim().chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !before.contains('(') => (before, Some(width.trim().to_string())),
+    let (text, bits) = match text.rsplit_once(':').map(|(before, width)| (before, width.trim())) {
+        Some((before, width)) if !width.is_empty() && width.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !before.contains('(') => (before, Some(width.to_string())),
         _ => (text, None),
     };
     let (text, array) = match text.split_once('[') {
