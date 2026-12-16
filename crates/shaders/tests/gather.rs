@@ -1,15 +1,19 @@
 //! Gathers at offsets given at run time (`gather4_po`), which the common form takes only as
 //! constants: `cs_gather_offsets` (linux/dxil.hlsl through the DXIL route, linux/dxbc.hlsl through
-//! the DXBC route) run as compute on a WebGPU device (lavapipe on the build machines, decision D6
+//! the DXBC route, and `tests/own/gather_offsets.wgsl` with a run-time offset through `rewrite`, as
+//! the NIR route hands it) run as compute on a WebGPU device (lavapipe on the build machines, decision D6
 //! of the graphics brief), against the texels Direct3D's rule picks, worked out here apart from
 //! the conversion: each offset component is its low six bits, signed.
 
 #![cfg(not(target_arch = "wasm32"))]
 
+mod forms;
+
 use std::path::Path;
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups,
-    format::Format, reflect::SlotKind, reflect::VariantKey, resource::AddressMode,
+    format::Format, reflect::ReflectedBinding, reflect::SLOT_KINDS, reflect::SlotKind,
+    reflect::SourceStage, reflect::VariantKey, resource::AddressMode,
     resource::BindingEntry, resource::BindingResource, resource::BorderColor, resource::BufferDesc,
     resource::BufferRange, resource::BufferUsage, resource::Extent, resource::Filter,
     resource::MapIntent, resource::Origin, resource::ReadSource, resource::SamplerDesc,
@@ -18,7 +22,7 @@ use wcontainers_gpu::{
     shader::Program, shader::StageSet,
 };
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
-use wcontainers_shaders::{Source, convert};
+use wcontainers_shaders::{Converted, Source, convert};
 
 /// The texture's width; texel i holds 10 i.
 const WIDTH: u32 = 8;
@@ -32,9 +36,8 @@ fn half(n: u16) -> u16 {
     ((e + 15) << 10) | ((n << (10 - e)) & 0x3ff)
 }
 
-/// What `cs_gather_offsets` writes, converted from `source`: one gather a thread.
-fn run(source: Source<'_>) -> [[f32; 4]; 4] {
-    let c = convert(source, &VariantKey::default(), None).expect("cs_gather_offsets converts");
+/// What the converted `cs_gather_offsets` writes: one gather a thread.
+fn run(c: &Converted) -> [[f32; 4]; 4] {
     let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
         backends: wgpu::Backends::PRIMARY,
         lavapipe: true,
@@ -196,12 +199,61 @@ fn linux(name: &str) -> Vec<u8> {
 
 #[test]
 fn a_gather_at_a_run_time_offset_takes_its_low_six_bits_on_the_dxil_route() {
-    let got = run(Source::Dxil(&linux("cs_gather_offsets.dxil")));
+    let c = convert(Source::Dxil(&linux("cs_gather_offsets.dxil")), &VariantKey::default(), None);
+    let got = run(&c.expect("cs_gather_offsets converts"));
     assert_eq!(got, EXPECTED);
 }
 
 #[test]
 fn a_gather_at_a_run_time_offset_takes_its_low_six_bits_on_the_dxbc_route() {
-    let got = run(Source::Dxbc(&linux("cs_gather_offsets.dxbc")));
+    let c = convert(Source::Dxbc(&linux("cs_gather_offsets.dxbc")), &VariantKey::default(), None);
+    let got = run(&c.expect("cs_gather_offsets converts"));
     assert_eq!(got, EXPECTED);
+}
+
+/// The common form takes a gather's offset only as a constant; `rewrite` moves one known only at
+/// run time (the NIR route's) into the coordinate, by the same rule.
+#[test]
+fn a_gather_at_a_run_time_offset_takes_its_low_six_bits_in_the_common_form() {
+    let (mut m, key) = forms::module("gather_offsets");
+    {
+        let f = &mut m.entry_points[0].function;
+        let o = f
+            .named_expressions
+            .iter()
+            .find(|(_, name)| name.as_str() == "o")
+            .map(|(&h, _)| h)
+            .expect("the offset `o`");
+        let mut samples = f.expressions.iter_mut().filter_map(|(_, e)| match e {
+            naga::Expression::ImageSample {
+                gather: Some(_),
+                offset,
+                ..
+            } => Some(offset),
+            _ => None,
+        });
+        *samples.next().expect("the gather") = Some(o);
+        assert!(samples.next().is_none(), "one gather");
+    }
+    let slot = |kind: SlotKind| ReflectedBinding {
+        kind,
+        space: 0,
+        register: 0,
+        count: 1,
+        set: 0,
+        binding: SLOT_KINDS[kind as usize].first_binding,
+        added: None,
+        stride: 0,
+    };
+    let reflection = forms::bare(
+        SourceStage::Compute,
+        vec![
+            slot(SlotKind::Texture),
+            slot(SlotKind::Sampler),
+            slot(SlotKind::Storage),
+        ],
+    );
+    let c = wcontainers_shaders::rewrite(m, reflection, &VariantKey::default(), &key)
+        .expect("the module rewrites");
+    assert_eq!(run(&c), EXPECTED);
 }
