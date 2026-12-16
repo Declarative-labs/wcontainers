@@ -450,7 +450,7 @@ fn every_atomic_of_a_typed_buffer_of_another_route_takes_its_own_operation() {
 
 /// `cs_float_to_int`, ten invocations each on its own value read at run time: Direct3D's float to
 /// integer conversion truncates, gives 0 for NaN, and the integer's limits at and past them (an
-/// unsigned conversion of a negative value is 0); the infinite constant of its comparison is made at
+/// unsigned conversion of a negative value is 0), 2^31 itself included; the infinite constant of its comparison is made at
 /// run time, so the program also holds a function before its entry point.
 #[test]
 fn float_to_integer_conversions_take_direct3ds_rule() {
@@ -458,7 +458,7 @@ fn float_to_integer_conversions_take_direct3ds_rule() {
         f32::NAN,
         f32::INFINITY,
         f32::NEG_INFINITY,
-        3e9,
+        2_147_483_648.0,
         -3e9,
         2_147_483_520.0,
         -2_147_483_648.0,
@@ -494,7 +494,7 @@ fn float_to_integer_conversions_take_direct3ds_rule() {
         0,
         u32::MAX,
         0,
-        3_000_000_000,
+        2_147_483_648,
         0,
         2_147_483_520,
         0,

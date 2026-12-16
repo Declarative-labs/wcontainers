@@ -1791,15 +1791,16 @@ mod tests {
     use super::*;
 
     /// Each f32 to integer conversion becomes a call of a helper of its own kind and vector size, so
-    /// conversions of two sizes each call a helper taking and giving that size, and the module
-    /// validates.
+    /// conversions of two sizes each call a helper taking and giving that size, in the entry point
+    /// and in a function before it, and the module validates.
     #[test]
     fn conversions_of_each_vector_size_call_a_helper_of_that_size() {
         let mut module = naga::front::wgsl::parse_str(
-            "@fragment fn main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<i32> {
+            "fn half(x: f32) -> i32 { return i32(x * 0.5); }
+             @fragment fn main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<i32> {
                  let a = vec2<i32>(p.xy);
                  let b = vec3<i32>(p.xyz);
-                 return vec4<i32>(a, b.z, 0);
+                 return vec4<i32>(a, b.z, half(p.w));
              }",
         )
         .expect("parses");
@@ -1807,6 +1808,7 @@ mod tests {
         let mut sizes: Vec<Option<naga::VectorSize>> = module
             .functions
             .iter()
+            .filter(|(_, f)| f.name.as_deref() != Some("half"))
             .map(|(_, f)| match module.types[f.arguments[0].ty].inner {
                 TypeInner::Vector { size, .. } => Some(size),
                 _ => None,
@@ -1815,7 +1817,7 @@ mod tests {
         sizes.sort_by_key(|s| s.map(|s| s as u8));
         assert_eq!(
             sizes,
-            [Some(naga::VectorSize::Bi), Some(naga::VectorSize::Tri)]
+            [None, Some(naga::VectorSize::Bi), Some(naga::VectorSize::Tri)]
         );
         crate::validate(&module).expect("the module validates");
     }
