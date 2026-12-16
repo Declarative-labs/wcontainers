@@ -405,15 +405,11 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
         .enumerate()
         .map(|(at, param)| if param.name.is_empty() { format!("arg{at}") } else { field_name(&param.name) })
         .collect();
-    let mut skip = BTreeSet::new();
     for (at, param) in function.params.iter().enumerate() {
         let base = param.base.trim_start_matches("const ");
         let is_const = param.base.starts_with("const ");
         let name = &names[at];
         if at == 0 {
-            continue;
-        }
-        if skip.contains(&at) {
             continue;
         }
         let param_text = match (base, param.pointers) {
@@ -431,12 +427,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
             ("void", 1) if !is_const && (entry.pointer == "context_create" || entry.pointer == "flush_frontbuffer") => {
                 format!("{name}: u64")
             }
-            ("void", 1) if is_const => {
-                if let Some(size) = function.params.iter().position(|p| p.name == "size") {
-                    skip.insert(size);
-                }
-                format!("{name}: &[u8]")
-            }
+            ("void", 1) if is_const => format!("{name}: &[u8]"),
             ("void", 1) => {
                 // An object of the pointer's kind: given back by value, bound as an option.
                 let role_kind = entry.roles.iter().find_map(|role| match role {
