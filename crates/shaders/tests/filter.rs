@@ -12,13 +12,12 @@ use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups, format::Format,
     reflect::HELPER_SET, reflect::HelperValue, reflect::ReflectedBinding, reflect::SLOT_KINDS,
     reflect::SlotKind, reflect::SourceStage, reflect::VariantKey, resource::AddressMode,
-    resource::BindingEntry, resource::BindingResource, resource::BorderColor,
-    resource::BufferDesc, resource::BufferRange, resource::BufferUsage, resource::Extent,
-    resource::Filter, resource::MapIntent, resource::Origin, resource::ReadSource,
-    resource::SamplerDesc, resource::TextureDesc, resource::TextureDimension,
-    resource::TextureRegion, resource::TextureUsage, resource::TextureViewDesc,
-    resource::ViewDimension, resource::WriteMode, shader::Program, shader::ShaderStage,
-    shader::StageSet,
+    resource::BindingEntry, resource::BindingResource, resource::BorderColor, resource::BufferDesc,
+    resource::BufferRange, resource::BufferUsage, resource::Extent, resource::Filter,
+    resource::MapIntent, resource::Origin, resource::ReadSource, resource::SamplerDesc,
+    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
+    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension,
+    resource::WriteMode, shader::Program, shader::ShaderStage, shader::StageSet,
 };
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 
@@ -63,8 +62,8 @@ fn a_sample_past_any_face_of_a_volume_reads_the_border_in_the_program() {
         border_in_shader: 1,
         ..Default::default()
     };
-    let c = wcontainers_shaders::rewrite(m, reflection, &variant, &key)
-        .expect("the module rewrites");
+    let c =
+        wcontainers_shaders::rewrite(m, reflection, &variant, &key).expect("the module rewrites");
     let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
         backends: wgpu::Backends::PRIMARY,
         lavapipe: true,
@@ -189,7 +188,10 @@ fn a_sample_past_any_face_of_a_volume_reads_the_border_in_the_program() {
             None => sets.push((r.set, vec![entry])),
         }
     }
-    assert!(!helper_bytes.is_empty(), "the border is read from the helpers");
+    assert!(
+        !helper_bytes.is_empty(),
+        "the border is read from the helpers"
+    );
     sets.push((
         HELPER_SET,
         vec![BindingEntry {
@@ -238,7 +240,9 @@ fn a_sample_past_any_face_of_a_volume_reads_the_border_in_the_program() {
     .expect("read_back_now");
     let got: Vec<[f32; 4]> = bytes
         .chunks(16)
-        .map(|t| core::array::from_fn(|k| f32::from_le_bytes(t[4 * k..4 * k + 4].try_into().unwrap())))
+        .map(|t| {
+            core::array::from_fn(|k| f32::from_le_bytes(t[4 * k..4 * k + 4].try_into().unwrap()))
+        })
         .collect();
     let green = TEXEL.map(|c| f32::from(c) / 255.0);
     assert_eq!(got, [green, BORDER, BORDER, BORDER]);

@@ -993,7 +993,11 @@ fn a_nan_factor_culls_its_patch_whatever_its_fraction() {
     for nan in [0x7fc0_0000, 0x7f80_0001] {
         let made = tessellated_under(0, 0, nan, 64.0, 2, 3, 3);
         assert_eq!(made.0[0], 0, "indices drawn for {nan:#x}");
-        assert_eq!(made.0[tess::POINT_TOTAL as usize], 0, "points made for {nan:#x}");
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            0,
+            "points made for {nan:#x}"
+        );
     }
 }
 

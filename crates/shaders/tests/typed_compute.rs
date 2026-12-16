@@ -9,10 +9,10 @@ use std::path::Path;
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups, format::Format,
     reflect::HELPER_SET, reflect::HelperValue, reflect::ReflectedBinding, reflect::SLOT_KINDS,
-    reflect::SlotKind, reflect::SourceStage, reflect::TexelBufferRoute,
-    reflect::VariantKey, resource::BindingEntry, resource::BindingResource, resource::BufferDesc,
-    resource::BufferRange, resource::BufferUsage, resource::MapIntent, resource::ReadSource,
-    resource::WriteMode, shader::Program, shader::ShaderStage, shader::StageSet,
+    reflect::SlotKind, reflect::SourceStage, reflect::TexelBufferRoute, reflect::VariantKey,
+    resource::BindingEntry, resource::BindingResource, resource::BufferDesc, resource::BufferRange,
+    resource::BufferUsage, resource::MapIntent, resource::ReadSource, resource::WriteMode,
+    shader::Program, shader::ShaderStage, shader::StageSet,
 };
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::typed::{self, TypedAtomic, TypedBuffer};
@@ -427,7 +427,22 @@ fn every_atomic_of_a_typed_buffer_of_another_route_takes_its_own_operation() {
     assert_eq!(got[1], [(-5i32) as u32, 3], "signs after");
     assert_eq!(
         got[2],
-        [10, 10, 12, 12, 12, 10, 10, 10, 10, 10, 10, 0, (-5i32) as u32, (-5i32) as u32],
+        [
+            10,
+            10,
+            12,
+            12,
+            12,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            0,
+            (-5i32) as u32,
+            (-5i32) as u32
+        ],
         "values before"
     );
 }
