@@ -775,8 +775,10 @@ mod made_up_headers {
         assert_eq!(header.field_families, vec![inner, family("blend_mode", "PIPE_BLEND_"), family("func", "PIPE_FUNC_")]);
     }
 
-    /// Checks the census of a header: its counts, each function's rows by parameter (a shader returned is made, so a
-    /// const one has no row), the rows' totals, what no row maps, its structures, and the declarations naming several fields.
+    /// Checks the census of a header.
+    ///
+    /// It gives the header's counts, each function's rows by parameter (a shader returned is made, so a const one has
+    /// no row), the rows' totals, what no row maps, its structures, and the declarations naming several fields.
     #[test]
     fn a_census_counts_what_the_header_declares() {
         let text = "#define WC_SIZE 4\nenum wc_kind { WC_KIND_A };\nstruct wc_flat;\nstruct wc_pair { float min_lod, max_lod; unsigned a:1, b:2, c:3; };\nconst struct nir_shader_compiler_options *wc_compiler_options(void);\nvoid wc_go(uint32_t count, bool on);\nstruct wc_flat *wc_make(void);\nfloat *wc_odd(void);\nconst struct wc_flat *wc_peek(void);\n";
@@ -793,8 +795,10 @@ mod made_up_headers {
         assert_eq!(super::census(&read(&[text.to_string()])), expected);
     }
 
-    /// Checks Gallium's census: each structure's function pointers with their parameters' types, their total, and each
-    /// type with how often it is taken, the most taken first.
+    /// Checks Gallium's census of function pointers.
+    ///
+    /// It gives each structure's function pointers with their parameters' types, their total, and each type with how
+    /// often it is taken, the most taken first.
     #[test]
     fn a_gallium_census_counts_each_function_pointers_types() {
         let text = "struct pipe_screen { void (*destroy)(struct pipe_screen *); int (*get)(struct pipe_screen *, unsigned cap); };\nstruct pipe_context { void (*draw)(struct pipe_context *ctx, unsigned count); };\n";

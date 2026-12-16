@@ -1176,12 +1176,14 @@ mod made_up_bridges {
     /// The stages a bridge header declares: every bridge needs the ones `STAGES_TAKEN` names.
     const STAGES: &str = "enum wc_stage { WC_STAGE_VERTEX, WC_STAGE_TESS_EVALUATION, WC_STAGE_GEOMETRY, WC_STAGES };\n";
 
-    /// A made-up bridge: one function for each way a C return meets an out structure or a filled array, a count
-    /// beside a slice, two enumerations (one ending in a count used as an array length), a shader made, taken and by
-    /// stage, a structure only given back, and a function whose comment holds the character `@`.
+    /// A made-up bridge that uses each mapping rule the tree's bridge leaves out.
+    ///
+    /// It has one function for each way a C return meets an out structure or a filled array, a count beside a slice,
+    /// two enumerations (one ending in a count used as an array length), a shader made, taken and by stage, a structure
+    /// only given back, and a function whose comment holds the character `@`.
     const BRIDGE: &str = "enum wc_kind { WC_KIND_A, WC_KIND_B };\nenum wc_odd { WC_ODD_A, WC_ODD_B DEPRECATED, WC_ODD_C(1), WC_ODD_D };\nstruct wc_received;\nstruct wc_flat;\nstruct wc_counts { uint32_t total; uint32_t per_stage[WC_STAGES]; };\nstruct wc_listing { uint32_t *values; uint32_t value_count; size_t *sizes; size_t size_count; bool *flags; uint32_t flag_count; };\nvoid wc_flat_free(struct wc_flat *flat);\nvoid wc_received_free(struct wc_received *shader);\nvoid wc_listing_free(struct wc_listing *listing);\nstruct wc_only { uint32_t total; };\nvoid wc_only_free(struct wc_only *only);\nstruct wc_flat *wc_flat_make(uint32_t size);\nvoid wc_flat_give(struct wc_flat *taken);\nvoid wc_write_words(uint32_t *words, uint32_t count);\nuint32_t wc_list(const struct wc_flat *flat, struct wc_listing *listing);\nbool wc_listed(const struct wc_flat *flat, struct wc_listing *listing);\nbool wc_check(const struct wc_flat *flat);\nint32_t wc_level(const struct wc_flat *flat);\nuint32_t wc_fill(const struct wc_flat *flat, struct wc_counts *counts, uint32_t capacity);\nbool wc_fill_any(const struct wc_flat *flat, struct wc_counts *counts, uint32_t capacity);\nvoid wc_words(const uint32_t *words, size_t count);\nuint32_t wc_kinded(enum wc_kind kind);\nuint32_t wc_stage_size(enum wc_stage stage);\nvoid wc_received_count(const struct wc_received *shader);\nstruct wc_received *wc_received_make(uint32_t size);\n/* Reads @flat */\nvoid wc_commented(const struct wc_flat *flat);\n";
 
-    /// The files written from `text`: the trait, the constants and the glue; or the generator's error.
+    /// Returns the files written from `text` (the trait, the constants and the glue), or the generator's error.
     fn written(text: &str, name: &str) -> Result<(String, String, String), String> {
         let out = std::env::temp_dir().join(format!("gac-bridge-{name}-{}-{:?}", std::process::id(), std::thread::current().id()));
         let result = generate(&[format!("{STAGES}{text}")], &out).map(|_| {
@@ -1193,8 +1195,7 @@ mod made_up_bridges {
         result
     }
 
-    /// The lines of the glue method `name`, trimmed, from its first line to its closing brace (not included), without
-    /// the marks and their safety comments.
+    /// Returns the glue method's lines, trimmed, without its closing brace, marks and safety comments.
     fn glue(implementation: &str, name: &str) -> Vec<String> {
         let first = format!("    fn {name}(&self");
         implementation
@@ -1274,8 +1275,10 @@ mod made_up_bridges {
         }
     }
 
-    /// Checks shaders: one returned is owned (none for null), one named `taken` is given to the bridge whole, and only
-    /// a type some function takes can be given away; a structure the bridge only gives back is never copied out.
+    /// Checks shaders made and taken, and a structure only given back.
+    ///
+    /// A shader returned is owned (none for null), one named `taken` is given to the bridge whole, and only a type some
+    /// function takes can be given away; a structure the bridge only gives back is never copied out.
     #[test]
     fn shaders_made_and_taken_and_structures_only_given_back() {
         let (interface, _, implementation) = written(BRIDGE, "shaders").expect("the made-up bridge is written");
@@ -1286,8 +1289,10 @@ mod made_up_bridges {
         assert!(implementation.contains("pub(crate) struct OnlyMirror {") && !implementation.contains("impl OnlyMirror {"));
     }
 
-    /// Checks that a parameter of no rule fails the generator: an enumeration or a structure the header does not
-    /// declare, a pointer to or an array of a number other than 32-bit words, and a shader neither read, taken nor freed.
+    /// Checks that a parameter of no rule fails the generator.
+    ///
+    /// Such are an enumeration or a structure the header does not declare, a pointer to or an array of a number other
+    /// than 32-bit words, and a shader neither read, taken nor freed.
     #[test]
     fn a_parameter_of_no_rule_fails_the_generator() {
         let cases = [
@@ -1310,9 +1315,11 @@ mod made_up_bridges {
         assert_eq!(written(text, "sum").err(), Some("wc_sum: returns i32 with Listing".to_string()));
     }
 
-    /// Checks parameters: a `size_t` or `uint32_t` count beside a slice is the slice's length and no parameter of the
-    /// method; an enumeration is checked against its count of values, its last left out when the header uses it as an
-    /// array length (`WC_STAGES`, used only in a structure here).
+    /// Checks the counts beside slices and the checks of enumerations.
+    ///
+    /// A `size_t` or `uint32_t` count beside a slice is the slice's length and no parameter of the method; an
+    /// enumeration is checked against its count of values, its last left out when the header uses it as an array length
+    /// (`WC_STAGES`, used only in a structure here).
     #[test]
     fn counts_and_enumerations_are_checked_as_the_header_says() {
         let (interface, _, implementation) = written(BRIDGE, "parameters").expect("the made-up bridge is written");
@@ -1326,8 +1333,10 @@ mod made_up_bridges {
         assert_eq!(glue(&implementation, "stage_size"), ["fn stage_size(&self, stage: u32) -> u32 {", "if stage >= 3 { return Default::default(); }", "unsafe { wc_stage_size(stage) }"]);
     }
 
-    /// Checks the copy of the bridge's arrays: a `size_t` element becomes a `u64`, a C `bool` element is true when
-    /// nonzero, and a 32-bit number is copied as it is.
+    /// Checks the copy of the bridge's arrays, each element by its kind.
+    ///
+    /// A `size_t` element becomes a `u64`, a C `bool` element is true when nonzero, and a 32-bit number is copied as it
+    /// is.
     #[test]
     fn an_arrays_elements_are_copied_as_their_kind_says() {
         let (interface, _, implementation) = written(BRIDGE, "arrays").expect("the made-up bridge is written");
@@ -1339,7 +1348,9 @@ mod made_up_bridges {
         }
     }
 
-    /// Checks that a function taking a shader by stage is offered once a stage, and any other once, even when its
+    /// Checks that only a shader by stage makes a method one a stage.
+    ///
+    /// A function taking or returning a shader by stage is offered once a stage, and any other once, even when its
     /// comment holds `@`, the comment kept whole.
     #[test]
     fn only_a_shader_by_stage_makes_a_method_a_stage() {
@@ -1352,8 +1363,10 @@ mod made_up_bridges {
         assert_eq!(interface.matches("fn commented(").count(), 1);
     }
 
-    /// Checks the constants: each enumerator that is a plain name is a constant of its place; one with more words or a
-    /// parenthesis is none, and keeps its place.
+    /// Checks that only a plain enumerator is a constant.
+    ///
+    /// Each enumerator that is a plain name is a constant of its place; one with more words or a parenthesis is none,
+    /// and keeps its place.
     #[test]
     fn only_a_plain_enumerator_is_a_constant() {
         let (_, constants, _) = written(BRIDGE, "constants").expect("the made-up bridge is written");
@@ -1383,8 +1396,10 @@ mod made_up_bridges {
         assert_eq!(handles("outer", &header), ["wc_x", "wc_y"]);
     }
 
-    /// Checks C returns: Mesa's options are a `*const c_void` the trait does not offer, an enumeration a `u32`, a
-    /// number its own type, and a pointer to anything else no rule.
+    /// Checks how each C return is declared.
+    ///
+    /// Mesa's options are a `*const c_void` the trait does not offer, an enumeration a `u32`, a number its own type,
+    /// and a pointer to anything else no rule.
     #[test]
     fn a_c_return_is_declared_as_its_type() {
         let header = read(&["enum wc_kind { WC_KIND_A };\nconst struct nir_shader_compiler_options *wc_compiler_options(void);\nchar *wc_name(void);\nenum wc_kind wc_kind_of(void);\nint32_t wc_level(void);\n".to_string()]);
