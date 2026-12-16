@@ -644,8 +644,10 @@ mod tests {
 mod continued {
     use super::read;
 
-    /// A define continued over lines takes the next statement with it no more (p_defines.h:178 hid `enum
-    /// pipe_map_flags`); a field's comment naming its values is read with the structure it sits in.
+    /// Checks that a define continued over lines hides no statement after it.
+    ///
+    /// The define of p_defines.h:178 hid `enum pipe_map_flags`; a field's comment naming its values is read with the
+    /// structure it sits in.
     #[test]
     fn a_continued_define_hides_nothing() {
         let header = read(&["#define BOTH (A | \\\n   B)\nenum flags\n{\n   FLAG_A = 1,\n};\nstruct s\n{\n   unsigned func:3;   /**< PIPE_FUNC_x */\n};\n".to_string()]);
