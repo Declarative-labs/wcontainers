@@ -18,6 +18,9 @@ verus! {
 
 /// A message that a channel carries as bytes.
 pub trait Message: Sized {
+    /// The reason that bytes are not whole messages.
+    type MalformedError;
+
     /// The messages, in order, that the bytes of one buffer are, if they are whole messages and nothing else.
     spec fn deserialize(bytes: Seq<u8>) -> Option<Seq<Self>>;
 
@@ -113,7 +116,7 @@ pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
     /// Writes the `length` bytes of the source as whole messages, all of them or none.
     fn write(&mut self, source: Self::Source, length: usize) -> (wrote: Result<
         (),
-        WriteFromSourceError<Self::Source, Self::WriteError>,
+        WriteFromSourceError<Self::Source, M::MalformedError, Self::WriteError>,
     >)
         requires
             old(self).is_writable(),
@@ -138,6 +141,10 @@ pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
                         consumed <= length && failed.unwritten.will_produce() == Some(
                             #[trigger] (source.will_produce()->0).skip(consumed as int),
                         )
+                    &&& failed.error is Malformed ==> exists|bytes: Seq<u8>|
+                        are_expected(source.will_produce(), bytes) && #[trigger] M::deserialize(
+                            bytes,
+                        ) is None
                 },
             },
         no_unwind
@@ -188,6 +195,10 @@ pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
 }
 
 /// The operations of a channel that stream its messages to a reader.
+#[allow(
+    reviewable::explicit_shared_error::M::MalformedError,
+    reason = "a read and a peek find the same reason in the same bytes"
+)]
 pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
     type ReadError;
 
@@ -260,7 +271,7 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
     /// Reads at most `limit` bytes of whole messages into the sink, returning the number of bytes, and counts them as delivered.
     fn read<Sink: ByteSink>(&mut self, sink: &mut Sink, limit: NonZeroU64) -> (read: Result<
         Written<usize>,
-        ReadToSinkError<Self::ReadError, Sink::Error>,
+        ReadToSinkError<M::MalformedError, Self::ReadError, Sink::Error>,
     >)
         requires
             exists|any: NonZeroU64| (#[trigger] old(self).will_read(any)).len() > 0,
@@ -292,6 +303,7 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
                         old(self).will_read(limit),
                     )
                     &&& error is ExceedsLimit ==> old(self).will_read(limit).len() == 0
+                    &&& error is Malformed ==> final(sink).has_written() == old(sink).has_written()
                 },
             },
         no_unwind
@@ -300,7 +312,7 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
     /// Reads at most `limit` bytes of whole messages into the sink, returning the number of bytes, and leaves them undelivered.
     fn peek<Sink: ByteSink>(&self, sink: &mut Sink, limit: NonZeroU64) -> (peeked: Result<
         Written<usize>,
-        ReadToSinkError<Self::PeekError, Sink::Error>,
+        ReadToSinkError<M::MalformedError, Self::PeekError, Sink::Error>,
     >)
         requires
             exists|any: NonZeroU64| (#[trigger] self.will_read(any)).len() > 0,
@@ -327,6 +339,7 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
                         self.will_read(limit),
                     )
                     &&& error is ExceedsLimit ==> self.will_read(limit).len() == 0
+                    &&& error is Malformed ==> final(sink).has_written() == old(sink).has_written()
                 },
             },
         no_unwind
@@ -351,9 +364,11 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
 
 #[derive(Debug, Error, PartialEq)]
 #[verifier::external_derive]
-pub enum ReadToSinkError<ChannelError, SinkError> {
+pub enum ReadToSinkError<MalformedError, TransmissionError, SinkError> {
+    #[error("the bytes that arrived are not whole messages: {0}")]
+    Malformed(MalformedError),
     #[error(transparent)]
-    Channel(ChannelError),
+    Transmission(TransmissionError),
     #[error(transparent)]
     Sink(SinkError),
     #[error("the next message is longer than the limit")]
@@ -363,10 +378,19 @@ pub enum ReadToSinkError<ChannelError, SinkError> {
 #[derive(Debug, Error, PartialEq)]
 #[verifier::external_derive]
 #[error("the channel did not write the source: {error}")]
-pub struct WriteFromSourceError<Source, ChannelError> {
+pub struct WriteFromSourceError<Source, MalformedError, TransmissionError> {
     /// The source that the write was given, which produces the bytes that the write did not read from it.
     pub unwritten: Source,
-    pub error: ChannelError,
+    pub error: NotWrittenError<MalformedError, TransmissionError>,
+}
+
+#[derive(Debug, Error, PartialEq)]
+#[verifier::external_derive]
+pub enum NotWrittenError<MalformedError, TransmissionError> {
+    #[error("the bytes of the source are not whole messages: {0}")]
+    Malformed(MalformedError),
+    #[error(transparent)]
+    Transmission(TransmissionError),
 }
 
 /// Whether the bytes are all that the source produces, each as expected.
