@@ -121,26 +121,24 @@ impl Expression<'_> {
     }
 }
 
+/// Splits an expression into its tokens: names and numbers, `<<` and `>>`, and every other character but white space.
 fn tokens(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let characters: Vec<char> = text.chars().collect();
-    let mut at = 0;
-    while at < characters.len() {
-        let c = characters[at];
+    let mut characters = text.chars().peekable();
+    while let Some(c) = characters.next() {
         if c.is_whitespace() {
-            at += 1;
-        } else if c.is_ascii_alphanumeric() || c == '_' {
-            let start = at;
-            while at < characters.len() && (characters[at].is_ascii_alphanumeric() || characters[at] == '_') {
-                at += 1;
+            continue;
+        }
+        if c.is_ascii_alphanumeric() || c == '_' {
+            let mut word = c.to_string();
+            while let Some(next) = characters.next_if(|next| next.is_ascii_alphanumeric() || *next == '_') {
+                word.push(next);
             }
-            out.push(characters[start..at].iter().collect());
-        } else if (c == '<' || c == '>') && characters.get(at + 1) == Some(&c) {
+            out.push(word);
+        } else if (c == '<' || c == '>') && characters.next_if_eq(&c).is_some() {
             out.push(format!("{c}{c}"));
-            at += 2;
         } else {
             out.push(c.to_string());
-            at += 1;
         }
     }
     out
@@ -335,6 +333,7 @@ mod tests {
     #[test]
     fn a_lone_angle_is_its_own_token() {
         assert_eq!(tokens("1<2>>3"), ["1", "<", "2", ">>", "3"]);
+        assert_eq!(tokens(" _lead + x_1 "), ["_lead", "+", "x_1"]);
     }
 
     /// Checks that a define is evaluated through any number of others, and that a loop of defines has no value.
