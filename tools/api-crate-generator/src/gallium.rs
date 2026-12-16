@@ -452,8 +452,9 @@ fn names_objects(header: &cheader::Header, base: &str) -> bool {
     !handles.is_empty()
 }
 
-/// The fields of a structure, and of those it holds by value, that hold a handle of one of the kinds; `within` the
-/// structures the walk is inside, never entered again (a structure holding itself, which C forbids).
+/// Lists the fields of a structure, and of those it holds by value, that hold a handle of one of the kinds.
+///
+/// `within`: the structures the walk is inside, never entered again (a structure holding itself, which C forbids).
 fn collect_handles(header: &cheader::Header, name: &str, path: &str, within: &[&str], out: &mut Vec<String>) {
     let Some(fields) = header.structures.get(name) else { return };
     let within: Vec<&str> = within.iter().copied().chain([name]).collect();
@@ -544,8 +545,9 @@ mod made_up_plans {
         assert!(problems(TWICE, in_scope, header).iter().any(|problem| problem == twice));
     }
 
-    /// The made-up plan of `a_made_up_plans_report_is_its_own`: no pointer of it is in the generator's plan, so a
-    /// report built from that plan in its place differs in every part.
+    /// The made-up plan of `a_made_up_plans_report_is_its_own`, none of whose pointers is in the generator's plan.
+    ///
+    /// So a report built from the generator's plan in its place differs in every part.
     const MADE_UP: &[Entry] = &[
         entry("pipe_screen", "make_context", &[Role::Makes(&["Context"])]),
         entry("pipe_context", "end_context", &[Role::GivesBack(&["Context"])]),
@@ -556,8 +558,9 @@ mod made_up_plans {
         entry("u_transfer_vtbl", "buffer_again", &[Role::SameAs("u_transfer_vtbl.buffer_made")]),
     ];
 
-    /// Checks that the report of a made-up plan is that plan's: its count, list, filled pointers, plain data, rows
-    /// and problems.
+    /// Checks that the report of a made-up plan is that plan's.
+    ///
+    /// So are its count, list, filled pointers, plain data, rows and problems.
     ///
     /// Of the plan's seven pointers five are in pipe_screen and pipe_context, which hold five, and two are
     /// u_transfer_vtbl's. A pointer the same as one that is itself the same as a third has the third's rows. The
@@ -627,8 +630,9 @@ mod made_up_plans {
         );
     }
 
-    /// Checks that a handle is found at any depth of structures held by value, with the path to it, and that a
-    /// structure holding one it is inside (which C forbids) is not entered again.
+    /// Checks that a handle is found at any depth of structures held by value, with the path to it.
+    ///
+    /// A structure holding one it is inside (which C forbids) is not entered again.
     #[test]
     fn handles_are_found_at_any_depth_and_a_loop_ends() {
         let header = cheader::read(&[

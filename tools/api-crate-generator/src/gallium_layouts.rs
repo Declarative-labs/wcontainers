@@ -217,8 +217,9 @@ FIELDS AGREE 8
         assert!(compare(DUMP, &hidden).is_err());
     }
 
-    /// Checks that an unnamed record's own dump and a second dump of a structure read already add nothing: the first
-    /// dump of each named structure is its layout.
+    /// Checks that only the first dump of each named structure is its layout.
+    ///
+    /// An unnamed record's own dump and a second dump of a structure read already add nothing.
     #[test]
     fn only_the_first_dump_of_a_named_structure_counts() {
         let again = format!(
@@ -239,8 +240,9 @@ FIELDS AGREE 8
         assert_eq!(names, [("pipe_sampler_state", vec!["wrap_s", "min_lod", "max_lod", "u", "c", "box"]), ("pipe_sampler_state.u", vec!["a", "b"])]);
     }
 
-    /// Checks the whole report of rows that agree with the dump: each structure's counts, the fields carried, the
-    /// offsets and the bit-field widths equal.
+    /// Checks the whole report of rows that agree with the dump.
+    ///
+    /// It holds each structure's counts, the fields carried, the offsets and the bit-field widths equal.
     #[test]
     fn rows_that_agree_give_the_whole_report() {
         let rows = "FIELD pipe_sampler_state wrap_s mesa_offset bits mesa_size bits flat_offset 0 flat_size 4 bits 3

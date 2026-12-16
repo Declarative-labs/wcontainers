@@ -275,8 +275,9 @@ impl Writer<'_> {
     }
 }
 
-/// Whether a field names any object or client memory (else its flat copy lists no keys); `within` the structures the
-/// walk is inside, never entered again (a structure holding itself, which C forbids).
+/// Whether a field names any object or client memory (else its flat copy lists no keys).
+///
+/// `within`: the structures the walk is inside, never entered again (a structure holding itself, which C forbids).
 fn names_keys(kind: &Kind, header: &Header, within: &[&str]) -> bool {
     match kind {
         Kind::Object(_) | Kind::Memory(_) => true,
@@ -535,8 +536,9 @@ mod made_up_lengths {
         assert_eq!(receiver.recv_timeout(std::time::Duration::from_secs(LOOKUP_SECONDS)), Ok([Some(12), None]));
     }
 
-    /// Checks that a field names keys through structures held by value at any depth, and that a structure holding one
-    /// it is inside is not entered again.
+    /// Checks that a field names keys through structures held by value at any depth.
+    ///
+    /// A structure holding one it is inside is not entered again.
     #[test]
     fn keys_are_found_at_any_depth_and_a_loop_ends() {
         let header = read(&[DEEP.to_string()]);
@@ -556,8 +558,9 @@ mod made_up_lengths {
         assert_eq!([named("pipe_l1"), named("pipe_loop"), named("pipe_plain_loop")], [vec!["Resource"], vec!["SamplerView"], vec![]]);
     }
 
-    /// Nine structures each held by value in the one before, a handle in the last, and two loops (which C forbids), one
-    /// with a handle.
+    /// Nine structures each held by value in the one before, a handle in the last, and two loops.
+    ///
+    /// C forbids the loops; one of them holds a handle.
     const DEEP: &str = "struct pipe_l1 { struct pipe_l2 a; };\nstruct pipe_l2 { struct pipe_l3 b; };\nstruct pipe_l3 { struct pipe_l4 c; };\n\
         struct pipe_l4 { struct pipe_l5 d; };\nstruct pipe_l5 { struct pipe_l6 e; };\nstruct pipe_l6 { struct pipe_l7 f; };\nstruct pipe_l7 { struct pipe_l8 g; };\n\
         struct pipe_l8 { struct pipe_l9 h; };\nstruct pipe_l9 { struct pipe_resource *deep; };\n\
@@ -618,8 +621,10 @@ mod made_up_fields {
         assert_eq!(found, ["uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "uint64_t", "int64_t", "float", "double", "uintptr_t"]);
     }
 
-    /// Checks the kind of each field: Mesa's color union and any union declared on its own are colors (four words), a
-    /// union declared inside a structure and a structure are nested.
+    /// Checks the kind of each field.
+    ///
+    /// Mesa's color union and any union declared on its own are colors (four words); a union declared inside a
+    /// structure and a structure are nested.
     #[test]
     fn each_field_has_its_kind() {
         let header = read(&["union pipe_any { unsigned a; float b; };\nstruct pipe_box2 { unsigned x; };\nstruct pipe_holder { union pipe_color_union color; union pipe_any any; struct pipe_box2 box; union { unsigned c; float d; } u; bool on; };\n".to_string()]);
@@ -678,8 +683,9 @@ mod made_up_fields {
         assert_eq!((writer.failures, writer.rust, writer.c_types), (vec!["pipe_bad.thing: struct wc_thing*".to_string()], String::new(), String::new()));
     }
 
-    /// Checks that an enumeration or a shader stage is marked as at least its size in Mesa (which may pack it), and
-    /// a plain number as its size.
+    /// Checks that an enumeration or a shader stage is at least its size in Mesa, and a plain number its size.
+    ///
+    /// Mesa may pack an enumeration.
     #[test]
     fn an_enumeration_is_at_least_its_size() {
         let header = read(&["struct pipe_staged { mesa_shader_stage stage; gl_shader_stage old; enum pipe_kind kind; unsigned count; };\n".to_string()]);

@@ -183,8 +183,9 @@ pub(crate) fn field_name(c: &str) -> String {
     crate::names::escaped(c.to_string())
 }
 
-/// The kinds a structure's handles name, in the order met (its type parameters); `within` the structures the walk is
-/// inside, never entered again (a structure holding itself, which C forbids).
+/// Lists the kinds a structure's handles name, in the order met (its type parameters).
+///
+/// `within`: the structures the walk is inside, never entered again (a structure holding itself, which C forbids).
 pub(crate) fn kinds_named(name: &str, header: &Header, out: &mut Vec<&'static str>, within: &[&str]) {
     let Some(fields) = header.structures.get(name) else { return };
     let within: Vec<&str> = within.iter().copied().chain([name]).collect();
@@ -554,8 +555,9 @@ struct Methods {
     screen: String,
     /// The context's trait's methods.
     context: String,
-    /// Each method as written (on the screen's trait or the context's, name, parameters, return), for the recording
-    /// implementation.
+    /// Each method as written, for the recording implementation.
+    ///
+    /// On the screen's trait or the context's, its name, its parameters and its return.
     written: Vec<(bool, String, Vec<String>, String)>,
     /// How many methods.
     count: usize,
@@ -563,8 +565,9 @@ struct Methods {
     failures: Vec<String>,
 }
 
-/// Writes the method of each pointer of the plan (one per kind it reads), but those that are a count, Mesa's own
-/// function or the same as another.
+/// Writes the method of each pointer of the plan, one per kind it reads.
+///
+/// A count, a pointer Mesa's own function fills and one the same as another have none.
 fn methods_of(plan: &[Entry], header: &Header, structures: &mut Structures<'_>) -> Methods {
     let mut screen_methods = String::new();
     let mut context_methods = String::new();
@@ -695,9 +698,11 @@ mod made_up_structures {
         Entry { structure, pointer, roles, caller: "made up" }
     }
 
-    /// Checks the methods of a made-up plan: one per pointer of the implementation's, on the screen's trait or the
-    /// context's, and a failure for a pointer not in the headers and for a parameter no rule maps (numbers written
-    /// through a pointer among them: only numbers read, const, are a slice).
+    /// Checks the methods of a made-up plan, and its failures.
+    ///
+    /// Each pointer of the implementation's has one, on the screen's trait or the context's. A pointer not in the
+    /// headers and a parameter no rule maps are failures, numbers written through a pointer among them: only numbers
+    /// read, const, are a slice.
     ///
     /// A count, a pointer Mesa's own function fills and one the same as another have no method. A counted handle is
     /// passed as a reference to its `Arc`, and a turn that returns an object returns the kind it turns into.
@@ -713,7 +718,7 @@ mod made_up_structures {
             entry("pipe_context", "view_it", &[Role::Reads(&["SamplerView"])]),
             entry("pipe_context", "turn_it", &[Role::TurnsOrGivesBack("Query", "ActiveQuery", "its handle kept")]),
             entry("pipe_context", "absent", &[Role::Reads(&[])]),
-            entry("pipe_context", "filled", &[Role::MesaFills("u_default_filled")]),
+            entry("pipe_context", "mesa_set", &[Role::MesaFills("u_default_set")]),
             entry("pipe_context", "counted", &[Role::Counts("Fence")]),
             entry("u_transfer_vtbl", "draw_again", &[Role::SameAs("pipe_context.draw_it")]),
         ];
@@ -767,8 +772,10 @@ mod made_up_structures {
         assert_eq!(found, expected);
     }
 
-    /// Checks which numbers count a list: a count with a pointer to something other than numbers after it, and a
-    /// `num_` right after a pointer to plain data (not to numbers), which it counts; a count is not its own list.
+    /// Checks which numbers count a list.
+    ///
+    /// A count has a pointer to something other than numbers after it; a `num_` right after a pointer to plain data
+    /// (not to numbers) counts that one; a count is not its own list.
     #[test]
     fn a_count_counts_its_list() {
         let function = |params: Vec<CParam>| CFunction { name: "made_up".to_string(), ret: param("return", "void", 0), params };
@@ -789,8 +796,9 @@ mod made_up_structures {
         assert!(!is_count(&function(vec![param("num_out", "struct pipe_query", 2)]), 0));
     }
 
-    /// Checks that Mesa's color union and a union declared on its own are four words, and that a union declared inside
-    /// a structure and a structure are owned structures of their own.
+    /// Checks that Mesa's color union and a union declared on its own are four words.
+    ///
+    /// A union declared inside a structure and a structure are owned structures of their own.
     #[test]
     fn a_union_on_its_own_is_four_words() {
         let header = crate::cheader::read(&["union pipe_any { unsigned a; float b; };\nstruct pipe_box2 { unsigned x; };\nstruct pipe_holder { union pipe_color_union color; union pipe_any any; struct pipe_box2 box; union { unsigned c; float d; } u; };\n".to_string()]);

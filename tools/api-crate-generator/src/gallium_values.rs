@@ -315,8 +315,9 @@ mod tests {
     /// Seconds reading a few short expressions may take before it counts as never ending.
     const READ_SECONDS: u64 = 10;
 
-    /// Checks that reading an expression ends, with its tokens and its value: read on a thread of its own, so that a
-    /// reading that never ends fails the test by the time limit.
+    /// Checks that reading an expression ends, with its tokens and its value.
+    ///
+    /// It is read on a thread of its own, so that a reading that never ends fails the test by the time limit.
     #[test]
     fn reading_an_expression_ends() {
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -342,8 +343,9 @@ mod tests {
         assert_eq!(loose, [("PIPE_CHAIN_1", 19)]);
     }
 
-    /// Checks that an enumerator outside the subset fails a kept enumeration or a `PIPE_` one of an anonymous
-    /// enumeration, and is passed over in any other.
+    /// Checks that an enumerator outside the subset fails a kept enumeration and a `PIPE_` one of an anonymous one.
+    ///
+    /// In any other it is passed over.
     #[test]
     fn a_value_outside_the_subset_fails_only_where_it_is_kept() {
         let failed = |text: &str| collect(&read(&[text.to_string()])).err();

@@ -152,8 +152,9 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> String {
     }
 }
 
-/// Checks that every pointer of the slice is in the plan and is a method of the implementation's (not one Mesa's own
-/// function fills, nor the same as another).
+/// Checks that every pointer of the slice is in the plan and is a method of the implementation's.
+///
+/// A pointer Mesa's own function fills, or one the same as another, is not.
 fn slice_is_planned(plan: &[Entry]) -> Result<(), String> {
     for (structure, pointer, _) in SLICE {
         let planned = plan.iter().find(|entry| entry.structure == *structure && entry.pointer == *pointer).ok_or_else(|| format!("{structure}.{pointer}: not planned"))?;
@@ -164,7 +165,7 @@ fn slice_is_planned(plan: &[Entry]) -> Result<(), String> {
     Ok(())
 }
 
-/// serve.rs and serve.c, and the report line.
+/// Returns serve.rs, serve.c and the report line.
 pub fn generate(header: &Header) -> Result<(String, String, String), String> {
     let bound = |name: &str| header.known_numbers.get(name).copied().ok_or_else(|| format!("no value for {name}"));
     slice_is_planned(PLAN)?;
@@ -227,8 +228,7 @@ mod made_up_plans {
         Entry { structure, pointer, roles, caller: "made up" }
     }
 
-    /// Checks that each pointer of the slice is looked up by its structure and its name, and must be the
-    /// implementation's.
+    /// Checks that each pointer of the slice is looked up by its structure and its name, and is the implementation's.
     ///
     /// Before the slice's own entries the made-up plan holds, for each, the same name in another structure, and in
     /// each structure another name, all the same as some other pointer: none of them is the slice's pointer.
