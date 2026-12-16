@@ -403,20 +403,18 @@ fn pixel_extras(module: &Module, texel_atomics: bool) -> StageExtras {
             }
         });
     }
+    // naga's SPIR-V reader gives each entry-point input its own argument and binding.
     let per_sample = ep.function.arguments.iter().any(|a| {
-        let sampled = |b: &Binding| {
-            matches!(
-                b,
+        matches!(
+            a.binding,
+            Some(
                 Binding::BuiltIn(BuiltIn::SampleIndex)
                     | Binding::Location {
                         sampling: Some(naga::Sampling::Sample),
                         ..
                     }
             )
-        };
-        a.binding.as_ref().is_some_and(sampled)
-            || matches!(&module.types[a.ty].inner, TypeInner::Struct { members, .. }
-                if members.iter().any(|m| m.binding.as_ref().is_some_and(sampled)))
+        )
     });
     StageExtras::Pixel {
         // `Allow` is conservative depth, only a hint.
@@ -737,42 +735,22 @@ pub(crate) fn helper_invocations(module: &mut Module) {
         Span::UNDEFINED,
     );
     let f = &mut ep.function;
-    let mask = |b: &Option<Binding>| matches!(b, Some(Binding::BuiltIn(BuiltIn::SampleMask)));
-    // The coverage argument, or the member of an argument's structure holding it.
-    let found = f.arguments.iter().enumerate().find_map(|(i, a)| {
-        if mask(&a.binding) {
-            return Some((i, None));
-        }
-        match &module.types[a.ty].inner {
-            TypeInner::Struct { members, .. } => members
-                .iter()
-                .position(|m| mask(&m.binding))
-                .map(|m| (i, Some(m as u32))),
-            _ => None,
-        }
-    });
-    let (index, member) = found.unwrap_or_else(|| {
+    // The coverage argument: both routes give each entry-point input its own argument.
+    let found = f
+        .arguments
+        .iter()
+        .position(|a| matches!(a.binding, Some(Binding::BuiltIn(BuiltIn::SampleMask))));
+    let index = found.unwrap_or_else(|| {
         f.arguments.push(FunctionArgument {
             name: Some("coverage".into()),
             ty: u32_ty,
             binding: Some(Binding::BuiltIn(BuiltIn::SampleMask)),
         });
-        (f.arguments.len() - 1, None)
+        f.arguments.len() - 1
     });
     let e = &mut f.expressions;
     let zero = e.append(Expression::Literal(Literal::U32(0)), Span::UNDEFINED);
-    let mut coverage = e.append(Expression::FunctionArgument(index as u32), Span::UNDEFINED);
-    let mut first = None;
-    if let Some(m) = member {
-        coverage = e.append(
-            Expression::AccessIndex {
-                base: coverage,
-                index: m,
-            },
-            Span::UNDEFINED,
-        );
-        first = Some(coverage);
-    }
+    let coverage = e.append(Expression::FunctionArgument(index as u32), Span::UNDEFINED);
     let helper = e.append(
         Expression::Binary {
             op: naga::BinaryOperator::Equal,
@@ -784,7 +762,7 @@ pub(crate) fn helper_invocations(module: &mut Module) {
     let pointer = e.append(Expression::GlobalVariable(flag), Span::UNDEFINED);
     let mut start = naga::Block::new();
     start.push(
-        Statement::Emit(Range::new_from_bounds(first.unwrap_or(helper), helper)),
+        Statement::Emit(Range::new_from_bounds(helper, helper)),
         Span::UNDEFINED,
     );
     start.push(
