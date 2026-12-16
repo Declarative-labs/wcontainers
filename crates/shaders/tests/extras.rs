@@ -4,21 +4,27 @@
 //! storage and whether it discards, wherever in its control flow the write or the discard lies.
 
 use std::path::Path;
+use wcontainers_gpu::format::Format;
 use wcontainers_gpu::reflect::{StageExtras, VariantFlags, VariantKey};
 use wcontainers_gpu::shader::ShaderStage;
 use wcontainers_shaders::{Source, convert};
 
-fn extras(name: &str) -> StageExtras {
+/// The extras of `name` converted for `key`.
+fn extras_for(name: &str, key: &VariantKey) -> StageExtras {
     let bytes = std::fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/linux")
             .join(format!("{name}.dxil")),
     )
     .expect(name);
-    convert(Source::Dxil(&bytes), &VariantKey::default(), None)
+    convert(Source::Dxil(&bytes), key, None)
         .unwrap_or_else(|e| panic!("{name}: {e}"))
         .reflection
         .extras
+}
+
+fn extras(name: &str) -> StageExtras {
+    extras_for(name, &VariantKey::default())
 }
 
 /// `cs_gather_offsets` declares `[numthreads(6, 1, 1)]`.
@@ -34,7 +40,8 @@ fn a_compute_program_reports_its_workgroup_size() {
 
 /// A pixel program that writes to storage has side effects and one that discards discards: none for
 /// `ps_plain`; a store into a structured buffer inside an if, an image store inside a switch and an
-/// atomic at the top are side effects; a discard inside an if inside a loop is a discard.
+/// atomic at the top are side effects; a discard inside an if inside a loop is a discard. The image
+/// is viewed as `rgba8unorm`, the format a storage image is converted for.
 #[test]
 fn a_pixel_program_reports_its_writes_and_discards_wherever_they_lie() {
     let pixel = |side_effects, discards| StageExtras::Pixel {
@@ -50,7 +57,11 @@ fn a_pixel_program_reports_its_writes_and_discards_wherever_they_lie() {
         ("ps_atomic", pixel(true, false)),
         ("ps_discard_in_loop", pixel(false, true)),
     ] {
-        assert_eq!(extras(name), want, "{name}");
+        let key = VariantKey {
+            storage_formats: vec![(0, Format::Rgba8Unorm)],
+            ..Default::default()
+        };
+        assert_eq!(extras_for(name, &key), want, "{name}");
     }
 }
 
