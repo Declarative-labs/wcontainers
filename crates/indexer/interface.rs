@@ -39,6 +39,7 @@ pub trait Indexer<M: Message> {
                     && computed.order().to_set() == Self::tags(
                     #[trigger] M::deserialize(bytes)->0[0],
                 ),
+            computed.order().no_duplicates(),
         no_unwind
     ;
 
