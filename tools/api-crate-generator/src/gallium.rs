@@ -213,7 +213,7 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
         problems.push("a pointer is planned twice".to_string());
     }
     let mut listed = BTreeSet::new();
-    for line in in_scope.lines().filter(|line| !line.trim().is_empty()) {
+    for line in in_scope.lines() {
         let mut words = line.split_whitespace();
         let (Some(place), Some(pointer)) = (words.next(), words.next()) else { continue };
         let structure = match place {
@@ -368,7 +368,7 @@ fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, head
         return Some(row);
     }
     let is_const = param.base.starts_with("const ");
-    let base = param.base.trim_start_matches("const ").trim();
+    let base = param.base.trim_start_matches("const ");
     let returned = param.name == "return";
     let makes = entry.roles.iter().any(|role| matches!(role, Role::Makes(_)));
     let kinds = kinds_of(entry);
@@ -428,7 +428,7 @@ fn plain_structures(plan: &[Entry], header: &cheader::Header) -> BTreeMap<String
     for entry in plan {
         let Some(function) = header.callbacks.get(entry.structure).and_then(|callbacks| callbacks.iter().find(|function| function.name == entry.pointer)) else { continue };
         for param in &function.params {
-            let base = param.base.trim_start_matches("const ").trim();
+            let base = param.base.trim_start_matches("const ");
             let Some(name) = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union ")) else { continue };
             // A handle's own structure passed as const is a template (resource_create's, create_sampler_view's).
             if (HANDLES.contains(&base) && !param.base.starts_with("const ")) || name == "pipe_screen" {
@@ -456,7 +456,7 @@ fn names_objects(header: &cheader::Header, base: &str) -> bool {
 fn collect_handles(header: &cheader::Header, name: &str, path: &str, depth: usize, out: &mut Vec<String>) {
     let Some(fields) = header.structures.get(name) else { return };
     for field in fields {
-        let base = field.base.trim_start_matches("const ").trim();
+        let base = field.base.trim_start_matches("const ");
         let at = if path.is_empty() { field.name.clone() } else { format!("{path}.{}", field.name) };
         if field.pointers >= 1 && HANDLES.contains(&base) {
             out.push(format!("{at}:{base}"));

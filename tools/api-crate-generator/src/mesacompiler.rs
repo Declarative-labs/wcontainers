@@ -198,7 +198,6 @@ fn number(base: &str) -> Option<(&'static str, &'static str)> {
 }
 
 fn scalar_kind(base: &str, header: &Header) -> Result<FieldKind, String> {
-    let base = base.trim_start_matches("const ").trim();
     if base == "bool" {
         return Ok(FieldKind::Bool);
     }
@@ -220,7 +219,7 @@ fn fields(name: &str, header: &Header) -> Result<Vec<(String, FieldKind)>, Strin
     let mut at = 0;
     while at < fields.len() {
         let field = &fields[at];
-        let base = field.base.trim_start_matches("const ").trim();
+        let base = field.base.trim_start_matches("const ");
         let mut kind = match (field.pointers, base) {
             (0, _) => scalar_kind(base, header)?,
             (1, "char") => FieldKind::Text,
@@ -382,11 +381,11 @@ fn comments(texts: &[String]) -> BTreeMap<String, String> {
 
 fn doc(comments: &BTreeMap<String, String>, key: &str, fallback: &str, indent: &str) -> String {
     let text = comments.get(key).map_or(fallback.to_string(), |c| c.clone());
-    let mut sentence = text.trim().to_string();
+    let mut sentence = text;
     if !sentence.ends_with('.') {
         sentence.push('.');
     }
-    format!("{indent}/// {}\n", sentence.replace('\n', " "))
+    format!("{indent}/// {sentence}\n")
 }
 
 /// The structures every function reaches, in the order written.
@@ -411,7 +410,7 @@ fn reached(header: &Header) -> Vec<String> {
     }
     for function in &header.functions {
         for param in std::iter::once(&function.ret).chain(&function.params) {
-            if let Some(name) = param.base.trim_start_matches("const ").trim().strip_prefix("struct ")
+            if let Some(name) = param.base.trim_start_matches("const ").strip_prefix("struct ")
                 && header.structures.contains_key(name)
             {
                 visit(name, header, &mut out);
@@ -443,7 +442,7 @@ fn read_out(header: &Header) -> Vec<String> {
         for param in &function.params {
             let row = crate::cheader::row_of(function, param, header).unwrap_or_default();
             if row.starts_with("the bridge's memory, copied out") || row.starts_with("plain data written") {
-                visit(param.base.trim_start_matches("const ").trim().trim_start_matches("struct "), header, &mut out);
+                visit(param.base.trim_start_matches("const ").trim_start_matches("struct "), header, &mut out);
             }
         }
     }
@@ -541,7 +540,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             let key = header.structures[&name].iter().find(|f| &f.name == field).map(|f| {
                 let stars = "*".repeat(f.pointers);
                 let array = f.array.as_ref().map(|a| format!("[{a}]")).unwrap_or_default();
-                format!("{} {stars}{}{array}", f.base, f.name).replace("  ", " ")
+                format!("{} {stars}{}{array}", f.base, f.name)
             });
             if let FieldKind::ByStage { handle, .. } = kind {
                 for stage in stages(header) {
@@ -669,7 +668,7 @@ fn uses_as_length(header: &Header, name: &str) -> bool {
 }
 
 fn c_scalar(base: &str) -> Option<&'static str> {
-    number(base.trim_start_matches("const ").trim()).map(|(mirror, _)| mirror).or_else(|| (base == "bool").then_some("bool"))
+    number(base).map(|(mirror, _)| mirror).or_else(|| (base == "bool").then_some("bool"))
 }
 
 /// A function's parameters, its out-structure, and the names of the counts the slices give.
@@ -688,7 +687,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
     };
     for (at, param) in function.params.iter().enumerate() {
         let name = &names[at];
-        let base = param.base.trim_start_matches("const ").trim();
+        let base = param.base.trim_start_matches("const ");
         let is_const = param.base.starts_with("const ");
         let row = crate::cheader::row_of(function, param, header).ok_or_else(|| format!("{}({}): unmapped", function.name, param.name))?;
         let p = match row.split(':').next().unwrap_or(row) {
@@ -868,7 +867,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
 /// The C return type in the declaration and what the method returns, before an out parameter.
 fn return_of(function: &CFunction, header: &Header) -> Result<(String, Option<String>), String> {
     let ret = &function.ret;
-    let base = ret.base.trim_start_matches("const ").trim();
+    let base = ret.base.trim_start_matches("const ");
     Ok(match (base, ret.pointers) {
         ("void", 0) => (String::new(), None),
         (handle, 1) if header.handle(handle).is_some() => (" -> *mut c_void".to_string(), Some(format!("Option<Self::{}>", handle_type(header.handle(handle).unwrap_or_default())))),
@@ -941,11 +940,11 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
                 .iter()
                 .map(|stage| {
                     let words = stage.snake.replace('_', " ");
-                    (format!("{}{}", type_name(handle), stage.pascal), format!("{} Of the {words} stage.", said.trim()), format!(" of the {words} stage"))
+                    (format!("{}{}", type_name(handle), stage.pascal), format!("{said} Of the {words} stage."), format!(" of the {words} stage"))
                 })
                 .collect()
         } else {
-            vec![(type_name(handle), said.trim().to_string(), String::new())]
+            vec![(type_name(handle), said.clone(), String::new())]
         };
         if by_stage(handle) {
             // One type generic over the stage (a zero-sized type of `stage`), one drop, one mark; a type a stage aliases it.
@@ -1025,7 +1024,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         let opening = format!("{}(", function.name);
         let said = comments.iter().find(|(key, _)| key.contains(&opening)).map(|(_, text)| text.clone());
         // Kept apart from the method's text, so that no character of it is read as a mark.
-        let said = said.map(|said| format!("    /// {}.\n    ///\n", said.trim().trim_end_matches('.'))).unwrap_or_default();
+        let said = said.map(|said| format!("    /// {}.\n    ///\n", said.trim_end_matches('.'))).unwrap_or_default();
         let _ = writeln!(method_text, "    /// Calls the bridge's `{}`{STAGE_DOC}.\n    fn {method}({receiver}){arrow};\n", function.name);
         // The glue.
         let facts: Vec<String> = params.iter().filter_map(|p| p.fact.clone()).collect();
@@ -1047,7 +1046,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         let plain_return = matches!((&ret, &out_param), (Some(_), None)) && function.ret.pointers == 0 && written.is_empty();
         let tail_only = plain_return && c_ret != " -> u8";
         let binding = if c_ret.is_empty() || tail_only { "" } else { "let result = " };
-        let _ = writeln!(glue_text, "        #[expect(unsafe_code, reason = \"{}\")]", reason.replace('"', "'"));
+        let _ = writeln!(glue_text, "        #[expect(unsafe_code, reason = \"{reason}\")]");
         let _ = writeln!(glue_text, "        // SAFETY: the bridge's own function, declared as bridge.h declares it; every pointer passed is to our memory or the caller's, as long as the call reads or writes, and lives for the call.");
         let end = if tail_only { "" } else { ";" };
         let _ = writeln!(glue_text, "        {binding}unsafe {{ {}({}) }}{end}", function.name, arguments.join(", "));
@@ -1124,7 +1123,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
                 }
                 let _ = writeln!(generic_glue, "{line}");
             }
-            let arguments: Vec<String> = signature_params.iter().map(|param| param.split(':').next().unwrap_or_default().trim().to_string()).collect();
+            let arguments: Vec<String> = signature_params.iter().map(|param| param.split(':').next().unwrap_or_default().to_string()).collect();
             let call_header = first.to_string();
             let call_text = format!("{call_header}\n        {glue_name}({})\n    }}\n\n", arguments.join(", "));
             for (method, stage, stage_doc) in &instances {
@@ -1135,9 +1134,9 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
                 calls.push_str(&fill(&call_text));
             }
         } else {
-            for (method, stage, stage_doc) in &instances {
+            for (method, _, stage_doc) in &instances {
                 offered += 1;
-                let fill = |text: &str| text.replace(METHOD, method).replace(STAGE_DOC, stage_doc).replace(STAGE_MARK, stage);
+                let fill = |text: &str| text.replace(METHOD, method).replace(STAGE_DOC, stage_doc);
                 interface.push_str(&said);
                 interface.push_str(&fill(&method_text));
                 calls.push_str(&fill(&glue_text));

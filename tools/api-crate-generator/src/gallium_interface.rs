@@ -87,7 +87,7 @@ fn handle(kind: &str, ty: &str) -> String {
 
 /// A field's declared type, its `const` dropped.
 pub(crate) fn declared_type(base: &str) -> String {
-    base.trim_start_matches("const ").trim().to_string()
+    base.trim_start_matches("const ").to_string()
 }
 
 /// Parameters Mesa passes as NULL (READ at the callers): a single value becomes an `Option`, a list `Option<&[T]>` with
@@ -159,7 +159,7 @@ pub(crate) fn number(base: &str) -> Option<&'static str> {
 
 /// `pipe_draw_info.index` to `DrawInfoIndex`; a name Rust's prelude has (`pipe_box`) keeps the `Pipe`.
 pub(crate) fn type_name(c: &str) -> String {
-    let bare = c.trim_start_matches("struct ").trim_start_matches("union ").trim_start_matches("pipe_");
+    let bare = c.trim_start_matches("pipe_");
     let name: String = bare
         .split(['.', '_'])
         .filter(|word| !word.is_empty())
@@ -190,7 +190,7 @@ pub(crate) fn kinds_named(name: &str, header: &Header, out: &mut Vec<&'static st
         if left_out(name, &field.name).is_some() {
             continue;
         }
-        let base = field.base.trim_start_matches("const ").trim();
+        let base = field.base.trim_start_matches("const ");
         if field.pointers == 1
             && client_memory(name, &field.name).is_none()
             && let Some((_, kind)) = HANDLE_KINDS.iter().find(|(handle, _)| *handle == base)
@@ -241,7 +241,7 @@ impl Structures<'_> {
         if let Some(known) = self.header.known_numbers.get(array) {
             return usize::try_from(*known).ok();
         }
-        let mut value = self.defines.get(array)?.trim().trim_start_matches('(').trim_end_matches(')').to_string();
+        let mut value = self.defines.get(array)?.trim_start_matches('(').trim_end_matches(')').to_string();
         for _ in 0..4 {
             if let Ok(number) = value.parse() {
                 return Some(number);
@@ -424,7 +424,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
         .collect();
     let mut skip = BTreeSet::new();
     for (at, param) in function.params.iter().enumerate() {
-        let base = param.base.trim_start_matches("const ").trim();
+        let base = param.base.trim_start_matches("const ");
         let is_const = param.base.starts_with("const ");
         let name = &names[at];
         if at == 0 {
@@ -555,7 +555,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
         params.push(param_text);
     }
     // The return.
-    let rbase = function.ret.base.trim_start_matches("const ").trim();
+    let rbase = function.ret.base.trim_start_matches("const ");
     if ret.is_empty() {
         ret = match (rbase, function.ret.pointers) {
             ("void", 0) => String::new(),

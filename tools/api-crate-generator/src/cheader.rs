@@ -423,7 +423,7 @@ fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
             }
             // One body may declare several members (`struct { ... } dst, src;`): each gets its own copy.
             for declarator in inner_name.split(',') {
-                let declared = declaration(&format!("x {}", declarator.trim()));
+                let declared = declaration(&format!("x {declarator}"));
                 let nested = format!("{name}.{}", declared.name);
                 let inner = members(header, &nested, &member[open + 1..close]);
                 header.structures.insert(nested.clone(), inner);
@@ -481,7 +481,7 @@ pub fn row_of(function: &CFunction, param: &CParam, header: &Header) -> Option<&
 
 /// One row of the Mesa compiler's mapping rule.
 fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static str> {
-    let base = param.base.trim_start_matches("const ").trim();
+    let base = param.base.trim_start_matches("const ");
     let is_const = param.base.starts_with("const ");
     if let Some(handle) = header.handle(base) {
         return Some(match (param.pointers, param.array.is_some(), is_const) {
@@ -826,10 +826,11 @@ mod made_up_headers {
     ///
     /// A line continued by a backslash before a Windows line end is joined; a preprocessor line may be indented and its
     /// condition spaced; a function pointer's name may be spaced in its parentheses and its list hold only a space; an
-    /// array's length and a bit-field's width may be spaced; a body-less structure and an enumeration's tag may be spaced.
+    /// array's length and a bit-field's width may be spaced; a body-less structure and the tag of an enumeration, a union
+    /// or a structure may be spaced.
     #[test]
     fn white_space_c_allows_changes_nothing() {
-        let text = "#define JOINED (1 | \\\r\n   2)\r\n   #define INDENTED 4\n#if  defined(_WIN32)\n#define IF_WINDOWS 1\n#endif\n#if 0\n#elif  defined(_WIN32)\n#define ELIF_WINDOWS 1\n#endif\nstruct wc_spaced ;\nenum  wide { WIDE_A };\nstruct spaced {\n   void (* named)(struct spaced *s, unsigned v[4] , unsigned n);\n   void (*none)( );\n   unsigned bits : 1;\n   int sizes[ 8 ];\n};\n";
+        let text = "#define JOINED (1 | \\\r\n   2)\r\n   #define INDENTED 4\n#if  defined(_WIN32)\n#define IF_WINDOWS 1\n#endif\n#if 0\n#elif  defined(_WIN32)\n#define ELIF_WINDOWS 1\n#endif\nstruct wc_spaced ;\nenum  wide { WIDE_A };\nunion  either { int a; };\nstruct  twice { struct { int x; } inner; };\nstruct spaced {\n   void (* named)(struct spaced *s, unsigned v[4] , unsigned n);\n   void (*none)( );\n   unsigned bits : 1;\n   int sizes[ 8 ];\n   unsigned func :3; /**< PIPE_FUNC_x */\n};\n";
         let header = read(&[text.to_string()]);
         assert_eq!(header.define_texts.get("JOINED").map(String::as_str), Some("(1 |     2)"));
         assert_eq!(header.defines.get("INDENTED").map(String::as_str), Some("4"));
@@ -843,7 +844,10 @@ mod made_up_headers {
             expected(&[("s", "struct spaced", 1, None, None), ("v", "unsigned", 0, Some("4"), None), ("n", "unsigned", 0, None, None)])
         );
         assert!(callbacks[1].params.is_empty(), "{:?}", callbacks[1].params);
-        assert_eq!(header.structures["spaced"].iter().map(parts).collect::<Vec<_>>(), expected(&[("bits", "unsigned", 0, None, Some("1")), ("sizes", "int", 0, Some("8"), None)]));
+        assert_eq!(header.structures["spaced"].iter().map(parts).collect::<Vec<_>>(), expected(&[("bits", "unsigned", 0, None, Some("1")), ("sizes", "int", 0, Some("8"), None), ("func", "unsigned", 0, None, Some("3"))]));
+        assert_eq!(header.unions, ["either"]);
+        assert_eq!(header.structures.keys().collect::<Vec<_>>(), ["either", "spaced", "twice", "twice.inner"]);
+        assert_eq!(header.field_families, vec![("spaced".to_string(), "func".to_string(), "PIPE_FUNC_".to_string())]);
     }
 
     /// Checks that a handle is found by its type with or without `const`, and a structure that is no handle is not.

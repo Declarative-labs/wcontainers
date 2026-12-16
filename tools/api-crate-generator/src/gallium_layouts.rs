@@ -34,14 +34,14 @@ fn line_parts(line: &str) -> Option<(u64, Option<u64>, usize, &str)> {
     let (offset, bits) = match left.split_once(':') {
         Some((byte, range)) => {
             let (first, last) = range.split_once('-')?;
-            let width = last.trim().parse::<u64>().ok()? + 1 - first.trim().parse::<u64>().ok()?;
-            (byte.trim().parse().ok()?, Some(width))
+            let width = last.parse::<u64>().ok()? + 1 - first.parse::<u64>().ok()?;
+            (byte.parse().ok()?, Some(width))
         }
         None => (left.parse().ok()?, None),
     };
     let text = right.trim_start();
     let spaces = right.len() - text.len();
-    Some((offset, bits, spaces.saturating_sub(1) / 2, text.trim_end()))
+    Some((offset, bits, spaces.saturating_sub(1) / 2, text))
 }
 
 /// Every structure of the dump, by the generator's names (`pipe_draw_info.index` for a union declared inside

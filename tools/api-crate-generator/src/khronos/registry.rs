@@ -258,6 +258,15 @@ mod made_up_registries {
         assert_eq!(registry.value("GL_B", "gles2").map(|value| value.value.as_str()), Some("4"));
     }
 
+    /// A parameter is const by the word before its type, also after white space.
+    #[test]
+    fn a_parameter_is_const_by_the_word_before_its_type() {
+        let text = "<registry><commands><command><proto>void <name>glMade</name></proto><param>\n  const <ptype>GLuint</ptype> *<name>read</name></param><param><ptype>GLuint</ptype> *<name>written</name></param></command></commands></registry>";
+        let registry = read(text, "gles2").expect("the made-up registry reads");
+        let params: Vec<(&str, bool, usize)> = registry.commands["glMade"].params.iter().map(|param| (param.name.as_str(), param.is_const, param.pointers)).collect();
+        assert_eq!(params, [("read", true, 1), ("written", false, 1)]);
+    }
+
     /// A version is at most another by its major number, then its minor number.
     #[test]
     fn a_version_is_compared_major_then_minor() {

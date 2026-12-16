@@ -93,7 +93,7 @@ fn array_length(header: &Header, text: &str) -> Option<usize> {
     if let Some(known) = header.known_numbers.get(text) {
         return usize::try_from(*known).ok();
     }
-    let mut value = header.defines.get(text)?.trim().trim_start_matches('(').trim_end_matches(')').to_string();
+    let mut value = header.defines.get(text)?.trim_start_matches('(').trim_end_matches(')').to_string();
     for _ in 0..4 {
         if let Ok(number) = value.parse() {
             return Some(number);
@@ -125,7 +125,7 @@ fn kind_of(structure: &str, field: &CParam, header: &Header) -> Result<Kind, Str
     let base = declared_type(&field.base);
     let base = base.as_str();
     let bits = match &field.bits {
-        Some(bits) => Some(array_length(header, bits.trim()).and_then(|bits| u32::try_from(bits).ok()).ok_or_else(|| format!("{structure}.{}: bits {bits}", field.name))?),
+        Some(bits) => Some(array_length(header, bits).and_then(|bits| u32::try_from(bits).ok()).ok_or_else(|| format!("{structure}.{}: bits {bits}", field.name))?),
         None => None,
     };
     Ok(match field.pointers {
@@ -459,7 +459,7 @@ fn field_layouts(header: &Header, done: &BTreeSet<String>) -> Result<(String, St
             let _ = writeln!(left, "    (\"{name}\", \"{}\"),", field.name);
         }
         for field in fields(name, header)? {
-            let bits = declared.iter().find(|declared| declared.name == field.c).and_then(|declared| declared.bits.as_ref()).and_then(|bits| array_length(header, bits.trim()));
+            let bits = declared.iter().find(|declared| declared.name == field.c).and_then(|declared| declared.bits.as_ref()).and_then(|bits| array_length(header, bits));
             let member = if path.is_empty() { field.c.clone() } else { format!("{path}.{}", field.c) };
             let mesa_offset = if path.is_empty() { format!("offsetof({mesa}, {member})") } else { format!("offsetof({mesa}, {member}) - offsetof({mesa}, {path})") };
             let at = which * 4;
