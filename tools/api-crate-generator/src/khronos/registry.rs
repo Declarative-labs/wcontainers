@@ -234,3 +234,41 @@ pub fn version_at_most(number: &str, up_to: &str) -> bool {
     };
     parse(number) <= parse(up_to)
 }
+
+#[cfg(test)]
+mod made_up_registries {
+    use super::{read, version_at_most};
+
+    /// A registry's enumerant groups are the names of its `group` attribute, split at commas; none gives no group.
+    #[test]
+    fn an_enumerants_groups_are_its_comma_separated_names() {
+        let text = "<registry><enums><enum name=\"GL_A\" value=\"1\" group=\"First,Second\"/><enum name=\"GL_B\" value=\"2\"/></enums></registry>";
+        let registry = read(text, "gles2").expect("the made-up registry reads");
+        let groups: Vec<(&str, Vec<&str>)> = registry.groups.iter().map(|(group, names)| (group.as_str(), names.iter().map(String::as_str).collect())).collect();
+        assert_eq!(groups, vec![("First", vec!["GL_A"]), ("Second", vec!["GL_A"])]);
+    }
+
+    /// A value given once per API is the one of the API asked for, else the one marked for none.
+    #[test]
+    fn a_value_is_the_one_of_its_api() {
+        let text = "<registry><enums><enum name=\"GL_A\" value=\"1\" api=\"gl\"/><enum name=\"GL_A\" value=\"2\" api=\"gles2\"/><enum name=\"GL_B\" value=\"3\" api=\"gl\"/><enum name=\"GL_B\" value=\"4\"/></enums></registry>";
+        let registry = read(text, "gles2").expect("the made-up registry reads");
+        assert_eq!(registry.value("GL_A", "gles2").map(|value| value.value.as_str()), Some("2"));
+        assert_eq!(registry.value("GL_A", "gl").map(|value| value.value.as_str()), Some("1"));
+        assert_eq!(registry.value("GL_B", "gles2").map(|value| value.value.as_str()), Some("4"));
+    }
+
+    /// A version is at most another by its major number, then its minor number.
+    #[test]
+    fn a_version_is_compared_major_then_minor() {
+        assert!(version_at_most("3.0", "3.0"));
+        assert!(version_at_most("2.0", "3.0"));
+        assert!(version_at_most("3.0", "3.2"));
+        assert!(!version_at_most("3.1", "3.0"));
+        assert!(!version_at_most("4.0", "3.2"));
+        let text = "<registry><feature api=\"gles2\" number=\"3.1\"><require><command name=\"glLater\"/></require></feature></registry>";
+        let registry = read(text, "gles2").expect("the made-up registry reads");
+        assert!(!registry.in_core("glLater", "gles2", "3.0"));
+        assert!(registry.in_core("glLater", "gles2", "3.1"));
+    }
+}

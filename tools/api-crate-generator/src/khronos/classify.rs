@@ -305,3 +305,146 @@ pub fn classify(registry: &Registry, set: &Set) -> Result<Classified, String> {
     }
     if failures.is_empty() { Ok(Classified { methods, counts }) } else { Err(failures.join("\n")) }
 }
+
+#[cfg(test)]
+mod made_up_registries {
+    use super::super::registry;
+    use super::super::sets::{Form, Set};
+    use super::{Part, Return, Scalar, classify, scalar};
+
+    /// A set of the made-up registry: `commands` carried, `forms` its exception lines, every command in GL ES 2.0.
+    fn set(commands: &'static [&'static str], forms: &'static [(&'static str, &'static str, Form)]) -> Set {
+        Set {
+            folder: "made-up",
+            top: "MadeUp",
+            summary: "A made-up set.",
+            api: "gles2",
+            core_up_to: "2.0",
+            command_prefix: "gl",
+            value_prefix: "GL_",
+            commands,
+            inside: &[],
+            extensions: &[],
+            values: &[],
+            forms,
+            forced: &[],
+            composed: &[],
+            draws: &[],
+            left_out: &[],
+        }
+    }
+
+    /// A registry of `commands` (each a `<command>` element's inside), all required by GL ES 2.0.
+    fn registry_of(commands: &[&str]) -> registry::Registry {
+        let names: String = commands
+            .iter()
+            .filter_map(|command| command.split("<name>").nth(1)?.split("</name>").next())
+            .map(|name| format!("<command name=\"{name}\"/>"))
+            .collect();
+        let body: String = commands.iter().map(|command| format!("<command>{command}</command>")).collect();
+        let text = format!("<registry><commands>{body}</commands><feature api=\"gles2\" number=\"2.0\"><require>{names}</require></feature></registry>");
+        registry::read(&text, "gles2").expect("the made-up registry reads")
+    }
+
+    /// The parts of the one command of a made-up registry, or the generator's failure.
+    fn parts_of(command: &str, forms: &'static [(&'static str, &'static str, Form)], commands: &'static [&'static str]) -> Result<Vec<Part>, String> {
+        classify(&registry_of(&[command]), &set(commands, forms)).map(|classified| classified.methods[0].parts.clone())
+    }
+
+    /// Each plain value type of the registries is its C type's Rust type (khrplatform.h, gl.xml's and egl.xml's types).
+    ///
+    /// The trait's bool is C's GLboolean (an unsigned char) or EGLBoolean (an unsigned int).
+    #[test]
+    fn each_value_type_is_its_c_types_rust_type() {
+        let cases = [
+            ("GLbyte", "i8", "i8"),
+            ("GLubyte", "u8", "u8"),
+            ("GLshort", "i16", "i16"),
+            ("GLushort", "u16", "u16"),
+            ("GLhalf", "u16", "u16"),
+            ("GLdouble", "f64", "f64"),
+            ("GLclampd", "f64", "f64"),
+            ("GLfloat", "f32", "f32"),
+            ("GLboolean", "bool", "u8"),
+            ("EGLBoolean", "bool", "u32"),
+            ("EGLint", "i32", "i32"),
+        ];
+        for (ptype, rust, c) in cases {
+            assert_eq!(scalar(ptype), Some(Scalar { rust, c }), "{ptype}");
+        }
+        assert_eq!(scalar("GLsync"), None);
+    }
+
+    /// A char pointer is a text only when const and of no length: a writable one with none fails, a const one with a
+    /// count is an array.
+    #[test]
+    fn a_text_is_a_const_char_pointer_of_no_length() {
+        let made = parts_of("<proto>void <name>glNamed</name></proto><param>const <ptype>GLchar</ptype> *<name>name</name></param>", &[], &["glNamed"]);
+        assert!(matches!(made.as_deref(), Ok([Part::TextIn])), "{made:?}");
+        let written = parts_of("<proto>void <name>glNamed</name></proto><param><ptype>GLchar</ptype> *<name>name</name></param>", &[], &["glNamed"]);
+        assert!(written.is_err_and(|error| error.contains("UNMAPPED glNamed(name)")));
+        let counted = parts_of(
+            "<proto>void <name>glNamed</name></proto><param><ptype>GLsizei</ptype> <name>count</name></param><param len=\"count\">const <ptype>GLchar</ptype> *<name>name</name></param>",
+            &[],
+            &["glNamed"],
+        );
+        assert!(matches!(counted.as_deref(), Ok([Part::CountOf { slice: 1, multiplier: 1 }, Part::SliceIn { .. }])), "{counted:?}");
+    }
+
+    /// Texts are `const GLchar *const*` only, with lengths only from a const `length` array of the same count.
+    #[test]
+    fn texts_are_const_pointers_to_const_with_their_own_lengths() {
+        const TEXTS: &str = "<proto>void <name>glSource</name></proto><param><ptype>GLsizei</ptype> <name>count</name></param><param len=\"count\">const <ptype>GLchar</ptype> *const*<name>string</name></param>";
+        let with = format!("{TEXTS}<param len=\"count\">const <ptype>GLint</ptype> *<name>length</name></param>");
+        let made = parts_of(&with, &[], &["glSource"]);
+        assert!(matches!(made.as_deref(), Ok([Part::CountOf { slice: 1, .. }, Part::TextsIn { lengths: Some(2) }, Part::LengthsOf { texts: 1 }])), "{made:?}");
+        // A const array of the same count not named `length` is no lengths.
+        let sizes = format!("{TEXTS}<param len=\"count\">const <ptype>GLint</ptype> *<name>sizes</name></param>");
+        let made = parts_of(&sizes, &[], &["glSource"]);
+        assert!(matches!(made.as_deref(), Ok([_, Part::TextsIn { lengths: None }, Part::SliceIn { .. }])), "{made:?}");
+        // A `length` of another count is no lengths.
+        let other = "<proto>void <name>glSource</name></proto><param><ptype>GLsizei</ptype> <name>count</name></param><param><ptype>GLsizei</ptype> <name>other</name></param><param len=\"count\">const <ptype>GLchar</ptype> *const*<name>string</name></param><param len=\"other\">const <ptype>GLint</ptype> *<name>length</name></param>";
+        let made = parts_of(other, &[], &["glSource"]);
+        assert!(matches!(made.as_deref(), Ok([_, _, Part::TextsIn { lengths: None }, Part::SliceIn { .. }])), "{made:?}");
+        // Pointers to pointers that are not both const fail.
+        for written in ["<ptype>GLchar</ptype> **", "const <ptype>GLchar</ptype> **", "<ptype>GLchar</ptype> *const*"] {
+            let text = format!("<proto>void <name>glSource</name></proto><param><ptype>GLsizei</ptype> <name>count</name></param><param len=\"count\">{written}<name>string</name></param>");
+            assert!(parts_of(&text, &[], &["glSource"]).is_err_and(|error| error.contains("UNMAPPED glSource(string)")), "{written}");
+        }
+    }
+
+    /// Bytes the call reads are a const void pointer; a writable one fails.
+    #[test]
+    fn bytes_read_are_a_const_void_pointer() {
+        const BYTES: &str = "<proto>void <name>glData</name></proto><param><ptype>GLsizeiptr</ptype> <name>size</name></param>";
+        let made = parts_of(&format!("{BYTES}<param len=\"size\">const void *<name>data</name></param>"), &[], &["glData"]);
+        assert!(matches!(made.as_deref(), Ok([Part::CountOf { slice: 1, .. }, Part::BytesIn])), "{made:?}");
+        let written = parts_of(&format!("{BYTES}<param len=\"size\">void *<name>data</name></param>"), &[], &["glData"]);
+        assert!(written.is_err_and(|error| error.contains("UNMAPPED glData(data)")));
+    }
+
+    /// A returned text is a const GLubyte or char pointer; a writable one fails.
+    #[test]
+    fn a_returned_text_is_const() {
+        let text = |ret: &str| registry_of(&[&format!("<proto>{ret}<name>glString</name></proto>")]);
+        let made = classify(&text("const <ptype>GLubyte</ptype> *"), &set(&["glString"], &[]));
+        assert!(made.is_ok_and(|classified| matches!(classified.methods[0].ret, Return::Text)));
+        let written = classify(&text("<ptype>GLubyte</ptype> *"), &set(&["glString"], &[]));
+        assert!(written.is_err_and(|error| error.contains("UNMAPPED glString(return)")));
+    }
+
+    /// An exception line naming a command the set does not carry, or a parameter it lacks, is stale and fails.
+    #[test]
+    fn an_exception_line_outside_the_set_is_stale() {
+        const COMMANDS: [&str; 2] = [
+            "<proto>void <name>glKept</name></proto><param><ptype>GLuint</ptype> <name>value</name></param>",
+            "<proto>void <name>glOther</name></proto><param>const void *<name>pointer</name></param>",
+        ];
+        let registry = registry_of(&COMMANDS);
+        assert!(classify(&registry, &set(&["glKept"], &[])).is_ok());
+        let outside = classify(&registry, &set(&["glKept"], &[("glOther", "pointer", Form::ArrayBufferOffset)]));
+        assert!(outside.is_err_and(|error| error == "stale exception line: glOther(pointer)"));
+        let lacking = classify(&registry, &set(&["glKept"], &[("glKept", "pointer", Form::ArrayBufferOffset)]));
+        assert!(lacking.is_err_and(|error| error == "stale exception line: glKept(pointer)"));
+    }
+}
