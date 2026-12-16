@@ -474,17 +474,17 @@ mod made_up_plans {
     use super::{Entry, Role, check, row};
     use crate::cheader::{self, CParam};
 
-    /// A planned pointer of a made-up plan.
+    /// Returns a planned pointer of a made-up plan.
     const fn entry(structure: &'static str, pointer: &'static str, roles: &'static [Role]) -> Entry {
         Entry { structure, pointer, roles, caller: "made up" }
     }
 
-    /// A parameter of a made-up function.
+    /// Returns a parameter of a made-up function.
     fn param(name: &str, base: &str, pointers: usize) -> CParam {
         CParam { name: name.to_string(), base: base.to_string(), pointers, array: None, bits: None }
     }
 
-    /// The problems a check of the made-up plan reports, one a line.
+    /// Returns the problems a check of the made-up plan reports, one a line.
     fn problems(plan: &[Entry], in_scope: &str, header: &str) -> Vec<String> {
         match check(plan, in_scope, &cheader::read(&[header.to_string()])) {
             Ok(_) => Vec::new(),
@@ -492,6 +492,8 @@ mod made_up_plans {
         }
     }
 
+    /// Checks that a plan's pointers are found where it says.
+    ///
     /// A planned pointer its structure lacks, a structure not read, and a pointer the same as one not planned are each
     /// reported; a pointer found and one the same as a planned pointer are not.
     #[test]
@@ -520,7 +522,7 @@ mod made_up_plans {
         assert!(!found.iter().any(|problem| problem.starts_with("u_transfer_vtbl.context_made is the same")), "{found:?}");
     }
 
-    /// Each guard of the mapping rule: a parameter its row's condition refuses has no row, as the rule states it.
+    /// Checks that each row of the mapping rule holds only under its condition.
     #[test]
     fn each_row_holds_only_under_its_condition() {
         const PLAN: &[Entry] = &[

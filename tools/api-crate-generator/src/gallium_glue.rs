@@ -499,7 +499,7 @@ mod made_up_lengths {
     use crate::cheader::read;
     use crate::gallium_interface::declared_type;
 
-    /// A length is a number, an evaluated value, or a define naming one, in parentheses or through other defines.
+    /// Checks that a length is a number, a value, or a define of one, in parentheses or through other defines.
     #[test]
     fn a_length_is_a_number_a_value_or_a_define_of_one() {
         let mut header = read(&["#define WRAPPED (4)\n#define NAMED WRAPPED_NOT\n#define CHAINED INNER\n#define INNER 8\n".to_string()]);
@@ -508,7 +508,7 @@ mod made_up_lengths {
         assert_eq!(found, [Some(2), Some(16), Some(4), Some(8), None, None]);
     }
 
-    /// A field's declared type drops its `const`, and only that.
+    /// Checks that a field's declared type drops its `const`, and only that.
     #[test]
     fn a_declared_type_drops_its_const() {
         assert_eq!([declared_type("const struct pipe_box"), declared_type("unsigned")], ["struct pipe_box", "unsigned"]);

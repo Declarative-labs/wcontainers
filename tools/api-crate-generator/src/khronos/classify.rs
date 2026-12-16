@@ -312,7 +312,7 @@ mod made_up_registries {
     use super::super::sets::{Form, Set};
     use super::{Part, Return, Scalar, classify, scalar};
 
-    /// A set of the made-up registry: `commands` carried, `forms` its exception lines, every command in GL ES 2.0.
+    /// Returns a set carrying `commands`, with `forms` as its exception lines.
     fn set(commands: &'static [&'static str], forms: &'static [(&'static str, &'static str, Form)]) -> Set {
         Set {
             folder: "made-up",
@@ -334,7 +334,7 @@ mod made_up_registries {
         }
     }
 
-    /// A registry of `commands` (each a `<command>` element's inside), all required by GL ES 2.0.
+    /// Returns a registry of `commands`, each the inside of a `<command>` element, all in GL ES 2.0.
     fn registry_of(commands: &[&str]) -> registry::Registry {
         let names: String = commands
             .iter()
@@ -346,12 +346,12 @@ mod made_up_registries {
         registry::read(&text, "gles2").expect("the made-up registry reads")
     }
 
-    /// The parts of the one command of a made-up registry, or the generator's failure.
+    /// Returns the parts of the one command of a made-up registry, or the generator's failure.
     fn parts_of(command: &str, forms: &'static [(&'static str, &'static str, Form)], commands: &'static [&'static str]) -> Result<Vec<Part>, String> {
         classify(&registry_of(&[command]), &set(commands, forms)).map(|classified| classified.methods[0].parts.clone())
     }
 
-    /// Each plain value type of the registries is its C type's Rust type (khrplatform.h, gl.xml's and egl.xml's types).
+    /// Checks that each plain value type is its C type's Rust type, as khrplatform.h declares it.
     ///
     /// The trait's bool is C's GLboolean (an unsigned char) or EGLBoolean (an unsigned int).
     #[test]
@@ -375,8 +375,9 @@ mod made_up_registries {
         assert_eq!(scalar("GLsync"), None);
     }
 
-    /// A char pointer is a text only when const and of no length: a writable one with none fails, a const one with a
-    /// count is an array.
+    /// Checks that a text is a const char pointer of no length.
+    ///
+    /// A writable one with no length fails; a const one with a count is an array.
     #[test]
     fn a_text_is_a_const_char_pointer_of_no_length() {
         let made = parts_of("<proto>void <name>glNamed</name></proto><param>const <ptype>GLchar</ptype> *<name>name</name></param>", &[], &["glNamed"]);
@@ -391,7 +392,7 @@ mod made_up_registries {
         assert!(matches!(counted.as_deref(), Ok([Part::CountOf { slice: 1, multiplier: 1 }, Part::SliceIn { .. }])), "{counted:?}");
     }
 
-    /// Texts are `const GLchar *const*` only, with lengths only from a const `length` array of the same count.
+    /// Checks that texts are `const GLchar *const*`, with lengths only from a const `length` of the same count.
     #[test]
     fn texts_are_const_pointers_to_const_with_their_own_lengths() {
         const TEXTS: &str = "<proto>void <name>glSource</name></proto><param><ptype>GLsizei</ptype> <name>count</name></param><param len=\"count\">const <ptype>GLchar</ptype> *const*<name>string</name></param>";
@@ -413,7 +414,7 @@ mod made_up_registries {
         }
     }
 
-    /// Bytes the call reads are a const void pointer; a writable one fails.
+    /// Checks that bytes the call reads are a const void pointer, and a writable one fails.
     #[test]
     fn bytes_read_are_a_const_void_pointer() {
         const BYTES: &str = "<proto>void <name>glData</name></proto><param><ptype>GLsizeiptr</ptype> <name>size</name></param>";
@@ -423,7 +424,7 @@ mod made_up_registries {
         assert!(written.is_err_and(|error| error.contains("UNMAPPED glData(data)")));
     }
 
-    /// A returned text is a const GLubyte or char pointer; a writable one fails.
+    /// Checks that a returned text is a const GLubyte or char pointer, and a writable one fails.
     #[test]
     fn a_returned_text_is_const() {
         let text = |ret: &str| registry_of(&[&format!("<proto>{ret}<name>glString</name></proto>")]);
@@ -433,7 +434,7 @@ mod made_up_registries {
         assert!(written.is_err_and(|error| error.contains("UNMAPPED glString(return)")));
     }
 
-    /// An exception line naming a command the set does not carry, or a parameter it lacks, is stale and fails.
+    /// Checks that an exception line naming a command or a parameter the set lacks fails as stale.
     #[test]
     fn an_exception_line_outside_the_set_is_stale() {
         const COMMANDS: [&str; 2] = [

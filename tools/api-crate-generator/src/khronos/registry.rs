@@ -239,7 +239,7 @@ pub fn version_at_most(number: &str, up_to: &str) -> bool {
 mod made_up_registries {
     use super::{read, version_at_most};
 
-    /// A registry's enumerant groups are the names of its `group` attribute, split at commas; none gives no group.
+    /// Checks that an enumerant's groups are its `group` attribute split at commas, and none gives no group.
     #[test]
     fn an_enumerants_groups_are_its_comma_separated_names() {
         let text = "<registry><enums><enum name=\"GL_A\" value=\"1\" group=\"First,Second\"/><enum name=\"GL_B\" value=\"2\"/></enums></registry>";
@@ -248,7 +248,7 @@ mod made_up_registries {
         assert_eq!(groups, vec![("First", vec!["GL_A"]), ("Second", vec!["GL_A"])]);
     }
 
-    /// A value given once per API is the one of the API asked for, else the one marked for none.
+    /// Checks that a value is the one of the API asked for, else the one marked for none.
     #[test]
     fn a_value_is_the_one_of_its_api() {
         let text = "<registry><enums><enum name=\"GL_A\" value=\"1\" api=\"gl\"/><enum name=\"GL_A\" value=\"2\" api=\"gles2\"/><enum name=\"GL_B\" value=\"3\" api=\"gl\"/><enum name=\"GL_B\" value=\"4\"/></enums></registry>";
@@ -258,7 +258,7 @@ mod made_up_registries {
         assert_eq!(registry.value("GL_B", "gles2").map(|value| value.value.as_str()), Some("4"));
     }
 
-    /// A parameter is const by the word before its type, also after white space.
+    /// Checks that a parameter is const by the word before its type, also after white space.
     #[test]
     fn a_parameter_is_const_by_the_word_before_its_type() {
         let text = "<registry><commands><command><proto>void <name>glMade</name></proto><param>\n  const <ptype>GLuint</ptype> *<name>read</name></param><param><ptype>GLuint</ptype> *<name>written</name></param></command></commands></registry>";
@@ -267,7 +267,7 @@ mod made_up_registries {
         assert_eq!(params, [("read", true, 1), ("written", false, 1)]);
     }
 
-    /// A version is at most another by its major number, then its minor number.
+    /// Checks that versions are compared by major number, then minor number.
     #[test]
     fn a_version_is_compared_major_then_minor() {
         assert!(version_at_most("3.0", "3.0"));

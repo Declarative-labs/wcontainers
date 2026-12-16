@@ -1170,8 +1170,7 @@ mod made_up_bridges {
     use super::{comments, fields, generate, handles, return_of};
     use crate::cheader::read;
 
-    /// A comment's text is its lines joined by one space, white space at their ends dropped, keyed by the declaration
-    /// after it.
+    /// Checks that a comment's lines are joined by one space and keyed by the declaration after it.
     #[test]
     fn a_comments_lines_are_joined_by_one_space() {
         let text = "/* First line   \n * second line.  \n */\nvoid wc_go(void);\n/*\n * Alone.\n */\nstruct wc_flat {\n";
