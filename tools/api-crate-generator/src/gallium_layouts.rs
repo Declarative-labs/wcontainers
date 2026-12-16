@@ -216,4 +216,86 @@ FIELDS AGREE 8
         let hidden = all.replacen("FIELD pipe_sampler_state wrap_s", "test fields_agree ... FIELD pipe_sampler_state wrap_s", 1);
         assert!(compare(DUMP, &hidden).is_err());
     }
+
+    /// Checks that an unnamed record's own dump and a second dump of a structure read already add nothing: the first
+    /// dump of each named structure is its layout.
+    #[test]
+    fn only_the_first_dump_of_a_named_structure_counts() {
+        let again = format!(
+            "{DUMP}
+*** Dumping AST Record Layout
+         0 | union pipe_sampler_state::(anonymous at p_state.h:2:2)
+         0 |   unsigned int c
+           | [sizeof=4, align=4]
+
+*** Dumping AST Record Layout
+         0 | struct pipe_sampler_state
+         0 |   unsigned int other
+           | [sizeof=4, align=4]
+"
+        );
+        let read = super::clang_structures(&again);
+        let names: Vec<(&str, Vec<&str>)> = read.iter().map(|(structure, fields)| (structure.as_str(), fields.iter().map(|field| field.name.as_str()).collect())).collect();
+        assert_eq!(names, [("pipe_sampler_state", vec!["wrap_s", "min_lod", "max_lod", "u", "c", "box"]), ("pipe_sampler_state.u", vec!["a", "b"])]);
+    }
+
+    /// Checks the whole report of rows that agree with the dump: each structure's counts, the fields carried, the
+    /// offsets and the bit-field widths equal.
+    #[test]
+    fn rows_that_agree_give_the_whole_report() {
+        let rows = "FIELD pipe_sampler_state wrap_s mesa_offset bits mesa_size bits flat_offset 0 flat_size 4 bits 3
+FIELD pipe_sampler_state max_lod mesa_offset 8 mesa_size 4 flat_offset 8 flat_size 4 bits 0
+FIELD pipe_sampler_state u mesa_offset 12 mesa_size 4 flat_offset 12 flat_size 8 bits 0
+FIELD pipe_sampler_state c mesa_offset 16 mesa_size 4 flat_offset 20 flat_size 4 bits 0
+FIELD pipe_sampler_state box mesa_offset 20 mesa_size 4 flat_offset 24 flat_size 4 bits 0
+LEFT pipe_sampler_state min_lod
+FIELD pipe_sampler_state.u a mesa_offset 0 mesa_size 4 flat_offset 0 flat_size 4 bits 0
+FIELD pipe_sampler_state.u b mesa_offset 0 mesa_size 4 flat_offset 4 flat_size 4 bits 0
+FIELDS AGREE 7
+";
+        assert_eq!(
+            compare(DUMP, rows),
+            Ok("  pipe_sampler_state: clang 6 fields, generator 6 (5 carried, 1 left out)
+  pipe_sampler_state.u: clang 2 fields, generator 2 (2 carried, 0 left out)
+FIELD LAYOUTS: 2 structures, 7 fields carried (6 offsets equal, 1 bit-field widths equal); PROBLEMS 0
+"
+            .to_string())
+        );
+        // Rows that carry nothing agree with nothing: no field compared is a failure.
+        assert!(compare(DUMP, "FIELDS AGREE 0\n").is_err());
+    }
+
+    /// Checks the whole report of rows that disagree with the dump, each problem named once.
+    ///
+    /// The count the test printed, a structure clang has no layout of, a field count, a bit-field's width, an offset
+    /// and a field clang does not have are each a problem; a field left out is not.
+    #[test]
+    fn rows_that_disagree_give_each_problem() {
+        let rows = "FIELD pipe_sampler_state wrap_s mesa_offset bits mesa_size bits flat_offset 0 flat_size 4 bits 2
+LEFT pipe_sampler_state min_lod
+FIELD pipe_sampler_state max_lod mesa_offset 12 mesa_size 4 flat_offset 8 flat_size 4 bits 0
+FIELD pipe_sampler_state u mesa_offset 12 mesa_size 4 flat_offset 12 flat_size 8 bits 0
+FIELD pipe_sampler_state c mesa_offset 16 mesa_size 4 flat_offset 20 flat_size 4 bits 0
+FIELD pipe_sampler_state box mesa_offset 20 mesa_size 4 flat_offset 24 flat_size 4 bits 0
+FIELD pipe_sampler_state ghost mesa_offset 24 mesa_size 4 flat_offset 28 flat_size 4 bits 0
+FIELD pipe_missing x mesa_offset 0 mesa_size 4 flat_offset 0 flat_size 4 bits 0
+FIELD pipe_sampler_state.u a mesa_offset 0 mesa_size 4 flat_offset 0 flat_size 4 bits 0
+FIELD pipe_sampler_state.u b mesa_offset 0 mesa_size 4 flat_offset 4 flat_size 4 bits 0
+FIELDS AGREE 10
+";
+        assert_eq!(
+            compare(DUMP, rows),
+            Err("  pipe_sampler_state: clang 6 fields, generator 7 (6 carried, 1 left out)
+  pipe_sampler_state.u: clang 2 fields, generator 2 (2 carried, 0 left out)
+FIELD LAYOUTS: 3 structures, 7 fields carried (5 offsets equal, 0 bit-field widths equal); PROBLEMS 6
+  the test printed Some(10) fields, 9 rows read
+  pipe_missing: no record layout in clang's dump
+  pipe_sampler_state: clang counts 6 fields, the generator 7
+  pipe_sampler_state.wrap_s: clang offset 0 width Some(3), generator offset None width 2
+  pipe_sampler_state.max_lod: clang offset 8 width None, generator offset Some(12) width 0
+  pipe_sampler_state.ghost: carried by the generator, not in clang's layout
+"
+            .to_string())
+        );
+    }
 }

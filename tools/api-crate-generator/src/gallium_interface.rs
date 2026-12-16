@@ -505,10 +505,6 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                 format!("program: <{compiler} as wcontainers_mesa_compiler::MesaCompiler>::{received}, {name}: &{}", owned_in_method(inner, header, screen))
             }
             ("unsigned", 1) if is_const => format!("{name}: &[u32]"),
-            ("float", 1) => {
-                ret = "[f32; 2]".to_string();
-                continue;
-            }
             ("union pipe_query_result", 1) => format!("{name}: &mut [u8]"),
             ("union pipe_color_union", 1) => format!("{name}: &[u32; 4]"),
             ("struct pipe_box", 1) if !is_const => {
@@ -676,7 +672,76 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
 mod made_up_structures {
     use std::collections::BTreeSet;
 
-    use super::Structures;
+    use super::{Structures, counts_the_list_before, is_count, number};
+    use crate::cheader::{CFunction, CParam};
+
+    /// Returns a made-up parameter.
+    fn param(name: &str, base: &str, pointers: usize) -> CParam {
+        CParam { name: name.to_string(), base: base.to_string(), pointers, array: None, bits: None }
+    }
+
+    /// Checks the Rust number of each C scalar, a declared value's too, and none for any other type.
+    #[test]
+    fn each_scalar_has_its_number() {
+        let scalars = [
+            "unsigned", "uint32_t", "uint", "unsigned int", "int", "int32_t", "uint8_t", "unsigned char", "int8_t", "uint16_t", "unsigned short", "int16_t", "short", "uint64_t", "uintptr_t", "size_t",
+            "int64_t", "float", "double", "bool", "enum pipe_format", "mesa_shader_stage", "gl_shader_stage", "char", "struct pipe_box", "pipe_format",
+        ];
+        let found = scalars.map(number);
+        let expected = [
+            Some("u32"), Some("u32"), Some("u32"), Some("u32"), Some("i32"), Some("i32"), Some("u8"), Some("u8"), Some("i8"), Some("u16"), Some("u16"), Some("i16"), Some("i16"), Some("u64"), Some("u64"), Some("u64"),
+            Some("i64"), Some("f32"), Some("f64"), Some("bool"), Some("u32"), Some("u32"), Some("u32"), None, None, None,
+        ];
+        assert_eq!(found, expected);
+    }
+
+    /// Checks which numbers count a list: a count with a pointer to something other than numbers after it, and a
+    /// `num_` right after a pointer to plain data (not to numbers), which it counts; a count is not its own list.
+    #[test]
+    fn a_count_counts_its_list() {
+        let function = |params: Vec<CParam>| CFunction { name: "made_up".to_string(), ret: param("return", "void", 0), params };
+        let made_up = function(vec![
+            param("num_views", "unsigned", 0),
+            param("views", "struct pipe_sampler_view", 1),
+            param("draws", "const struct pipe_draw_start_count_bias", 1),
+            param("num_draws", "unsigned", 0),
+            param("count", "unsigned", 0),
+            param("masks", "const unsigned", 1),
+            param("values", "const unsigned", 1),
+            param("num_values", "unsigned", 0),
+        ]);
+        let counts: Vec<usize> = (0..made_up.params.len()).filter(|at| is_count(&made_up, *at)).collect();
+        assert_eq!(counts, [0]);
+        let counts_before: Vec<usize> = (0..made_up.params.len()).filter(|at| counts_the_list_before(&made_up, *at)).collect();
+        assert_eq!(counts_before, [3]);
+        assert!(!is_count(&function(vec![param("num_out", "struct pipe_query", 2)]), 0));
+    }
+
+    /// Checks that Mesa's color union and a union declared on its own are four words, and that a union declared inside
+    /// a structure and a structure are owned structures of their own.
+    #[test]
+    fn a_union_on_its_own_is_four_words() {
+        let header = crate::cheader::read(&["union pipe_any { unsigned a; float b; };\nstruct pipe_box2 { unsigned x; };\nstruct pipe_holder { union pipe_color_union color; union pipe_any any; struct pipe_box2 box; union { unsigned c; float d; } u; };\n".to_string()]);
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        structures.write("pipe_holder");
+        assert!(structures.unmapped.is_empty(), "{:?}", structures.unmapped);
+        let fields: Vec<&str> = structures.text.lines().filter(|line| line.starts_with("    pub ") || line.starts_with("pub struct ")).collect();
+        assert_eq!(
+            fields,
+            [
+                "pub struct Box2 {",
+                "    pub x: u32,",
+                "pub struct HolderU {",
+                "    pub c: u32,",
+                "    pub d: f32,",
+                "pub struct Holder {",
+                "    pub color: [u32; 4],",
+                "    pub any: [u32; 4],",
+                "    pub box_: Box2,",
+                "    pub u: HolderU,",
+            ]
+        );
+    }
 
     /// Checks that each field no rule maps is recorded as unmapped and left out, and the others are written.
     ///

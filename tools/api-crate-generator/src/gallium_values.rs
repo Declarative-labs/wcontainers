@@ -167,17 +167,19 @@ pub fn collect(header: &Header) -> Result<Values, String> {
     let mut known: BTreeMap<String, i64> = BTreeMap::new();
     let mut failures = Vec::new();
     let define = |name: &str, known: &BTreeMap<String, i64>| -> Option<i64> {
-        fn resolve(name: &str, header: &Header, known: &BTreeMap<String, i64>, depth: usize) -> Option<i64> {
+        // `within`: the defines being evaluated around this one; a define naming one of them is a loop, of no value.
+        fn resolve(name: &str, header: &Header, known: &BTreeMap<String, i64>, within: &[&str]) -> Option<i64> {
             if let Some(value) = known.get(name) {
                 return Some(*value);
             }
             let text = header.define_texts.get(name)?;
-            if depth > 16 {
+            if within.contains(&name) {
                 return None;
             }
-            evaluate(text, &|inner| resolve(inner, header, known, depth + 1))
+            let within: Vec<&str> = within.iter().copied().chain([name]).collect();
+            evaluate(text, &|inner| resolve(inner, header, known, &within))
         }
-        resolve(name, header, known, 0)
+        resolve(name, header, known, &[])
     };
     let mut enumerations = Vec::new();
     let mut loose = Vec::new();
@@ -283,7 +285,8 @@ pub fn rust_list(values: &Values) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::evaluate;
+    use super::{Enumeration, Values, collect, evaluate, rust, rust_list, tokens};
+    use crate::cheader::read;
 
     #[test]
     fn expressions_of_the_headers() {
@@ -299,5 +302,63 @@ mod tests {
         assert_eq!(evaluate("~0 & 0xff", &names), Some(255));
         assert_eq!(evaluate("1 + 2 * 3", &names), Some(7));
         assert_eq!(evaluate("sizeof(int)", &names), None);
+    }
+
+    /// Checks each operator on operands that tell it from the others, and that `-` groups from the left.
+    #[test]
+    fn each_operator_is_its_own() {
+        let names = |_: &str| None;
+        let found = ["5 | 3", "6 ^ 3", "6 & 3", "256 >> 4", "1 << 4", "7 - 2", "7 + 2", "7 * 2", "10 - 3 - 2"].map(|text| evaluate(text, &names));
+        assert_eq!(found, [Some(7), Some(5), Some(2), Some(16), Some(16), Some(5), Some(9), Some(14), Some(5)]);
+    }
+
+    /// Checks that a lone `<` or `>` is a token of its own, and only a doubled one a shift.
+    #[test]
+    fn a_lone_angle_is_its_own_token() {
+        assert_eq!(tokens("1<2>>3"), ["1", "<", "2", ">>", "3"]);
+    }
+
+    /// Checks that a define is evaluated through any number of others, and that a loop of defines has no value.
+    #[test]
+    fn defines_are_followed_and_a_loop_has_no_value() {
+        let mut text: String = (1..20).map(|at| format!("#define PIPE_CHAIN_{at} (PIPE_CHAIN_{} + 1)\n", at + 1)).collect();
+        text.push_str("#define PIPE_CHAIN_20 0\n#define PIPE_LOOP_A (PIPE_LOOP_B)\n#define PIPE_LOOP_B (PIPE_LOOP_A)\n");
+        let values = collect(&read(&[text])).expect("every value of a chain");
+        let loose: Vec<(&str, i64)> = values.loose.iter().filter(|(name, _)| ["PIPE_CHAIN_1", "PIPE_LOOP_A"].contains(&name.as_str())).map(|(name, value)| (name.as_str(), *value)).collect();
+        assert_eq!(loose, [("PIPE_CHAIN_1", 19)]);
+    }
+
+    /// Checks that an enumerator outside the subset fails a kept enumeration or a `PIPE_` one of an anonymous
+    /// enumeration, and is passed over in any other.
+    #[test]
+    fn a_value_outside_the_subset_fails_only_where_it_is_kept() {
+        let failed = |text: &str| collect(&read(&[text.to_string()])).err();
+        assert_eq!(failed("enum pipe_kept { PIPE_KEPT_A = sizeof(int) };\n").as_deref(), Some("GALLIUM VALUES FAILED 1:\n  pipe_kept.PIPE_KEPT_A = Some(\"sizeof(int)\")"));
+        assert_eq!(failed("enum { PIPE_LOOSE_A = sizeof(int) };\n").as_deref(), Some("GALLIUM VALUES FAILED 1:\n  anonymous 0.PIPE_LOOSE_A = Some(\"sizeof(int)\")"));
+        assert_eq!(failed("enum { OTHER_A = sizeof(int) };\nenum other { OTHER_B = sizeof(int) };\n"), None);
+    }
+
+    /// Checks that two enumerators whose names differ only in case fail: Rust's name of each is its C name in upper case.
+    #[test]
+    fn two_names_of_one_upper_case_fail() {
+        let failed = collect(&read(&["enum pipe_case { PIPE_ASTC_4x4, PIPE_ASTC_4X4, PIPE_OTHER };\n".to_string()])).err();
+        assert_eq!(failed.as_deref(), Some("GALLIUM VALUES FAILED 1:\n  pipe_case.PIPE_ASTC_4X4: another enumerator has its name in upper case"));
+    }
+
+    /// Checks that a loose value up to u32's largest is a `u32` and one past it a `u64`, in the values and in the list.
+    #[test]
+    fn a_loose_value_past_u32_is_a_u64() {
+        let largest = i64::from(u32::MAX);
+        let values = Values {
+            enumerations: Vec::<Enumeration>::new(),
+            loose: vec![("PIPE_FITS".to_string(), largest), ("PIPE_PAST".to_string(), largest + 1)],
+            known: std::collections::BTreeMap::new(),
+        };
+        let written = rust(&values, "");
+        assert!(written.contains("pub const PIPE_FITS: u32 = 4294967295;") && written.contains("pub const PIPE_PAST: u64 = 4294967296;"), "{written}");
+        assert_eq!(
+            rust_list(&values),
+            "        (\"PIPE_FITS\", i64::from(wcontainers_gallium::values::PIPE_FITS)),\n        (\"PIPE_PAST\", i64::try_from(wcontainers_gallium::values::PIPE_PAST).unwrap_or(i64::MAX)),\n"
+        );
     }
 }

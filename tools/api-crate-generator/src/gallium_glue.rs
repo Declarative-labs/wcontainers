@@ -157,7 +157,7 @@ fn kind_of(structure: &str, field: &CParam, header: &Header) -> Result<Kind, Str
             }
         }
         1 if client_memory(structure, &field.name).is_some() => {
-            let length = MEMORY_LENGTH.iter().find(|(s, f, _)| *s == structure && *f == field.name).map(|(_, _, length)| *length).ok_or_else(|| format!("{structure}.{}: client memory of no length", field.name))?;
+            let length = MEMORY_LENGTH.iter().find(|(s, f, _)| (*s, *f) == (structure, field.name.as_str())).map(|(_, _, length)| *length).ok_or_else(|| format!("{structure}.{}: client memory of no length", field.name))?;
             Kind::Memory(length)
         }
         1 => match HANDLE_KINDS.iter().find(|(handle, _)| *handle == base) {
@@ -584,5 +584,97 @@ mod made_up_lengths {
     #[test]
     fn a_declared_type_drops_its_const() {
         assert_eq!([declared_type("const struct pipe_box"), declared_type("unsigned")], ["struct pipe_box", "unsigned"]);
+    }
+}
+
+#[cfg(test)]
+mod made_up_fields {
+    use std::collections::BTreeSet;
+
+    use super::{Field, Kind, Writer, c_number, field_layouts, fields, keys_of, owned_value};
+    use crate::cheader::read;
+
+    /// Returns a made-up field of a kind and array lengths.
+    fn field(name: &str, kind: Kind, dims: Vec<usize>) -> Field {
+        Field { c: name.to_string(), rust: name.to_string(), kind, dims }
+    }
+
+    /// Returns a kind's short form, for comparing.
+    fn shown(kind: &Kind) -> String {
+        match kind {
+            Kind::Number { rust, bits, value } => format!("number {rust} {bits:?} {value:?}"),
+            Kind::Flag => "flag".to_string(),
+            Kind::Object(kind) => format!("object {kind}"),
+            Kind::Memory(_) => "memory".to_string(),
+            Kind::Color => "color".to_string(),
+            Kind::Nested(inner) => format!("nested {inner}"),
+        }
+    }
+
+    /// Checks the C type of each Rust number, and `uintptr_t` for any other.
+    #[test]
+    fn each_number_has_its_c_type() {
+        let found = ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64", "f32", "f64", "usize"].map(c_number);
+        assert_eq!(found, ["uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "uint64_t", "int64_t", "float", "double", "uintptr_t"]);
+    }
+
+    /// Checks the kind of each field: Mesa's color union and any union declared on its own are colors (four words), a
+    /// union declared inside a structure and a structure are nested.
+    #[test]
+    fn each_field_has_its_kind() {
+        let header = read(&["union pipe_any { unsigned a; float b; };\nstruct pipe_box2 { unsigned x; };\nstruct pipe_holder { union pipe_color_union color; union pipe_any any; struct pipe_box2 box; union { unsigned c; float d; } u; bool on; };\n".to_string()]);
+        let kinds: Vec<String> = fields("pipe_holder", &header).expect("every field has a kind").iter().map(|field| shown(&field.kind)).collect();
+        assert_eq!(kinds, ["color", "color", "nested pipe_box2", "nested pipe_holder.u", "flag"]);
+    }
+
+    /// Checks the owned value of an array of arrays of objects: a check of each element, by reference inside.
+    #[test]
+    fn an_array_of_objects_is_checked_element_by_element() {
+        let views = field("views", Kind::Object("SamplerView"), vec![2, 3]);
+        assert_eq!(owned_value(&views, "self.views", &[], 0), "each(&self.views, |element0| each(element0, |element1| held.sampler_view(*element1)))?");
+        let mut keys = String::new();
+        keys_of(&views, "self.views", &[], 0, &mut keys);
+        assert_eq!(keys, "        for element0 in &self.views {\n            for element1 in element0 {\n                keys.object(ObjectKind::SamplerView, *element1);\n            }\n        }\n");
+    }
+
+    /// Checks that only an unsigned bit-field narrower than 64 bits is checked against its width.
+    #[test]
+    fn only_a_narrow_unsigned_bit_field_is_checked() {
+        let number = |rust: &'static str, bits: u32, value: Option<&str>| owned_value(&field("x", Kind::Number { rust, bits: Some(bits), value: value.map(str::to_string) }, vec![]), "self.x", &[], 0);
+        assert_eq!(number("u32", 5, None), "within(self.x, 5)?");
+        assert_eq!(number("u32", 5, Some("values::Kind")), "wcontainers_gallium::values::Kind(within(self.x, 5)?)");
+        assert_eq!(number("i32", 5, None), "self.x");
+        assert_eq!(number("u64", 64, None), "self.x");
+        assert_eq!(number("u64", 63, None), "within(self.x, 63)?");
+    }
+
+    /// Checks that a structure's owned form names its `held` where it lists keys or holds a structure, and only then.
+    #[test]
+    fn held_is_named_only_where_it_is_read() {
+        let header = read(&["struct pipe_inner2 { unsigned a; };\nstruct pipe_outer { struct pipe_inner2 in; };\n".to_string()]);
+        let mut writer = Writer { header: &header, done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
+        writer.structure("pipe_outer");
+        assert!(writer.failures.is_empty(), "{:?}", writer.failures);
+        let owned: Vec<&str> = writer.rust.lines().filter(|line| line.contains("pub fn owned")).collect();
+        assert_eq!(owned, ["    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::Inner2> {", "    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::Outer> {"]);
+    }
+
+    /// Checks that a structure with a field of no kind is recorded as a failure and written nowhere.
+    #[test]
+    fn a_field_of_no_kind_fails_its_structure() {
+        let header = read(&["struct pipe_bad { unsigned a; struct wc_thing *thing; };\n".to_string()]);
+        let mut writer = Writer { header: &header, done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
+        writer.structure("pipe_bad");
+        assert_eq!((writer.failures, writer.rust, writer.c_types), (vec!["pipe_bad.thing: struct wc_thing*".to_string()], String::new(), String::new()));
+    }
+
+    /// Checks that an enumeration or a shader stage is marked as at least its size in Mesa (which may pack it), and
+    /// a plain number as its size.
+    #[test]
+    fn an_enumeration_is_at_least_its_size() {
+        let header = read(&["struct pipe_staged { mesa_shader_stage stage; gl_shader_stage old; enum pipe_kind kind; unsigned count; };\n".to_string()]);
+        let (_, rows, _, count) = field_layouts(&header, &BTreeSet::from(["pipe_staged".to_string()])).expect("every field laid out");
+        let at_least: Vec<bool> = rows.lines().map(|row| row.ends_with("at_least: true },")).collect();
+        assert_eq!((count, at_least), (4, vec![true, true, true, false]));
     }
 }

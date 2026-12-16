@@ -11,7 +11,7 @@
 use std::fmt::Write as _;
 
 use crate::cheader::Header;
-use crate::gallium::{PLAN, Role};
+use crate::gallium::{Entry, PLAN, Role};
 use crate::gallium_glue::{c_flat, rust_flat};
 
 /// How the slice's pointers are served.
@@ -152,15 +152,22 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> String {
     }
 }
 
-/// serve.rs and serve.c, and the report line.
-pub fn generate(header: &Header) -> Result<(String, String, String), String> {
-    let bound = |name: &str| header.known_numbers.get(name).copied().ok_or_else(|| format!("no value for {name}"));
+/// Checks that every pointer of the slice is in the plan and is a method of the implementation's (not one Mesa's own
+/// function fills, nor the same as another).
+fn slice_is_planned(plan: &[Entry]) -> Result<(), String> {
     for (structure, pointer, _) in SLICE {
-        let planned = PLAN.iter().find(|entry| entry.structure == *structure && entry.pointer == *pointer).ok_or_else(|| format!("{structure}.{pointer}: not planned"))?;
+        let planned = plan.iter().find(|entry| entry.structure == *structure && entry.pointer == *pointer).ok_or_else(|| format!("{structure}.{pointer}: not planned"))?;
         if planned.roles.iter().any(|role| matches!(role, Role::MesaFills(_) | Role::SameAs(_))) {
             return Err(format!("{structure}.{pointer}: not the implementation's"));
         }
     }
+    Ok(())
+}
+
+/// serve.rs and serve.c, and the report line.
+pub fn generate(header: &Header) -> Result<(String, String, String), String> {
+    let bound = |name: &str| header.known_numbers.get(name).copied().ok_or_else(|| format!("no value for {name}"));
+    slice_is_planned(PLAN)?;
     let samplers = bound("PIPE_MAX_SAMPLERS")?;
     let attributes = bound("PIPE_MAX_ATTRIBS")?;
     // Rust.
@@ -208,4 +215,37 @@ pub fn generate(header: &Header) -> Result<(String, String, String), String> {
     }
     let _ = writeln!(c, "static void wc_context_pointers(struct pipe_context *pipe)\n{{\n{context_pointers}}}\n\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)\n{{\n    struct wc_screen *s = calloc(1, sizeof *s);\n    if (!s || !table)\n        return 0;\n    s->key = key;\n    s->table = table;\n    struct pipe_screen *screen = &s->base;\n{screen_pointers}    return (uintptr_t)screen;\n}}\n\n/* The table's size, which the Rust side checks against its own. */\nsize_t wc_table_size(void)\n{{\n    return sizeof(struct wc_table);\n}}");
     Ok((rust_file, c, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned)\n", SLICE.len(), PLAN.len())))
+}
+
+#[cfg(test)]
+mod made_up_plans {
+    use super::{SLICE, slice_is_planned};
+    use crate::gallium::{Entry, Role};
+
+    /// Returns a planned pointer of a made-up plan.
+    fn entry(structure: &'static str, pointer: &'static str, roles: &'static [Role]) -> Entry {
+        Entry { structure, pointer, roles, caller: "made up" }
+    }
+
+    /// Checks that each pointer of the slice is looked up by its structure and its name, and must be the
+    /// implementation's.
+    ///
+    /// Before the slice's own entries the made-up plan holds, for each, the same name in another structure, and in
+    /// each structure another name, all the same as some other pointer: none of them is the slice's pointer.
+    #[test]
+    fn each_pointer_of_the_slice_is_planned_as_the_implementations() {
+        const SAME: &[Role] = &[Role::SameAs("pipe_screen.other")];
+        const READS: &[Role] = &[Role::Reads(&[])];
+        const FILLS: &[Role] = &[Role::MesaFills("u_default_it")];
+        // The decoys, then the slice's own entries, the first with `first` roles or none.
+        let plan = |first: Option<&'static [Role]>| -> Vec<Entry> {
+            let decoys = SLICE.iter().map(|&(_, pointer, _)| entry("u_transfer_vtbl", pointer, SAME)).chain([entry("pipe_screen", "other", SAME), entry("pipe_context", "other", SAME)]);
+            let own = SLICE.iter().enumerate().filter_map(|(at, &(structure, pointer, _))| if at == 0 { first.map(|roles| entry(structure, pointer, roles)) } else { Some(entry(structure, pointer, READS)) });
+            decoys.chain(own).collect()
+        };
+        let (structure, pointer, _) = SLICE[0];
+        assert_eq!(slice_is_planned(&plan(Some(READS))), Ok(()));
+        assert_eq!(slice_is_planned(&plan(None)), Err(format!("{structure}.{pointer}: not planned")));
+        assert_eq!(slice_is_planned(&plan(Some(FILLS))), Err(format!("{structure}.{pointer}: not the implementation's")));
+    }
 }

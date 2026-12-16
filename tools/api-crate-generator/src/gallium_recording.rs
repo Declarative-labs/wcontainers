@@ -33,15 +33,15 @@ fn split_params(params: &[String]) -> Vec<(String, String)> {
 }
 
 /// The value a recording method returns for a return type, or None where no rule makes one.
-fn returned(ret: &str, params: &[(String, String)], screen: bool) -> Option<String> {
+fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
     let last = |text: &str| text.trim_end_matches('>').rsplit("::").next().unwrap_or_default().to_string();
     Some(match ret {
         "" => String::new(),
         "bool" => "true".to_string(),
         "Vec<u8>" => "b\"recording\".to_vec()".to_string(),
         "u8" | "u16" | "u32" | "u64" | "i32" | "i64" => "0".to_string(),
-        "[f32; 2]" => "[0.5, 0.5]".to_string(),
-        "Option<Self::Context>" if screen => "Some(RecordingContext { log: Arc::clone(&self.log) })".to_string(),
+        // Only the screen's trait has `Self::Context`.
+        "Option<Self::Context>" => "Some(RecordingContext { log: Arc::clone(&self.log) })".to_string(),
         values if values.starts_with("values::") => format!("{values}(0)"),
         mapped if mapped.starts_with("Option<Mapped<") => "Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })".to_string(),
         made if made.starts_with("Option<") => format!("Some(self.log.made(\"{}\"))", last(made)),
@@ -54,9 +54,9 @@ fn returned(ret: &str, params: &[(String, String)], screen: bool) -> Option<Stri
     })
 }
 
-fn method(name: &str, params: &[String], ret: &str, screen: bool) -> Result<String, String> {
+fn method(name: &str, params: &[String], ret: &str) -> Result<String, String> {
     let split = split_params(params);
-    let value = returned(ret, &split, screen).ok_or_else(|| format!("recording: no value for {name}'s return {ret}"))?;
+    let value = returned(ret, &split).ok_or_else(|| format!("recording: no value for {name}'s return {ret}"))?;
     let shown: Vec<String> = split.iter().map(|(param, ty)| if ty.contains("MesaCompiler") { format!("{param} <program>") } else { format!("{param} {{{param}:?}}") }).collect();
     let mut body = String::new();
     for (param, ty) in &split {
@@ -82,7 +82,7 @@ pub fn generate(methods: &[(bool, String, Vec<String>, String)], crate_folder: &
     let mut screen = String::new();
     let mut context = String::new();
     for (on_screen, name, params, ret) in methods {
-        let text = method(name, params, ret, *on_screen)?;
+        let text = method(name, params, ret)?;
         if *on_screen { screen.push_str(&text) } else { context.push_str(&text) }
     }
     let kinds: String = crate::gallium::KINDS
@@ -102,4 +102,36 @@ pub fn generate(methods: &[(bool, String, Vec<String>, String)], crate_folder: &
     )
     .map_err(|error| error.to_string())?;
     Ok(format!("GALLIUM RECORDING: {} methods\n", methods.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{returned, split_params};
+
+    /// Checks that parameter texts split only at their top-level commas, each into its name and its type.
+    #[test]
+    fn parameters_split_at_top_level_commas() {
+        let split = split_params(&["dst: &Surface<'_, Resource>, x: u32".to_string(), "list: &[(u8, u8)]".to_string()]);
+        let expected = [("dst", "&Surface<'_, Resource>"), ("x", "u32"), ("list", "&[(u8, u8)]")].map(|(name, ty)| (name.to_string(), ty.to_string()));
+        assert_eq!(split, expected);
+    }
+
+    /// Checks the value returned for each form of return, and none for a form no rule makes.
+    ///
+    /// A turn hands on the one parameter taken by value whose type is a path: not a reference, not an Option.
+    #[test]
+    fn each_return_has_its_value() {
+        let params = [("seen", "&<S as G>::Query"), ("maybe", "Option<<S as G>::Query>"), ("count", "u32"), ("taken", "<S as G>::Query")].map(|(name, ty)| (name.to_string(), ty.to_string()));
+        let value = |ret: &str| returned(ret, &params);
+        assert_eq!(value(""), Some(String::new()));
+        assert_eq!(value("bool"), Some("true".to_string()));
+        assert_eq!(value("u64"), Some("0".to_string()));
+        assert_eq!(value("Option<Self::Context>"), Some("Some(RecordingContext { log: Arc::clone(&self.log) })".to_string()));
+        assert_eq!(value("values::PipeFormat"), Some("values::PipeFormat(0)".to_string()));
+        assert_eq!(value("Option<<Self::Screen as Gallium>::Fence>"), Some("Some(self.log.made(\"Fence\"))".to_string()));
+        assert_eq!(value("Result<<S as G>::ActiveQuery, <S as G>::Query>"), Some("Ok(taken)".to_string()));
+        assert_eq!(returned("Result<A, B>", &params[..3]), None);
+        assert_eq!(value("[f32; 2]"), None);
+        assert_eq!(value("char"), None);
+    }
 }
