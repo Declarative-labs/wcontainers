@@ -3446,6 +3446,8 @@ dependencies = [
  "vstd",
  "wcontainers-byte-sink",
  "wcontainers-byte-source",
+ "wcontainers-delivery-count",
+ "wcontainers-delivery-order",
 ]
 
 [[package]]
@@ -3497,6 +3499,68 @@ dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-pointer",
+]
+
+[[package]]
+name = "wcontainers-delivery-count"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
+name = "wcontainers-delivery-count-any"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-delivery-count",
+]
+
+[[package]]
+name = "wcontainers-delivery-count-at-least-once"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-delivery-count",
+]
+
+[[package]]
+name = "wcontainers-delivery-count-at-most-once"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-delivery-count",
+]
+
+[[package]]
+name = "wcontainers-delivery-count-exactly-once"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-delivery-count",
+]
+
+[[package]]
+name = "wcontainers-delivery-order"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
+name = "wcontainers-delivery-order-any"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-delivery-order",
+]
+
+[[package]]
+name = "wcontainers-delivery-order-as-written"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-delivery-order",
 ]
 
 [[package]]

@@ -1,0 +1,22 @@
+[package]
+name = "wcontainers-delivery-order-any"
+description = "The delivery order where messages arrive in any order."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-delivery-order = { path = "../.." }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

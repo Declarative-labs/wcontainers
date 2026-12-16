@@ -11,6 +11,8 @@ thiserror = { version = "2.0.21", default-features = false }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }
 wcontainers-byte-sink = { path = "../byte-sink" }
 wcontainers-byte-source = { path = "../byte-source" }
+wcontainers-delivery-count = { path = "../delivery-count" }
+wcontainers-delivery-order = { path = "../delivery-order" }
 
 [package.metadata.verus]
 verify = true
