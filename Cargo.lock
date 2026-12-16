@@ -4323,8 +4323,19 @@ dependencies = [
 name = "wcontainers-internet-protocol-datagram"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
  "wcontainers-internet-protocol-address",
+]
+
+[[package]]
+name = "wcontainers-internet-protocol-indexer"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-indexer",
+ "wcontainers-internet-protocol-address",
+ "wcontainers-internet-protocol-datagram",
 ]
 
 [[package]]
@@ -4480,6 +4491,7 @@ name = "wcontainers-message"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-internet-protocol-datagram",
 ]
 
 [[package]]
