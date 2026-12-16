@@ -138,7 +138,7 @@ fn container(name: &str) -> Option<&'static str> {
 
 /// `wc_flat_type` to `FlatType`.
 fn type_name(c: &str) -> String {
-    crate::names::pascal_case_of_upper_snake(c.trim_start_matches("struct ").trim_start_matches("wc_"))
+    crate::names::pascal_case_of_upper_snake(c.trim_start_matches("wc_"))
 }
 
 /// `wc_prepared_variant` to `prepared_variant`.
@@ -393,7 +393,7 @@ fn doc(comments: &BTreeMap<String, String>, key: &str, fallback: &str, indent: &
 fn reached(header: &Header) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     fn visit(name: &str, header: &Header, out: &mut Vec<String>) {
-        if out.iter().any(|seen| seen == name) || container(name).is_some_and(|_| false) {
+        if out.iter().any(|seen| seen == name) {
             return;
         }
         if let Ok(fields) = fields(name, header) {

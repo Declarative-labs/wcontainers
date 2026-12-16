@@ -77,7 +77,7 @@ impl Header {
     }
 
     pub fn value_type(&self, base: &str) -> Option<(String, &'static str)> {
-        let name = base.trim_start_matches("const ").trim().trim_start_matches("enum ").trim();
+        let name = base.trim_start_matches("const ").trim_start_matches("enum ");
         self.value_types.get(name).cloned()
     }
 }
@@ -85,7 +85,7 @@ impl Header {
 impl Header {
     /// The handle a type names (`struct wc_made` or `const struct wc_made`), if it is one.
     pub fn handle(&self, base: &str) -> Option<&str> {
-        let name = base.trim_start_matches("const ").trim().strip_prefix("struct ")?;
+        let name = base.trim_start_matches("const ").strip_prefix("struct ")?;
         self.handles.iter().find(|handle| handle.as_str() == name).map(String::as_str)
     }
 
@@ -223,11 +223,11 @@ fn split_parameters(text: &str) -> Vec<String> {
 fn declaration(text: &str) -> CParam {
     let text = text.trim();
     let (text, bits) = match text.rsplit_once(':') {
-        Some((before, width)) if !width.trim().is_empty() && width.trim().chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !before.contains('(') => (before.trim(), Some(width.trim().to_string())),
+        Some((before, width)) if !width.trim().is_empty() && width.trim().chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !before.contains('(') => (before, Some(width.trim().to_string())),
         _ => (text, None),
     };
     let (text, array) = match text.split_once('[') {
-        Some((before, after)) => (before.trim(), Some(after.trim_end_matches(']').trim().to_string())),
+        Some((before, after)) => (before, Some(after.trim_end_matches(']').trim().to_string())),
         None => (text, None),
     };
     let pointers = text.matches('*').count();
@@ -262,14 +262,14 @@ pub fn read(texts: &[String]) -> Header {
             let (statement, after) = rest.split_once(';').unwrap_or((rest, ""));
             let Some(open) = statement.find('{') else {
                 rest = after;
-                if let Some(name) = statement.trim().strip_prefix("struct ")
+                if let Some(name) = statement.trim_end().strip_prefix("struct ")
                     && name.starts_with("wc_")
                     && !name.contains(char::is_whitespace)
                 {
                     header.handles.push(name.to_string());
                     continue;
                 }
-                if let Some(typedef) = statement.trim().strip_prefix("typedef ") {
+                if let Some(typedef) = statement.strip_prefix("typedef ") {
                     if let Some(function) = function_pointer(typedef) {
                         header.function_types.insert(function.name.clone(), function);
                     }
@@ -453,7 +453,7 @@ fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
         let declared: Vec<CParam> = declarators
             .iter()
             .enumerate()
-            .map(|(at, declarator)| if at == 0 { first.clone() } else { declaration(&format!("{type_words} {}", declarator.trim())) })
+            .map(|(at, declarator)| if at == 0 { first.clone() } else { declaration(&format!("{type_words} {declarator}")) })
             .collect();
         if declared.len() > 1 {
             header.several_names.push((name.to_string(), declared.iter().map(|field| field.name.clone()).collect()));
@@ -820,5 +820,36 @@ mod made_up_headers {
         assert_eq!((header.value_type("const enum pipe_format"), header.value_type("pipe_format"), header.value_type("enum other")), (format.clone(), format, None));
         assert_eq!(header.field_value_type("pipe_blend", "func"), Some(("values::Func".to_string(), "u8")));
         assert_eq!(header.field_value_type("pipe_blend", "mode"), None);
+    }
+
+    /// Checks that white space C allows changes nothing that is read.
+    ///
+    /// A line continued by a backslash before a Windows line end is joined; a preprocessor line may be indented and its
+    /// condition spaced; a function pointer's name may be spaced in its parentheses and its list hold only a space; an
+    /// array's length and a bit-field's width may be spaced; a body-less structure and an enumeration's tag may be spaced.
+    #[test]
+    fn white_space_c_allows_changes_nothing() {
+        let text = "#define JOINED (1 | \\\r\n   2)\r\n   #define INDENTED 4\n#if  defined(_WIN32)\n#define IF_WINDOWS 1\n#endif\n#if 0\n#elif  defined(_WIN32)\n#define ELIF_WINDOWS 1\n#endif\nstruct wc_spaced ;\nenum  wide { WIDE_A };\nstruct spaced {\n   void (* named)(struct spaced *s, unsigned v[4] , unsigned n);\n   void (*none)( );\n   unsigned bits : 1;\n   int sizes[ 8 ];\n};\n";
+        let header = read(&[text.to_string()]);
+        assert_eq!(header.define_texts.get("JOINED").map(String::as_str), Some("(1 |     2)"));
+        assert_eq!(header.defines.get("INDENTED").map(String::as_str), Some("4"));
+        assert!(!header.defines.contains_key("IF_WINDOWS") && !header.defines.contains_key("ELIF_WINDOWS"), "{:?}", header.defines);
+        assert_eq!(header.handles, ["wc_spaced"]);
+        assert_eq!(header.enumerations.keys().collect::<Vec<_>>(), ["wide"]);
+        let callbacks = &header.callbacks["spaced"];
+        assert_eq!(callbacks.iter().map(|function| function.name.as_str()).collect::<Vec<_>>(), ["named", "none"]);
+        assert_eq!(
+            callbacks[0].params.iter().map(parts).collect::<Vec<_>>(),
+            expected(&[("s", "struct spaced", 1, None, None), ("v", "unsigned", 0, Some("4"), None), ("n", "unsigned", 0, None, None)])
+        );
+        assert!(callbacks[1].params.is_empty(), "{:?}", callbacks[1].params);
+        assert_eq!(header.structures["spaced"].iter().map(parts).collect::<Vec<_>>(), expected(&[("bits", "unsigned", 0, None, Some("1")), ("sizes", "int", 0, Some("8"), None)]));
+    }
+
+    /// Checks that a handle is found by its type with or without `const`, and a structure that is no handle is not.
+    #[test]
+    fn a_handle_is_found_by_its_type() {
+        let header = read(&["struct wc_made;\nstruct wc_other { int a; };\n".to_string()]);
+        assert_eq!((header.handle("struct wc_made"), header.handle("const struct wc_made"), header.handle("struct wc_other"), header.handle("wc_made")), (Some("wc_made"), Some("wc_made"), None, None));
     }
 }
