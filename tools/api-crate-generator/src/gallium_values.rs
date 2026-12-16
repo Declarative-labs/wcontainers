@@ -312,6 +312,20 @@ mod tests {
         assert_eq!(found, [Some(7), Some(5), Some(2), Some(16), Some(16), Some(5), Some(9), Some(14), Some(5)]);
     }
 
+    /// Seconds reading a few short expressions may take before it counts as never ending.
+    const READ_SECONDS: u64 = 10;
+
+    /// Checks that reading an expression ends, with its tokens and its value: read on a thread of its own, so that a
+    /// reading that never ends fails the test by the time limit.
+    #[test]
+    fn reading_an_expression_ends() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sender.send(["1 + 2", "a_b<<2"].map(|text| (tokens(text), evaluate(text, &|_| Some(1))))));
+        let read = receiver.recv_timeout(std::time::Duration::from_secs(READ_SECONDS));
+        let expected = [(vec!["1", "+", "2"], Some(3)), (vec!["a_b", "<<", "2"], Some(4))].map(|(tokens, value)| (tokens.into_iter().map(str::to_string).collect::<Vec<_>>(), value));
+        assert_eq!(read, Ok(expected));
+    }
+
     /// Checks that a lone `<` or `>` is a token of its own, and only a doubled one a shift.
     #[test]
     fn a_lone_angle_is_its_own_token() {
