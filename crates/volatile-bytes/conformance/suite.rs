@@ -94,7 +94,10 @@ pub fn writes_all_the_bytes_from_a_source<T: VolatileBytesMut>(mut subject: T) {
     let length = count_bytes(&subject);
     let held = vec![WRITTEN; length + size_of::<u64>()];
     let mut source = held.as_slice();
-    assert_eq!(source.read_volatile(&mut subject).ok(), Some(length));
+    assert_eq!(
+        source.read_volatile(&mut subject, u64::MIN).ok(),
+        Some(length)
+    );
     assert_eq!(source.len(), size_of::<u64>());
     let mut read = vec![u8::MIN; length];
     subject.read(&mut read);
@@ -107,7 +110,7 @@ pub fn writes_only_what_a_source_holds<T: VolatileBytesMut>(mut subject: T) {
     subject.write(&vec![u8::MIN; length]);
     let mut source: &[u8] = &[WRITTEN];
     assert_eq!(
-        source.read_volatile(&mut subject).ok(),
+        source.read_volatile(&mut subject, u64::MIN).ok(),
         Some(size_of::<u8>())
     );
     let mut read = vec![WRITTEN; length];

@@ -11,10 +11,8 @@ verus! {
 impl ByteSource for &[u8] {
     type Error = BoundedSourceError<Infallible>;
 
-    type ExpectedByte = u8;
-
-    open spec fn will_produce(&self) -> Option<Seq<u8>> {
-        Some(self@)
+    open spec fn will_produce(&self) -> Option<Seq<Set<u8>>> {
+        Some(self@.map_values(|byte: u8| set![byte]))
     }
 
     fn read(&mut self, into: &mut [u8]) -> Result<usize, BoundedSourceError<Infallible>> {
@@ -33,29 +31,37 @@ impl ByteSource for &[u8] {
         proof {
             assert(whole =~= read@ + rest@);
             assert(rest@ =~= whole.skip(count as int));
+            assert(rest@.map_values(|byte: u8| set![byte]) =~= whole.map_values(
+                |byte: u8| set![byte],
+            ).skip(count as int));
         }
         Ok(count)
     }
 
-    fn read_volatile<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<
-        usize,
-        BoundedSourceError<Infallible>,
-    > {
+    fn read_volatile<Bytes: VolatileBytesMut>(
+        &mut self,
+        into: &mut Bytes,
+        into_offset: u64,
+    ) -> Result<usize, BoundedSourceError<Infallible>> {
         if self.len() == usize::MIN {
             return Err(BoundedSourceError::Closed);
         }
-        let count = if (self.len() as u64) <= into.len() {
+        let room = into.len() - into_offset;
+        let count = if (self.len() as u64) <= room {
             self.len()
         } else {
-            into.len() as usize
+            room as usize
         };
         let ghost whole = self@;
         let (read, rest) = self.split_at(count);
-        into.write(read);
+        into.write_at(into_offset, read);
         *self = rest;
         proof {
             assert(whole =~= read@ + rest@);
             assert(rest@ =~= whole.skip(count as int));
+            assert(rest@.map_values(|byte: u8| set![byte]) =~= whole.map_values(
+                |byte: u8| set![byte],
+            ).skip(count as int));
         }
         Ok(count)
     }
@@ -107,7 +113,7 @@ mod tests {
         let mut slice: &[u8] = bytes;
         let mut buffer = [u8::MIN; size_of::<u64>()];
         assert_eq!(
-            slice.read_volatile(&mut RefCell::new(&mut buffer[..])),
+            slice.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
             Ok(size_of::<u64>())
         );
         assert_eq!(buffer, bytes[..buffer.len()]);
@@ -120,7 +126,7 @@ mod tests {
         let mut slice: &[u8] = bytes;
         let mut buffer = [u8::MIN; size_of::<u64>()];
         assert_eq!(
-            slice.read_volatile(&mut RefCell::new(&mut buffer[..])),
+            slice.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
             Ok(bytes.len())
         );
         assert_eq!(buffer[..bytes.len()], *bytes);
@@ -133,7 +139,7 @@ mod tests {
         let mut slice: &[u8] = &[];
         let mut buffer = [u8::MIN; size_of::<u64>()];
         assert_eq!(
-            slice.read_volatile(&mut RefCell::new(&mut buffer[..])),
+            slice.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
             Err(BoundedSourceError::Closed)
         );
     }
