@@ -11,30 +11,16 @@ use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_byte_sink::ByteSink;
 use wcontainers_byte_source::{ByteExpectation, ByteSource};
+use wcontainers_delivery_count::DeliveryCount;
+use wcontainers_delivery_order::DeliveryOrder;
 
 verus! {
 
-/// The number of times that each written message arrives.
-pub enum DeliveryCount {
-    ExactlyOnce,
-    AtMostOnce,
-    AtLeastOnce,
-    Any,
-}
-
-/// The order in which the written messages arrive.
-pub enum DeliveryOrder {
-    AsWritten,
-    Any,
-}
-
-pub struct DeliveryGuarantee {
-    pub count: DeliveryCount,
-    pub order: DeliveryOrder,
-}
-
 /// A message that a channel carries as bytes.
 pub trait Message: Sized {
+    /// The reason that bytes are malformed.
+    type MalformedError;
+
     /// The messages, in order, that the bytes of one buffer are, if they are whole messages and nothing else.
     spec fn deserialize(bytes: Seq<u8>) -> Option<Seq<Self>>;
 
@@ -43,16 +29,18 @@ pub trait Message: Sized {
 }
 
 /// A carrier of messages from a writer to a reader.
-pub trait Channel<M: Message> {
-    type Writer: ChannelWriter<M>;
+pub trait Channel<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
+    type Writer: ChannelWriter<M, Count, Order>;
 
-    type Reader: ChannelReader<M>;
+    type Reader: ChannelReader<M, Count, Order>;
 
     fn into_halves(self) -> (halves: (Self::Writer, Self::Reader))
         ensures
             halves.0.history().channel_identifier == halves.1.history().channel_identifier,
             halves.0.history().written.len() == 0,
             halves.1.history().deliveries.len() == 0,
+            halves.1.history().dropped.len() == 0,
+            halves.1.history().rejected.len() == 0,
             halves.0.is_writable(),
         no_unwind
     ;
@@ -64,6 +52,32 @@ pub trait Channel<M: Message> {
         ensures
             reader.history().written.is_prefix_of(writer.history().written),
             writer.history().deliveries.is_prefix_of(reader.history().deliveries),
+            writer.history().dropped.is_prefix_of(reader.history().dropped),
+    ;
+}
+
+/// A channel with no "wire" between its halves, which transfers each write to its reader itself.
+///
+/// A "wire" is defined as the unreliable substrate (typically literal hardware wires) that we have to trust to transmit messages.
+pub trait DirectChannel<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>>:
+    Channel<M, Count, Order> {
+    /// Transfers every write of the writer to the reader.
+    fn transfer(writer: &Self::Writer, reader: &mut Self::Reader)
+        requires
+            writer.history().channel_identifier == old(reader).history().channel_identifier,
+        ensures
+            final(reader).history().channel_identifier == old(reader).history().channel_identifier,
+            final(reader).history().written == writer.history().written,
+            final(reader).history().deliveries == old(reader).history().deliveries,
+            old(reader).history().dropped.is_prefix_of(final(reader).history().dropped),
+            final(reader).history().rejected == old(reader).history().rejected,
+        no_unwind
+    ;
+
+    /// Shows that the reader has rejected nothing: what its writer wrote is never malformed.
+    proof fn lemma_nothing_is_rejected(tracked reader: &Self::Reader)
+        ensures
+            reader.history().rejected.len() == 0,
     ;
 }
 
@@ -81,10 +95,14 @@ pub ghost struct ChannelHistory<M> {
     pub written: Seq<Written<M>>,
     /// Each message or close that `read` has returned, oldest first, as its position in `written`.
     pub deliveries: Seq<nat>,
+    /// Each message or close that the channel has dropped and will never deliver, oldest first, as its position in `written`.
+    pub dropped: Seq<nat>,
+    /// Each run of bytes that arrived and that the reader rejected as malformed, oldest first.
+    pub rejected: Seq<Seq<u8>>,
 }
 
 /// The operations of a channel that accept messages from a writer.
-pub trait ChannelWriter<M: Message> {
+pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
     /// The reason that the channel is not writable.
     type NotWritableError;
 
@@ -98,10 +116,17 @@ pub trait ChannelWriter<M: Message> {
 
     spec fn is_writable(&self) -> bool;
 
+    broadcast proof fn lemma_always_true(&self)
+        ensures
+            #![trigger self.history()]
+            Count::minimum() == 0 || self.history().dropped.len() == 0,
+            delivers::<M, Count, Order>(self.history().written, self.history().deliveries),
+    ;
+
     /// Writes the `length` bytes of the source as whole messages, all of them or none.
     fn write(&mut self, source: Self::Source, length: usize) -> (wrote: Result<
         (),
-        Self::WriteError,
+        WriteFromSourceError<Self::Source, M::MalformedError, Self::WriteError>,
     >)
         requires
             old(self).is_writable(),
@@ -120,7 +145,17 @@ pub trait ChannelWriter<M: Message> {
                             ..old(self).history()
                         })
                     },
-                Err(_) => final(self).history() == old(self).history(),
+                Err(failed) => {
+                    &&& final(self).history() == old(self).history()
+                    &&& exists|consumed: nat|
+                        consumed <= length && failed.unwritten.will_produce() == Some(
+                            #[trigger] (source.will_produce()->0).skip(consumed as int),
+                        )
+                    &&& failed.error is Malformed ==> exists|bytes: Seq<u8>|
+                        are_expected(source.will_produce(), bytes) && #[trigger] M::deserialize(
+                            bytes,
+                        ) is None
+                },
             },
         no_unwind
     ;
@@ -147,33 +182,39 @@ pub trait ChannelWriter<M: Message> {
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().written == old(self).history().written,
             old(self).history().deliveries.is_prefix_of(final(self).history().deliveries),
+            old(self).history().dropped.is_prefix_of(final(self).history().dropped),
             polled is Ok <==> final(self).is_writable(),
         no_unwind
     ;
 
-    /// Reports Ready exactly when every entry in `history().written` has been delivered.
+    /// Reports Ready exactly when every entry in `history().written` has been delivered or dropped.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_delivered(&mut self, context: &mut Context<'_>) -> (polled: Poll<()>)
         ensures
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().written == old(self).history().written,
             old(self).history().deliveries.is_prefix_of(final(self).history().deliveries),
-            polled is Ready <==> forall|position: nat|
-                position < final(self).history().written.len()
-                    ==> #[trigger] final(self).history().deliveries.contains(position),
+            old(self).history().dropped.is_prefix_of(final(self).history().dropped),
+            polled is Ready <==> are_accounted_for::<Count>(
+                final(self).history().written.len(),
+                final(self).history().deliveries,
+                final(self).history().dropped,
+            ),
         no_unwind
     ;
 }
 
 /// The operations of a channel that stream its messages to a reader.
-pub trait ChannelReader<M: Message> {
+#[allow(
+    reviewable::explicit_shared_error::M::MalformedError,
+    reason = "a read and a peek find the same reason in the same bytes"
+)]
+pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
     type ReadError;
 
     type PeekError;
 
     type NotReadableError;
-
-    spec fn delivery_guarantee() -> DeliveryGuarantee;
 
     /// The history of the channel, as far as this reader knows.
     spec fn history(&self) -> ChannelHistory<M>;
@@ -204,22 +245,36 @@ pub trait ChannelReader<M: Message> {
                     && self.history().written[#[trigger] self.will_read(
                     first,
                 )[index] as int] is Close ==> self.will_read(first).len() == 1,
-            !delivers_each(
-                Self::delivery_guarantee().count,
-                self.history().written.len(),
-                self.history().deliveries,
-            ) ==> exists|limit: NonZeroU64| (#[trigger] self.will_read(limit)).len() > 0,
-            (!delivers_each(
-                Self::delivery_guarantee().count,
-                self.history().written.len(),
-                self.history().deliveries,
-            ) && self.will_read(first).len() > 0) ==> exists|index: int|
-                0 <= index < self.will_read(first).len() && !self.history().deliveries.contains(
+            Count::minimum() == 0 || self.history().dropped.len() == 0,
+            forall|index: int|
+                0 <= index < self.history().rejected.len() ==> M::deserialize(
+                    #[trigger] self.history().rejected[index],
+                ) is None,
+            forall|index: int|
+                0 <= index < self.history().dropped.len() ==> {
+                    &&& #[trigger] self.history().dropped[index] < self.history().written.len()
+                    &&& !self.history().deliveries.contains(self.history().dropped[index])
+                },
+            forall|index: int|
+                0 <= index < self.will_read(first).len() ==> !self.history().dropped.contains(
                     #[trigger] self.will_read(first)[index],
                 ),
-            delivers(
-                Self::delivery_guarantee(),
+            !are_accounted_for::<Count>(
                 self.history().written.len(),
+                self.history().deliveries,
+                self.history().dropped,
+            ) ==> exists|limit: NonZeroU64| (#[trigger] self.will_read(limit)).len() > 0,
+            (!are_accounted_for::<Count>(
+                self.history().written.len(),
+                self.history().deliveries,
+                self.history().dropped,
+            ) && self.will_read(first).len() > 0) ==> exists|index: int|
+                0 <= index < self.will_read(first).len() && !is_delivered::<Count>(
+                    self.history().deliveries,
+                    #[trigger] self.will_read(first)[index],
+                ),
+            delivers::<M, Count, Order>(
+                self.history().written,
                 self.history().deliveries + self.will_read(first),
             ),
             is_closed(self.history().written) && self.history().deliveries.contains(
@@ -230,7 +285,7 @@ pub trait ChannelReader<M: Message> {
     /// Reads at most `limit` bytes of whole messages into the sink, returning the number of bytes, and counts them as delivered.
     fn read<Sink: ByteSink>(&mut self, sink: &mut Sink, limit: NonZeroU64) -> (read: Result<
         Written<usize>,
-        ReadToSinkError<Self::ReadError, Sink::Error>,
+        ReadToSinkError<M::MalformedError, Self::ReadError, Sink::Error>,
     >)
         requires
             exists|any: NonZeroU64| (#[trigger] old(self).will_read(any)).len() > 0,
@@ -254,12 +309,23 @@ pub trait ChannelReader<M: Message> {
                     )
                 },
                 Err(error) => {
-                    &&& final(self).history() == old(self).history()
-                    &&& old(sink).has_written().is_prefix_of(final(sink).has_written())
-                    &&& error is ExceedsLimit ==> {
-                        &&& final(sink).has_written() == old(sink).has_written()
-                        &&& old(self).will_read(limit).len() == 0
+                    &&& if error is Malformed {
+                        exists|bytes: Seq<u8>|
+                            final(self).history() == (ChannelHistory {
+                                rejected: #[trigger] old(self).history().rejected.push(bytes),
+                                ..old(self).history()
+                            })
+                    } else {
+                        final(self).history() == old(self).history()
                     }
+                    &&& wrote_start_of_messages(
+                        old(sink).has_written(),
+                        final(sink).has_written(),
+                        old(self).history().written,
+                        old(self).will_read(limit),
+                    )
+                    &&& error is ExceedsLimit ==> old(self).will_read(limit).len() == 0
+                    &&& error is Malformed ==> final(sink).has_written() == old(sink).has_written()
                 },
             },
         no_unwind
@@ -268,7 +334,7 @@ pub trait ChannelReader<M: Message> {
     /// Reads at most `limit` bytes of whole messages into the sink, returning the number of bytes, and leaves them undelivered.
     fn peek<Sink: ByteSink>(&self, sink: &mut Sink, limit: NonZeroU64) -> (peeked: Result<
         Written<usize>,
-        ReadToSinkError<Self::PeekError, Sink::Error>,
+        ReadToSinkError<M::MalformedError, Self::PeekError, Sink::Error>,
     >)
         requires
             exists|any: NonZeroU64| (#[trigger] self.will_read(any)).len() > 0,
@@ -288,11 +354,14 @@ pub trait ChannelReader<M: Message> {
                     )
                 },
                 Err(error) => {
-                    &&& old(sink).has_written().is_prefix_of(final(sink).has_written())
-                    &&& error is ExceedsLimit ==> {
-                        &&& final(sink).has_written() == old(sink).has_written()
-                        &&& self.will_read(limit).len() == 0
-                    }
+                    &&& wrote_start_of_messages(
+                        old(sink).has_written(),
+                        final(sink).has_written(),
+                        self.history().written,
+                        self.will_read(limit),
+                    )
+                    &&& error is ExceedsLimit ==> self.will_read(limit).len() == 0
+                    &&& error is Malformed ==> final(sink).has_written() == old(sink).has_written()
                 },
             },
         no_unwind
@@ -308,6 +377,8 @@ pub trait ChannelReader<M: Message> {
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().deliveries == old(self).history().deliveries,
             old(self).history().written.is_prefix_of(final(self).history().written),
+            old(self).history().dropped.is_prefix_of(final(self).history().dropped),
+            old(self).history().rejected.is_prefix_of(final(self).history().rejected),
             polled is Ok <==> exists|limit: NonZeroU64|
                 (#[trigger] final(self).will_read(limit)).len() > 0,
         no_unwind
@@ -316,13 +387,33 @@ pub trait ChannelReader<M: Message> {
 
 #[derive(Debug, Error, PartialEq)]
 #[verifier::external_derive]
-pub enum ReadToSinkError<ChannelError, SinkError> {
+pub enum ReadToSinkError<MalformedError, TransmissionError, SinkError> {
+    #[error("the bytes that arrived are malformed: {0}")]
+    Malformed(MalformedError),
     #[error(transparent)]
-    Channel(ChannelError),
+    Transmission(TransmissionError),
     #[error(transparent)]
     Sink(SinkError),
     #[error("the next message is longer than the limit")]
     ExceedsLimit,
+}
+
+#[derive(Debug, Error, PartialEq)]
+#[verifier::external_derive]
+#[error("the channel did not write the source: {error}")]
+pub struct WriteFromSourceError<Source, MalformedError, TransmissionError> {
+    /// The source that the write was given, which produces the bytes that the write did not read from it.
+    pub unwritten: Source,
+    pub error: NotWrittenError<MalformedError, TransmissionError>,
+}
+
+#[derive(Debug, Error, PartialEq)]
+#[verifier::external_derive]
+pub enum NotWrittenError<MalformedError, TransmissionError> {
+    #[error("the bytes of the source are malformed: {0}")]
+    Malformed(MalformedError),
+    #[error(transparent)]
+    Transmission(TransmissionError),
 }
 
 /// Whether the bytes are all that the source produces, each as expected.
@@ -360,6 +451,27 @@ pub open spec fn wrote_messages<M: Message>(
     }
 }
 
+/// Whether the sink's bytes grew by nothing but bytes from the start of the messages at the positions.
+pub open spec fn wrote_start_of_messages<M: Message>(
+    earlier: Seq<u8>,
+    later: Seq<u8>,
+    written: Seq<Written<M>>,
+    positions: Seq<nat>,
+) -> bool {
+    if positions.len() > 0 && are_messages(written, positions) {
+        exists|bytes: Seq<u8>, count: nat|
+            {
+                &&& count <= bytes.len()
+                &&& later == earlier + #[trigger] bytes.take(count as int)
+                &&& M::deserialize(bytes) == Some(
+                    delivered_messages(messages_of(written), positions),
+                )
+            }
+    } else {
+        later == earlier
+    }
+}
+
 /// The number of bytes that the messages take together.
 pub open spec fn total_length<M: Message>(messages: Seq<M>) -> nat {
     messages.fold_left(0nat, |sum: nat, message: M| sum + message.length())
@@ -392,52 +504,70 @@ pub open spec fn delivered_messages<M>(written: Seq<M>, deliveries: Seq<nat>) ->
     deliveries.map_values(|position: nat| written[position as int])
 }
 
-/// Whether no write is delivered twice when the count allows each at most once.
-pub open spec fn count_allows(count: DeliveryCount, deliveries: Seq<nat>) -> bool {
-    (count is ExactlyOnce || count is AtMostOnce) ==> forall|earlier: int, later: int|
-        0 <= earlier < later < deliveries.len() ==> #[trigger] deliveries[earlier]
-            != #[trigger] deliveries[later]
+/// Whether no write is delivered more often than the count allows.
+pub open spec fn count_allows<Count: DeliveryCount>(deliveries: Seq<nat>) -> bool {
+    Count::maximum() matches Some(maximum) ==> forall|position: nat| #[trigger]
+        deliveries.to_multiset().count(position) <= maximum
 }
 
-/// Whether the deliveries come in the order of their writes when that order is kept.
-pub open spec fn order_allows(order: DeliveryOrder, deliveries: Seq<nat>) -> bool {
-    order is AsWritten ==> forall|earlier: int, later: int|
-        0 <= earlier < later < deliveries.len() ==> #[trigger] deliveries[earlier]
-            <= #[trigger] deliveries[later]
-}
-
-/// Whether the deliveries pass over no write when each must arrive and order is kept.
-pub open spec fn skips_nothing(guarantee: DeliveryGuarantee, deliveries: Seq<nat>) -> bool {
-    ((guarantee.count is ExactlyOnce || guarantee.count is AtLeastOnce)
-        && guarantee.order is AsWritten) ==> {
-        &&& deliveries.len() > 0 ==> deliveries[0] == 0
-        &&& forall|index: int|
-            0 < index < deliveries.len() ==> #[trigger] deliveries[index] <= deliveries[index - 1]
-                + 1
-    }
-}
-
-/// Whether each delivery names one of the `written` messages and together they keep the guarantee.
-pub open spec fn delivers(
-    guarantee: DeliveryGuarantee,
-    written: nat,
+/// Whether no message is delivered before one that must arrive before it.
+pub open spec fn order_allows<M, Order: DeliveryOrder<Written<M>>>(
+    written: Seq<Written<M>>,
     deliveries: Seq<nat>,
 ) -> bool {
-    &&& forall|index: int| 0 <= index < deliveries.len() ==> #[trigger] deliveries[index] < written
-    &&& count_allows(guarantee.count, deliveries)
-    &&& order_allows(guarantee.order, deliveries)
-    &&& skips_nothing(guarantee, deliveries)
+    forall|earlier: int, later: int|
+        0 <= earlier < later < deliveries.len() ==> !Order::must_precede(
+            written,
+            #[trigger] deliveries[later],
+            #[trigger] deliveries[earlier],
+        )
 }
 
-/// Whether each of the `written` messages has been delivered when the count says that each arrives.
-pub open spec fn delivers_each(count: DeliveryCount, written: nat, deliveries: Seq<nat>) -> bool {
-    (count is ExactlyOnce || count is AtLeastOnce) ==> forall|position: nat|
-        position < written ==> #[trigger] deliveries.contains(position)
+/// Whether, when no message may be dropped, each delivery comes after every message that must arrive before it.
+pub open spec fn skips_nothing<M, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>>(
+    written: Seq<Written<M>>,
+    deliveries: Seq<nat>,
+) -> bool {
+    Count::minimum() > 0 ==> forall|index: int, before: nat|
+        0 <= index < deliveries.len() && #[trigger] Order::must_precede(
+            written,
+            before,
+            deliveries[index],
+        ) ==> deliveries.take(index).contains(before)
+}
+
+/// Whether each delivery names one of the written messages and together they keep the guarantee.
+pub open spec fn delivers<M, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>>(
+    written: Seq<Written<M>>,
+    deliveries: Seq<nat>,
+) -> bool {
+    &&& forall|index: int|
+        0 <= index < deliveries.len() ==> #[trigger] deliveries[index] < written.len()
+    &&& count_allows::<Count>(deliveries)
+    &&& order_allows::<M, Order>(written, deliveries)
+    &&& skips_nothing::<M, Count, Order>(written, deliveries)
+}
+
+/// Whether the message at the position has been delivered once and as often as the count requires.
+pub open spec fn is_delivered<Count: DeliveryCount>(deliveries: Seq<nat>, position: nat) -> bool {
+    deliveries.to_multiset().count(position) >= vstd::math::max(Count::minimum() as int, 1)
+}
+
+/// Whether each of the `written` messages has been delivered or dropped.
+pub open spec fn are_accounted_for<Count: DeliveryCount>(
+    written: nat,
+    deliveries: Seq<nat>,
+    dropped: Seq<nat>,
+) -> bool {
+    forall|position: nat|
+        position < written ==> #[trigger] is_delivered::<Count>(deliveries, position)
+            || #[trigger] dropped.contains(position)
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
 pub broadcast group group_channel_default {
     ChannelReader::lemma_always_true,
+    ChannelWriter::lemma_always_true,
 }
 
 } // verus!
