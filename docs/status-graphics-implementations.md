@@ -5007,3 +5007,67 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   larger buffer, and 4 words inside the bound's slack). Measured open: WebGL's browser-only branch 1, `report` 1,
   `polygon_mode` 1. INFERRED 39: WebGPU's browser code 6 and window code 9, the four WGSL survivors, the 12 shaders
   plants of the Windows draw suites, nir 7 and nir lib.rs 1.
+
+## The seventy-second run (2026-12-16): the check's five survivors, the WGSL survivors, what the DXIL route reports, dxil.rs and stage.rs under the mutation bar
+
+- His main b519060b1 merged first (d382246c6, "merge his main"); it is still his main at the end. Every owner
+  interface and data file is byte-identical to it. No graphics package depends on what changed.
+- The check's five survivors, each with a test that states the right outcome, and each plant CAUGHT at 6e76961f1
+  (fresh clone, each plant alone after a clean baseline, MEASURED):
+  - The ring's growth (`let total = end_from(0);`): a new ring holds parts of 4 MiB - 31 and 16 bytes at align 32
+    with their padding, so it is made 8 MiB and the second part starts at 4 MiB
+    (`a_new_ring_is_made_large_enough_for_its_parts_and_their_padding`). R06 and three siblings (the padding left
+    out, the default size kept, a short ring kept) CAUGHT. The comment that said the ring's size is a multiple of
+    lcm(align, 4) now says what the safety needs: a multiple of 4.
+  - Six gather bits: `cs_gather_offsets` now also gathers at offsets 33 and 18, which move otherwise under five bits
+    or seven, on a texture 64 texels wide so no move is clamped. G90 (five bits) and G94 (seven) CAUGHT on all
+    three routes.
+  - The order of `gather_offsets` after `arrays::split`: new `cs_gather_offsets_of_element` gathers from an element
+    of a texture array; D02 (the call moved before the split) CAUGHT.
+  - Typed atomics' operations: `tests/own/typed_atomics.wgsl` runs every operation `typed` makes, on lavapipe, on
+    an r32uint and an r32sint view, with the values HLSL's Interlocked operations give. N73, N74, N75 and the six
+    other arms (N76 to N81) CAUGHT.
+  - An indirect draw's primitives are unknown (u64::MAX), alone and after other draws. O72 and O75 CAUGHT.
+  - Sibling of the ring: WebGPU's staging ring (`Ring::region`); its four plants (WR1 to WR4) CAUGHT by the
+    existing test.
+- The four WGSL survivors: closed. The tessellator's NaN test: a NaN factor with a fraction not all ones culls its
+  patch (MK175 CAUGHT). `fxp_ceil`: fractional even partitioning takes 3.0 to 4 segments (MK182 CAUGHT). The
+  filter's border test over three axes: tests/filter.rs samples a 3D texture past each face through a border
+  applied in the program (MK187 CAUGHT). The fixed-point conversion's NaN branch is reached by nothing (every
+  factor is culled or clamped first, READ) and is removed.
+- nir's corpus test had an unused parameter (an error under `warnings = deny`); it is removed. nir's test targets
+  still do not build under `forbid` (43 `unsafe` blocks, MEASURED), so nir's 8 open misses cannot be measured here.
+- What the DXIL route reports beyond a program's code, new tests/extras.rs and five Linux pixel programs: a compute
+  program's workgroup size; a pixel program's side effects and discards in an if, a loop, a switch or at the top;
+  a geometry program's replay form is a vertex program. pixel_extras now walks blocks with the shared
+  `variant::each_block`, and dxil.rs's own copy of that walker is removed.
+- Two refusals in `unconverted` were reached by nothing: `nonfinite::calls` and `components::rows` run first and
+  make or refuse those forms. Both are removed; tests/dxil_forms.rs states that no literal stays infinite and that
+  every uniform array steps by 16 bytes.
+- Direct3D's float to integer rule on lavapipe (`cs_float_to_int`): NaN, both infinities, 2^31, values past the
+  limits, negative values into unsigned. The unit test also converts in a function before the entry point.
+- cargo-mutants 27.1.0, each mutant in its own copy and target folder, the shaders suite on lavapipe (MEASURED):
+
+  | File | Mutants | Caught | Missed | Unviable | Timeouts |
+  |---|---|---|---|---|---|
+  | crates/shaders/src/dxil.rs whole, at 6e76961f1 (two shards) | 275 | 145 | 31 | 99 | 0 |
+  | crates/shaders/src/stage.rs whole, at 9f195bd50 (unchanged since) | 323 | 172 | 45 | 106 | 0 |
+
+  dxil.rs's 31: the stage values' reflection (interpolation, built-ins, placed values) 18, the clip link flag 1,
+  `unconverted`'s struct argument and subgroup barrier 2, the register layout a compute program skips 1
+  (equivalent: a compute entry point has no located value, READ), `helper_invocations`' struct arm 1, a helper's name 2
+  (a label only), `draw_bases`' name 1, entry-point index arithmetic with one entry point 2, `bindings` 2,
+  `output_interpolation` 1. stage.rs's 45: the line route (`line_drawing` 9), `vertex_as_compute` 6,
+  `passthrough_of` 6, `capture_program_for` 4, `read_slots` 3, and 9 others; these are the WebGL replay routes.
+- C++ plants at abc8b3b6 (36): 3 CAUGHT (X12, L02, L92), 33 survive; of them C02 is equivalent and L49, L53 only
+  change what the cache holds: 30 open, as before.
+- Open misses, one number: 38 on last run's measure (was 42): the WGSL 4 are closed. Measured open: WebGL 3, nir 8
+  (the suite does not build). INFERRED 27: WebGPU's browser code 6 and window code 9, the 12 shaders plants of the
+  Windows draw suites. Newly measured: dxil.rs 31 and stage.rs 45; of this run's own plants, 3 stay open (the
+  float conversion's low bound at `<=`, equivalent: -2^31 and 0 convert exactly; the unsigned low bound, which
+  WGSL's own clamp hides and GLSL needs; `components::rows`, which no Linux program reaches).
+- Suites at 6e76961f1 (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 892, lavapipe
+  501 and the 3 known failures, shaders 327 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
+  failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; fmt of the fronts 13 known
+  differences; `cargo check --all-targets` and `cargo doc` with `-D warnings` of the 13 track packages 0 errors,
+  nir's library 0 errors. Cargo.lock d802e014bbff81bb before and after.
