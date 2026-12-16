@@ -216,7 +216,7 @@ pub trait ChannelReader<
         no_unwind
     ;
 
-    /// Reports a tag that has a waiting message and no view, when there is one.
+    /// Reports a tag that has a waiting message and no view, exactly when there is one.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_unviewed_tag(&mut self, context: &mut Context<'_>) -> (polled: Poll<Index::Tag>)
         ensures
@@ -249,6 +249,10 @@ pub trait ChannelReader<
                 &&& !final(self).viewed_tags().contains(tag)
                 &&& has_waiting_message::<M, Count>(final(self).tag_history(tag))
             },
+            polled is Pending ==> forall|tag: Index::Tag|
+                !final(self).viewed_tags().contains(tag) ==> !has_waiting_message::<M, Count>(
+                    #[trigger] final(self).tag_history(tag),
+                ),
         no_unwind
     ;
 }
