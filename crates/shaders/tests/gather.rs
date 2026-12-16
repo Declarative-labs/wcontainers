@@ -3,7 +3,8 @@
 //! the DXBC route, and `tests/own/gather_offsets.wgsl` with a run-time offset through `rewrite`, as
 //! the NIR route hands it) run as compute on a WebGPU device (lavapipe on the build machines, decision D6
 //! of the graphics brief), against the texels Direct3D's rule picks, worked out here apart from
-//! the conversion: each offset component is its low six bits, signed.
+//! the conversion: each offset component is its low six bits, signed. `cs_gather_offsets_of_element`
+//! makes the same gathers from an element of a texture array, on the DXIL route.
 
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -23,8 +24,12 @@ use wcontainers_gpu::{
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::{Converted, Source, convert};
 
-/// The texture's width; texel i holds 10 i.
-const WIDTH: u32 = 8;
+/// The texture's width, wide enough that no move of six bits from its centre is clamped; texel i
+/// holds 10 i.
+const WIDTH: u32 = 64;
+
+/// The offsets the threads give, in thread order, as `cs_gather_offsets` lists them.
+const OFFSETS: [i32; 6] = [63, 1, -1, 66, 33, 18];
 
 /// `n` (below 2048) as a half float's bits.
 fn half(n: u16) -> u16 {
@@ -36,7 +41,7 @@ fn half(n: u16) -> u16 {
 }
 
 /// What the converted `cs_gather_offsets` writes: one gather a thread.
-fn run(c: &Converted) -> [[f32; 4]; 4] {
+fn run(c: &Converted) -> [[f32; 4]; OFFSETS.len()] {
     let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
         backends: wgpu::Backends::PRIMARY,
         lavapipe: true,
@@ -110,7 +115,7 @@ fn run(c: &Converted) -> [[f32; 4]; 4] {
             border: BorderColor::TransparentBlack,
         })
         .expect("create_sampler");
-    let size = (EXPECTED.len() * 16) as u64;
+    let size = (OFFSETS.len() * 16) as u64;
     let out = b
         .create_buffer(&BufferDesc {
             size,
@@ -187,14 +192,17 @@ fn run(c: &Converted) -> [[f32; 4]; 4] {
 }
 
 /// The red components each thread's gather returns, by Direct3D's rule: at the texture's centre
-/// (texel space 4.0, so texels 3 and 4) moved across by the offset's low six bits, signed (63 and
-/// -1 move by -1, 1 by 1, 66 by 2); the one row clamped, so the four are (left, right, right, left).
-const EXPECTED: [[f32; 4]; 4] = [
-    [20.0, 30.0, 30.0, 20.0],
-    [40.0, 50.0, 50.0, 40.0],
-    [20.0, 30.0, 30.0, 20.0],
-    [50.0, 60.0, 60.0, 50.0],
-];
+/// (texel space 32.0, so texels 31 and 32) moved across by the offset's low six bits, signed (63
+/// and -1 move by -1, 1 by 1, 66 by 2, 33 by -31, 18 by 18); in the one row the four are (left,
+/// right, right, left).
+fn expected() -> [[f32; 4]; OFFSETS.len()] {
+    OFFSETS.map(|o| {
+        let moved = (o & 0x3f) - if o & 0x20 != 0 { 64 } else { 0 };
+        let left = 10.0 * (31 + moved) as f32;
+        let right = left + 10.0;
+        [left, right, right, left]
+    })
+}
 
 fn linux(name: &str) -> Vec<u8> {
     std::fs::read(
@@ -213,7 +221,7 @@ fn a_gather_at_a_run_time_offset_takes_its_low_six_bits_on_the_dxil_route() {
         None,
     );
     let got = run(&c.expect("cs_gather_offsets converts"));
-    assert_eq!(got, EXPECTED);
+    assert_eq!(got, expected());
 }
 
 #[test]
@@ -224,7 +232,20 @@ fn a_gather_at_a_run_time_offset_takes_its_low_six_bits_on_the_dxbc_route() {
         None,
     );
     let got = run(&c.expect("cs_gather_offsets converts"));
-    assert_eq!(got, EXPECTED);
+    assert_eq!(got, expected());
+}
+
+/// A gather from an element of a texture array picked by a constant takes the same rule: its image
+/// is known once the array is split into its elements.
+#[test]
+fn a_gather_at_a_run_time_offset_from_an_array_element_takes_its_low_six_bits_on_the_dxil_route() {
+    let c = convert(
+        Source::Dxil(&linux("cs_gather_offsets_of_element.dxil")),
+        &VariantKey::default(),
+        None,
+    );
+    let got = run(&c.expect("cs_gather_offsets_of_element converts"));
+    assert_eq!(got, expected());
 }
 
 /// The common form takes a gather's offset only as a constant; `rewrite` moves one known only at
@@ -271,5 +292,5 @@ fn a_gather_at_a_run_time_offset_takes_its_low_six_bits_in_the_common_form() {
     );
     let c = wcontainers_shaders::rewrite(m, reflection, &VariantKey::default(), &key)
         .expect("the module rewrites");
-    assert_eq!(run(&c), EXPECTED);
+    assert_eq!(run(&c), expected());
 }

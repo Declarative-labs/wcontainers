@@ -8,13 +8,17 @@
 use std::path::Path;
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups, format::Format,
-    reflect::HELPER_SET, reflect::HelperValue, reflect::SlotKind, reflect::TexelBufferRoute,
+    reflect::HELPER_SET, reflect::HelperValue, reflect::ReflectedBinding, reflect::SLOT_KINDS,
+    reflect::SlotKind, reflect::SourceStage, reflect::TexelBufferRoute,
     reflect::VariantKey, resource::BindingEntry, resource::BindingResource, resource::BufferDesc,
     resource::BufferRange, resource::BufferUsage, resource::MapIntent, resource::ReadSource,
     resource::WriteMode, shader::Program, shader::ShaderStage, shader::StageSet,
 };
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
-use wcontainers_shaders::{Source, convert};
+use wcontainers_shaders::typed::{self, TypedAtomic, TypedBuffer};
+use wcontainers_shaders::{Converted, Source, convert};
+
+mod forms;
 
 /// A view's words before the dispatch, at its storage register; whether it is a typed buffer of a
 /// 32-bit format (one word an element).
@@ -37,6 +41,11 @@ fn run(name: &str, formats: &[(u32, Format)], views: &[View]) -> Vec<Vec<u32>> {
         ..Default::default()
     };
     let c = convert(Source::Dxil(&bytes), &key, None).unwrap_or_else(|e| panic!("{name}: {e}"));
+    run_converted(name, &c, views)
+}
+
+/// Runs the converted program `c` (named `name` in messages) as [`run`] does.
+fn run_converted(name: &str, c: &Converted, views: &[View]) -> Vec<Vec<u32>> {
     let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
         backends: wgpu::Backends::PRIMARY,
         lavapipe: true,
@@ -325,4 +334,100 @@ fn a_buffer_declared_in_two_views_is_one_variable_and_reads_and_writes_as_hlsl_s
     }
     assert_eq!(after[0], expected);
     assert_eq!(after[1], views[1].words);
+}
+
+/// `tests/own/typed_atomics.wgsl`, every operation `wcontainers_shaders::typed` makes for a typed
+/// buffer of another route, run once: each changes its element as HLSL's Interlocked operation of the
+/// same name does and gives the element's value before it. On `counts` (r32uint, twelve elements of
+/// 10, 10, 12, 12, 12, then 10): add 5, subtract 3, and 10, exclusive or 10, or 10, min 3, max 30,
+/// exchange 99, compare-exchange 77 where 10 is held (it is) and 55 where 4 is (it is not), an
+/// unsigned min with 2^32 - 16 (10 stays), and an add past the length (zero, nothing written). On
+/// `signs` (r32sint, both -5): a signed min with 3 (-5 stays) and max with 3 (3).
+#[test]
+fn every_atomic_of_a_typed_buffer_of_another_route_takes_its_own_operation() {
+    let (mut m, key) = forms::module("typed_atomics");
+    let names = [
+        (TypedAtomic::Add, "add"),
+        (TypedAtomic::Subtract, "subtract"),
+        (TypedAtomic::And, "and"),
+        (TypedAtomic::ExclusiveOr, "xor"),
+        (TypedAtomic::InclusiveOr, "or"),
+        (TypedAtomic::Min, "min"),
+        (TypedAtomic::Max, "max"),
+        (TypedAtomic::Exchange, "exchange"),
+        (TypedAtomic::CompareExchange, "compare_exchange"),
+    ];
+    let buffer = |m: &naga::Module, name: &str, kind| TypedBuffer {
+        global: forms::variable(m, name),
+        kind,
+        load: None,
+        store: None,
+        length: None,
+        atomics: names
+            .iter()
+            .filter_map(|&(op, suffix)| {
+                let full = format!("{name}_{suffix}");
+                m.functions
+                    .iter()
+                    .find(|(_, f)| f.name.as_deref() == Some(full.as_str()))
+                    .map(|(h, _)| (op, h))
+            })
+            .collect(),
+    };
+    let buffers = [
+        buffer(&m, "counts", naga::ScalarKind::Uint),
+        buffer(&m, "signs", naga::ScalarKind::Sint),
+    ];
+    assert_eq!(
+        buffers.iter().map(|b| b.atomics.len()).collect::<Vec<_>>(),
+        [9, 2]
+    );
+    let slot = |register: u32| ReflectedBinding {
+        kind: SlotKind::Storage,
+        space: 0,
+        register,
+        count: 1,
+        set: 0,
+        binding: SLOT_KINDS[SlotKind::Storage as usize].first_binding + register,
+        added: None,
+        stride: 0,
+    };
+    let mut reflection = forms::bare(SourceStage::Compute, vec![slot(0), slot(1), slot(2)]);
+    let variant = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        storage_formats: vec![(0, Format::R32Uint), (1, Format::R32Sint)],
+        ..Default::default()
+    };
+    typed::buffers(&mut m, &mut reflection, &variant, &buffers).expect("the typed buffers");
+    let c = wcontainers_shaders::rewrite(m, reflection, &variant, &key).expect("the rewrite");
+    let counts = vec![10, 10, 12, 12, 12, 10, 10, 10, 10, 10, 10, 10];
+    let views = [
+        View {
+            register: 0,
+            words: counts,
+            typed: true,
+        },
+        View {
+            register: 1,
+            words: vec![(-5i32) as u32; 2],
+            typed: true,
+        },
+        View {
+            register: 2,
+            words: vec![u32::MAX; 14],
+            typed: false,
+        },
+    ];
+    let got = run_converted("typed_atomics", &c, &views);
+    assert_eq!(
+        got[0],
+        [15, 7, 8, 6, 14, 3, 30, 99, 77, 10, 10, 10],
+        "counts after"
+    );
+    assert_eq!(got[1], [(-5i32) as u32, 3], "signs after");
+    assert_eq!(
+        got[2],
+        [10, 10, 12, 12, 12, 10, 10, 10, 10, 10, 10, 0, (-5i32) as u32, (-5i32) as u32],
+        "values before"
+    );
 }

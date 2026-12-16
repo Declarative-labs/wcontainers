@@ -253,13 +253,22 @@ void cs_vector_views(uint3 id : SV_DispatchThreadID) {
     doubled[i + 4].z = halves[i + 1].w;
 }
 
-// Gathers at offsets given per thread (gather4_po), two of them past six bits, which Direct3D wraps
-// to their low six bits, signed: 63 and -1 to -1, 66 to 2.
+// Gathers at offsets given per thread (gather4_po). Direct3D takes each offset's low six bits,
+// signed: 63 and -1 move by -1, 1 by 1, 66 by 2, 33 by -31 and 18 by 18 (33 and 18 move otherwise
+// under five bits or seven).
 Texture2D<float> gathered : register(t0);
 SamplerState gather_point : register(s0);
 RWStructuredBuffer<float4> gathered_out : register(u0);
-static const int gather_x[4] = { 63, 1, -1, 66 };
-[numthreads(4, 1, 1)]
+static const int gather_x[6] = { 63, 1, -1, 66, 33, 18 };
+[numthreads(6, 1, 1)]
 void cs_gather_offsets(uint3 id : SV_DispatchThreadID) {
     gathered_out[id.x] = gathered.GatherRed(gather_point, float2(0.5, 0.5), int2(gather_x[id.x], 0));
+}
+
+// The same gathers from an element of a texture array picked by a constant: the route knows the
+// gather's image only once the array is split into its elements.
+Texture2D<float> gathered_pair[2] : register(t1);
+[numthreads(6, 1, 1)]
+void cs_gather_offsets_of_element(uint3 id : SV_DispatchThreadID) {
+    gathered_out[id.x] = gathered_pair[1].GatherRed(gather_point, float2(0.5, 0.5), int2(gather_x[id.x], 0));
 }
