@@ -11,6 +11,39 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-16 (second): calls that change nothing removed; Gallium's written crate checked; Khronos and Gallium measured
+
+His main is b519060b1, merged (3bee43129); all 41 interface files of his, the root manifest and his channel, indexer,
+message, byte-source, byte-sink and volatile-bytes crates are byte-identical to it. Evidence: d3d/evidence/run-1245/.
+
+- The check's R17 (a `replace('\n', ..)` on a text that holds no line end) is removed, and so is every call of that
+  kind found by a plant list made for it: each trim or replace in the code of cheader.rs, mesacompiler.rs, the
+  gallium*.rs files and khronos/{classify,sets,registry}.rs replaced by a call that changes nothing. A survivor was read
+  by hand: a call no input can change (a type's words are joined by one space; out parameters are never const; a
+  comment's text is trimmed where it is stored; facts hold no quote) was removed, about 40 of them; one that C allows to
+  matter got a test (a line continued before a Windows line end, an indented or spaced preprocessor line, a spaced
+  function pointer name, an empty parameter list, spaced array lengths and widths, spaced tags). `container(..)
+  .is_some_and(|_| false)` (always false) went too. Gallium's interface had its own copy of the glue's array length:
+  it now calls the glue's one.
+- Gallium is now checked like the others: tools/api-crate-generator/fetch-mesa.sh fetches the pinned Mesa 26.3.1
+  headers (each by checksum) and makes u_format_gen.h with Mesa's own script (its checksum pinned too), and
+  `gallium_written_equals_the_tree` compares every file of crates/gallium and the three reports (kept in tests/).
+- Khronos: tests on made-up registries state each value type, each parameter and return guard, stale exception lines,
+  groups, per-API values and version order. Gallium's plan check takes the plan as a parameter, so made-up plans test
+  its pointer, structure and same-as checks and each row guard of the mapping rule.
+- Claims (fresh clones, rented ARM64). The run's lines, at 32977c9e9: cargo-mutants over the run's diff, 200 tested,
+  192 caught, 0 missed, 0 timeouts, 8 unviable; the plant list (one type-keeping no-op per trim or replace call of the
+  files above, and five on fetch-mesa.sh's pins and output), 117 caught, 2 survived: K38 (equivalent, trust.rs) and a
+  `union ` strip in gallium_interface.rs that this run did not touch (backlog). Generator suite with all five written
+  trees: passed in both plant baselines. Bar at 9d4c1140e (later commits change generator src only): CHECKED 68;
+  Direct3D 12's known 4; C caller 0 bad acceptances; IDENTICAL, SAME 5/5; windows-gnu status 0; lock file unchanged.
+  Warnings at 513bbdf36: check 0, rustdoc 0 (68 packages).
+- Backlog (whole file: tested, caught, missed, timeouts). khronos/{classify,sets,registry}.rs: 120, 99, 16, 0 at
+  3bee43129, then 120, 115, 0, 0 at bbd65220c. Gallium at d5d47d6af: 854, 737, 95, 3 (gallium.rs 148, 126, 18;
+  gallium_glue.rs 141, 122, 15; gallium_interface.rs 258, 227, 25; gallium_layouts.rs 74, 59, 13; gallium_recording.rs
+  44, 38, 6; gallium_serve.rs 40, 38, 2; gallium_values.rs 149, 127, 16, 3 timeouts). At bbd65220c: gallium.rs 147,
+  140, 3; gallium_layouts.rs 74, 61, 11; gallium_glue.rs 141, 122, 15.
+
 ## Run of 2026-12-16: the check's weak tests; cheader.rs and mesacompiler.rs closed
 
 His main is a624cf9d8, merged (8b448cbf1 for bb919da64, 75c29dec6 for a624cf9d8; Cargo.lock both sides kept); all 41
