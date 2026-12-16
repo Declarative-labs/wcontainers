@@ -1271,16 +1271,13 @@ fn output_interpolation(module: &mut Module, asked: &[(u32, Interpolation)]) {
         Span::UNDEFINED,
     );
     result.ty = new;
+    // The result is made where naga's reader composes it from the outputs; no local of the entry
+    // point holds it (the reader's wrapper has none, and no pass before this adds one of its type).
     for (_, e) in ep.expressions.iter_mut() {
         if let Expression::Compose { ty, .. } | Expression::ZeroValue(ty) = e
             && *ty == old
         {
             *ty = new;
-        }
-    }
-    for (_, v) in ep.local_variables.iter_mut() {
-        if v.ty == old {
-            v.ty = new;
         }
     }
 }
