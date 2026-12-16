@@ -97,6 +97,7 @@ pub trait DirectChannel<
     )
         ensures
             view.tag_history().rejected.len() == 0,
+            view.will_reject() is None,
     ;
 }
 
@@ -300,6 +301,8 @@ pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
                         consumed <= length && failed.unwritten.will_produce() == Some(
                             #[trigger] (source.will_produce()->0).skip(consumed as int),
                         )
+                    &&& failed.error is Transmission ==> failed.unwritten.will_produce()
+                        == source.will_produce()
                     &&& failed.error is Malformed ==> exists|bytes: Seq<u8>|
                         are_expected(source.will_produce(), bytes) && #[trigger] M::deserialize(
                             bytes,
@@ -373,6 +376,9 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
     /// The history of the messages with this reader's tag, as far as this reader knows.
     spec fn tag_history(&self) -> ChannelHistory<M>;
 
+    /// The run of malformed bytes that the next `read` or `peek` rejects, if it rejects one.
+    spec fn will_reject(&self) -> Option<Seq<u8>>;
+
     /// Each message or close that `read` or `peek` will return next, at most `limit` bytes in all, oldest first, as its position in `tag_history().written`.
     spec fn will_read(&self, limit: NonZeroU64) -> Seq<nat>;
 
@@ -404,6 +410,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                 0 <= index < self.tag_history().rejected.len() ==> M::deserialize(
                     #[trigger] self.tag_history().rejected[index],
                 ) is None,
+            self.will_reject() matches Some(bytes) ==> M::deserialize(bytes) is None,
             forall|index: int|
                 0 <= index < self.tag_history().dropped.len() ==> {
                     &&& #[trigger] self.tag_history().dropped[index]
@@ -466,11 +473,11 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                 },
                 Err(error) => {
                     &&& if error is Malformed {
-                        exists|bytes: Seq<u8>|
-                            final(self).tag_history() == (ChannelHistory {
-                                rejected: #[trigger] old(self).tag_history().rejected.push(bytes),
-                                ..old(self).tag_history()
-                            })
+                        &&& old(self).will_reject() matches Some(bytes)
+                        &&& final(self).tag_history() == (ChannelHistory {
+                            rejected: old(self).tag_history().rejected.push(bytes),
+                            ..old(self).tag_history()
+                        })
                     } else {
                         final(self).tag_history() == old(self).tag_history()
                     }
@@ -517,6 +524,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                         self.will_read(limit),
                     )
                     &&& error is ExceedsLimit ==> self.will_read(limit).len() == 0
+                    &&& error is Malformed ==> self.will_reject() is Some
                     &&& error is Malformed ==> final(sink).has_written() == old(sink).has_written()
                 },
             },
@@ -610,7 +618,7 @@ pub open spec fn wrote_messages<M: Message>(
     }
 }
 
-/// Whether the sink's bytes grew by nothing but bytes from the start of the messages at the positions.
+/// Whether the sink's bytes grew by nothing but bytes from the start of the messages at the positions, and not by all of them.
 pub open spec fn wrote_start_of_messages<M: Message>(
     earlier: Seq<u8>,
     later: Seq<u8>,
@@ -620,7 +628,7 @@ pub open spec fn wrote_start_of_messages<M: Message>(
     if positions.len() > 0 && are_messages(written, positions) {
         exists|bytes: Seq<u8>, count: nat|
             {
-                &&& count <= bytes.len()
+                &&& count < bytes.len()
                 &&& later == earlier + #[trigger] bytes.take(count as int)
                 &&& M::deserialize(bytes) == Some(
                     delivered_messages(messages_of(written), positions),
