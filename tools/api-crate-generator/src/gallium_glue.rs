@@ -523,49 +523,61 @@ mod made_up_lengths {
         assert_eq!(found, [Some(2), Some(16), Some(4), Some(8), None, None]);
     }
 
-    /// Seconds a lookup of a few defines may take before it counts as never ending.
-    const LOOKUP_SECONDS: u64 = 10;
-
-    /// Checks that a define is followed through any number of defines, and a loop of defines names no length.
+    /// Checks that a define is followed through any number of defines, and a loop of defines names no length, whether
+    /// the lookup starts in the loop or at a define naming it. Run in a process of its own, so that a lookup that never
+    /// ends fails this test.
     #[test]
     fn a_chain_of_defines_is_followed_and_a_loop_names_none() {
-        let header = read(&["#define D1 D2\n#define D2 D3\n#define D3 D4\n#define D4 D5\n#define D5 D6\n#define D6 12\n#define LOOP_A LOOP_B\n#define LOOP_B LOOP_A\n".to_string()]);
-        // Read on a thread of its own, so that a lookup that never ends fails the test by the time limit.
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || sender.send([array_length(&header, "D1"), array_length(&header, "LOOP_A")]));
-        assert_eq!(receiver.recv_timeout(std::time::Duration::from_secs(LOOKUP_SECONDS)), Ok([Some(12), None]));
+        crate::own_process::run(module_path!(), "a_chain_of_defines_is_followed_and_a_loop_names_none", || {
+            let header = read(&["#define D1 D2\n#define D2 D3\n#define D3 D4\n#define D4 D5\n#define D5 D6\n#define D6 12\n#define LOOP_A LOOP_B\n#define LOOP_B LOOP_A\n#define WC_X LOOP_A\n".to_string()]);
+            assert_eq!(["D1", "LOOP_A", "WC_X"].map(|text| array_length(&header, text)), [Some(12), None, None]);
+        });
     }
 
     /// Checks that a field names keys through structures held by value at any depth.
     ///
-    /// A structure holding one it is inside is not entered again.
+    /// A structure holding one it is inside is not entered again, whether the walk starts in the loop or above it. Run
+    /// in a process of its own, so that a walk that never ends fails this test.
     #[test]
     fn keys_are_found_at_any_depth_and_a_loop_ends() {
-        let header = read(&[DEEP.to_string()]);
-        let nested = |name: &str| names_keys(&Kind::Nested(name.to_string()), &header, &[]);
-        assert_eq!([nested("pipe_l1"), nested("pipe_loop"), nested("pipe_plain_loop"), nested("pipe_none")], [true, true, false, false]);
+        crate::own_process::run(module_path!(), "keys_are_found_at_any_depth_and_a_loop_ends", || {
+            let header = read(&[DEEP.to_string()]);
+            let nested = |name: &str| names_keys(&Kind::Nested(name.to_string()), &header, &[]);
+            assert_eq!(
+                ["pipe_l1", "pipe_loop", "pipe_plain_loop", "pipe_none", "pipe_start", "pipe_plain_start"].map(nested),
+                [true, true, false, false, true, false]
+            );
+        });
     }
 
-    /// Checks that a structure's handles name their kinds at any depth, and a loop of structures ends.
+    /// Checks that a structure's handles name their kinds at any depth, and a loop of structures ends, whether the walk
+    /// starts in the loop or above it. Run in a process of its own, so that a walk that never ends fails this test.
     #[test]
     fn kinds_are_found_at_any_depth_and_a_loop_ends() {
-        let header = read(&[DEEP.to_string()]);
-        let named = |name: &str| {
-            let mut kinds = Vec::new();
-            kinds_named(name, &header, &mut kinds, &[]);
-            kinds
-        };
-        assert_eq!([named("pipe_l1"), named("pipe_loop"), named("pipe_plain_loop")], [vec!["Resource"], vec!["SamplerView"], vec![]]);
+        crate::own_process::run(module_path!(), "kinds_are_found_at_any_depth_and_a_loop_ends", || {
+            let header = read(&[DEEP.to_string()]);
+            let named = |name: &str| {
+                let mut kinds = Vec::new();
+                kinds_named(name, &header, &mut kinds, &[]);
+                kinds
+            };
+            assert_eq!(
+                ["pipe_l1", "pipe_loop", "pipe_plain_loop", "pipe_start", "pipe_plain_start"].map(named),
+                [vec!["Resource"], vec!["SamplerView"], vec![], vec!["SamplerView"], vec![]]
+            );
+        });
     }
 
-    /// Nine structures each held by value in the one before, a handle in the last, and two loops.
+    /// Nine structures each held by value in the one before, a handle in the last, two loops, and a structure above
+    /// each loop.
     ///
     /// C forbids the loops; one of them holds a handle.
     const DEEP: &str = "struct pipe_l1 { struct pipe_l2 a; };\nstruct pipe_l2 { struct pipe_l3 b; };\nstruct pipe_l3 { struct pipe_l4 c; };\n\
         struct pipe_l4 { struct pipe_l5 d; };\nstruct pipe_l5 { struct pipe_l6 e; };\nstruct pipe_l6 { struct pipe_l7 f; };\nstruct pipe_l7 { struct pipe_l8 g; };\n\
         struct pipe_l8 { struct pipe_l9 h; };\nstruct pipe_l9 { struct pipe_resource *deep; };\n\
         struct pipe_loop { struct pipe_back back; };\nstruct pipe_back { struct pipe_loop again; struct pipe_sampler_view *view; };\n\
-        struct pipe_plain_loop { struct pipe_plain_back back; unsigned count; };\nstruct pipe_plain_back { struct pipe_plain_loop again; };\n";
+        struct pipe_plain_loop { struct pipe_plain_back back; unsigned count; };\nstruct pipe_plain_back { struct pipe_plain_loop again; };\n\
+        struct pipe_start { struct pipe_loop l; };\nstruct pipe_plain_start { struct pipe_plain_loop p; };\n";
 
     /// Checks that an array of arrays gives each length, outermost first, white space around each dropped.
     #[test]

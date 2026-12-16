@@ -336,14 +336,18 @@ mod tests {
         assert_eq!(tokens(" _lead + x_1 "), ["_lead", "+", "x_1"]);
     }
 
-    /// Checks that a define is evaluated through any number of others, and that a loop of defines has no value.
+    /// Checks that a define is evaluated through any number of others, and that a loop of defines has no value, nor has
+    /// a define naming the loop. Run in a process of its own, so that an evaluation that never ends fails this test.
     #[test]
     fn defines_are_followed_and_a_loop_has_no_value() {
-        let mut text: String = (1..20).map(|at| format!("#define PIPE_CHAIN_{at} (PIPE_CHAIN_{} + 1)\n", at + 1)).collect();
-        text.push_str("#define PIPE_CHAIN_20 0\n#define PIPE_LOOP_A (PIPE_LOOP_B)\n#define PIPE_LOOP_B (PIPE_LOOP_A)\n");
-        let values = collect(&read(&[text])).expect("every value of a chain");
-        let loose: Vec<(&str, i64)> = values.loose.iter().filter(|(name, _)| ["PIPE_CHAIN_1", "PIPE_LOOP_A"].contains(&name.as_str())).map(|(name, value)| (name.as_str(), *value)).collect();
-        assert_eq!(loose, [("PIPE_CHAIN_1", 19)]);
+        crate::own_process::run(module_path!(), "defines_are_followed_and_a_loop_has_no_value", || {
+            let mut text: String = (1..20).map(|at| format!("#define PIPE_CHAIN_{at} (PIPE_CHAIN_{} + 1)\n", at + 1)).collect();
+            text.push_str("#define PIPE_CHAIN_20 0\n#define PIPE_LOOP_A (PIPE_LOOP_B)\n#define PIPE_LOOP_B (PIPE_LOOP_A)\n#define PIPE_X (PIPE_LOOP_A + 1)\n#define PIPE_Y 7\n");
+            let values = collect(&read(&[text])).expect("every value of a chain");
+            let loose: Vec<(&str, i64)> =
+                values.loose.iter().filter(|(name, _)| ["PIPE_CHAIN_1", "PIPE_LOOP_A", "PIPE_X", "PIPE_Y"].contains(&name.as_str())).map(|(name, value)| (name.as_str(), *value)).collect();
+            assert_eq!(loose, [("PIPE_CHAIN_1", 19), ("PIPE_Y", 7)]);
+        });
     }
 
     /// Checks that an enumerator outside the subset fails a kept enumeration and a `PIPE_` one of an anonymous one.

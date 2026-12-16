@@ -22,6 +22,8 @@ mod layout;
 mod mapping;
 mod metadata;
 mod names;
+#[cfg(test)]
+mod own_process;
 mod runtime;
 mod trust;
 mod undo;

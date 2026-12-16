@@ -632,22 +632,27 @@ mod made_up_plans {
 
     /// Checks that a handle is found at any depth of structures held by value, with the path to it.
     ///
-    /// A structure holding one it is inside (which C forbids) is not entered again.
+    /// A structure holding one it is inside (which C forbids) is not entered again, whether the walk starts in the loop
+    /// or above it. Run in a process of its own, so that a walk that never ends fails this test.
     #[test]
     fn handles_are_found_at_any_depth_and_a_loop_ends() {
-        let header = cheader::read(&[
-            "struct pipe_l1 { struct pipe_l2 a; };\nstruct pipe_l2 { struct pipe_l3 b; };\nstruct pipe_l3 { struct pipe_l4 c; };\nstruct pipe_l4 { struct pipe_l5 d; };\n\
-            struct pipe_l5 { struct pipe_l6 e; };\nstruct pipe_l6 { struct pipe_resource *deep; };\n\
-            struct pipe_loop { struct pipe_back back; struct pipe_query *query; };\nstruct pipe_back { struct pipe_loop again; struct pipe_fence_handle *fence; };\n"
-                .to_string(),
-        ]);
-        let handles = |name: &str| {
-            let mut out = Vec::new();
-            super::collect_handles(&header, name, "", &[], &mut out);
-            out
-        };
-        assert_eq!(handles("pipe_l1"), ["a.b.c.d.e.deep:struct pipe_resource"]);
-        assert_eq!(handles("pipe_loop"), ["back.fence:struct pipe_fence_handle", "query:struct pipe_query"]);
+        crate::own_process::run(module_path!(), "handles_are_found_at_any_depth_and_a_loop_ends", || {
+            let header = cheader::read(&[
+                "struct pipe_l1 { struct pipe_l2 a; };\nstruct pipe_l2 { struct pipe_l3 b; };\nstruct pipe_l3 { struct pipe_l4 c; };\nstruct pipe_l4 { struct pipe_l5 d; };\n\
+                struct pipe_l5 { struct pipe_l6 e; };\nstruct pipe_l6 { struct pipe_resource *deep; };\n\
+                struct pipe_loop { struct pipe_back back; struct pipe_query *query; };\nstruct pipe_back { struct pipe_loop again; struct pipe_fence_handle *fence; };\n\
+                struct pipe_start { struct pipe_loop l; };\n"
+                    .to_string(),
+            ]);
+            let handles = |name: &str| {
+                let mut out = Vec::new();
+                super::collect_handles(&header, name, "", &[], &mut out);
+                out
+            };
+            assert_eq!(handles("pipe_l1"), ["a.b.c.d.e.deep:struct pipe_resource"]);
+            assert_eq!(handles("pipe_loop"), ["back.fence:struct pipe_fence_handle", "query:struct pipe_query"]);
+            assert_eq!(handles("pipe_start"), ["l.back.fence:struct pipe_fence_handle", "l.query:struct pipe_query"]);
+        });
     }
 
     /// Checks that a structure names objects by a handle field, a const one or one in a union too.
