@@ -207,3 +207,41 @@ fn a_pixel_programs_integer_target_is_flat() {
     ];
     assert_eq!(r.outputs, want);
 }
+
+/// `vs_clip_two` and `vs_cull_two` read the vertex's number and write a position and two clip, or
+/// cull, distances, which dxc packs into components x and y of register 1. A distance is a float
+/// (Direct3D's rule), so it is perspective like every float; the vertex's number is an unsigned
+/// integer, so it is flat.
+#[test]
+fn a_vertex_program_reflects_its_distances_as_floats() {
+    use Interpolation::*;
+    use ScalarKind::*;
+    let cases = [
+        ("vs_clip_two", "SV_ClipDistance", SystemValue::ClipDistance),
+        ("vs_cull_two", "SV_CullDistance", SystemValue::CullDistance),
+    ];
+    for (name, semantic, system) in cases {
+        let r = reflected(name, &VariantKey::default());
+        let id = value(
+            "SV_VertexID",
+            0,
+            1,
+            Uint,
+            Flat,
+            Some(SystemValue::VertexId),
+            0,
+        );
+        assert_eq!(r.inputs, [id], "{name}'s inputs");
+        let position = value(
+            "SV_Position",
+            0,
+            15,
+            Float,
+            Perspective,
+            Some(SystemValue::Position),
+            0,
+        );
+        let distances = value(semantic, 1, 3, Float, Perspective, Some(system), 0);
+        assert_eq!(r.outputs, [position, distances], "{name}'s outputs");
+    }
+}
