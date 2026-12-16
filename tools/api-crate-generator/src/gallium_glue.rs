@@ -93,7 +93,7 @@ pub(crate) fn array_lengths(header: &Header, array: &str) -> Option<Vec<usize>> 
 }
 
 /// An array length or a bit-field width as a number: written as one, an evaluated value, or a define naming one (in
-/// parentheses, or through at most four defines).
+/// parentheses, or through other defines; a loop of defines names none).
 pub(crate) fn array_length(header: &Header, text: &str) -> Option<usize> {
     if let Ok(number) = text.parse() {
         return Some(number);
@@ -102,13 +102,17 @@ pub(crate) fn array_length(header: &Header, text: &str) -> Option<usize> {
         return usize::try_from(*known).ok();
     }
     let mut value = header.defines.get(text)?.trim_start_matches('(').trim_end_matches(')').to_string();
-    for _ in 0..4 {
+    let mut followed = vec![text.to_string()];
+    loop {
         if let Ok(number) = value.parse() {
             return Some(number);
         }
-        value = header.defines.get(&value)?.clone();
+        if followed.contains(&value) {
+            return None;
+        }
+        let next = header.defines.get(&value)?.clone();
+        followed.push(std::mem::replace(&mut value, next));
     }
-    None
 }
 
 /// The fields of a structure as its flat copy holds them (the fields the trait leaves out are left out here too).
@@ -242,20 +246,20 @@ impl Writer<'_> {
         let _ = writeln!(self.rust, "}}\n");
         // Rust: the keys and client memory it names.
         let mut keys = String::new();
-        for field in fields.iter().filter(|field| names_keys(&field.kind, self.header, 0)) {
+        for field in fields.iter().filter(|field| names_keys(&field.kind, self.header, &[])) {
             keys_of(field, &format!("self.{}", field.rust), &fields, 0, &mut keys);
         }
         let keys_parameter = if keys.is_empty() { "_keys" } else { "keys" };
         let _ = writeln!(self.rust, "impl {flat} {{\n    /// Lists the objects and the client memory this copy names.\n    pub fn keys(&self, {keys_parameter}: &mut Keys) {{\n{keys}    }}\n");
         // Rust: the owned structure.
         let mut kinds = Vec::new();
-        kinds_named(name, self.header, &mut kinds, 0);
+        kinds_named(name, self.header, &mut kinds, &[]);
         let owned = if kinds.is_empty() {
             format!("wcontainers_gallium::{}", type_name(name))
         } else {
             format!("wcontainers_gallium::{}<'a, {}>", type_name(name), kinds.iter().map(|kind| format!("G::{kind}")).collect::<Vec<_>>().join(", "))
         };
-        let borrows = !kinds.is_empty() || fields.iter().any(|field| names_keys(&field.kind, self.header, 0));
+        let borrows = !kinds.is_empty() || fields.iter().any(|field| names_keys(&field.kind, self.header, &[]));
         let held = if borrows || fields.iter().any(|field| matches!(field.kind, Kind::Nested(_))) { "held" } else { "_held" };
         let (lifetime, lent) = if borrows { ("'a, ", "&'a ") } else { ("", "&") };
         let mut body = String::new();
@@ -271,11 +275,15 @@ impl Writer<'_> {
     }
 }
 
-/// Whether a field names any object or client memory (else its flat copy lists no keys).
-fn names_keys(kind: &Kind, header: &Header, depth: usize) -> bool {
+/// Whether a field names any object or client memory (else its flat copy lists no keys); `within` the structures the
+/// walk is inside, never entered again (a structure holding itself, which C forbids).
+fn names_keys(kind: &Kind, header: &Header, within: &[&str]) -> bool {
     match kind {
         Kind::Object(_) | Kind::Memory(_) => true,
-        Kind::Nested(inner) => depth < 8 && fields(inner, header).is_ok_and(|fields| fields.iter().any(|field| names_keys(&field.kind, header, depth + 1))),
+        Kind::Nested(inner) if !within.contains(&inner.as_str()) => {
+            let within: Vec<&str> = within.iter().copied().chain([inner.as_str()]).collect();
+            fields(inner, header).is_ok_and(|fields| fields.iter().any(|field| names_keys(&field.kind, header, &within)))
+        }
         _ => false,
     }
 }
@@ -501,7 +509,7 @@ fn field_layouts(header: &Header, done: &BTreeSet<String>) -> Result<(String, St
 
 #[cfg(test)]
 mod made_up_lengths {
-    use super::{array_length, array_lengths};
+    use super::{Kind, array_length, array_lengths, names_keys};
     use crate::cheader::read;
     use crate::gallium_interface::{declared_type, kinds_named};
 
@@ -513,6 +521,48 @@ mod made_up_lengths {
         let found: Vec<Option<usize>> = ["2", "KNOWN", "WRAPPED", "CHAINED", "NAMED", "MISSING"].iter().map(|text| array_length(&header, text)).collect();
         assert_eq!(found, [Some(2), Some(16), Some(4), Some(8), None, None]);
     }
+
+    /// Seconds a lookup of a few defines may take before it counts as never ending.
+    const LOOKUP_SECONDS: u64 = 10;
+
+    /// Checks that a define is followed through any number of defines, and a loop of defines names no length.
+    #[test]
+    fn a_chain_of_defines_is_followed_and_a_loop_names_none() {
+        let header = read(&["#define D1 D2\n#define D2 D3\n#define D3 D4\n#define D4 D5\n#define D5 D6\n#define D6 12\n#define LOOP_A LOOP_B\n#define LOOP_B LOOP_A\n".to_string()]);
+        // Read on a thread of its own, so that a lookup that never ends fails the test by the time limit.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sender.send([array_length(&header, "D1"), array_length(&header, "LOOP_A")]));
+        assert_eq!(receiver.recv_timeout(std::time::Duration::from_secs(LOOKUP_SECONDS)), Ok([Some(12), None]));
+    }
+
+    /// Checks that a field names keys through structures held by value at any depth, and that a structure holding one
+    /// it is inside is not entered again.
+    #[test]
+    fn keys_are_found_at_any_depth_and_a_loop_ends() {
+        let header = read(&[DEEP.to_string()]);
+        let nested = |name: &str| names_keys(&Kind::Nested(name.to_string()), &header, &[]);
+        assert_eq!([nested("pipe_l1"), nested("pipe_loop"), nested("pipe_plain_loop"), nested("pipe_none")], [true, true, false, false]);
+    }
+
+    /// Checks that a structure's handles name their kinds at any depth, and a loop of structures ends.
+    #[test]
+    fn kinds_are_found_at_any_depth_and_a_loop_ends() {
+        let header = read(&[DEEP.to_string()]);
+        let named = |name: &str| {
+            let mut kinds = Vec::new();
+            kinds_named(name, &header, &mut kinds, &[]);
+            kinds
+        };
+        assert_eq!([named("pipe_l1"), named("pipe_loop"), named("pipe_plain_loop")], [vec!["Resource"], vec!["SamplerView"], vec![]]);
+    }
+
+    /// Nine structures each held by value in the one before, a handle in the last, and two loops (which C forbids), one
+    /// with a handle.
+    const DEEP: &str = "struct pipe_l1 { struct pipe_l2 a; };\nstruct pipe_l2 { struct pipe_l3 b; };\nstruct pipe_l3 { struct pipe_l4 c; };\n\
+        struct pipe_l4 { struct pipe_l5 d; };\nstruct pipe_l5 { struct pipe_l6 e; };\nstruct pipe_l6 { struct pipe_l7 f; };\nstruct pipe_l7 { struct pipe_l8 g; };\n\
+        struct pipe_l8 { struct pipe_l9 h; };\nstruct pipe_l9 { struct pipe_resource *deep; };\n\
+        struct pipe_loop { struct pipe_back back; };\nstruct pipe_back { struct pipe_loop again; struct pipe_sampler_view *view; };\n\
+        struct pipe_plain_loop { struct pipe_plain_back back; unsigned count; };\nstruct pipe_plain_back { struct pipe_plain_loop again; };\n";
 
     /// Checks that an array of arrays gives each length, outermost first, white space around each dropped.
     #[test]
@@ -526,7 +576,7 @@ mod made_up_lengths {
     fn a_structures_handles_name_their_kinds() {
         let header = read(&["struct pipe_made_up { const struct pipe_resource *read; struct pipe_sampler_view *view; unsigned count; };\n".to_string()]);
         let mut kinds = Vec::new();
-        kinds_named("pipe_made_up", &header, &mut kinds, 0);
+        kinds_named("pipe_made_up", &header, &mut kinds, &[]);
         assert_eq!(kinds, ["Resource", "SamplerView"]);
     }
 

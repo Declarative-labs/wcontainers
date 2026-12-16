@@ -41,7 +41,8 @@ fn line_parts(line: &str) -> Option<(u64, Option<u64>, usize, &str)> {
     };
     let text = right.trim_start();
     let spaces = right.len() - text.len();
-    Some((offset, bits, spaces.saturating_sub(1) / 2, text))
+    // Clang writes one space after the bar and two more a level: half of an odd count is the level.
+    Some((offset, bits, spaces / 2, text))
 }
 
 /// Every structure of the dump, by the generator's names (`pipe_draw_info.index` for a union declared inside

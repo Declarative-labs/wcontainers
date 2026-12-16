@@ -183,9 +183,11 @@ pub(crate) fn field_name(c: &str) -> String {
     crate::names::escaped(c.to_string())
 }
 
-/// The kinds a structure's handles name, in the order met (its type parameters).
-pub(crate) fn kinds_named(name: &str, header: &Header, out: &mut Vec<&'static str>, depth: usize) {
+/// The kinds a structure's handles name, in the order met (its type parameters); `within` the structures the walk is
+/// inside, never entered again (a structure holding itself, which C forbids).
+pub(crate) fn kinds_named(name: &str, header: &Header, out: &mut Vec<&'static str>, within: &[&str]) {
     let Some(fields) = header.structures.get(name) else { return };
+    let within: Vec<&str> = within.iter().copied().chain([name]).collect();
     for field in fields {
         if left_out(name, &field.name).is_some() {
             continue;
@@ -199,10 +201,10 @@ pub(crate) fn kinds_named(name: &str, header: &Header, out: &mut Vec<&'static st
                 out.push(kind);
             }
         } else if field.pointers == 0
-            && depth < 6
             && let Some(inner) = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union "))
+            && !within.contains(&inner)
         {
-            kinds_named(inner, header, out, depth + 1);
+            kinds_named(inner, header, out, &within);
         }
     }
 }
@@ -215,7 +217,7 @@ pub(crate) fn left_out(structure: &str, field: &str) -> Option<&'static str> {
 /// another structure).
 fn owned(name: &str, header: &Header, prefix: &str) -> String {
     let mut kinds = Vec::new();
-    kinds_named(name, header, &mut kinds, 0);
+    kinds_named(name, header, &mut kinds, &[]);
     if kinds.is_empty() {
         type_name(name)
     } else {
@@ -292,7 +294,7 @@ impl Structures<'_> {
             return;
         };
         let mut kinds = Vec::new();
-        kinds_named(name, self.header, &mut kinds, 0);
+        kinds_named(name, self.header, &mut kinds, &[]);
         let generics = if kinds.is_empty() { String::new() } else { format!("<'a, {}>", kinds.join(", ")) };
         let union = self.header.unions.iter().any(|union| union == name);
         let mut body = String::new();
@@ -371,7 +373,7 @@ fn handle_type(kind: &str, screen: bool) -> String {
 /// The handles' type parameters of an owned structure in a method.
 fn owned_in_method(name: &str, header: &Header, screen: bool) -> String {
     let mut kinds = Vec::new();
-    kinds_named(name, header, &mut kinds, 0);
+    kinds_named(name, header, &mut kinds, &[]);
     if kinds.is_empty() {
         type_name(name)
     } else {
@@ -668,4 +670,49 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
         FIELDS_LEFT_OUT.len(),
         values.enumerations.len()
     ))
+}
+
+#[cfg(test)]
+mod made_up_structures {
+    use std::collections::BTreeSet;
+
+    use super::Structures;
+
+    /// Checks that each field no rule maps is recorded as unmapped and left out, and the others are written.
+    ///
+    /// An array length that names no define, a pointer to a structure that is no handle, a pointer to a pointer, a
+    /// structure the headers do not hold and a type of no kind are each recorded; numbers, an array of arrays (the
+    /// last length innermost), a handle and a structure held by value are written.
+    #[test]
+    fn a_field_no_rule_maps_is_recorded() {
+        let header = crate::cheader::read(&[
+            "#define WC_ROWS 2\nstruct pipe_inner { unsigned a; };\nstruct pipe_odd { unsigned count; unsigned lengths[WC_UNKNOWN]; struct wc_thing *thing; void **pointers; struct wc_missing whole; wc_mystery value; unsigned grid[WC_ROWS][3]; struct pipe_resource *held; struct pipe_inner inner; };\n".to_string(),
+        ]);
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        structures.write("pipe_odd");
+        assert_eq!(
+            structures.unmapped,
+            [
+                "pipe_odd.lengths: array length WC_UNKNOWN",
+                "pipe_odd.thing: struct wc_thing*",
+                "pipe_odd.pointers: void with 2 pointers",
+                "wc_missing: no structure read",
+                "pipe_odd.value: wc_mystery",
+            ]
+        );
+        let fields: Vec<&str> = structures.text.lines().filter(|line| line.starts_with("    pub ") || line.starts_with("pub struct ")).collect();
+        assert_eq!(
+            fields,
+            [
+                "pub struct Inner {",
+                "    pub a: u32,",
+                "pub struct Odd<'a, Resource> {",
+                "    pub count: u32,",
+                "    pub whole: WcMissing,",
+                "    pub grid: [[u32; 3]; 2],",
+                "    pub held: Option<&'a Arc<Resource>>,",
+                "    pub inner: Inner,",
+            ]
+        );
+    }
 }

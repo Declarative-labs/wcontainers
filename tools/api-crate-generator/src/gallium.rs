@@ -435,7 +435,7 @@ fn plain_structures(plan: &[Entry], header: &cheader::Header) -> BTreeMap<String
                 continue;
             }
             let mut handles = Vec::new();
-            collect_handles(header, name, "", 0, &mut handles);
+            collect_handles(header, name, "", &[], &mut handles);
             let fields = header.structures.get(name).map_or(0, Vec::len);
             let bits = header.structures.get(name).map_or(0, |fields| fields.iter().filter(|field| field.bits.is_some()).count());
             out.insert(name.to_string(), (fields, bits, handles));
@@ -448,23 +448,25 @@ fn plain_structures(plan: &[Entry], header: &cheader::Header) -> BTreeMap<String
 fn names_objects(header: &cheader::Header, base: &str) -> bool {
     let name = base.trim_start_matches("struct ").trim_start_matches("union ");
     let mut handles = Vec::new();
-    collect_handles(header, name, "", 0, &mut handles);
+    collect_handles(header, name, "", &[], &mut handles);
     !handles.is_empty()
 }
 
-/// The fields of a structure, and of those it holds by value, that hold a handle of one of the kinds.
-fn collect_handles(header: &cheader::Header, name: &str, path: &str, depth: usize, out: &mut Vec<String>) {
+/// The fields of a structure, and of those it holds by value, that hold a handle of one of the kinds; `within` the
+/// structures the walk is inside, never entered again (a structure holding itself, which C forbids).
+fn collect_handles(header: &cheader::Header, name: &str, path: &str, within: &[&str], out: &mut Vec<String>) {
     let Some(fields) = header.structures.get(name) else { return };
+    let within: Vec<&str> = within.iter().copied().chain([name]).collect();
     for field in fields {
         let base = field.base.trim_start_matches("const ");
         let at = if path.is_empty() { field.name.clone() } else { format!("{path}.{}", field.name) };
         if field.pointers >= 1 && HANDLES.contains(&base) {
             out.push(format!("{at}:{base}"));
         } else if field.pointers == 0
-            && depth < 4
             && let Some(inner) = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union "))
+            && !within.contains(&inner)
         {
-            collect_handles(header, inner, &at, depth + 1, out);
+            collect_handles(header, inner, &at, &within, out);
         }
     }
 }
@@ -494,14 +496,14 @@ mod made_up_plans {
 
     /// Checks that a plan's pointers are found where it says.
     ///
-    /// A planned pointer its structure lacks, a structure not read, and a pointer the same as one not planned are each
-    /// reported; a pointer found and one the same as a planned pointer are not.
+    /// A planned pointer its structure lacks, a structure not read, a pointer the same as one not planned and a kind
+    /// that is none are each reported; a pointer found and one the same as a planned pointer are not.
     #[test]
     fn a_plans_pointers_are_found_in_their_structures() {
         const PLAN: &[Entry] = &[
             entry("pipe_screen", "context_create", &[Role::Makes(&["Context"])]),
             entry("pipe_context", "destroy", &[Role::GivesBack(&["Context"])]),
-            entry("pipe_context", "texture_barrier", &[Role::Reads(&[])]),
+            entry("pipe_context", "texture_barrier", &[Role::Reads(&["Nothing"])]),
             entry("u_transfer_vtbl", "resource_create", &[Role::SameAs("pipe_screen.resource_create")]),
             entry("u_transfer_vtbl", "context_made", &[Role::SameAs("pipe_screen.context_create")]),
         ];
@@ -513,6 +515,7 @@ mod made_up_plans {
             "not in the header: pipe_context.texture_barrier",
             "no structure u_transfer_vtbl read",
             "u_transfer_vtbl.resource_create is the same as pipe_screen.resource_create, which is not planned",
+            "pipe_context.texture_barrier names no kind Nothing",
         ] {
             assert!(found.iter().any(|problem| problem == wanted), "{wanted} not in {found:?}");
         }
@@ -520,6 +523,127 @@ mod made_up_plans {
             assert!(!found.iter().any(|problem| problem == unwanted), "{unwanted} in {found:?}");
         }
         assert!(!found.iter().any(|problem| problem.starts_with("u_transfer_vtbl.context_made is the same")), "{found:?}");
+    }
+
+    /// Checks that a pointer planned twice is reported, and a plan with each pointer once is not.
+    #[test]
+    fn a_pointer_planned_twice_is_reported() {
+        const ONCE: &[Entry] = &[
+            entry("pipe_context", "end_context", &[Role::GivesBack(&["Context"])]),
+            entry("pipe_context", "copy_box", &[Role::Reads(&[])]),
+        ];
+        const TWICE: &[Entry] = &[
+            entry("pipe_context", "end_context", &[Role::GivesBack(&["Context"])]),
+            entry("pipe_context", "copy_box", &[Role::Reads(&[])]),
+            entry("pipe_context", "copy_box", &[Role::Reads(&[])]),
+        ];
+        let in_scope = "context end_context\ncontext copy_box\n";
+        let header = "struct pipe_context { void (*end_context)(struct pipe_context *ctx); void (*copy_box)(struct pipe_context *ctx); };\n";
+        let twice = "a pointer is planned twice";
+        assert!(!problems(ONCE, in_scope, header).iter().any(|problem| problem == twice));
+        assert!(problems(TWICE, in_scope, header).iter().any(|problem| problem == twice));
+    }
+
+    /// The made-up plan of `a_made_up_plans_report_is_its_own`: no pointer of it is in the generator's plan, so a
+    /// report built from that plan in its place differs in every part.
+    const MADE_UP: &[Entry] = &[
+        entry("pipe_screen", "make_context", &[Role::Makes(&["Context"])]),
+        entry("pipe_context", "end_context", &[Role::GivesBack(&["Context"])]),
+        entry("pipe_context", "make_buffer", &[Role::Makes(&["Resource"])]),
+        entry("pipe_context", "copy_box", &[Role::Reads(&["Resource"])]),
+        entry("pipe_context", "set_sample", &[Role::MesaFills("u_default_set_sample")]),
+        entry("u_transfer_vtbl", "buffer_made", &[Role::SameAs("pipe_context.make_buffer")]),
+        entry("u_transfer_vtbl", "buffer_again", &[Role::SameAs("u_transfer_vtbl.buffer_made")]),
+    ];
+
+    /// Checks that the report of a made-up plan is that plan's: its count, list, filled pointers, plain data, rows
+    /// and problems.
+    ///
+    /// Of the plan's seven pointers five are in pipe_screen and pipe_context, which hold five, and two are
+    /// u_transfer_vtbl's. A pointer the same as one that is itself the same as a third has the third's rows. The
+    /// pointer in scope but not planned, the one planned but not in scope, the parameter no row maps and the kind
+    /// made but never given back are the problems; Context, made by make_context and given back by end_context, is
+    /// none.
+    #[test]
+    fn a_made_up_plans_report_is_its_own() {
+        let in_scope = "screen make_context\ncontext end_context\ncontext make_buffer\ncontext copy_box\ncontext not_planned\nhelper buffer_made\nhelper buffer_again\n";
+        let header = "struct pipe_box { unsigned x; struct pipe_resource *held; };\n\
+            struct pipe_screen { struct pipe_context *(*make_context)(struct pipe_screen *screen, unsigned flags); };\n\
+            struct pipe_context { void (*end_context)(struct pipe_context *ctx); struct pipe_resource *(*make_buffer)(struct pipe_context *ctx, unsigned size); \
+            void (*copy_box)(struct pipe_context *ctx, struct pipe_resource *dst, const struct pipe_box *box, struct wc_odd *odd); void (*set_sample)(struct pipe_context *ctx, unsigned count); };\n\
+            struct u_transfer_vtbl { struct pipe_resource *(*buffer_made)(struct pipe_context *ctx, unsigned size); struct pipe_resource *(*buffer_again)(struct pipe_context *ctx, unsigned size); };\n";
+        let answer = match check(MADE_UP, in_scope, &cheader::read(&[header.to_string()])) {
+            Ok(report) | Err(report) => report,
+        };
+        let (report, problems) = answer.split_once("PROBLEMS ").expect("the made-up plan has problems");
+        let mut lines: Vec<&str> = report.lines().filter(|line| !line.starts_with("KIND ")).collect();
+        let kinds = super::KINDS.len();
+        let counted = format!("GALLIUM PLAN: 7 pointers planned (5 of the 5 of pipe_screen and pipe_context, 2 of u_transfer_vtbl), {kinds} kinds");
+        assert_eq!(lines.remove(0), counted);
+        assert_eq!(
+            lines,
+            [
+                "  pipe_screen.make_context [Makes([\"Context\"])] called at made up",
+                "  pipe_context.end_context [GivesBack([\"Context\"])] called at made up",
+                "  pipe_context.make_buffer [Makes([\"Resource\"])] called at made up",
+                "  pipe_context.copy_box [Reads([\"Resource\"])] called at made up",
+                "  pipe_context.set_sample [MesaFills(\"u_default_set_sample\")] called at made up",
+                "  u_transfer_vtbl.buffer_made [SameAs(\"pipe_context.make_buffer\")] called at made up",
+                "  u_transfer_vtbl.buffer_again [SameAs(\"u_transfer_vtbl.buffer_made\")] called at made up",
+                "  FILLED BY THE DIRECT CRATE pipe_context.set_sample with Mesa's u_default_set_sample",
+                "GALLIUM PLAIN DATA: each structure a planned pointer reads, its fields as read, the objects it names",
+                "  pipe_box: 2 fields (0 bit-fields), names objects at [held:struct pipe_resource]",
+                "  wc_odd: 0 fields (0 bit-fields), names objects at []",
+                "GALLIUM MAPPING: parameters and returns by row",
+                "  4 an object made: returned by value, None where refused",
+                "  1 an object of the pointer's kinds: by reference, or by value where it gives it back",
+                "  3 nothing",
+                "  5 number by value",
+                "  1 plain data naming objects, read during the call: each handle a reference of its kind, refused when it is none",
+                "  6 the context: &self",
+                "  1 the library: &self",
+                "UNMAPPED 1",
+                "  pipe_context.copy_box odd: struct wc_odd*",
+            ]
+        );
+        let kind_line = |kind: &str| report.lines().find(|line| line.starts_with(&format!("KIND {kind} ("))).and_then(|line| line.rsplit_once("): ")).map(|(_, rest)| rest);
+        assert_eq!(kind_line("Context"), Some("made by [make_context] given back by [end_context] used by 0"));
+        assert_eq!(kind_line("Resource"), Some("made by [make_buffer] given back by [] used by 1"));
+        let mut problems: Vec<&str> = problems.lines().skip(1).map(str::trim).collect();
+        // Of the kind problems, those of the two kinds the plan names (every other kind is made and given back by none).
+        // A kind the plan names nowhere is made and given back by none, but the screen, made by the loader, only the second.
+        for (wanted, kind) in [(true, "kind Fence is made by no pointer"), (true, "kind Fence is given back by no pointer"), (false, "kind Screen is made by no pointer"), (true, "kind Screen is given back by no pointer")] {
+            assert_eq!(problems.contains(&kind), wanted, "{kind}");
+        }
+        problems.retain(|problem| !problem.starts_with("kind ") || problem.starts_with("kind Context ") || problem.starts_with("kind Resource "));
+        assert_eq!(
+            problems,
+            [
+                "in scope, not planned: pipe_context.not_planned",
+                "planned, not in scope: pipe_context.set_sample",
+                "kind Resource is given back by no pointer",
+                "unmapped: pipe_context.copy_box odd: struct wc_odd*",
+            ]
+        );
+    }
+
+    /// Checks that a handle is found at any depth of structures held by value, with the path to it, and that a
+    /// structure holding one it is inside (which C forbids) is not entered again.
+    #[test]
+    fn handles_are_found_at_any_depth_and_a_loop_ends() {
+        let header = cheader::read(&[
+            "struct pipe_l1 { struct pipe_l2 a; };\nstruct pipe_l2 { struct pipe_l3 b; };\nstruct pipe_l3 { struct pipe_l4 c; };\nstruct pipe_l4 { struct pipe_l5 d; };\n\
+            struct pipe_l5 { struct pipe_l6 e; };\nstruct pipe_l6 { struct pipe_resource *deep; };\n\
+            struct pipe_loop { struct pipe_back back; struct pipe_query *query; };\nstruct pipe_back { struct pipe_loop again; struct pipe_fence_handle *fence; };\n"
+                .to_string(),
+        ]);
+        let handles = |name: &str| {
+            let mut out = Vec::new();
+            super::collect_handles(&header, name, "", &[], &mut out);
+            out
+        };
+        assert_eq!(handles("pipe_l1"), ["a.b.c.d.e.deep:struct pipe_resource"]);
+        assert_eq!(handles("pipe_loop"), ["back.fence:struct pipe_fence_handle", "query:struct pipe_query"]);
     }
 
     /// Checks that a structure names objects by a handle field, a const one or one in a union too.
@@ -565,5 +689,21 @@ mod made_up_plans {
         assert_eq!(at(plain, "return", "char", 1, false), None);
         assert_eq!(at(plain, "values", "float", 1, false), Some("plain data out: written from the owned value returned"));
         assert_eq!(at(plain, "values", "const float", 1, false), None);
+    }
+
+    /// Checks that a pointer the same as another takes that pointer's rows from the plan it is given.
+    ///
+    /// In this made-up plan pipe_screen.resource_create only reads, so the pointer the same as it maps a returned
+    /// resource by no row, though the generator's plan has resource_create make one.
+    #[test]
+    fn the_same_pointer_is_looked_up_in_the_plan_given() {
+        const READS: &[Entry] = &[
+            entry("pipe_screen", "resource_create", &[Role::Reads(&["Resource"])]),
+            entry("u_transfer_vtbl", "resource_create", &[Role::SameAs("pipe_screen.resource_create")]),
+        ];
+        let header = cheader::read(&[String::new()]);
+        let returned = param("return", "struct pipe_resource", 1);
+        assert_eq!(row(READS, &READS[1], &returned, false, &header), None);
+        assert_eq!(row(super::PLAN, &READS[1], &returned, false, &header), Some("an object made: returned by value, None where refused"));
     }
 }
