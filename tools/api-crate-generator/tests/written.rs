@@ -20,6 +20,26 @@ const MESA_COMPILER_REPORT: &str = "tools/api-crate-generator/tests/report-mesa-
 /// The files the generator writes for the Mesa compiler, under crates/mesa-compiler; the rest of that crate is hand-written.
 const MESA_COMPILER_FILES: [&str; 5] = ["Cargo.toml", "constants.rs", "implementation/direct/Cargo.toml", "implementation/direct/implementation.rs", "interface.rs"];
 
+/// The reports the generator prints for Gallium: its written crate's, its plan's and its census's, kept in the tree for review.
+const GALLIUM_REPORTS: [(&str, &str); 3] = [
+    ("gallium", "tools/api-crate-generator/tests/report-gallium.txt"),
+    ("gallium-plan", "tools/api-crate-generator/tests/report-gallium-plan.txt"),
+    ("gallium-census", "tools/api-crate-generator/tests/report-gallium-census.txt"),
+];
+/// Mesa's headers the Gallium set reads, relative to the folder fetch-mesa.sh fills, in the order the generator takes them.
+const GALLIUM_HEADERS: [&str; 10] = [
+    "source/src/compiler/shader_enums.h",
+    "build/src/util/format/u_format_gen.h",
+    "source/src/util/format/u_formats.h",
+    "source/src/util/blend.h",
+    "source/src/util/box.h",
+    "source/src/gallium/include/pipe/p_defines.h",
+    "source/src/gallium/include/pipe/p_state.h",
+    "source/src/gallium/include/pipe/p_screen.h",
+    "source/src/gallium/include/pipe/p_context.h",
+    "source/src/gallium/auxiliary/util/u_transfer_helper.h",
+];
+
 /// The API folders the set writes.
 const FOLDERS: [&str; 5] = ["component-object-model", "direct3d-common", "directx-graphics-infrastructure", "direct3d-11", "direct3d-12"];
 
@@ -229,5 +249,53 @@ fn mesa_compiler_written_equals_the_tree() {
         }
     }
     let _ = std::fs::remove_dir_all(&out);
+    assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
+}
+
+/// Checks Gallium's written crate and its three reports against the tree.
+///
+/// What the generator writes from Mesa's pinned headers is, byte for byte, every file of the tree's crates/gallium, and
+/// the reports it prints for the crate, the plan and the census are the ones kept beside this test. It needs `GAC_MESA`
+/// (the folder fetch-mesa.sh prints) and `GAC_TREE`, and fails when asked for without them.
+#[test]
+#[ignore = "needs GAC_MESA and GAC_TREE"]
+fn gallium_written_equals_the_tree() {
+    let (Some(mesa), Some(tree)) = (std::env::var_os("GAC_MESA"), std::env::var_os("GAC_TREE")) else {
+        panic!("GAC_MESA (the pinned Mesa inputs) and GAC_TREE (the repository's root) must be set");
+    };
+    let in_scope = Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt");
+    let headers: Vec<PathBuf> = GALLIUM_HEADERS.iter().map(|header| Path::new(&mesa).join(header)).collect();
+    let out = std::env::temp_dir().join(format!("gac-gallium-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let mut differing = Vec::new();
+    for (command, kept) in GALLIUM_REPORTS {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator"));
+        run.arg(command);
+        if command != "gallium-census" {
+            run.arg(&in_scope);
+        }
+        run.args(&headers);
+        if command == "gallium" {
+            run.arg(&out);
+        }
+        let run = run.stderr(Stdio::null()).output().expect("the generator runs");
+        assert!(run.status.success(), "the generator's {command} fails: {}", run.status);
+        if std::fs::read(Path::new(&tree).join(kept)).ok().as_ref() != Some(&run.stdout) {
+            differing.push(format!("the {command} report ({kept})"));
+        }
+    }
+    let written_root = out.join("crates").join("gallium");
+    let kept_root = Path::new(&tree).join("crates").join("gallium");
+    let written = files(&written_root);
+    if written != files(&kept_root) {
+        differing.push(format!("the files differ ({} written)", written.len()));
+    }
+    for file in &written {
+        if std::fs::read(written_root.join(file)).ok() != std::fs::read(kept_root.join(file)).ok() {
+            differing.push(format!("gallium/{}", file.display()));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(!written.is_empty(), "no file written");
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
