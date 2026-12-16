@@ -848,3 +848,70 @@ fn the_tessellator_refuses_declarations_past_its_numbering() {
     assert!(t.counts().is_some() && t.points().is_some() && t.indices().is_some());
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// At factor 1, Direct3D's tessellator makes one triangle a triangle patch, at the domain's three
+/// corners, (u, v) = (1, 0), (0, 1) and (0, 0). For 100 patches, more than one workgroup of 64,
+/// the draw counts 300 indices and 300 points, and each patch's three indices, from its first
+/// index, name three points under its own number (patch and primitive) at those corners.
+#[test]
+fn the_tessellator_makes_each_patch_of_more_than_one_workgroup() {
+    const N: u32 = 100;
+    let mut b = device();
+    let mut t = Tessellator::new(&mut b).unwrap();
+    let mut header = alloc::vec![tess::NO_SLOT; tess::HEADER_WORDS as usize];
+    header[tess::PATCH_WORDS as usize] = tess::FACTOR_WORDS;
+    header[tess::POINT_WORDS as usize] = 0;
+    header[tess::CONSTANT_BASE as usize] = 0;
+    header[tess::FACTOR_BASE as usize] = 0;
+    let factors = (0..N).flat_map(|_| [1f32.to_bits(); tess::FACTOR_WORDS as usize]);
+    let bytes: Vec<u8> = header
+        .into_iter()
+        .chain(factors)
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let hull = b
+        .create_buffer(&BufferDesc {
+            size: bytes.len() as u64,
+            usage: BufferUsage::STORAGE | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    b.write_buffer(&hull, 0, &bytes, WriteMode::Ordered);
+    let triangles = Tessellation {
+        domain: 0,
+        partitioning: 0,
+        output: 2,
+        max_factor: 1.0,
+    };
+    let range = BufferRange {
+        buffer: &hull,
+        offset: 0,
+        size: bytes.len() as u64,
+    };
+    t.run(&mut b, &triangles, range, N, N, 0).unwrap();
+    let counts_words = u64::from(tess::COUNTS_BASE + 2 * N) * 4;
+    let counts = words(&mut b, t.counts().unwrap(), counts_words);
+    assert_eq!(counts[0], 3 * N, "indices drawn");
+    assert_eq!(counts[tess::POINT_TOTAL as usize], 3 * N, "points made");
+    let points = words(&mut b, t.points().unwrap(), u64::from(3 * N) * 16);
+    let header = tess::INDEX_HEADER as usize;
+    let indices = words(&mut b, t.indices().unwrap(), (header as u64 + u64::from(3 * N)) * 4);
+    assert_eq!(indices[0], 3 * N, "the index header holds the total");
+    for p in 0..N {
+        // A patch's first index counts the header's words, as the draw does.
+        let first = counts[(tess::COUNTS_BASE + 2 * p + 1) as usize] as usize;
+        assert_eq!(first, header + 3 * p as usize, "patch {p}'s first index");
+        let mut corners: Vec<(f32, f32)> = indices[first..first + 3]
+            .iter()
+            .map(|&i| {
+                let point = &points[4 * i as usize..4 * i as usize + 4];
+                assert_eq!((point[2], point[3]), (p, p), "patch {p}'s point {i}");
+                (f32::from_bits(point[0]), f32::from_bits(point[1]))
+            })
+            .collect();
+        corners.sort_by(|a, c| a.partial_cmp(c).unwrap());
+        assert_eq!(corners, [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0)], "patch {p}");
+    }
+    t.destroy(&mut b);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
