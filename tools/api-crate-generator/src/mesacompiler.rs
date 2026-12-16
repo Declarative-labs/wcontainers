@@ -362,9 +362,6 @@ fn comments(texts: &[String]) -> BTreeMap<String, String> {
             let trimmed = line.trim();
             if let Some(rest) = trimmed.strip_prefix("/*") {
                 pending = rest.trim_end_matches("*/").trim().to_string();
-                if trimmed.ends_with("*/") {
-                    continue;
-                }
                 continue;
             }
             if trimmed.starts_with('*') && !trimmed.starts_with("*/") {
@@ -1028,7 +1025,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         let opening = format!("{}(", function.name);
         let said = comments.iter().find(|(key, _)| key.contains(&opening)).map(|(_, text)| text.clone());
         // Kept apart from the method's text, so that no character of it is read as a mark.
-        let said = said.map(|said| format!("    /// {}.\n    ///\n", said.trim().trim_end_matches('.').replace('\n', " "))).unwrap_or_default();
+        let said = said.map(|said| format!("    /// {}.\n    ///\n", said.trim().trim_end_matches('.'))).unwrap_or_default();
         let _ = writeln!(method_text, "    /// Calls the bridge's `{}`{STAGE_DOC}.\n    fn {method}({receiver}){arrow};\n", function.name);
         // The glue.
         let facts: Vec<String> = params.iter().filter_map(|p| p.fact.clone()).collect();
