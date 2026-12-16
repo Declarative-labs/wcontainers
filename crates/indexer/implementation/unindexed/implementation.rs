@@ -1,7 +1,7 @@
 #![no_std]
 
 use vstd::prelude::*;
-use wcontainers_byte_source::{ByteSource, are_expected};
+use wcontainers_byte_source::ByteSource;
 use wcontainers_indexer::{Indexer, Tags};
 use wcontainers_message::Message;
 
@@ -47,8 +47,9 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
 
     fn compute_tags<Source: ByteSource>(_source: Source, _length: usize) -> OnlyTag {
         proof {
-            let bytes = choose|bytes: Seq<u8>| are_expected(_source.will_produce(), bytes);
-            assert(are_expected(_source.will_produce(), bytes));
+            let bytes = choose|bytes: Seq<u8>|
+                wcontainers_byte_source::are_expected(_source.will_produce(), bytes);
+            assert(wcontainers_byte_source::are_expected(_source.will_produce(), bytes));
             assert(seq![()].to_set() =~= set![()]) by {
                 assert(seq![()][0] == ());
             }
@@ -71,7 +72,8 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
         _length: usize,
         _tag: &(),
     ) -> bool {
-        let ghost bytes = choose|bytes: Seq<u8>| are_expected(_source.will_produce(), bytes);
+        let ghost bytes = choose|bytes: Seq<u8>|
+            wcontainers_byte_source::are_expected(_source.will_produce(), bytes);
         self.received = Ghost(self.received@.push((M::deserialize(bytes)->0[0], ())));
         false
     }
@@ -86,8 +88,10 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
         _length: usize,
         _reason: M::MalformedError,
     ) {
-        let ghost bytes = choose|bytes: Seq<u8>|
-            are_expected(_source.will_produce(), bytes) && M::deserialize(bytes) is None;
+        let ghost bytes = choose|bytes: Seq<u8>| #[trigger]
+            wcontainers_byte_source::are_expected(_source.will_produce(), bytes) && M::deserialize(
+                bytes,
+            ) is None;
         self.malformed = Ghost(self.malformed@.push(bytes));
     }
 }
