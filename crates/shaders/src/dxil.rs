@@ -1817,7 +1817,11 @@ mod tests {
         sizes.sort_by_key(|s| s.map(|s| s as u8));
         assert_eq!(
             sizes,
-            [None, Some(naga::VectorSize::Bi), Some(naga::VectorSize::Tri)]
+            [
+                None,
+                Some(naga::VectorSize::Bi),
+                Some(naga::VectorSize::Tri)
+            ]
         );
         crate::validate(&module).expect("the module validates");
     }
