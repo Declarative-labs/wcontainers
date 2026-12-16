@@ -11,6 +11,25 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-16: the check's weak tests; cheader.rs and mesacompiler.rs closed
+
+His main is a624cf9d8, merged (8b448cbf1 for bb919da64, 75c29dec6 for a624cf9d8; Cargo.lock both sides kept); all 41
+interface files of his are byte-identical to it. Evidence: d3d/evidence/run-1244/.
+
+- The check's weak tests: the field-family test now has a family in the nested structure and a body opened on the line
+  after a `;` declaration; the enumeration test has a tag and a typedef name together. Plants Q13, Q20 and Q21 are
+  caught. Siblings: a handle needs the `wc_` prefix, an enumerator keeps its whole expression, both copies of one body
+  are structures, a parameter list may start with a function pointer, a `:` in an array length is no bit-field.
+- mesacompiler.rs: tests on made-up bridges state every mapping rule the tree's bridge leaves out. Unreachable code
+  removed: the `Option` out type, the `after` lines of an out structure, the enumeration return arm (a number's arm
+  gives the same). A function is by stage when its types are; a header comment holding `@` no longer marks it.
+- cheader.rs: the statement split uses `split_once` (no arithmetic, so no plant can make it endless); the census
+  commands have tests.
+- Claims (fresh clones, rented ARM64): whole-file cargo-mutants of cheader.rs + mesacompiler.rs at c3b4d4673: 459
+  tested, 445 caught, 0 missed, 0 timeouts (was about 477, 394, 67, 2). Hand plants at c3b4d4673: 56 caught, K38
+  survived (equivalent). Bar at b02a040cb: CHECKED 68; Direct3D 12's known 4; C caller 0 bad acceptances; IDENTICAL,
+  SAME 5/5. Generator and warnings at 75c29dec6: 221+1+4 passed, clippy 0; check 0 and rustdoc 0 warnings.
+
 ## Run of 2026-12-15 (second): his main followed; the check's items; the Mesa compiler's oracle
 
 His main is 99aace7d2, merged twice (0a1ec2b28 for 4a0b92c4a, 9ec7ff11d for 99aace7d2); all 37 interface files of his
