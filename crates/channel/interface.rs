@@ -641,9 +641,10 @@ pub open spec fn is_history_of_tag<M: Message, Index: Indexer<M>>(
 ) -> bool {
     &&& tag_history.written.is_prefix_of(entries_tagged::<M, Index>(writer.written, tag))
     &&& forall|index: int|
-        0 <= index < tag_history.written.len() && writer.deliveries.contains(
+        0 <= index < positions_tagged::<M, Index>(writer.written, tag).len()
+            && writer.deliveries.contains(
             #[trigger] positions_tagged::<M, Index>(writer.written, tag)[index],
-        ) ==> tag_history.deliveries.contains(index as nat)
+        ) ==> index < tag_history.written.len() && tag_history.deliveries.contains(index as nat)
     &&& forall|index: int|
         0 <= index < tag_history.written.len() && writer.dropped.contains(
             #[trigger] positions_tagged::<M, Index>(writer.written, tag)[index],
