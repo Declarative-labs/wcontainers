@@ -681,8 +681,7 @@ impl<I: Iterator<Item = u32>> super::Frontend<I> {
                     );
                     offset = Some(offset_handle);
                 }
-                // A gather picks its four texels from level 0, so a run-time offset moves the
-                // coordinate by that many texels of level 0 (the IR's offset is a constant).
+                // A gather's run-time offset, kept for the shaders crate's rewrite (below).
                 spirv::ImageOperands::OFFSET if options.gather => {
                     let offset_expr = self.next()?;
                     let offset_lexp = self.lookup_expression.lookup(offset_expr)?;
@@ -905,19 +904,18 @@ impl<I: Iterator<Item = u32>> super::Frontend<I> {
             )?;
         }
 
-        let coordinate = match moved {
-            Some((offset, offset_type_id)) => self.gather_offset_coordinate(
+        // A gather's run-time offset stays in the IR as a signed vector; the shaders crate's rewrite
+        // (`common::gather_offsets`) moves the coordinate by it, as for every other route.
+        if let Some((moved, offset_type_id)) = moved {
+            let kind = self.int_kind(ctx, offset_type_id)?;
+            offset = Some(Self::retype_int(
                 ctx,
-                emitter,
-                block,
-                si_lexp.image,
-                coordinate,
-                offset,
-                offset_type_id,
+                moved,
+                kind,
+                Some(crate::ScalarKind::Sint),
                 span,
-            )?,
-            None => coordinate,
-        };
+            ));
+        }
 
         let expr = crate::Expression::ImageSample {
             image: si_lexp.image,
@@ -950,77 +948,6 @@ impl<I: Iterator<Item = u32>> super::Frontend<I> {
             },
         );
         Ok(())
-    }
-
-    /// The coordinate moved by a gather's run-time offset in texels of level 0. Direct3D takes each
-    /// component's low six bits, signed.
-    #[allow(clippy::too_many_arguments)]
-    fn gather_offset_coordinate(
-        &self,
-        ctx: &mut super::BlockContext,
-        emitter: &mut crate::proc::Emitter,
-        block: &mut crate::Block,
-        image: Handle<crate::Expression>,
-        coordinate: Handle<crate::Expression>,
-        offset: Handle<crate::Expression>,
-        offset_type_id: spirv::Word,
-        span: crate::Span,
-    ) -> Result<Handle<crate::Expression>, Error> {
-        use crate::{BinaryOperator as B, Expression as E};
-        let kind = self.int_kind(ctx, offset_type_id)?;
-        let offset = Self::retype_int(ctx, offset, kind, Some(crate::ScalarKind::Sint), span);
-        let size = match ctx.module.types[ctx.get_image_expr_ty(image)?].inner {
-            crate::TypeInner::Image { dim, .. } => match dim {
-                crate::ImageDimension::D2 => crate::VectorSize::Bi,
-                _ => return Err(Error::UnsupportedImageSampleOperand(0x10)),
-            },
-            _ => return Err(Error::InvalidOperand),
-        };
-        // Literals are never emitted.
-        block.extend(emitter.finish(ctx.expressions));
-        let six = ctx
-            .expressions
-            .append(E::Literal(crate::Literal::U32(26)), span);
-        let zero = ctx
-            .expressions
-            .append(E::Literal(crate::Literal::U32(0)), span);
-        emitter.start(ctx.expressions);
-        let mut add = |e: E| ctx.expressions.append(e, span);
-        let six = add(E::Splat { size, value: six });
-        let o = add(E::Binary {
-            op: B::ShiftLeft,
-            left: offset,
-            right: six,
-        });
-        let o = add(E::Binary {
-            op: B::ShiftRight,
-            left: o,
-            right: six,
-        });
-        let o = add(E::As {
-            expr: o,
-            kind: crate::ScalarKind::Float,
-            convert: Some(4),
-        });
-        let texels = add(E::ImageQuery {
-            image,
-            query: crate::ImageQuery::Size { level: Some(zero) },
-        });
-        let texels = add(E::As {
-            expr: texels,
-            kind: crate::ScalarKind::Float,
-            convert: Some(4),
-        });
-        let shift = add(E::Binary {
-            op: B::Divide,
-            left: o,
-            right: texels,
-        });
-        Ok(add(E::Binary {
-            op: B::Add,
-            left: coordinate,
-            right: shift,
-        }))
     }
 
     pub(super) fn parse_image_query_size(

@@ -222,6 +222,8 @@ pub(crate) fn lower(
     let mut module = widths::read(&spirv, &options)?;
     nonfinite::calls(&mut module)?;
     arrays::split(&mut module, &mut resources, &mut declared, variant)?;
+    // The reader keeps a gather's run-time offset, which the common form takes only as a constant.
+    crate::common::gather_offsets(&mut module)?;
     depth::widen(&mut module)?;
     depth::compared_gathers(&mut module, &compared_gather_channels(dxil)?)?;
     one_d::as_two_d(&mut module, &declared)?;

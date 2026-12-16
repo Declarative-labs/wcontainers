@@ -4785,7 +4785,8 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
 
     /// A gather's offset given at run time (`gather4_po`), which the common form takes only as a
     /// constant: the coordinate moved by the offset in texels of level 0, which picks the same four
-    /// texels. Direct3D takes each component's low six bits, signed.
+    /// texels. dxbc-spirv has already taken each component's low six bits, signed, as Direct3D does
+    /// (its `SBitExtract` of a programmable offset).
     fn offset_coordinate(
         &mut self,
         b: &mut Block,
@@ -4795,10 +4796,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
     ) -> Result<Handle<Expression>> {
         let o = self.get_as(b, id, Scalar::I32)?;
         let o = self.e.swizzle(&mut self.f, b, o, 0, 2)?;
-        let shift = u32::BITS - crate::common::GATHER_OFFSET_BITS;
-        let six = self.splat_lit(b, Literal::U32(shift), 2)?;
-        let o = self.bin(b, BinaryOperator::ShiftLeft, o, six);
-        let o = self.bin(b, BinaryOperator::ShiftRight, o, six);
         let o = self.add(
             b,
             Expression::As {
