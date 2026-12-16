@@ -19,6 +19,7 @@ mod tessellation;
 mod widths;
 
 use crate::ConvertError;
+use crate::variant::each_block;
 use crate::container::{self, Element, signature};
 use crate::converters::{self, Entry, Failure};
 use alloc::format;
@@ -390,23 +391,17 @@ fn pixel_extras(module: &Module, texel_atomics: bool) -> StageExtras {
     let mut side_effects = texel_atomics;
     let mut discards = false;
     for f in functions() {
-        let mut stack = vec![&f.body];
-        while let Some(block) = stack.pop() {
+        let mut body = f.body.clone();
+        each_block(&mut body, &mut |block| {
             for s in block.iter() {
                 match s {
                     Statement::Kill => discards = true,
                     Statement::ImageStore { .. } | Statement::Atomic { .. } => side_effects = true,
                     Statement::Store { pointer, .. } if storage(f, *pointer) => side_effects = true,
-                    Statement::Block(b) => stack.push(b),
-                    Statement::If { accept, reject, .. } => stack.extend([accept, reject]),
-                    Statement::Loop {
-                        body, continuing, ..
-                    } => stack.extend([body, continuing]),
-                    Statement::Switch { cases, .. } => stack.extend(cases.iter().map(|c| &c.body)),
                     _ => {}
                 }
             }
-        }
+        });
     }
     let per_sample = ep.function.arguments.iter().any(|a| {
         let sampled = |b: &Binding| {
@@ -568,38 +563,6 @@ fn unconverted(module: &Module, variant: &VariantKey) -> Result<(), ConvertError
             return Err(ConvertError::Unsupported(crate::refusal::SUBGROUP_BARRIER));
         }
     }
-    // dxil-spirv reads a component of a constant buffer picked at run time through a second view of
-    // the buffer as scalars, 4 bytes apart; WebGPU's uniform arrays step by 16 bytes, and WGSL takes
-    // one variable per binding.
-    let scalar_view = |v: &GlobalVariable| match module.types[v.ty].inner {
-        TypeInner::Struct { ref members, .. } => members.iter().any(|m| {
-            matches!(module.types[m.ty].inner, TypeInner::Array { stride, .. }
-                if !naga::proc::Alignment::MIN_UNIFORM.is_aligned(stride))
-        }),
-        _ => false,
-    };
-    if module
-        .global_variables
-        .iter()
-        .any(|(_, v)| v.space == AddressSpace::Uniform && scalar_view(v))
-    {
-        return Err(ConvertError::Unsupported(
-            crate::refusal::CONSTANT_COMPONENT_INDEXING,
-        ));
-    }
-    // naga's IR holds no infinite or NaN literal; the reader makes them from SPIR-V's constants.
-    let non_finite =
-        |e: &Expression| matches!(*e, Expression::Literal(Literal::F32(x)) if !x.is_finite());
-    let functions = core::iter::once(&ep.function).chain(module.functions.iter().map(|(_, f)| f));
-    if module.global_expressions.iter().any(|(_, e)| non_finite(e))
-        || functions
-            .flat_map(|f| f.expressions.iter())
-            .any(|(_, e)| non_finite(e))
-    {
-        return Err(ConvertError::Unsupported(
-            crate::refusal::NON_FINITE_CONSTANT,
-        ));
-    }
     if builtins.iter().any(|(b, ty)| {
         *b == BuiltIn::SampleMask && matches!(module.types[*ty].inner, TypeInner::Array { .. })
     }) {
@@ -719,31 +682,6 @@ fn sample_mask_output(module: &mut Module) {
     f.body = body;
 }
 
-/// Calls `f` on `block` and on every block nested in it.
-fn each_block(block: &mut naga::Block, f: &mut impl FnMut(&mut naga::Block)) {
-    f(block);
-    for s in block.iter_mut() {
-        match s {
-            Statement::Block(b) => each_block(b, f),
-            Statement::If { accept, reject, .. } => {
-                each_block(accept, f);
-                each_block(reject, f);
-            }
-            Statement::Switch { cases, .. } => {
-                for c in cases {
-                    each_block(&mut c.body, f);
-                }
-            }
-            Statement::Loop {
-                body, continuing, ..
-            } => {
-                each_block(body, f);
-                each_block(continuing, f);
-            }
-            _ => {}
-        }
-    }
-}
 
 /// Sets the flag naga's SPIR-V reader reads for `OpIsHelperInvocationEXT` (`IsHelperLane()` and the
 /// guards dxil-spirv puts around wave operations in pixel shaders). WGSL has no helper query, so a
