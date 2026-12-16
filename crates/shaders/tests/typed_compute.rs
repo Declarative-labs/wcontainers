@@ -47,6 +47,17 @@ fn run(name: &str, formats: &[(u32, Format)], views: &[View]) -> Vec<Vec<u32>> {
 
 /// Runs the converted program `c` (named `name` in messages) as [`run`] does.
 fn run_converted(name: &str, c: &Converted, views: &[View]) -> Vec<Vec<u32>> {
+    run_with_constants(name, c, views, &[])
+}
+
+/// Runs `c` as [`run_converted`] does, with each constant buffer of `constants` (its register and
+/// words) bound where the program reads it.
+fn run_with_constants(
+    name: &str,
+    c: &Converted,
+    views: &[View],
+    constants: &[(u32, Vec<u32>)],
+) -> Vec<Vec<u32>> {
     let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
         backends: wgpu::Backends::PRIMARY,
         lavapipe: true,
@@ -100,8 +111,43 @@ fn run_converted(name: &str, c: &Converted, views: &[View]) -> Vec<Vec<u32>> {
         helper_bytes[at..at + 4].copy_from_slice(&0u32.to_le_bytes());
         helper_bytes[at + 4..at + 8].copy_from_slice(&(v.words.len() as u32).to_le_bytes());
     }
+    let constant_buffers: Vec<_> = constants
+        .iter()
+        .map(|(register, words)| {
+            let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let buffer = b
+                .create_buffer(&BufferDesc {
+                    size: bytes.len() as u64,
+                    usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+                    intent: MapIntent::Rarely,
+                })
+                .expect("create_buffer");
+            b.write_buffer(&buffer, 0, &bytes, WriteMode::Ordered);
+            (*register, buffer, bytes.len() as u64)
+        })
+        .collect();
     let mut sets: Vec<(u32, Vec<BindingEntry<'_, WebGpu>>)> = Vec::new();
     for r in &c.reflection.bindings {
+        if r.kind == SlotKind::Uniform {
+            let (_, buffer, size) = constant_buffers
+                .iter()
+                .find(|(register, ..)| *register == r.register)
+                .unwrap_or_else(|| panic!("{name}: no constant buffer at register {}", r.register));
+            let entry = BindingEntry {
+                binding: r.binding,
+                stages: StageSet::COMPUTE,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer,
+                    offset: 0,
+                    size: *size,
+                }),
+            };
+            match sets.iter_mut().find(|(s, _)| *s == r.set) {
+                Some((_, entries)) => entries.push(entry),
+                None => sets.push((r.set, vec![entry])),
+            }
+            continue;
+        }
         let i = view_at(r.set, r.binding);
         let entry = BindingEntry {
             binding: r.binding,
@@ -505,4 +551,25 @@ fn float_to_integer_conversions_take_direct3ds_rule() {
     assert_eq!(got[0], signed.map(|v| v as u32), "int(x)");
     assert_eq!(got[1], unsigned, "uint(x)");
     assert_eq!(got[3], [0, 0, 0, 1, 1, 1, 1, 1, 1, 1], "|x| < infinity");
+}
+
+/// `cs_constant_component`, eight invocations: invocation i reads component i % 4 of row i / 4 of
+/// a constant buffer of two rows, a component picked at run time, so it writes the buffer's i-th
+/// float (the rows hold 1.0 to 8.0).
+#[test]
+fn a_constant_buffers_component_picked_at_run_time_reads_its_own_value() {
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_constant_component.dxil"),
+    )
+    .expect("cs_constant_component");
+    let c = convert(Source::Dxil(&bytes), &VariantKey::default(), None)
+        .unwrap_or_else(|e| panic!("cs_constant_component: {e}"));
+    let rows: Vec<u32> = (1..=8u8).map(|x| f32::from(x).to_bits()).collect();
+    let views = [View {
+        register: 0,
+        words: vec![0xdead_beef; 8],
+        typed: false,
+    }];
+    let got = run_with_constants("cs_constant_component", &c, &views, &[(0, rows.clone())]);
+    assert_eq!(got[0], rows, "picked_out");
 }

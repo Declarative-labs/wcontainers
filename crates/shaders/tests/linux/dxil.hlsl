@@ -312,6 +312,19 @@ float4 ps_atomic(float4 pos : SV_Position) : SV_Target {
     pixel_counter.InterlockedAdd(0, 1);
     return float4(1, 0, 0, 1);
 }
+RWTexture2D<uint> pixel_texel_marks : register(u0);
+float4 ps_texel_atomic(float4 pos : SV_Position) : SV_Target {
+    InterlockedAdd(pixel_texel_marks[uint2(pos.xy)], 1);
+    return float4(1, 0, 0, 1);
+}
+
+// Pixel programs run once per sample: one reads the sample's number, one an input at each sample.
+float4 ps_sample_index(float4 pos : SV_Position, uint s : SV_SampleIndex) : SV_Target {
+    return pos + s;
+}
+float4 ps_sample_input(float4 pos : SV_Position, sample float2 uv : TEXCOORD) : SV_Target {
+    return pos + uv.xyxy;
+}
 
 // What the DXIL route refuses by name: a constant buffer's component picked at run time, and a
 // constant that is not finite.
@@ -340,4 +353,25 @@ void cs_float_to_int(uint3 id : SV_DispatchThreadID) {
     ftoi_out[id.x] = int(x);
     ftou_out[id.x] = uint(x);
     finite_out[id.x] = abs(x) < asfloat(0x7f800000u) ? 1 : 0;
+}
+
+// Stage values of every interpolation mode and of the built-ins a pixel program reads, and a vertex
+// program's outputs in a struct beside the instance it reads: what the DXIL route reflects of each.
+float4 ps_modes(float4 pos : SV_Position, nointerpolation float4 flat_value : FLAT,
+                noperspective centroid float4 lc : LC, noperspective sample float4 ls : LS,
+                noperspective float4 l : L, centroid float4 pc : PC, sample float4 ps : PS,
+                float4 p : P, nointerpolation int4 si : SI, nointerpolation uint4 ui : UI,
+                uint prim : SV_PrimitiveID, bool front : SV_IsFrontFace,
+                uint coverage : SV_Coverage) : SV_Target {
+    return pos + flat_value + lc + ls + l + pc + ps + p + float4(si) + float4(ui) + prim
+        + (front ? 1.0 : 0.0) + coverage;
+}
+struct Modes { float4 pos : SV_Position; noperspective float2 uv : TEXCOORD; float extra : EXTRA; nointerpolation uint id : ID; };
+Modes vs_modes(float4 p : POSITION, uint instance : SV_InstanceID) {
+    Modes o;
+    o.pos = p;
+    o.uv = p.xy;
+    o.extra = p.z;
+    o.id = instance;
+    return o;
 }

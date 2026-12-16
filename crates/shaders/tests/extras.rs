@@ -39,9 +39,11 @@ fn a_compute_program_reports_its_workgroup_size() {
 }
 
 /// A pixel program that writes to storage has side effects and one that discards discards: none for
-/// `ps_plain`; a store into a structured buffer inside an if, an image store inside a switch and an
-/// atomic at the top are side effects; a discard inside an if inside a loop is a discard. The image
-/// is viewed as `rgba8unorm`, the format a storage image is converted for.
+/// `ps_plain`; a store into a structured buffer inside an if, an image store inside a switch, an
+/// atomic on a buffer and an atomic on a texel of a typed image are side effects; a discard inside
+/// an if inside a loop is a discard. Each storage image is viewed in the format a program of its
+/// texel type is converted for: `rgba8unorm` for floats, `r32uint` for the atomic's unsigned words,
+/// which WebGPU reaches through a texel buffer (`texels_through_buffer`), as it has no image atomics.
 #[test]
 fn a_pixel_program_reports_its_writes_and_discards_wherever_they_lie() {
     let pixel = |side_effects, discards| StageExtras::Pixel {
@@ -50,18 +52,54 @@ fn a_pixel_program_reports_its_writes_and_discards_wherever_they_lie() {
         discards,
         per_sample: false,
     };
-    for (name, want) in [
-        ("ps_plain", pixel(false, false)),
-        ("ps_store_in_branch", pixel(true, false)),
-        ("ps_image_in_switch", pixel(true, false)),
-        ("ps_atomic", pixel(true, false)),
-        ("ps_discard_in_loop", pixel(false, true)),
+    for (name, format, through, want) in [
+        ("ps_plain", Format::Rgba8Unorm, 0, pixel(false, false)),
+        (
+            "ps_store_in_branch",
+            Format::Rgba8Unorm,
+            0,
+            pixel(true, false),
+        ),
+        (
+            "ps_image_in_switch",
+            Format::Rgba8Unorm,
+            0,
+            pixel(true, false),
+        ),
+        ("ps_atomic", Format::Rgba8Unorm, 0, pixel(true, false)),
+        ("ps_texel_atomic", Format::R32Uint, 1, pixel(true, false)),
+        (
+            "ps_discard_in_loop",
+            Format::Rgba8Unorm,
+            0,
+            pixel(false, true),
+        ),
     ] {
         let key = VariantKey {
-            storage_formats: vec![(0, Format::Rgba8Unorm)],
+            storage_formats: vec![(0, format)],
+            texels_through_buffer: through,
             ..Default::default()
         };
         assert_eq!(extras_for(name, &key), want, "{name}");
+    }
+}
+
+/// A pixel program runs once per sample when it reads the sample's number (`ps_sample_index`) or
+/// an input at each sample (`ps_sample_input`), and once a pixel otherwise (`ps_plain`).
+#[test]
+fn a_pixel_program_reading_a_sample_runs_once_per_sample() {
+    for (name, per_sample) in [
+        ("ps_plain", false),
+        ("ps_sample_index", true),
+        ("ps_sample_input", true),
+    ] {
+        let want = StageExtras::Pixel {
+            early_tests: false,
+            side_effects: false,
+            discards: false,
+            per_sample,
+        };
+        assert_eq!(extras(name), want, "{name}");
     }
 }
 
