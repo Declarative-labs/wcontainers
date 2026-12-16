@@ -159,38 +159,6 @@ fn is_nan(a: f32) -> bool {
     return (bits & 0x7f800000u) == 0x7f800000u && (bits & 0x007fffffu) != 0u;
 }
 
-fn flush(a: f32) -> f32 {
-    let bits = bitcast<u32>(a);
-    if (bits & 0x7fffffffu) < 0x00800000u {
-        return bitcast<f32>(bits & 0x80000000u);
-    }
-    return a;
-}
-
-fn tess_min(a: f32, b: f32) -> f32 {
-    let fa = flush(a);
-    let fb = flush(b);
-    if is_nan(fb) {
-        return a;
-    }
-    if fa == 0.0 && fb == 0.0 {
-        return select(b, a, (bitcast<u32>(fa) & 0x80000000u) != 0u);
-    }
-    return select(b, a, fa < fb);
-}
-
-fn tess_max(a: f32, b: f32) -> f32 {
-    let fa = flush(a);
-    let fb = flush(b);
-    if is_nan(fb) {
-        return a;
-    }
-    if fa == 0.0 && fb == 0.0 {
-        return select(b, a, (bitcast<u32>(fb) & 0x80000000u) != 0u);
-    }
-    return select(b, a, fa >= fb);
-}
-
 // An edge factor that culls its patch: not greater than zero, or NaN. Read from the bits, as a
 // comparison on the GPU may flush a denormal to zero, which the reference keeps.
 fn culls(f: f32) -> bool {
@@ -198,13 +166,23 @@ fn culls(f: f32) -> bool {
     return bits == 0u || (bits & 0x80000000u) != 0u || is_nan(f);
 }
 
+// A factor within its bounds (each at least 1): a NaN or a factor below `lower` takes `lower`, as the
+// reference's maximum keeps its first operand when the second is NaN; a factor above `upper`, an
+// infinity included, takes `upper`. A denormal is below every bound, as the reference's flush to
+// zero makes it.
 fn clamp_factor(f: f32, lower: f32, upper: f32) -> f32 {
-    return tess_min(upper, tess_max(lower, f));
+    if is_nan(f) || f < lower {
+        return lower;
+    }
+    if f > upper {
+        return upper;
+    }
+    return f;
 }
 
 // An f32 as unsigned 15.16 fixed point: negatives zero, too large the largest, rounded as the
 // reference rounds. Never given a NaN: every factor is culled (`culls`) or clamped (`clamp_factor`,
-// which takes a NaN to its bound) first.
+// which takes a NaN to its lower bound) first.
 fn float_to_fixed(input: f32) -> u32 {
     let bits = bitcast<u32>(input);
     let exponent = i32((bits >> 23u) & 0xffu) - 127;
