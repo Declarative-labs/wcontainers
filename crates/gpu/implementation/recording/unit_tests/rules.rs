@@ -4386,6 +4386,51 @@ fn a_block_wider_than_high_is_copied_by_its_own_axes() {
     assert_eq!(texture_bytes(&r, c).unwrap(), placed([4, 12]));
 }
 
+/// A copy from a buffer into a 2 by 1 block format uses the buffer's bytes by the format's own
+/// axes: a region 2 texels wide and 4 high is 4 rows of one 4-byte block, so at 4 bytes a row it
+/// reads bytes 0 to 15. Until it is done, a NoOverwrite write over bytes 12 to 15 is refused, and
+/// one over bytes 16 to 19 is taken.
+#[test]
+fn a_copy_into_a_wide_block_format_uses_the_rows_it_reads() {
+    let mut r = with_caps(|c| {
+        let at = Format::Rgbg8Unorm as usize;
+        c.formats.uses[at] = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+        // One sample (bit n for 2^n samples).
+        c.formats.samples[at] = 1;
+    });
+    let t = r
+        .create_texture(&TextureDesc {
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+            ..texture_desc(Format::Rgbg8Unorm, 4)
+        })
+        .unwrap();
+    let buf = buffer(&mut r, 20, BufferUsage::COPY_SRC | BufferUsage::COPY_DST);
+    let side = CopyBufferTexture {
+        buffer: &buf,
+        offset: 0,
+        row_pitch: 4,
+        rows_per_layer: 4,
+    };
+    let tall = Extent {
+        width: 2,
+        height: 4,
+        depth_or_layers: 1,
+    };
+    r.copy_buffer_to_texture(&side, &region(&t), tall);
+    assert_eq!(r.violations, Vec::<String>::new());
+    r.write_buffer(&buf, 16, &[1; 4], WriteMode::NoOverwrite);
+    assert_eq!(r.violations, Vec::<String>::new());
+    r.write_buffer(&buf, 12, &[1; 4], WriteMode::NoOverwrite);
+    assert_eq!(
+        r.violations,
+        [format!(
+            "a NoOverwrite write over bytes of buffer {} an unfinished command or an ordered \
+             write touches",
+            n(&buf)
+        )]
+    );
+}
+
 /// Every format this back end holds has blocks of one texel (the format table's).
 #[test]
 fn every_format_held_has_blocks_of_one_texel() {
