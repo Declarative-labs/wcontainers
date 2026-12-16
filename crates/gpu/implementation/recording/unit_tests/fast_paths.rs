@@ -1088,6 +1088,44 @@ fn parts_aligned_below_a_word_take_a_word_each() {
     healthy(&mut r);
 }
 
+/// A part of an odd alignment starts at a multiple of it and of a word: 23 bytes before the end
+/// (4 MiB - 4,194,281), a 21-byte part aligned to 7 would start at 4,194,288 (the first multiple
+/// of 28) and end 5 bytes past the ring, so it wraps to 0; its 20 whole bytes and its tail word
+/// are written there.
+#[test]
+fn a_part_of_an_odd_alignment_wraps_before_its_tail_word_passes_the_end() {
+    let mut r = full();
+    let first = vec![0u8; 4_194_281];
+    let mut at = [0u64; 1];
+    r.write_buffer_ring(RingKind::Data, &[&first], 4, &mut at)
+        .unwrap();
+    let from = r.calls.len();
+    let mut last = [u64::MAX; 1];
+    r.write_buffer_ring(RingKind::Data, &[&[5; 21]], 7, &mut last)
+        .unwrap();
+    assert_eq!(last, [0]);
+    assert_eq!(
+        write_modes(&r, from),
+        [WriteMode::Discard, WriteMode::NoOverwrite]
+    );
+    healthy(&mut r);
+}
+
+/// Parts aligned to 3, 6 or 5 start at multiples of 12, 12 or 20, the least common multiple of
+/// the alignment and a word, even when the first holds only 5 bytes.
+#[test]
+fn parts_of_an_odd_alignment_start_at_multiples_of_it_and_of_a_word() {
+    let mut r = full();
+    for (align, step) in [(3, 12), (6, 12), (5, 20)] {
+        let mut two = [u64::MAX; 2];
+        r.write_buffer_ring(RingKind::Data, &[&[1; 5], &[2; 3]], align, &mut two)
+            .unwrap();
+        assert_eq!(two[0] % step, 0, "align {align}");
+        assert_eq!(two[1], two[0] + step, "align {align}");
+    }
+    healthy(&mut r);
+}
+
 /// Each slow path's first use queues one warning for the host and later uses only count: two uses
 /// of one path and one of another give two warnings, in the order first used, and counts 2 and 1.
 #[test]
