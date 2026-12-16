@@ -86,6 +86,12 @@ fn c_number(rust: &str) -> &'static str {
     }
 }
 
+/// The lengths of an array of arrays (`A][B`, as the reader keeps `[A][B]`), outermost first, each as `array_length`
+/// reads it; None where one is not a number.
+pub(crate) fn array_lengths(header: &Header, array: &str) -> Option<Vec<usize>> {
+    array.split("][").map(|length| array_length(header, length.trim())).collect()
+}
+
 /// An array length or a bit-field width as a number: written as one, an evaluated value, or a define naming one (in
 /// parentheses, or through at most four defines).
 pub(crate) fn array_length(header: &Header, text: &str) -> Option<usize> {
@@ -115,7 +121,7 @@ fn fields(name: &str, header: &Header) -> Result<Vec<Field>, String> {
         }
         let kind = kind_of(name, field, header)?;
         let dims = match &field.array {
-            Some(array) => array.split("][").map(|length| array_length(header, length.trim()).ok_or_else(|| format!("{name}.{}: array length {array}", field.name))).collect::<Result<Vec<_>, _>>()?,
+            Some(array) => array_lengths(header, array).ok_or_else(|| format!("{name}.{}: array length {array}", field.name))?,
             None => Vec::new(),
         };
         out.push(Field { c: field.name.clone(), rust: field_name(&field.name), kind, dims });
@@ -495,9 +501,9 @@ fn field_layouts(header: &Header, done: &BTreeSet<String>) -> Result<(String, St
 
 #[cfg(test)]
 mod made_up_lengths {
-    use super::array_length;
+    use super::{array_length, array_lengths};
     use crate::cheader::read;
-    use crate::gallium_interface::declared_type;
+    use crate::gallium_interface::{declared_type, kinds_named};
 
     /// Checks that a length is a number, a value, or a define of one, in parentheses or through other defines.
     #[test]
@@ -506,6 +512,22 @@ mod made_up_lengths {
         header.known_numbers.insert("KNOWN".to_string(), 16);
         let found: Vec<Option<usize>> = ["2", "KNOWN", "WRAPPED", "CHAINED", "NAMED", "MISSING"].iter().map(|text| array_length(&header, text)).collect();
         assert_eq!(found, [Some(2), Some(16), Some(4), Some(8), None, None]);
+    }
+
+    /// Checks that an array of arrays gives each length, outermost first, white space around each dropped.
+    #[test]
+    fn an_array_of_arrays_gives_each_length() {
+        let header = read(&["#define WIDE 8\n".to_string()]);
+        assert_eq!([array_lengths(&header, "4"), array_lengths(&header, "4 ][ WIDE"), array_lengths(&header, "4][NONE")], [Some(vec![4]), Some(vec![4, 8]), None]);
+    }
+
+    /// Checks that a structure's handles name their kinds, a const handle too.
+    #[test]
+    fn a_structures_handles_name_their_kinds() {
+        let header = read(&["struct pipe_made_up { const struct pipe_resource *read; struct pipe_sampler_view *view; unsigned count; };\n".to_string()]);
+        let mut kinds = Vec::new();
+        kinds_named("pipe_made_up", &header, &mut kinds, 0);
+        assert_eq!(kinds, ["Resource", "SamplerView"]);
     }
 
     /// Checks that a field's declared type drops its `const`, and only that.

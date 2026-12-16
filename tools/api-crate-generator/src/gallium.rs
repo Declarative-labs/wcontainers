@@ -522,6 +522,14 @@ mod made_up_plans {
         assert!(!found.iter().any(|problem| problem.starts_with("u_transfer_vtbl.context_made is the same")), "{found:?}");
     }
 
+    /// Checks that a structure names objects by a handle field, a const one or one in a union too.
+    #[test]
+    fn a_structure_names_objects_by_its_handle_fields() {
+        let header = cheader::read(&["struct pipe_holder { const struct pipe_resource *read; };\nunion pipe_either { struct pipe_sampler_view *view; unsigned count; };\nstruct pipe_plain { unsigned count; };\n".to_string()]);
+        let named = ["struct pipe_holder", "union pipe_either", "struct pipe_plain"].map(|base| super::names_objects(&header, base));
+        assert_eq!(named, [true, true, false]);
+    }
+
     /// Checks that each row of the mapping rule holds only under its condition.
     #[test]
     fn each_row_holds_only_under_its_condition() {

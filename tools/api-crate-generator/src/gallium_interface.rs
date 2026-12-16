@@ -272,14 +272,12 @@ impl Structures<'_> {
         };
         if let Some(array) = &field.array {
             // `A][B` is an array of arrays: the last length innermost.
-            for length in array.split("][").collect::<Vec<_>>().into_iter().rev() {
-                match crate::gallium_glue::array_length(self.header, length.trim()) {
-                    Some(length) => ty = format!("[{ty}; {length}]"),
-                    None => {
-                        self.unmapped.push(format!("{structure}.{}: array length {array}", field.name));
-                        return None;
-                    }
-                }
+            let Some(lengths) = crate::gallium_glue::array_lengths(self.header, array) else {
+                self.unmapped.push(format!("{structure}.{}: array length {array}", field.name));
+                return None;
+            };
+            for length in lengths.into_iter().rev() {
+                ty = format!("[{ty}; {length}]");
             }
         }
         Some(ty)
