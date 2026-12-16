@@ -3,6 +3,8 @@
 mod foreign_implementation {
     #[path = "byte/implementation.rs"]
     mod byte;
+    #[path = "internet-protocol-datagram/implementation.rs"]
+    mod internet_protocol_datagram;
 }
 
 use vstd::prelude::*;

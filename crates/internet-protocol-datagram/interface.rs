@@ -1,5 +1,6 @@
 #![no_std]
 
+use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_internet_protocol_address::IpAddress;
 // VERUS: a build without Verus has no spec functions, so no import can name one: the crate is imported whole.
@@ -18,6 +19,47 @@ pub ghost struct InternetProtocolDatagram {
     pub destination: IpAddress,
     pub protocol: ProtocolNumber,
     pub payload: Seq<u8>,
+}
+
+#[derive(Debug, Error, PartialEq)]
+#[verifier::external_derive]
+#[error("the bytes are malformed datagrams")]
+pub struct MalformedDatagramError;
+
+/// The datagrams, in order, that the bytes are one after another, if they are such datagrams.
+pub open spec fn datagrams_of(bytes: Seq<u8>) -> Option<Seq<InternetProtocolDatagram>> {
+    if exists|datagrams: Seq<InternetProtocolDatagram>| #[trigger] are_bytes_of(datagrams, bytes) {
+        Some(
+            choose|datagrams: Seq<InternetProtocolDatagram>| #[trigger]
+                are_bytes_of(datagrams, bytes),
+        )
+    } else {
+        None
+    }
+}
+
+/// Whether the bytes are those of the datagrams one after another, each with a payload that the length field of its version can count.
+pub open spec fn are_bytes_of(datagrams: Seq<InternetProtocolDatagram>, bytes: Seq<u8>) -> bool {
+    &&& forall|index: int|
+        0 <= index < datagrams.len() ==> #[trigger] datagrams[index].payload.len()
+            <= maximum_payload_length(datagrams[index].source)
+    &&& datagrams.fold_left(
+        Seq::empty(),
+        |before: Seq<u8>, datagram: InternetProtocolDatagram| before + datagram_bytes(datagram),
+    ) == bytes
+}
+
+// https://www.rfc-editor.org/rfc/rfc791#section-3.1
+pub const HEADER_LENGTH_V4: u16 = 20;
+
+/// The most bytes that the payload of a datagram from the source can have: what the length field of its version counts.
+// https://www.rfc-editor.org/rfc/rfc791#section-3.1
+// https://www.rfc-editor.org/rfc/rfc8200#section-3
+pub open spec fn maximum_payload_length(source: IpAddress) -> nat {
+    match source {
+        IpAddress::V4(_) => (u16::MAX - HEADER_LENGTH_V4) as nat,
+        IpAddress::V6 { .. } => u16::MAX as nat,
+    }
 }
 
 pub open spec fn datagram_bytes(datagram: InternetProtocolDatagram) -> Seq<u8> {
