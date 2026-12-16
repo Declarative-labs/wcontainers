@@ -755,7 +755,8 @@ pub trait Gpu: Sized {
         offsets: &mut [u64],
     ) -> Result<Self::Buffer, GpuError> {
         // A buffer write starts on a word, so each part starts at a multiple of the least common
-        // multiple of `align` and 4; as the ring's size is too, a part's tail word ends inside it.
+        // multiple of `align` and 4; as the ring's size is a multiple of 4, a part that ends inside
+        // the ring has its tail word end inside it too.
         let align = u64::from(align.max(1));
         let align = align * [1, 4, 2, 4][(align % 4) as usize];
         let end_from = |start: u64| {

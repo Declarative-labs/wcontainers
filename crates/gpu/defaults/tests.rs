@@ -1416,6 +1416,20 @@ fn the_occlusion_counter_sums_the_primitives_of_its_draws() {
     assert_eq!(Counter::primitives(&[most(), most()]), u64::MAX);
 }
 
+/// An indirect draw's primitives are not known on the host, so they count as u64::MAX, alone and
+/// after a draw of 10 points: the counter must treat the draws as able to reach any bound.
+#[test]
+fn an_indirect_draw_counts_as_unbounded_primitives() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let indirect = || crate::occlusion::KeptDraw {
+        range: crate::occlusion::KeptRange::Indirect(0, 0, false),
+        ..kept(Topology::TriangleList, (0, 0), (0, 0))
+    };
+    assert_eq!(Counter::primitives(&[indirect()]), u64::MAX);
+    let points = kept(Topology::PointList, (0, 10), (0, 1));
+    assert_eq!(Counter::primitives(&[points, indirect()]), u64::MAX);
+}
+
 /// One draw reaching the counting format's bound is counted again in halves of its primitives:
 /// points 2 to 11 as 2 to 6 and 7 to 11; a list of 5 lines as 2 lines and 3; a strip of 10 lines
 /// (11 vertices) as 5 lines and 5, the vertex between them in both.

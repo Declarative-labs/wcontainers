@@ -1126,6 +1126,30 @@ fn parts_of_an_odd_alignment_start_at_multiples_of_it_and_of_a_word() {
     healthy(&mut r);
 }
 
+/// A new ring holds its parts with the padding between them: parts of 4 MiB - 31 and 16 bytes
+/// aligned to 32 hold 4 MiB + 16 bytes once the second starts at 4 MiB, more than the 4 MiB the
+/// bytes alone fit in, so the ring is made 8 MiB (the next power of two) and the second part is
+/// written at 4 MiB, inside it.
+#[test]
+fn a_new_ring_is_made_large_enough_for_its_parts_and_their_padding() {
+    let mut r = full();
+    let first = vec![1u8; (4 << 20) - 31];
+    let from = r.calls.len();
+    let mut at = [u64::MAX; 2];
+    r.write_buffer_ring(RingKind::Data, &[&first, &[2; 16]], 32, &mut at)
+        .unwrap();
+    assert_eq!(at, [0, 4 << 20]);
+    let sizes: Vec<u64> = r.calls[from..]
+        .iter()
+        .filter_map(|c| match c {
+            Call::CreateBuffer(desc, _) => Some(desc.size),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, [8 << 20], "the ring's size");
+    healthy(&mut r);
+}
+
 /// Each slow path's first use queues one warning for the host and later uses only count: two uses
 /// of one path and one of another give two warnings, in the order first used, and counts 2 and 1.
 #[test]
