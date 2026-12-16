@@ -1,5 +1,6 @@
 #![no_std]
 
+use core::convert::Infallible;
 use core::num::NonZeroU64;
 use core::task::{Context, Poll};
 use thiserror::Error;
@@ -80,7 +81,14 @@ pub trait DirectChannel<
     Order: DeliveryOrder<Written<M>>,
     Index: Indexer<M>,
     Source: ByteSource,
->: Channel<M, Count, Order, Index, Source> {
+>: Channel<M, Count, Order, Index, Source> where
+    <<Self as Channel<M, Count, Order, Index, Source>>::Reader as ChannelReader<
+        M,
+        Count,
+        Order,
+        Index,
+    >>::View: TagReader<M, Count, Order, ReadError = Infallible, PeekError = Infallible>,
+ {
     /// Transfers every write of the writer that the view reads to the view.
     fn transfer(
         writer: &Self::Writer,
