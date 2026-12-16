@@ -86,7 +86,9 @@ fn c_number(rust: &str) -> &'static str {
     }
 }
 
-fn array_length(header: &Header, text: &str) -> Option<usize> {
+/// An array length or a bit-field width as a number: written as one, an evaluated value, or a define naming one (in
+/// parentheses, or through at most four defines).
+pub(crate) fn array_length(header: &Header, text: &str) -> Option<usize> {
     if let Ok(number) = text.parse() {
         return Some(number);
     }
@@ -489,4 +491,26 @@ fn field_layouts(header: &Header, done: &BTreeSet<String>) -> Result<(String, St
         }
     }
     Ok((cases, rows, left, which))
+}
+
+#[cfg(test)]
+mod made_up_lengths {
+    use super::array_length;
+    use crate::cheader::read;
+    use crate::gallium_interface::declared_type;
+
+    /// A length is a number, an evaluated value, or a define naming one, in parentheses or through other defines.
+    #[test]
+    fn a_length_is_a_number_a_value_or_a_define_of_one() {
+        let mut header = read(&["#define WRAPPED (4)\n#define NAMED WRAPPED_NOT\n#define CHAINED INNER\n#define INNER 8\n".to_string()]);
+        header.known_numbers.insert("KNOWN".to_string(), 16);
+        let found: Vec<Option<usize>> = ["2", "KNOWN", "WRAPPED", "CHAINED", "NAMED", "MISSING"].iter().map(|text| array_length(&header, text)).collect();
+        assert_eq!(found, [Some(2), Some(16), Some(4), Some(8), None, None]);
+    }
+
+    /// A field's declared type drops its `const`, and only that.
+    #[test]
+    fn a_declared_type_drops_its_const() {
+        assert_eq!([declared_type("const struct pipe_box"), declared_type("unsigned")], ["struct pipe_box", "unsigned"]);
+    }
 }

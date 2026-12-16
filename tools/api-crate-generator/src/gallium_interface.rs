@@ -8,7 +8,7 @@
 //!
 //! A parameter or a field no rule maps fails the generator, listed.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::cheader::{CFunction, CParam, Header};
@@ -230,26 +230,9 @@ struct Structures<'h> {
     written: BTreeSet<String>,
     text: String,
     unmapped: Vec<String>,
-    defines: BTreeMap<String, String>,
 }
 
 impl Structures<'_> {
-    fn length(&self, array: &str) -> Option<usize> {
-        if let Ok(number) = array.parse() {
-            return Some(number);
-        }
-        if let Some(known) = self.header.known_numbers.get(array) {
-            return usize::try_from(*known).ok();
-        }
-        let mut value = self.defines.get(array)?.trim_start_matches('(').trim_end_matches(')').to_string();
-        for _ in 0..4 {
-            if let Ok(number) = value.parse() {
-                return Some(number);
-            }
-            value = self.defines.get(&value)?.clone();
-        }
-        None
-    }
 
     /// The Rust type of one field, writing the structures it holds.
     fn field_type(&mut self, structure: &str, field: &CParam) -> Option<String> {
@@ -290,7 +273,7 @@ impl Structures<'_> {
         if let Some(array) = &field.array {
             // `A][B` is an array of arrays: the last length innermost.
             for length in array.split("][").collect::<Vec<_>>().into_iter().rev() {
-                match self.length(length.trim()) {
+                match crate::gallium_glue::array_length(self.header, length.trim()) {
                     Some(length) => ty = format!("[{ty}; {length}]"),
                     None => {
                         self.unmapped.push(format!("{structure}.{}: array length {array}", field.name));
@@ -585,7 +568,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     header.known_numbers = values.known.clone();
     header.field_value_types = values.field_types(&header.field_families);
     let header = header;
-    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), defines: header.defines.clone() };
+    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
     let mut screen_methods = String::new();
     let mut context_methods = String::new();
     let mut failures = Vec::new();
