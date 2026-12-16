@@ -11,6 +11,41 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-16 (third): the check's three survivors closed; the Gallium backlog closed
+
+His main is b3d5106df, merged (1f9bba280 for f144a82fe, df8cba948 for 769dd5b9b, 997434309 for b3d5106df); all 42
+interface files of his, the root manifest, reviewable-answers.toml and his channel, indexer, message, byte-source,
+byte-sink, volatile-bytes and internet-protocol crates are byte-identical to it. Evidence: d3d/evidence/run-1246/.
+
+- The check's survivors, each now caught by a test in which the rule decides the answer: a field whose array length
+  names no define is recorded as unmapped (`a_field_no_rule_maps_is_recorded`, with every other unmapped kind of a
+  field); a pointer planned twice is reported (`a_pointer_planned_twice_is_reported`); a pointer the same as another
+  takes its rows from the plan given, not the generator's (`the_same_pointer_is_looked_up_in_the_plan_given`, and
+  `a_made_up_plans_report_is_its_own`, which states a made-up plan's whole report). The equivalent `saturating_sub(1)`
+  in the clang dump's depth is gone.
+- Their siblings got the same plants: every use of the plan parameter read as the generator's PLAN (gallium.rs,
+  gallium_serve.rs, gallium_interface.rs), and every recorded failure or problem dropped (gallium.rs,
+  gallium_interface.rs, gallium_glue.rs, gallium_values.rs, gallium_layouts.rs). The serving glue's slice check and the
+  trait layer's method writer now take the plan as a parameter, so made-up plans test them.
+- The depth limits of four walks (handles 4, kinds 6, keys 8, define chains 4 and 16) are replaced by the general form:
+  a structure or define the walk is already inside is not entered again. Tests read a nine-deep chain and two loops.
+- Backlog closed with made-up tests: each operator of the expression reader, lone angle brackets, values past u32,
+  values outside the subset, upper-case clashes; the clang comparison's whole reports; the C type of each number, field
+  kinds, arrays of objects, bit-field checks, `held` and its lifetime, at-least sizes; counts, scalars, unions, a
+  turn's return, counted handles, const-only number slices. Removed as reached by nothing: the `[f32; 2]` return rule
+  (recording and trait layer), the screen guard on `Option<Self::Context>`, and a size skip no parameter order reaches.
+  The expression reader advances through one method and reads tokens through a peekable iterator.
+- Claims (fresh clones, rented ARM64). cargo-mutants over the run's diff at a1051a20d: 151 tested, 144 caught, 0
+  missed, 0 timeouts, 7 unviable. Plants at 768c10de8: 64 plants, 59 caught, 1 survived (K38, the known equivalent in
+  trust.rs), 4 end the test binary by a stack overflow (a loop guard dropped: the test's made-up loop recurses without
+  end; shown one by one in dev-gacFo1-overflow.log). Generator suite at a1051a20d: 275 + 1 + 5 passed, clippy 0.
+  Warnings at 997434309, 68 packages: check 0, rustdoc 0. Bar at 1f9bba280 (later commits change generator src and
+  comments only): CHECKED 68; Direct3D 12's known 4; C caller 0 bad acceptances; IDENTICAL, SAME 5/5; windows-gnu
+  status 0; lock file unchanged.
+- Backlog, whole file (tested, caught, missed, timeouts), at 1f9bba280: gallium.rs 139, 139, 0, 0; gallium_glue.rs
+  135, 135, 0, 0; gallium_interface.rs 241, 241, 0, 0; gallium_layouts.rs 72, 72, 0, 0; gallium_recording.rs 42, 42,
+  0, 0; gallium_serve.rs 41, 41, 0, 0; gallium_values.rs 141, 138, 0, 3, then at a1051a20d 127, 124, 0, 0.
+
 ## Run of 2026-12-16 (second): calls that change nothing removed; Gallium's written crate checked; Khronos and Gallium measured
 
 His main is b519060b1, merged (3bee43129); all 41 interface files of his, the root manifest and his channel, indexer,
