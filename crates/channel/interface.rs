@@ -19,8 +19,9 @@ pub trait Channel<
     Count: DeliveryCount,
     Order: DeliveryOrder<Written<M>>,
     Index: Indexer<M>,
+    Source: ByteSource,
 > {
-    type Writer: ChannelWriter<M, Count, Order>;
+    type Writer: ChannelWriter<M, Count, Order, Source>;
 
     type Reader: ChannelReader<M, Count, Order, Index>;
 
@@ -68,7 +69,8 @@ pub trait DirectChannel<
     Count: DeliveryCount,
     Order: DeliveryOrder<Written<M>>,
     Index: Indexer<M>,
->: Channel<M, Count, Order, Index> {
+    Source: ByteSource,
+>: Channel<M, Count, Order, Index, Source> {
     /// Transfers every write of the writer that the view reads to the view.
     fn transfer(
         writer: &Self::Writer,
@@ -246,14 +248,16 @@ pub ghost struct ChannelHistory<M> {
 }
 
 /// The operations of a channel that accept messages from a writer.
-pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
+pub trait ChannelWriter<
+    M: Message,
+    Count: DeliveryCount,
+    Order: DeliveryOrder<Written<M>>,
+    Source: ByteSource,
+> {
     /// The reason that the channel is not writable.
     type NotWritableError;
 
     type WriteError;
-
-    /// The source that a write moves into the channel.
-    type Source: ByteSource;
 
     /// The history of the channel, as far as this writer knows.
     spec fn history(&self) -> ChannelHistory<M>;
@@ -268,9 +272,9 @@ pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
     ;
 
     /// Writes the `length` bytes of the source as whole messages, all of them or none.
-    fn write(&mut self, source: Self::Source, length: usize) -> (wrote: Result<
+    fn write(&mut self, source: Source, length: usize) -> (wrote: Result<
         (),
-        WriteFromSourceError<Self::Source, M::MalformedError, Self::WriteError>,
+        WriteFromSourceError<Source, M::MalformedError, Self::WriteError>,
     >)
         requires
             old(self).is_writable(),
