@@ -1,5 +1,6 @@
 #![no_std]
 
+use core::convert::Infallible;
 use core::num::NonZeroU64;
 use core::task::{Context, Poll};
 use thiserror::Error;
@@ -80,7 +81,14 @@ pub trait DirectChannel<
     Order: DeliveryOrder<Written<M>>,
     Index: Indexer<M>,
     Source: ByteSource,
->: Channel<M, Count, Order, Index, Source> {
+>: Channel<M, Count, Order, Index, Source> where
+    <<Self as Channel<M, Count, Order, Index, Source>>::Reader as ChannelReader<
+        M,
+        Count,
+        Order,
+        Index,
+    >>::View: TagReader<M, Count, Order, ReadError = Infallible, PeekError = Infallible>,
+ {
     /// Transfers every write of the writer that the view reads to the view.
     fn transfer(
         writer: &Self::Writer,
@@ -208,7 +216,7 @@ pub trait ChannelReader<
         no_unwind
     ;
 
-    /// Reports a tag that has a waiting message and no view, when there is one.
+    /// Reports a tag that has a waiting message and no view, exactly when there is one.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_unviewed_tag(&mut self, context: &mut Context<'_>) -> (polled: Poll<Index::Tag>)
         ensures
@@ -241,6 +249,10 @@ pub trait ChannelReader<
                 &&& !final(self).viewed_tags().contains(tag)
                 &&& has_waiting_message::<M, Count>(final(self).tag_history(tag))
             },
+            polled is Pending ==> forall|tag: Index::Tag|
+                !final(self).viewed_tags().contains(tag) ==> !has_waiting_message::<M, Count>(
+                    #[trigger] final(self).tag_history(tag),
+                ),
         no_unwind
     ;
 }
