@@ -252,3 +252,14 @@ void cs_vector_views(uint3 id : SV_DispatchThreadID) {
     doubled[i] = halves[i] * 2;
     doubled[i + 4].z = halves[i + 1].w;
 }
+
+// Gathers at offsets given per thread (gather4_po), two of them past six bits, which Direct3D wraps
+// to their low six bits, signed: 63 and -1 to -1, 66 to 2.
+Texture2D<float> gathered : register(t0);
+SamplerState gather_point : register(s0);
+RWStructuredBuffer<float4> gathered_out : register(u0);
+static const int gather_x[4] = { 63, 1, -1, 66 };
+[numthreads(4, 1, 1)]
+void cs_gather_offsets(uint3 id : SV_DispatchThreadID) {
+    gathered_out[id.x] = gathered.GatherRed(gather_point, float2(0.5, 0.5), int2(gather_x[id.x], 0));
+}

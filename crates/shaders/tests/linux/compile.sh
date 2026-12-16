@@ -20,7 +20,7 @@ for e in gs_clip_two gs_cull_two gs_two_streams gs_streams_apart gs_both_streams
   "$DXC" -T gs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_images cs_texture_atomics \
-    cs_line_arrays cs_vector_views; do
+    cs_line_arrays cs_vector_views cs_gather_offsets; do
   "$DXC" -T cs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 "$DXC" -T ds_6_0 -E ds_factors_none -Gis -Fo ds_factors_none.dxil dxil.hlsl
@@ -33,6 +33,6 @@ done
 for e in gs_two_streams gs_layer_first; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p gs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
-for e in cs_flow cs_udiv; do
+for e in cs_flow cs_udiv cs_gather_offsets; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p cs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
