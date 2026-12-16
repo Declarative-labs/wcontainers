@@ -162,7 +162,16 @@ pub fn compare(dump: &str, printed: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::compare;
+    use super::{compare, line_parts};
+
+    /// A line of clang's dump is its byte offset, a bit-field's bits `first-last` as a width, its depth (two spaces a
+    /// level after the bar's one) and its text; a line with nothing left of the bar is none.
+    #[test]
+    fn a_dump_lines_parts_are_read_as_clang_writes_them() {
+        assert_eq!(line_parts("     8:3-5 |   unsigned int x"), Some((8, Some(3), 1, "unsigned int x")));
+        assert_eq!(line_parts("        12 |     float b"), Some((12, None, 2, "float b")));
+        assert_eq!(line_parts("           | [sizeof=24, align=4]"), None);
+    }
 
     const DUMP: &str = "
 *** Dumping AST Record Layout
