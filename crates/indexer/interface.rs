@@ -16,27 +16,32 @@ pub trait Indexer<M: Message> {
 
     fn new(config: Self::Config) -> (indexer: Self) where Self: Sized
         ensures
+            indexer.config() == config,
             indexer.received_without_view().len() == 0,
             indexer.received_malformed().len() == 0,
         no_unwind
     ;
 
-    spec fn tags(message: M) -> Set<Self::Tag>;
+    spec fn config(&self) -> Self::Config;
 
-    broadcast proof fn lemma_always_true(message: M)
+    spec fn tags(config: Self::Config, message: M) -> Set<Self::Tag>;
+
+    broadcast proof fn lemma_always_true(config: Self::Config, message: M)
         ensures
-            #![trigger Self::tags(message)]
+            #![trigger Self::tags(config, message)]
             exists|tag: Self::Tag| #[trigger]
-                Self::tags(message).contains(tag),
+                Self::tags(config, message).contains(tag),
     ;
 
-    fn compute_tags<Source: ByteSource>(source: Source, length: usize) -> (computed: Self::Tags)
+    fn compute_tags<Source: ByteSource>(&self, source: Source, length: usize) -> (computed:
+        Self::Tags)
         requires
             produces_one_message::<M, Source>(source, length),
         ensures
             exists|bytes: Seq<u8>|
                 wcontainers_byte_source::are_expected(source.will_produce(), bytes)
                     && computed.order().to_set() == Self::tags(
+                    self.config(),
                     #[trigger] M::deserialize(bytes)->0[0],
                 ),
             computed.order().no_duplicates(),
@@ -62,6 +67,7 @@ pub trait Indexer<M: Message> {
             produces_one_message::<M, Source>(source, length),
             forall|bytes: Seq<u8>|
                 wcontainers_byte_source::are_expected(source.will_produce(), bytes) ==> Self::tags(
+                    old(self).config(),
                     #[trigger] M::deserialize(bytes)->0[0],
                 ).contains(*tag),
         ensures
@@ -77,6 +83,7 @@ pub trait Indexer<M: Message> {
                     ).received_without_view().push((M::deserialize(bytes)->0[0], *tag))
                 },
             final(self).received_malformed() == old(self).received_malformed(),
+            final(self).config() == old(self).config(),
         no_unwind
     ;
 
@@ -105,6 +112,7 @@ pub trait Indexer<M: Message> {
                     )
                 },
             final(self).received_without_view() == old(self).received_without_view(),
+            final(self).config() == old(self).config(),
         no_unwind
     ;
 }

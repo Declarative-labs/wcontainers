@@ -33,7 +33,7 @@ impl ByteSource for VecDeque<u8> {
         &mut self,
         into: &mut Bytes,
         into_offset: u64,
-    ) -> Result<usize, BoundedSourceError<Infallible>> {
+    ) -> Result<u64, BoundedSourceError<Infallible>> {
         if self.is_empty() {
             return Err(BoundedSourceError::Empty);
         }
@@ -54,7 +54,7 @@ impl ByteSource for VecDeque<u8> {
         into.write_at(into_offset + from_front as u64, &back[..from_back]);
         let count = from_front + from_back;
         self.drain(..count);
-        Ok(count)
+        Ok(count as u64)
     }
 }
 
@@ -73,7 +73,7 @@ mod tests {
         let mut buffer = [u8::MIN; size_of::<u64>()];
         assert_eq!(
             queue.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
-            Ok(size_of::<u64>())
+            Ok(size_of::<u64>() as u64)
         );
         assert_eq!(buffer, bytes[..buffer.len()]);
         assert_eq!(queue, &bytes[buffer.len()..]);
@@ -91,7 +91,7 @@ mod tests {
         let mut buffer = [u8::MIN; b"queued bytes".len()];
         assert_eq!(
             queue.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
-            Ok(bytes.len())
+            Ok(bytes.len() as u64)
         );
         assert_eq!(buffer, held.as_slice());
         assert!(queue.is_empty());
@@ -108,7 +108,7 @@ mod tests {
         queue.push_back(u8::MAX);
         assert_eq!(
             queue.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
-            Ok(size_of::<u8>())
+            Ok(size_of::<u8>() as u64)
         );
     }
 

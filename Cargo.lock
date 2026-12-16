@@ -3375,6 +3375,7 @@ version = "0.1.0"
 dependencies = [
  "thiserror",
  "vstd",
+ "wcontainers-chain",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3383,6 +3384,7 @@ name = "wcontainers-byte-source-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-byte-source",
+ "wcontainers-chain",
 ]
 
 [[package]]

@@ -37,15 +37,19 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
         Unindexed { received: Ghost(Seq::empty()), malformed: Ghost(Seq::empty()) }
     }
 
-    open spec fn tags(message: M) -> Set<()> {
+    open spec fn config(&self) -> () {
+        ()
+    }
+
+    open spec fn tags(config: (), message: M) -> Set<()> {
         set![()]
     }
 
-    proof fn lemma_always_true(message: M) {
-        assert(Self::tags(message).contains(()));
+    proof fn lemma_always_true(config: (), message: M) {
+        assert(Self::tags(config, message).contains(()));
     }
 
-    fn compute_tags<Source: ByteSource>(_source: Source, _length: usize) -> OnlyTag {
+    fn compute_tags<Source: ByteSource>(&self, _source: Source, _length: usize) -> OnlyTag {
         proof {
             let bytes = choose|bytes: Seq<u8>|
                 wcontainers_byte_source::are_expected(_source.will_produce(), bytes);
@@ -53,7 +57,7 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
             assert(seq![()].to_set() =~= set![()]) by {
                 assert(seq![()][0] == ());
             }
-            assert(Self::tags(M::deserialize(bytes)->0[0]) == set![()]);
+            assert(Self::tags((), M::deserialize(bytes)->0[0]) == set![()]);
         }
         OnlyTag
     }
