@@ -186,7 +186,7 @@ fn function_pointer(text: &str) -> Option<CFunction> {
     let name = text[star + 2..close].trim().to_string();
     let open = close + text[close..].find('(')?;
     let end = text.rfind(')')?;
-    let mut ret = declaration(&format!("{} return", text[..star].trim()));
+    let mut ret = declaration(&format!("{} return", &text[..star]));
     ret.name = "return".to_string();
     let params = split_parameters(&text[open + 1..end])
         .iter()
@@ -413,9 +413,9 @@ fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
     for member in split_members(body) {
         if let Some(open) = member.find('{') {
             let close = matching_brace(member, open);
-            let kind = member[..open].trim();
+            let kind = &member[..open];
             let union = kind.starts_with("union");
-            let inner_name = member[close + 1..].trim();
+            let inner_name = &member[close + 1..];
             if inner_name.is_empty() {
                 let inner = members(header, name, &member[open + 1..close]);
                 fields.extend(inner);
@@ -460,7 +460,7 @@ fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
         }
         for field in declared {
             if field.pointers == 0
-                && let Some(typed) = header.function_types.get(field.base.trim())
+                && let Some(typed) = header.function_types.get(&field.base)
             {
                 callbacks.push(CFunction { name: field.name.clone(), ..typed.clone() });
                 continue;
