@@ -556,15 +556,24 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
     Ok((params, ret))
 }
 
-pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Result<String, String> {
-    crate::gallium::check(PLAN, in_scope, &crate::cheader::read(texts))?;
-    let mut header = crate::cheader::read(texts);
-    let values = crate::gallium_values::collect(&header)?;
-    header.value_types = values.types();
-    header.known_numbers = values.known.clone();
-    header.field_value_types = values.field_types(&header.field_families);
-    let header = header;
-    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+/// The methods of a plan's pointers, as the trait layer writes them, and what failed.
+struct Methods {
+    /// The screen's trait's methods.
+    screen: String,
+    /// The context's trait's methods.
+    context: String,
+    /// Each method as written (on the screen's trait or the context's, name, parameters, return), for the recording
+    /// implementation.
+    written: Vec<(bool, String, Vec<String>, String)>,
+    /// How many methods.
+    count: usize,
+    /// Each pointer not in the headers and each parameter no rule maps.
+    failures: Vec<String>,
+}
+
+/// Writes the method of each pointer of the plan (one per kind it reads), but those that are a count, Mesa's own
+/// function or the same as another.
+fn methods_of(plan: &[Entry], header: &Header, structures: &mut Structures<'_>) -> Methods {
     let mut screen_methods = String::new();
     let mut context_methods = String::new();
     let mut failures = Vec::new();
@@ -572,7 +581,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     // Each method as written (on the screen's trait or the context's, name, parameters, return), for the recording
     // implementation.
     let mut written: Vec<(bool, String, Vec<String>, String)> = Vec::new();
-    for entry in PLAN {
+    for entry in plan {
         // A count is the kind's Clone and Drop, kept by the glue.
         // A pointer Mesa's own function fills, or the same function as another, is the direct crate's, not a method.
         if entry.roles.iter().all(|role| matches!(role, Role::Counts(_) | Role::MesaFills(_) | Role::SameAs(_))) {
@@ -583,7 +592,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
             continue;
         };
         for (at, kind) in split_kinds(entry).into_iter().enumerate() {
-            match signature(entry, function, kind, &header, &mut structures) {
+            match signature(entry, function, kind, header, structures) {
                 Ok((params, ret)) => {
                     let name = method_name(entry, kind, at == 0);
                     // Clippy counts every parameter, the receiver among them, and each `a: A, b: B` of one param text.
@@ -610,6 +619,19 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
             }
         }
     }
+    Methods { screen: screen_methods, context: context_methods, written, count: methods, failures }
+}
+
+pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Result<String, String> {
+    crate::gallium::check(PLAN, in_scope, &crate::cheader::read(texts))?;
+    let mut header = crate::cheader::read(texts);
+    let values = crate::gallium_values::collect(&header)?;
+    header.value_types = values.types();
+    header.known_numbers = values.known.clone();
+    header.field_value_types = values.field_types(&header.field_families);
+    let header = header;
+    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+    let Methods { screen: mut screen_methods, context: context_methods, mut written, count: mut methods, mut failures } = methods_of(PLAN, &header, &mut structures);
     // The fields the driver fills once (G5), each a method changing Mesa's defaults in place.
     for filled in crate::gallium::FILLED {
         structures.write(filled.structure);
@@ -672,8 +694,42 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
 mod made_up_structures {
     use std::collections::BTreeSet;
 
-    use super::{Structures, counts_the_list_before, is_count, number};
+    use super::{Methods, Structures, counts_the_list_before, is_count, methods_of, number};
     use crate::cheader::{CFunction, CParam};
+    use crate::gallium::{Entry, Role};
+
+    /// Returns a planned pointer of a made-up plan.
+    const fn entry(structure: &'static str, pointer: &'static str, roles: &'static [Role]) -> Entry {
+        Entry { structure, pointer, roles, caller: "made up" }
+    }
+
+    /// Checks the methods of a made-up plan: one per pointer of the implementation's, on the screen's trait or the
+    /// context's, and a failure for a pointer not in the headers and for a parameter no rule maps.
+    ///
+    /// A count, a pointer Mesa's own function fills and one the same as another have no method.
+    #[test]
+    fn a_made_up_plans_methods_and_failures() {
+        const PLAN: &[Entry] = &[
+            entry("pipe_screen", "get_it", &[Role::Reads(&[])]),
+            entry("pipe_context", "draw_it", &[Role::Reads(&[])]),
+            entry("pipe_context", "odd", &[Role::Reads(&[])]),
+            entry("pipe_context", "absent", &[Role::Reads(&[])]),
+            entry("pipe_context", "filled", &[Role::MesaFills("u_default_filled")]),
+            entry("pipe_context", "counted", &[Role::Counts("Fence")]),
+            entry("u_transfer_vtbl", "draw_again", &[Role::SameAs("pipe_context.draw_it")]),
+        ];
+        let header = crate::cheader::read(&[
+            "struct pipe_screen { unsigned (*get_it)(struct pipe_screen *screen); };\nstruct pipe_context { void (*draw_it)(struct pipe_context *ctx, unsigned count); void (*odd)(struct pipe_context *ctx, struct wc_thing *thing); };\n".to_string(),
+        ]);
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        let Methods { screen, context, written, count, failures } = methods_of(PLAN, &header, &mut structures);
+        assert_eq!(screen, "    /// Mesa's `pipe_screen.get_it`, called first at made up.\n    fn get_it(&self) -> u32;\n\n");
+        assert_eq!(context, "    /// Mesa's `pipe_context.draw_it`, called first at made up.\n    fn draw_it(&self, count: u32);\n\n");
+        let shown: Vec<(bool, &str, Vec<&str>, &str)> = written.iter().map(|(screen, name, params, ret)| (*screen, name.as_str(), params.iter().map(String::as_str).collect(), ret.as_str())).collect();
+        assert_eq!(shown, [(true, "get_it", vec![], "u32"), (false, "draw_it", vec!["count: u32"], "")]);
+        assert_eq!(count, 2);
+        assert_eq!(failures, ["pipe_context.odd thing: struct wc_thing with 1 pointers: no rule", "pipe_context.absent: not in the headers"]);
+    }
 
     /// Returns a made-up parameter.
     fn param(name: &str, base: &str, pointers: usize) -> CParam {
