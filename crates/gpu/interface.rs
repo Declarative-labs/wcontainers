@@ -790,12 +790,6 @@ pub trait Gpu: Sized {
             unreachable!("the ring was made above")
         };
         let (buffer, size, mut head) = (ring.buffer.clone(), ring.size, ring.head);
-        if total == 0 {
-            let at = head.next_multiple_of(align);
-            let at = if at > size { 0 } else { at };
-            offsets.iter_mut().for_each(|o| *o = at);
-            return Ok(buffer);
-        }
         let mut mode = WriteMode::NoOverwrite;
         if end_from(head) > size {
             head = 0;
