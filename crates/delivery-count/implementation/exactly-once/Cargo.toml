@@ -1,0 +1,22 @@
+[package]
+name = "wcontainers-delivery-count-exactly-once"
+description = "The delivery count where each message arrives once."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-delivery-count = { path = "../.." }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
