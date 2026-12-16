@@ -1,0 +1,23 @@
+[package]
+name = "wcontainers-indexer-unindexed"
+description = "The indexer that gives every message one tag."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-indexer = { path = "../.." }
+wcontainers-message = { path = "../../../message" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

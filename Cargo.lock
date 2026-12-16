@@ -3421,6 +3421,8 @@ dependencies = [
  "wcontainers-byte-source",
  "wcontainers-delivery-count",
  "wcontainers-delivery-order",
+ "wcontainers-indexer",
+ "wcontainers-message",
 ]
 
 [[package]]
@@ -3781,6 +3783,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-indexer"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-message",
+]
+
+[[package]]
+name = "wcontainers-indexer-unindexed"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-indexer",
+ "wcontainers-message",
+]
+
+[[package]]
 name = "wcontainers-infallible-clone"
 version = "0.1.0"
 dependencies = [
@@ -3969,6 +3988,13 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-capability-table",
+]
+
+[[package]]
+name = "wcontainers-message"
+version = "0.1.0"
+dependencies = [
+ "vstd",
 ]
 
 [[package]]

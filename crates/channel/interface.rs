@@ -1,10 +1,5 @@
 #![no_std]
 
-mod foreign_implementation {
-    #[path = "byte/implementation.rs"]
-    mod byte;
-}
-
 use core::num::NonZeroU64;
 use core::task::{Context, Poll};
 use thiserror::Error;
@@ -13,71 +8,159 @@ use wcontainers_byte_sink::ByteSink;
 use wcontainers_byte_source::{ByteExpectation, ByteSource};
 use wcontainers_delivery_count::DeliveryCount;
 use wcontainers_delivery_order::DeliveryOrder;
+use wcontainers_indexer::Indexer;
+use wcontainers_message::Message;
 
 verus! {
 
-/// A message that a channel carries as bytes.
-pub trait Message: Sized {
-    /// The reason that bytes are malformed.
-    type MalformedError;
-
-    /// The messages, in order, that the bytes of one buffer are, if they are whole messages and nothing else.
-    spec fn deserialize(bytes: Seq<u8>) -> Option<Seq<Self>>;
-
-    /// The number of bytes that the message takes.
-    spec fn length(&self) -> nat;
-}
-
 /// A carrier of messages from a writer to a reader.
-pub trait Channel<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
+pub trait Channel<
+    M: Message,
+    Count: DeliveryCount,
+    Order: DeliveryOrder<Written<M>>,
+    Index: Indexer<M>,
+> {
     type Writer: ChannelWriter<M, Count, Order>;
 
-    type Reader: ChannelReader<M, Count, Order>;
+    type Reader: ChannelReader<M, Count, Order, Index>;
 
     fn into_halves(self) -> (halves: (Self::Writer, Self::Reader))
         ensures
-            halves.0.history().channel_identifier == halves.1.history().channel_identifier,
+            halves.0.history().channel_identifier == halves.1.channel_identifier(),
             halves.0.history().written.len() == 0,
-            halves.1.history().deliveries.len() == 0,
-            halves.1.history().dropped.len() == 0,
-            halves.1.history().rejected.len() == 0,
+            halves.1.written().len() == 0,
+            halves.1.viewed_tags() == Set::<Index::Tag>::empty(),
             halves.0.is_writable(),
         no_unwind
     ;
 
-    /// Relates a writer and a reader of one channel: each knows a prefix of what the other has done.
+    /// Relates a writer and a reader of one channel: the reader knows a prefix of what was written.
     proof fn lemma_relate_halves(tracked writer: &Self::Writer, tracked reader: &Self::Reader)
         requires
-            writer.history().channel_identifier == reader.history().channel_identifier,
+            writer.history().channel_identifier == reader.channel_identifier(),
         ensures
-            reader.history().written.is_prefix_of(writer.history().written),
-            writer.history().deliveries.is_prefix_of(reader.history().deliveries),
-            writer.history().dropped.is_prefix_of(reader.history().dropped),
+            reader.written().is_prefix_of(writer.history().written),
+    ;
+
+    /// Relates a writer and a view of one channel: the view reads the writer's messages with its tag, in order.
+    proof fn lemma_relate_view(
+        tracked writer: &Self::Writer,
+        tracked view: &<Self::Reader as ChannelReader<M, Count, Order, Index>>::View,
+    )
+        requires
+            writer.history().channel_identifier == view.tag_history().channel_identifier,
+        ensures
+            view.tag_history().written.is_prefix_of(
+                entries_tagged::<M, Index>(writer.history().written, view.tag()),
+            ),
+            forall|index: int|
+                0 <= index < view.tag_history().written.len()
+                    && writer.history().deliveries.contains(
+                    #[trigger] positions_tagged::<M, Index>(
+                        writer.history().written,
+                        view.tag(),
+                    )[index],
+                ) ==> view.tag_history().deliveries.contains(index as nat),
+            forall|index: int|
+                0 <= index < view.tag_history().written.len() && writer.history().dropped.contains(
+                    #[trigger] positions_tagged::<M, Index>(
+                        writer.history().written,
+                        view.tag(),
+                    )[index],
+                ) ==> view.tag_history().deliveries.contains(index as nat)
+                    || view.tag_history().dropped.contains(index as nat),
     ;
 }
 
 /// A channel with no "wire" between its halves, which transfers each write to its reader itself.
 ///
 /// A "wire" is defined as the unreliable substrate (typically literal hardware wires) that we have to trust to transmit messages.
-pub trait DirectChannel<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>>:
-    Channel<M, Count, Order> {
-    /// Transfers every write of the writer to the reader.
-    fn transfer(writer: &Self::Writer, reader: &mut Self::Reader)
+pub trait DirectChannel<
+    M: Message,
+    Count: DeliveryCount,
+    Order: DeliveryOrder<Written<M>>,
+    Index: Indexer<M>,
+>: Channel<M, Count, Order, Index> {
+    /// Transfers every write of the writer that the view reads to the view.
+    fn transfer(
+        writer: &Self::Writer,
+        view: &mut <Self::Reader as ChannelReader<M, Count, Order, Index>>::View,
+    )
         requires
-            writer.history().channel_identifier == old(reader).history().channel_identifier,
+            writer.history().channel_identifier == old(view).tag_history().channel_identifier,
         ensures
-            final(reader).history().channel_identifier == old(reader).history().channel_identifier,
-            final(reader).history().written == writer.history().written,
-            final(reader).history().deliveries == old(reader).history().deliveries,
-            old(reader).history().dropped.is_prefix_of(final(reader).history().dropped),
-            final(reader).history().rejected == old(reader).history().rejected,
+            final(view).tag_history().channel_identifier == old(
+                view,
+            ).tag_history().channel_identifier,
+            final(view).tag() == old(view).tag(),
+            final(view).tag_history().written == entries_tagged::<M, Index>(
+                writer.history().written,
+                old(view).tag(),
+            ),
+            final(view).tag_history().deliveries == old(view).tag_history().deliveries,
+            old(view).tag_history().dropped.is_prefix_of(final(view).tag_history().dropped),
+            final(view).tag_history().rejected == old(view).tag_history().rejected,
         no_unwind
     ;
 
-    /// Shows that the reader has rejected nothing: what its writer wrote is never malformed.
-    proof fn lemma_nothing_is_rejected(tracked reader: &Self::Reader)
+    /// Shows that the view has rejected nothing: what its writer wrote is never malformed.
+    proof fn lemma_nothing_is_rejected(
+        tracked view: &<Self::Reader as ChannelReader<M, Count, Order, Index>>::View,
+    )
         ensures
-            reader.history().rejected.len() == 0,
+            view.tag_history().rejected.len() == 0,
+    ;
+}
+
+/// The half of a channel that opens one view for each tag of its messages and reads nothing itself.
+pub trait ChannelReader<
+    M: Message,
+    Count: DeliveryCount,
+    Order: DeliveryOrder<Written<M>>,
+    Index: Indexer<M>,
+> {
+    /// A reader of the messages with one tag.
+    type View: TagReader<M, Count, Order, Tag = Index::Tag>;
+
+    spec fn channel_identifier(&self) -> vstd::resource::Loc;
+
+    /// The written messages of every tag, as far as this half knows.
+    spec fn written(&self) -> Seq<Written<M>>;
+
+    /// The tags that have a view.
+    spec fn viewed_tags(&self) -> Set<Index::Tag>;
+
+    /// Opens the view of the tag, which reads the messages with the tag from the first one.
+    fn open_view(&mut self, tag: Index::Tag) -> (view: Self::View)
+        requires
+            !old(self).viewed_tags().contains(tag),
+        ensures
+            final(self).channel_identifier() == old(self).channel_identifier(),
+            final(self).written() == old(self).written(),
+            final(self).viewed_tags() == old(self).viewed_tags().insert(tag),
+            view.tag() == tag,
+            view.tag_history().channel_identifier == old(self).channel_identifier(),
+            view.tag_history().written == entries_tagged::<M, Index>(old(self).written(), tag),
+            view.tag_history().deliveries.len() == 0,
+        no_unwind
+    ;
+
+    /// Reports a tag that has a message and no view, when there is one.
+    // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
+    fn poll_unviewed_tag(&mut self, context: &mut Context<'_>) -> (polled: Poll<Index::Tag>)
+        ensures
+            final(self).channel_identifier() == old(self).channel_identifier(),
+            final(self).viewed_tags() == old(self).viewed_tags(),
+            old(self).written().is_prefix_of(final(self).written()),
+            polled matches Poll::Ready(tag) ==> {
+                &&& !final(self).viewed_tags().contains(tag)
+                &&& exists|position: int|
+                    0 <= position < final(self).written().len() && #[trigger] is_message_tagged::<
+                        M,
+                        Index,
+                    >(final(self).written()[position], tag)
+            },
+        no_unwind
     ;
 }
 
@@ -204,22 +287,27 @@ pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
     ;
 }
 
-/// The operations of a channel that stream its messages to a reader.
+/// The reader of the messages of a channel, scoped to one tag.
 #[allow(
     reviewable::explicit_shared_error::M::MalformedError,
     reason = "a read and a peek find the same reason in the same bytes"
 )]
-pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
+pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
+    type Tag;
+
     type ReadError;
 
     type PeekError;
 
     type NotReadableError;
 
-    /// The history of the channel, as far as this reader knows.
-    spec fn history(&self) -> ChannelHistory<M>;
+    /// The tag whose messages this reader reads.
+    spec fn tag(&self) -> Self::Tag;
 
-    /// Each message or close that `read` or `peek` will return next, at most `limit` bytes together, oldest first, as its position in `history().written`.
+    /// The history of the messages with this reader's tag, as far as this reader knows.
+    spec fn tag_history(&self) -> ChannelHistory<M>;
+
+    /// Each message or close that `read` or `peek` will return next, at most `limit` bytes in all, oldest first, as its position in `tag_history().written`.
     spec fn will_read(&self, limit: NonZeroU64) -> Seq<nat>;
 
     broadcast proof fn lemma_always_true(&self, first: NonZeroU64, second: NonZeroU64)
@@ -228,57 +316,58 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
             first.get() <= second.get() ==> self.will_read(first).is_prefix_of(
                 self.will_read(second),
             ),
-            (self.will_read(second).len() > 0 && match self.history().written[self.will_read(
+            (self.will_read(second).len() > 0 && match self.tag_history().written[self.will_read(
                 second,
             )[0] as int] {
                 Written::Message(message) => message.length() <= first.get(),
                 Written::Close => true,
             }) ==> self.will_read(first).len() > 0,
-            are_messages(self.history().written, self.will_read(first)) ==> total_length(
-                delivered_messages(messages_of(self.history().written), self.will_read(first)),
+            are_messages(self.tag_history().written, self.will_read(first)) ==> total_length(
+                delivered_messages(messages_of(self.tag_history().written), self.will_read(first)),
             ) <= first.get(),
             forall|index: int|
-                0 <= index < self.history().written.len() - 1
-                    ==> #[trigger] self.history().written[index] is Message,
+                0 <= index < self.tag_history().written.len() - 1
+                    ==> #[trigger] self.tag_history().written[index] is Message,
             forall|index: int|
                 0 <= index < self.will_read(first).len()
-                    && self.history().written[#[trigger] self.will_read(
+                    && self.tag_history().written[#[trigger] self.will_read(
                     first,
                 )[index] as int] is Close ==> self.will_read(first).len() == 1,
-            Count::minimum() == 0 || self.history().dropped.len() == 0,
+            Count::minimum() == 0 || self.tag_history().dropped.len() == 0,
             forall|index: int|
-                0 <= index < self.history().rejected.len() ==> M::deserialize(
-                    #[trigger] self.history().rejected[index],
+                0 <= index < self.tag_history().rejected.len() ==> M::deserialize(
+                    #[trigger] self.tag_history().rejected[index],
                 ) is None,
             forall|index: int|
-                0 <= index < self.history().dropped.len() ==> {
-                    &&& #[trigger] self.history().dropped[index] < self.history().written.len()
-                    &&& !self.history().deliveries.contains(self.history().dropped[index])
+                0 <= index < self.tag_history().dropped.len() ==> {
+                    &&& #[trigger] self.tag_history().dropped[index]
+                        < self.tag_history().written.len()
+                    &&& !self.tag_history().deliveries.contains(self.tag_history().dropped[index])
                 },
             forall|index: int|
-                0 <= index < self.will_read(first).len() ==> !self.history().dropped.contains(
+                0 <= index < self.will_read(first).len() ==> !self.tag_history().dropped.contains(
                     #[trigger] self.will_read(first)[index],
                 ),
             !are_accounted_for::<Count>(
-                self.history().written.len(),
-                self.history().deliveries,
-                self.history().dropped,
+                self.tag_history().written.len(),
+                self.tag_history().deliveries,
+                self.tag_history().dropped,
             ) ==> exists|limit: NonZeroU64| (#[trigger] self.will_read(limit)).len() > 0,
             (!are_accounted_for::<Count>(
-                self.history().written.len(),
-                self.history().deliveries,
-                self.history().dropped,
+                self.tag_history().written.len(),
+                self.tag_history().deliveries,
+                self.tag_history().dropped,
             ) && self.will_read(first).len() > 0) ==> exists|index: int|
                 0 <= index < self.will_read(first).len() && !is_delivered::<Count>(
-                    self.history().deliveries,
+                    self.tag_history().deliveries,
                     #[trigger] self.will_read(first)[index],
                 ),
             delivers::<M, Count, Order>(
-                self.history().written,
-                self.history().deliveries + self.will_read(first),
+                self.tag_history().written,
+                self.tag_history().deliveries + self.will_read(first),
             ),
-            is_closed(self.history().written) && self.history().deliveries.contains(
-                (self.history().written.len() - 1) as nat,
+            is_closed(self.tag_history().written) && self.tag_history().deliveries.contains(
+                (self.tag_history().written.len() - 1) as nat,
             ) ==> self.will_read(first).len() == 0,
     ;
 
@@ -292,36 +381,37 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
             old(sink).capacity() matches Some(capacity) ==> old(sink).has_written().len()
                 + limit.get() <= capacity,
         ensures
+            final(self).tag() == old(self).tag(),
             final(sink).capacity() == old(sink).capacity(),
             match read {
                 Ok(read) => {
                     &&& old(self).will_read(limit).len() > 0
-                    &&& final(self).history() == (ChannelHistory {
-                        deliveries: old(self).history().deliveries + old(self).will_read(limit),
-                        ..old(self).history()
+                    &&& final(self).tag_history() == (ChannelHistory {
+                        deliveries: old(self).tag_history().deliveries + old(self).will_read(limit),
+                        ..old(self).tag_history()
                     })
                     &&& wrote_messages(
                         old(sink).has_written(),
                         final(sink).has_written(),
                         read,
-                        old(self).history().written,
+                        old(self).tag_history().written,
                         old(self).will_read(limit),
                     )
                 },
                 Err(error) => {
                     &&& if error is Malformed {
                         exists|bytes: Seq<u8>|
-                            final(self).history() == (ChannelHistory {
-                                rejected: #[trigger] old(self).history().rejected.push(bytes),
-                                ..old(self).history()
+                            final(self).tag_history() == (ChannelHistory {
+                                rejected: #[trigger] old(self).tag_history().rejected.push(bytes),
+                                ..old(self).tag_history()
                             })
                     } else {
-                        final(self).history() == old(self).history()
+                        final(self).tag_history() == old(self).tag_history()
                     }
                     &&& wrote_start_of_messages(
                         old(sink).has_written(),
                         final(sink).has_written(),
-                        old(self).history().written,
+                        old(self).tag_history().written,
                         old(self).will_read(limit),
                     )
                     &&& error is ExceedsLimit ==> old(self).will_read(limit).len() == 0
@@ -349,7 +439,7 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
                         old(sink).has_written(),
                         final(sink).has_written(),
                         peeked,
-                        self.history().written,
+                        self.tag_history().written,
                         self.will_read(limit),
                     )
                 },
@@ -357,7 +447,7 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
                     &&& wrote_start_of_messages(
                         old(sink).has_written(),
                         final(sink).has_written(),
-                        self.history().written,
+                        self.tag_history().written,
                         self.will_read(limit),
                     )
                     &&& error is ExceedsLimit ==> self.will_read(limit).len() == 0
@@ -374,11 +464,14 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
         Self::NotReadableError,
     >)
         ensures
-            final(self).history().channel_identifier == old(self).history().channel_identifier,
-            final(self).history().deliveries == old(self).history().deliveries,
-            old(self).history().written.is_prefix_of(final(self).history().written),
-            old(self).history().dropped.is_prefix_of(final(self).history().dropped),
-            old(self).history().rejected.is_prefix_of(final(self).history().rejected),
+            final(self).tag() == old(self).tag(),
+            final(self).tag_history().channel_identifier == old(
+                self,
+            ).tag_history().channel_identifier,
+            final(self).tag_history().deliveries == old(self).tag_history().deliveries,
+            old(self).tag_history().written.is_prefix_of(final(self).tag_history().written),
+            old(self).tag_history().dropped.is_prefix_of(final(self).tag_history().dropped),
+            old(self).tag_history().rejected.is_prefix_of(final(self).tag_history().rejected),
             polled is Ok <==> exists|limit: NonZeroU64|
                 (#[trigger] final(self).will_read(limit)).len() > 0,
         no_unwind
@@ -477,6 +570,43 @@ pub open spec fn total_length<M: Message>(messages: Seq<M>) -> nat {
     messages.fold_left(0nat, |sum: nat, message: M| sum + message.length())
 }
 
+/// Whether the view of the tag reads the entry: a message with that tag, or the close.
+pub open spec fn is_tagged<M: Message, Index: Indexer<M>>(
+    entry: Written<M>,
+    tag: Index::Tag,
+) -> bool {
+    match entry {
+        Written::Message(message) => Index::tags(message).contains(tag),
+        Written::Close => true,
+    }
+}
+
+/// Whether the entry is a message with the tag.
+pub open spec fn is_message_tagged<M: Message, Index: Indexer<M>>(
+    entry: Written<M>,
+    tag: Index::Tag,
+) -> bool {
+    entry matches Written::Message(message) && Index::tags(message).contains(tag)
+}
+
+/// The positions of the entries that the view of the tag reads, in order.
+pub open spec fn positions_tagged<M: Message, Index: Indexer<M>>(
+    written: Seq<Written<M>>,
+    tag: Index::Tag,
+) -> Seq<nat> {
+    Seq::new(written.len(), |position: int| position as nat).filter(
+        |position: nat| is_tagged::<M, Index>(written[position as int], tag),
+    )
+}
+
+/// The entries that the view of the tag reads, in order.
+pub open spec fn entries_tagged<M: Message, Index: Indexer<M>>(
+    written: Seq<Written<M>>,
+    tag: Index::Tag,
+) -> Seq<Written<M>> {
+    written.filter(|entry: Written<M>| is_tagged::<M, Index>(entry, tag))
+}
+
 /// Whether the last of the written entries is the close.
 pub open spec fn is_closed<M>(written: Seq<Written<M>>) -> bool {
     written.len() > 0 && written.last() is Close
@@ -566,7 +696,7 @@ pub open spec fn are_accounted_for<Count: DeliveryCount>(
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
 pub broadcast group group_channel_default {
-    ChannelReader::lemma_always_true,
+    TagReader::lemma_always_true,
     ChannelWriter::lemma_always_true,
 }
 
