@@ -8,6 +8,10 @@ publish = false
 path = "suite.rs"
 
 [[test]]
+name = "chain"
+path = "../foreign_implementation/chain/conformance_run.rs"
+
+[[test]]
 name = "queue"
 path = "../foreign_implementation/queue/conformance_run.rs"
 
@@ -17,6 +21,9 @@ path = "../foreign_implementation/slice/conformance_run.rs"
 
 [dependencies]
 wcontainers-byte-source = { path = ".." }
+
+[dev-dependencies]
+wcontainers-chain = { path = "../../chain" }
 
 [lints]
 workspace = true

@@ -42,7 +42,7 @@ impl ByteSource for &[u8] {
         &mut self,
         into: &mut Bytes,
         into_offset: u64,
-    ) -> Result<usize, BoundedSourceError<Infallible>> {
+    ) -> Result<u64, BoundedSourceError<Infallible>> {
         if self.len() == usize::MIN {
             return Err(BoundedSourceError::Closed);
         }
@@ -63,7 +63,7 @@ impl ByteSource for &[u8] {
                 |byte: u8| set![byte],
             ).skip(count as int));
         }
-        Ok(count)
+        Ok(count as u64)
     }
 }
 
@@ -114,7 +114,7 @@ mod tests {
         let mut buffer = [u8::MIN; size_of::<u64>()];
         assert_eq!(
             slice.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
-            Ok(size_of::<u64>())
+            Ok(size_of::<u64>() as u64)
         );
         assert_eq!(buffer, bytes[..buffer.len()]);
         assert_eq!(slice, &bytes[buffer.len()..]);
@@ -127,7 +127,7 @@ mod tests {
         let mut buffer = [u8::MIN; size_of::<u64>()];
         assert_eq!(
             slice.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
-            Ok(bytes.len())
+            Ok(bytes.len() as u64)
         );
         assert_eq!(buffer[..bytes.len()], *bytes);
         assert!(buffer[bytes.len()..].iter().all(|&byte| byte == u8::MIN));

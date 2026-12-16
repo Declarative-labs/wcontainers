@@ -46,7 +46,12 @@ pub trait Channel<
             writer.history().channel_identifier == reader.channel_identifier(),
             !reader.viewed_tags().contains(tag),
         ensures
-            is_history_of_tag::<M, Index>(reader.tag_history(tag), tag, writer.history()),
+            is_history_of_tag::<M, Index>(
+                reader.indexer().config(),
+                reader.tag_history(tag),
+                tag,
+                writer.history(),
+            ),
     ;
 
     /// Relates a writer and a view of one channel: the view reads the writer's messages with its tag, in order.
@@ -57,7 +62,12 @@ pub trait Channel<
         requires
             writer.history().channel_identifier == view.tag_history().channel_identifier,
         ensures
-            is_history_of_tag::<M, Index>(view.tag_history(), view.tag(), writer.history()),
+            is_history_of_tag::<M, Index>(
+                view.indexer_config(),
+                view.tag_history(),
+                view.tag(),
+                writer.history(),
+            ),
     ;
 }
 
@@ -83,7 +93,9 @@ pub trait DirectChannel<
                 view,
             ).tag_history().channel_identifier,
             final(view).tag() == old(view).tag(),
+            final(view).indexer_config() == old(view).indexer_config(),
             final(view).tag_history().written == entries_tagged::<M, Index>(
+                old(view).indexer_config(),
                 writer.history().written,
                 old(view).tag(),
             ),
@@ -107,7 +119,7 @@ pub trait ChannelReader<
     Index: Indexer<M>,
 > {
     /// A reader of the messages with one tag.
-    type View: TagReader<M, Count, Order, Tag = Index::Tag>;
+    type View: TagReader<M, Count, Order, Tag = Index::Tag, IndexerConfig = Index::Config>;
 
     spec fn channel_identifier(&self) -> vstd::resource::Loc;
 
@@ -146,9 +158,11 @@ pub trait ChannelReader<
         requires
             !old(self).viewed_tags().contains(tag),
         ensures
+            final(self).indexer().config() == old(self).indexer().config(),
             final(self).channel_identifier() == old(self).channel_identifier(),
             final(self).viewed_tags() == old(self).viewed_tags().insert(tag),
             view.tag() == tag,
+            view.indexer_config() == old(self).indexer().config(),
             view.tag_history() == old(self).tag_history(tag),
             view.tag_history().channel_identifier == old(self).channel_identifier(),
             final(self).indexer().received_without_view() == old(
@@ -166,6 +180,7 @@ pub trait ChannelReader<
         requires
             view.tag_history().channel_identifier == old(self).channel_identifier(),
         ensures
+            final(self).indexer().config() == old(self).indexer().config(),
             final(self).channel_identifier() == old(self).channel_identifier(),
             final(self).viewed_tags() == old(self).viewed_tags().remove(view.tag()),
             old(self).indexer().received_without_view().is_prefix_of(
@@ -197,6 +212,7 @@ pub trait ChannelReader<
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_unviewed_tag(&mut self, context: &mut Context<'_>) -> (polled: Poll<Index::Tag>)
         ensures
+            final(self).indexer().config() == old(self).indexer().config(),
             final(self).channel_identifier() == old(self).channel_identifier(),
             final(self).viewed_tags() == old(self).viewed_tags(),
             old(self).indexer().received_without_view().is_prefix_of(
@@ -357,6 +373,8 @@ pub trait ChannelWriter<
 pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written<M>>> {
     type Tag;
 
+    type IndexerConfig;
+
     type ReadError;
 
     type PeekError;
@@ -365,6 +383,9 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
 
     /// The tag whose messages this reader reads.
     spec fn tag(&self) -> Self::Tag;
+
+    /// The configuration of the indexer that tags this reader's messages, which never changes.
+    spec fn indexer_config(&self) -> Self::IndexerConfig;
 
     /// The history of the messages with this reader's tag, as far as this reader knows.
     spec fn tag_history(&self) -> ChannelHistory<M>;
@@ -440,6 +461,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                 + limit.get() <= capacity,
         ensures
             final(self).tag() == old(self).tag(),
+            final(self).indexer_config() == old(self).indexer_config(),
             final(sink).capacity() == old(sink).capacity(),
             match read {
                 Ok(read) => {
@@ -513,6 +535,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
     >)
         ensures
             final(self).tag() == old(self).tag(),
+            final(self).indexer_config() == old(self).indexer_config(),
             final(self).tag_history().channel_identifier == old(
                 self,
             ).tag_history().channel_identifier,
@@ -606,48 +629,52 @@ pub open spec fn total_length<M: Message>(messages: Seq<M>) -> nat {
 
 /// Whether the view of the tag reads the entry: a message with that tag, or the close.
 pub open spec fn is_tagged<M: Message, Index: Indexer<M>>(
+    config: Index::Config,
     entry: Written<M>,
     tag: Index::Tag,
 ) -> bool {
     match entry {
-        Written::Message(message) => Index::tags(message).contains(tag),
+        Written::Message(message) => Index::tags(config, message).contains(tag),
         Written::Close => true,
     }
 }
 
 /// The positions of the entries that the view of the tag reads, in order.
 pub open spec fn positions_tagged<M: Message, Index: Indexer<M>>(
+    config: Index::Config,
     written: Seq<Written<M>>,
     tag: Index::Tag,
 ) -> Seq<nat> {
     Seq::new(written.len(), |position: int| position as nat).filter(
-        |position: nat| is_tagged::<M, Index>(written[position as int], tag),
+        |position: nat| is_tagged::<M, Index>(config, written[position as int], tag),
     )
 }
 
 /// The entries that the view of the tag reads, in order.
 pub open spec fn entries_tagged<M: Message, Index: Indexer<M>>(
+    config: Index::Config,
     written: Seq<Written<M>>,
     tag: Index::Tag,
 ) -> Seq<Written<M>> {
-    written.filter(|entry: Written<M>| is_tagged::<M, Index>(entry, tag))
+    written.filter(|entry: Written<M>| is_tagged::<M, Index>(config, entry, tag))
 }
 
 /// Whether the tag's history knows the writer's messages with the tag, in order, and each one that the writer knows as delivered or dropped.
 pub open spec fn is_history_of_tag<M: Message, Index: Indexer<M>>(
+    config: Index::Config,
     tag_history: ChannelHistory<M>,
     tag: Index::Tag,
     writer: ChannelHistory<M>,
 ) -> bool {
-    &&& tag_history.written.is_prefix_of(entries_tagged::<M, Index>(writer.written, tag))
+    &&& tag_history.written.is_prefix_of(entries_tagged::<M, Index>(config, writer.written, tag))
     &&& forall|index: int|
-        0 <= index < positions_tagged::<M, Index>(writer.written, tag).len()
+        0 <= index < positions_tagged::<M, Index>(config, writer.written, tag).len()
             && writer.deliveries.contains(
-            #[trigger] positions_tagged::<M, Index>(writer.written, tag)[index],
+            #[trigger] positions_tagged::<M, Index>(config, writer.written, tag)[index],
         ) ==> index < tag_history.written.len() && tag_history.deliveries.contains(index as nat)
     &&& forall|index: int|
         0 <= index < tag_history.written.len() && writer.dropped.contains(
-            #[trigger] positions_tagged::<M, Index>(writer.written, tag)[index],
+            #[trigger] positions_tagged::<M, Index>(config, writer.written, tag)[index],
         ) ==> tag_history.deliveries.contains(index as nat) || tag_history.dropped.contains(
             index as nat,
         )
