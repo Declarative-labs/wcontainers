@@ -3,8 +3,6 @@
 extern crate alloc;
 
 mod foreign_implementation {
-    #[path = "byte/implementation.rs"]
-    mod byte;
     #[path = "queue/implementation.rs"]
     mod queue;
     #[path = "slice/implementation.rs"]
@@ -21,10 +19,8 @@ pub trait ByteSource {
     #[allow(reviewable::explicit_shared_error, reason = "`read` and `read_volatile` fail for the same reasons; only the buffer differs")]
     type Error;
 
-    type ExpectedByte: ByteExpectation;
-
-    /// The expectation of every byte that the source will produce, in order and with no byte after them, if it has one.
-    spec fn will_produce(&self) -> Option<Seq<Self::ExpectedByte>>;
+    /// The values that each byte the source will produce may have, in order and with no byte after them, if it has an expectation.
+    spec fn will_produce(&self) -> Option<Seq<Set<u8>>>;
 
     /// Reads bytes into the start of the buffer, once, and returns the number of bytes read.
     fn read(&mut self, into: &mut [u8]) -> (read: Result<usize, Self::Error>)
@@ -35,7 +31,7 @@ pub trait ByteSource {
                 &&& old(self).will_produce() matches Some(expected) ==> {
                     &&& count == vstd::math::min(expected.len() as int, old(into)@.len() as int)
                     &&& forall|index: int|
-                        0 <= index < count ==> (#[trigger] expected[index]).is_met_by(
+                        0 <= index < count ==> (#[trigger] expected[index]).contains(
                             final(into)@[index],
                         )
                     &&& final(self).will_produce() == Some(expected.skip(count as int))
@@ -49,13 +45,16 @@ pub trait ByteSource {
         no_unwind
     ;
 
-    /// Reads bytes into the start of the volatile buffer, once, and returns the number of bytes read.
-    fn read_volatile<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> (read: Result<
-        usize,
-        Self::Error,
-    >)
+    /// Reads bytes into the volatile buffer from the offset on, once, and returns the number of bytes read.
+    fn read_volatile<Bytes: VolatileBytesMut>(
+        &mut self,
+        into: &mut Bytes,
+        into_offset: u64,
+    ) -> (read: Result<usize, Self::Error>)
+        requires
+            into_offset <= old(into).spec_view_target().length,
         ensures
-            read matches Ok(count) ==> count <= old(into).spec_view_target().length,
+            read matches Ok(count) ==> into_offset + count <= old(into).spec_view_target().length,
             final(into).spec_view_target() == old(into).spec_view_target(),
             read matches Ok(count) ==> exists|bytes: Seq<u8>|
                 {
@@ -63,10 +62,10 @@ pub trait ByteSource {
                     &&& old(self).will_produce() matches Some(expected) ==> {
                         &&& count == vstd::math::min(
                             expected.len() as int,
-                            old(into).spec_view_target().length as int,
+                            old(into).spec_view_target().length - into_offset,
                         )
                         &&& forall|index: int|
-                            0 <= index < count ==> (#[trigger] expected[index]).is_met_by(
+                            0 <= index < count ==> (#[trigger] expected[index]).contains(
                                 bytes[index],
                             )
                         &&& final(self).will_produce() == Some(expected.skip(count as int))
@@ -75,7 +74,7 @@ pub trait ByteSource {
                     &&& final(into).write_log_sequence() == old(into).write_log_sequence()
                         + #[trigger] wcontainers_volatile_bytes::writes_to(
                         old(into).spec_view_target(),
-                        0,
+                        into_offset,
                         bytes,
                     )
                 },
@@ -86,19 +85,12 @@ pub trait ByteSource {
     ;
 }
 
-pub trait ByteExpectation {
-    spec fn is_met_by(&self, byte: u8) -> bool;
-}
-
 /// Whether the bytes are all that the source produces, each as expected.
-pub open spec fn are_expected<Expected: ByteExpectation>(
-    will_produce: Option<Seq<Expected>>,
-    bytes: Seq<u8>,
-) -> bool {
+pub open spec fn are_expected(will_produce: Option<Seq<Set<u8>>>, bytes: Seq<u8>) -> bool {
     &&& will_produce matches Some(expected)
     &&& bytes.len() == expected.len()
     &&& forall|index: int|
-        0 <= index < bytes.len() ==> (#[trigger] expected[index]).is_met_by(bytes[index])
+        0 <= index < bytes.len() ==> (#[trigger] expected[index]).contains(bytes[index])
 }
 
 #[derive(Debug, Error, PartialEq)]

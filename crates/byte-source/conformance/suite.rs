@@ -28,7 +28,7 @@ pub fn reads_nothing_into_an_empty_buffer<T: ByteSource>(mut subject: T) {
 
 pub fn reads_at_most_the_volatile_buffer<T: ByteSource>(mut subject: T) {
     let mut buffer = [u8::MIN; BUFFER_LENGTH];
-    if let Ok(count) = subject.read_volatile(&mut RefCell::new(&mut buffer[..])) {
+    if let Ok(count) = subject.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN) {
         assert!(
             count <= buffer.len(),
             "a read returned {count} bytes for a buffer of {}",
@@ -38,7 +38,7 @@ pub fn reads_at_most_the_volatile_buffer<T: ByteSource>(mut subject: T) {
 }
 
 pub fn reads_nothing_into_an_empty_volatile_buffer<T: ByteSource>(mut subject: T) {
-    if let Ok(count) = subject.read_volatile(&mut RefCell::new(&mut [][..])) {
+    if let Ok(count) = subject.read_volatile(&mut RefCell::new(&mut [][..]), u64::MIN) {
         assert_eq!(count, usize::MIN);
     }
 }
