@@ -859,6 +859,19 @@ fn tessellated(
     points: u32,
     indices: u32,
 ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    tessellated_under(domain, factor.to_bits(), factor, n, points, indices)
+}
+
+/// As [`tessellated`], every factor the float of `factor_bits`, under the declared largest factor
+/// `max_factor`.
+fn tessellated_under(
+    domain: u8,
+    factor_bits: u32,
+    max_factor: f32,
+    n: u32,
+    points: u32,
+    indices: u32,
+) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     let mut b = device();
     let mut t = Tessellator::new(&mut b).unwrap();
     let mut header = alloc::vec![tess::NO_SLOT; tess::HEADER_WORDS as usize];
@@ -866,7 +879,7 @@ fn tessellated(
     header[tess::POINT_WORDS as usize] = 0;
     header[tess::CONSTANT_BASE as usize] = 0;
     header[tess::FACTOR_BASE as usize] = 0;
-    let factors = (0..n).flat_map(|_| [factor.to_bits(); tess::FACTOR_WORDS as usize]);
+    let factors = (0..n).flat_map(|_| [factor_bits; tess::FACTOR_WORDS as usize]);
     let bytes: Vec<u8> = header
         .into_iter()
         .chain(factors)
@@ -884,7 +897,7 @@ fn tessellated(
         domain,
         partitioning: 0,
         output: 2,
-        max_factor: factor,
+        max_factor,
     };
     let range = BufferRange {
         buffer: &hull,
@@ -969,4 +982,27 @@ fn the_tessellator_holds_two_quads_at_the_largest_factor() {
     for p in 0..2 {
         assert_eq!(patch_points(&made, p, INDICES).len(), INDICES as usize);
     }
+}
+
+/// A factor that is NaN culls its patch, whatever its fraction bits (Direct3D's rule): two triangle
+/// patches whose every factor is the quiet NaN 0x7fc00000, or 0x7f800001, draw no index and make no
+/// point.
+#[test]
+fn a_nan_factor_culls_its_patch_whatever_its_fraction() {
+    for nan in [0x7fc0_0000, 0x7f80_0001] {
+        let made = tessellated_under(0, nan, 64.0, 2, 3, 3);
+        assert_eq!(made.0[0], 0, "indices drawn for {nan:#x}");
+        assert_eq!(made.0[tess::POINT_TOTAL as usize], 0, "points made for {nan:#x}");
+    }
+}
+
+/// Integer partitioning rounds a factor up (Direct3D's rule): a triangle patch at 2.5 everywhere
+/// is tessellated at 3. An odd factor leaves a triangle at the centre: an outer ring of 3 segments
+/// an edge (9 points) around a ring of 1 (3 points), 12 points; 9 + 3 triangles between the rings
+/// and the centre one, 13 triangles, 39 indices.
+#[test]
+fn integer_partitioning_rounds_a_factor_up() {
+    let made = tessellated(0, 2.5, 1, 12, 39);
+    assert_eq!(made.0[0], 39, "indices drawn");
+    assert_eq!(made.0[tess::POINT_TOTAL as usize], 12, "points made");
 }
