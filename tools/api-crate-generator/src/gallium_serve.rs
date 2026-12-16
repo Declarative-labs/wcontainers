@@ -247,5 +247,6 @@ mod made_up_plans {
         assert_eq!(slice_is_planned(&plan(Some(READS))), Ok(()));
         assert_eq!(slice_is_planned(&plan(None)), Err(format!("{structure}.{pointer}: not planned")));
         assert_eq!(slice_is_planned(&plan(Some(FILLS))), Err(format!("{structure}.{pointer}: not the implementation's")));
+        assert_eq!(slice_is_planned(&plan(Some(SAME))), Err(format!("{structure}.{pointer}: not the implementation's")));
     }
 }

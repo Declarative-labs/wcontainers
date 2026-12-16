@@ -125,11 +125,15 @@ fn nullable(pointer: &str, param: &str) -> bool {
     NULLABLE.iter().any(|(p, name, _)| *p == pointer && *name == param)
 }
 
-/// Whether a parameter is a count of a list given later in the same call.
+/// Whether a parameter is a count of a list given later in the same call (`counted_list`).
 fn is_count(function: &CFunction, at: usize) -> bool {
     let param = &function.params[at];
-    (param.name.starts_with("num_") || param.name == "count" || param.name == "nboxes")
-        && function.params[at + 1..].iter().any(|later| later.pointers >= 1 && !later.base.contains("unsigned"))
+    (param.name.starts_with("num_") || param.name == "count" || param.name == "nboxes") && counted_list(function, at).is_some()
+}
+
+/// The list a count counts: the first parameter after it that points at something other than numbers.
+fn counted_list(function: &CFunction, at: usize) -> Option<&CParam> {
+    function.params[at + 1..].iter().find(|later| later.pointers >= 1 && !later.base.contains("unsigned"))
 }
 
 /// Whether a parameter is the count of the list just before it (draw_vbo's `draws, num_draws`).
@@ -419,7 +423,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
             (b, 0) if number(b).is_some() => {
                 // A count is its list's length, unless the list may be NULL (then None unbinds that many slots). The count
                 // itself, a number, is no list.
-                let list_nullable = function.params[at..].iter().any(|later| later.pointers >= 1 && nullable(entry.pointer, &later.name));
+                let list_nullable = counted_list(function, at).is_some_and(|list| nullable(entry.pointer, &list.name));
                 if (is_count(function, at) && !list_nullable) || counts_the_list_before(function, at) {
                     continue;
                 }
@@ -689,7 +693,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
 mod made_up_structures {
     use std::collections::BTreeSet;
 
-    use super::{Methods, Structures, counts_the_list_before, is_count, methods_of, number};
+    use super::{Methods, Structures, counted_list, counts_the_list_before, is_count, methods_of, number};
     use crate::cheader::{CFunction, CParam};
     use crate::gallium::{Entry, Role};
 
@@ -706,6 +710,9 @@ mod made_up_structures {
     ///
     /// A count, a pointer Mesa's own function fills and one the same as another have no method. A counted handle is
     /// passed as a reference to its `Arc`, and a turn that returns an object returns the kind it turns into.
+    ///
+    /// A count is no parameter when its list is its length; it is one when its own list may be NULL (another
+    /// parameter that may be NULL does not make it one). A structure after a count is a slice.
     #[test]
     fn a_made_up_plans_methods_and_failures() {
         const PLAN: &[Entry] = &[
@@ -721,10 +728,15 @@ mod made_up_structures {
             entry("pipe_context", "mesa_set", &[Role::MesaFills("u_default_set")]),
             entry("pipe_context", "counted", &[Role::Counts("Fence")]),
             entry("u_transfer_vtbl", "draw_again", &[Role::SameAs("pipe_context.draw_it")]),
+            entry("pipe_context", "set_shader_buffers", &[Role::Reads(&[])]),
+            entry("pipe_context", "set_constant_buffer", &[Role::Reads(&[])]),
         ];
         let header = crate::cheader::read(&[
             "struct pipe_screen { unsigned (*get_it)(struct pipe_screen *screen); };\nstruct pipe_context { void (*draw_it)(struct pipe_context *ctx, unsigned count); void (*odd)(struct pipe_context *ctx, struct wc_thing *thing); void (*odd_value)(struct pipe_context *ctx, struct wc_thing thing); void (*values_in)(struct pipe_context *ctx, const unsigned *values); void (*values_out)(struct pipe_context *ctx, unsigned *out); \
-            void (*view_it)(struct pipe_context *ctx, struct pipe_sampler_view *view, struct pipe_stream_output_target *target); struct pipe_query *(*turn_it)(struct pipe_context *ctx, struct pipe_query *q); };\n".to_string(),
+            void (*view_it)(struct pipe_context *ctx, struct pipe_sampler_view *view, struct pipe_stream_output_target *target); struct pipe_query *(*turn_it)(struct pipe_context *ctx, struct pipe_query *q); \
+            void (*set_shader_buffers)(struct pipe_context *ctx, unsigned count, const struct pipe_shader_buffer *buffers); \
+            void (*set_constant_buffer)(struct pipe_context *ctx, unsigned count, const struct pipe_shader_buffer *list, const struct pipe_constant_buffer *buf); };\n\
+            struct pipe_shader_buffer { unsigned offset; };\nstruct pipe_constant_buffer { unsigned size; };\n".to_string(),
         ]);
         let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
         let Methods { screen, context, written, count, failures } = methods_of(PLAN, &header, &mut structures);
@@ -736,11 +748,14 @@ mod made_up_structures {
             "    fn view_it(&self, view: &Arc<<Self::Screen as Gallium>::SamplerView>, target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>);\n\n",
             "    /// Mesa's `pipe_context.turn_it`, called first at made up.\n    ///\n    /// A failure hands back what it took: its handle kept.\n",
             "    fn turn_it(&self, q: <Self::Screen as Gallium>::Query) -> Option<<Self::Screen as Gallium>::ActiveQuery>;\n\n",
+            "    /// Mesa's `pipe_context.set_shader_buffers`, called first at made up.\n    fn set_shader_buffers(&self, count: u32, buffers: Option<&[ShaderBuffer]>);\n\n",
+            "    /// Mesa's `pipe_context.set_constant_buffer`, called first at made up.\n",
+            "    fn set_constant_buffer(&self, list: &[ShaderBuffer], buf: Option<&[ConstantBuffer]>);\n\n",
         ];
         assert_eq!(context, expected.concat());
         let shown: Vec<(bool, &str, Vec<&str>, &str)> = written.iter().map(|(screen, name, params, ret)| (*screen, name.as_str(), params.iter().map(String::as_str).collect(), ret.as_str())).collect();
-        assert_eq!(shown, [(true, "get_it", vec![], "u32"), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], ""), (false, "view_it", vec!["view: &Arc<<Self::Screen as Gallium>::SamplerView>", "target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], ""), (false, "turn_it", vec!["q: <Self::Screen as Gallium>::Query"], "Option<<Self::Screen as Gallium>::ActiveQuery>")]);
-        assert_eq!(count, 5);
+        assert_eq!(shown, [(true, "get_it", vec![], "u32"), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], ""), (false, "view_it", vec!["view: &Arc<<Self::Screen as Gallium>::SamplerView>", "target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], ""), (false, "turn_it", vec!["q: <Self::Screen as Gallium>::Query"], "Option<<Self::Screen as Gallium>::ActiveQuery>"), (false, "set_shader_buffers", vec!["count: u32", "buffers: Option<&[ShaderBuffer]>"], ""), (false, "set_constant_buffer", vec!["list: &[ShaderBuffer]", "buf: Option<&[ConstantBuffer]>"], "")]);
+        assert_eq!(count, 7);
         assert_eq!(
             failures,
             [
@@ -774,8 +789,8 @@ mod made_up_structures {
 
     /// Checks which numbers count a list.
     ///
-    /// A count has a pointer to something other than numbers after it; a `num_` right after a pointer to plain data
-    /// (not to numbers) counts that one; a count is not its own list.
+    /// A count has a pointer to something other than numbers after it, and counts the first such; a `num_` right after
+    /// a pointer to plain data (not to numbers) counts that one; a count is not its own list.
     #[test]
     fn a_count_counts_its_list() {
         let function = |params: Vec<CParam>| CFunction { name: "made_up".to_string(), ret: param("return", "void", 0), params };
@@ -791,6 +806,8 @@ mod made_up_structures {
         ]);
         let counts: Vec<usize> = (0..made_up.params.len()).filter(|at| is_count(&made_up, *at)).collect();
         assert_eq!(counts, [0]);
+        let lists: Vec<Option<&str>> = [0, 3].map(|at| counted_list(&made_up, at).map(|list| list.name.as_str())).to_vec();
+        assert_eq!(lists, [Some("views"), None]);
         let counts_before: Vec<usize> = (0..made_up.params.len()).filter(|at| counts_the_list_before(&made_up, *at)).collect();
         assert_eq!(counts_before, [3]);
         assert!(!is_count(&function(vec![param("num_out", "struct pipe_query", 2)]), 0));
