@@ -565,7 +565,6 @@ fn direct_route(
 /// [`direct_route`]. The key is made inside the time measured: the variant takes it.
 fn glsl_direct_route(
     received: Received,
-    stage: Stage,
 ) -> (RouteResult, Option<(naga::Module, Vec<ReflectedBinding>)>) {
     let started = Instant::now();
     let converted = received.prepare().and_then(|prepared| {
@@ -740,7 +739,7 @@ fn glsl_program(file: &Path, route: &str) -> ShaderResult {
     let mut converted = Vec::new();
     for stage in stages {
         let (one, module) = match route {
-            ROUTE_DIRECT => glsl_direct_route(stage.received, stage.stage),
+            ROUTE_DIRECT => glsl_direct_route(stage.received),
             other => panic!("no route named {other}"),
         };
         taken.convert_ns += one.convert_ns;
@@ -790,7 +789,7 @@ fn drawn_comparison(sources: &[(Stage, String)], options: CompareOptions) -> Ver
     };
     let mut routed = Vec::new();
     for stage in stages {
-        let (one, module) = glsl_direct_route(stage.received, stage.stage);
+        let (one, module) = glsl_direct_route(stage.received);
         match module {
             Some(m) => routed.push((stage.stage, stage.names, m)),
             None => {
