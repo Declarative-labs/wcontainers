@@ -5124,7 +5124,7 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   Direct3D 12's 4 known failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; fmt of
   the fronts 13 known differences; `cargo check --all-targets` and `cargo doc` with `-D warnings` of the 13
   track packages 0 errors. Cargo.lock d9fb71ac7444b776 (his main's) before and after.
-- Open misses, one number: 38 last run, 36 now (the 31 of dxil.rs are now 14 and stage.rs's 45 are now 43,
-  counted apart as before). Measured open: WebGL 3, nir 8. INFERRED 25: WebGPU's browser code 6 and window
-  code 9, 10 of the 12 shaders plants of the Windows draw suites (the texel-atomic and per-sample plants now
-  run here). Of this run's own plants, T08 is equivalent.
+- Open misses, one number: 38, as last run (none of them was run again here): measured WebGL 3 and nir 8;
+  INFERRED 27, WebGPU's browser code 6 and window code 9 and the 12 shaders plants of the Windows draw suites.
+  Counted apart, as before: dxil.rs 14 (was 31), stage.rs 43 (was 45), last run's own FI5, FI8 and DF1, and
+  this run's T08 (equivalent).
