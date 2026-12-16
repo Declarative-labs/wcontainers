@@ -895,7 +895,11 @@ fn the_tessellator_makes_each_patch_of_more_than_one_workgroup() {
     assert_eq!(counts[tess::POINT_TOTAL as usize], 3 * N, "points made");
     let points = words(&mut b, t.points().unwrap(), u64::from(3 * N) * 16);
     let header = tess::INDEX_HEADER as usize;
-    let indices = words(&mut b, t.indices().unwrap(), (header as u64 + u64::from(3 * N)) * 4);
+    let indices = words(
+        &mut b,
+        t.indices().unwrap(),
+        (header as u64 + u64::from(3 * N)) * 4,
+    );
     assert_eq!(indices[0], 3 * N, "the index header holds the total");
     for p in 0..N {
         // A patch's first index counts the header's words, as the draw does.

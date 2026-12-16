@@ -11,15 +11,14 @@ mod forms;
 
 use std::path::Path;
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups,
-    format::Format, reflect::ReflectedBinding, reflect::SLOT_KINDS, reflect::SlotKind,
-    reflect::SourceStage, reflect::VariantKey, resource::AddressMode,
-    resource::BindingEntry, resource::BindingResource, resource::BorderColor, resource::BufferDesc,
-    resource::BufferRange, resource::BufferUsage, resource::Extent, resource::Filter,
-    resource::MapIntent, resource::Origin, resource::ReadSource, resource::SamplerDesc,
-    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
-    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension,
-    shader::Program, shader::StageSet,
+    Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups, format::Format,
+    reflect::ReflectedBinding, reflect::SLOT_KINDS, reflect::SlotKind, reflect::SourceStage,
+    reflect::VariantKey, resource::AddressMode, resource::BindingEntry, resource::BindingResource,
+    resource::BorderColor, resource::BufferDesc, resource::BufferRange, resource::BufferUsage,
+    resource::Extent, resource::Filter, resource::MapIntent, resource::Origin,
+    resource::ReadSource, resource::SamplerDesc, resource::TextureDesc, resource::TextureDimension,
+    resource::TextureRegion, resource::TextureUsage, resource::TextureViewDesc,
+    resource::ViewDimension, shader::Program, shader::StageSet,
 };
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::{Converted, Source, convert};
@@ -151,7 +150,12 @@ fn run(c: &Converted) -> [[f32; 4]; 4] {
     }
     let made: Vec<_> = sets
         .iter()
-        .map(|(set, entries)| (*set, b.create_binding_set(entries).expect("create_binding_set")))
+        .map(|(set, entries)| {
+            (
+                *set,
+                b.create_binding_set(entries).expect("create_binding_set"),
+            )
+        })
         .collect();
     let mut bindings = [None; MAX_BINDING_SETS];
     for (set, made) in &made {
@@ -193,20 +197,32 @@ const EXPECTED: [[f32; 4]; 4] = [
 ];
 
 fn linux(name: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux").join(name))
-        .expect(name)
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/linux")
+            .join(name),
+    )
+    .expect(name)
 }
 
 #[test]
 fn a_gather_at_a_run_time_offset_takes_its_low_six_bits_on_the_dxil_route() {
-    let c = convert(Source::Dxil(&linux("cs_gather_offsets.dxil")), &VariantKey::default(), None);
+    let c = convert(
+        Source::Dxil(&linux("cs_gather_offsets.dxil")),
+        &VariantKey::default(),
+        None,
+    );
     let got = run(&c.expect("cs_gather_offsets converts"));
     assert_eq!(got, EXPECTED);
 }
 
 #[test]
 fn a_gather_at_a_run_time_offset_takes_its_low_six_bits_on_the_dxbc_route() {
-    let c = convert(Source::Dxbc(&linux("cs_gather_offsets.dxbc")), &VariantKey::default(), None);
+    let c = convert(
+        Source::Dxbc(&linux("cs_gather_offsets.dxbc")),
+        &VariantKey::default(),
+        None,
+    );
     let got = run(&c.expect("cs_gather_offsets converts"));
     assert_eq!(got, EXPECTED);
 }
