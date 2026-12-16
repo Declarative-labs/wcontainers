@@ -726,25 +726,29 @@ mod made_up_headers {
             ])
         );
         assert_eq!(header.structures["screen.value"].iter().map(parts).collect::<Vec<_>>(), expected(&[("a", "int", 0, None, None), ("b", "float", 0, None, None)]));
-        assert_eq!(header.structures["screen.src"].iter().map(parts).collect::<Vec<_>>(), expected(&[("x", "int", 0, None, None), ("y", "int", 0, None, None)]));
+        let point = expected(&[("x", "int", 0, None, None), ("y", "int", 0, None, None)]);
+        assert_eq!(header.structures["screen.dst"].iter().map(parts).collect::<Vec<_>>(), point);
+        assert_eq!(header.structures["screen.src"].iter().map(parts).collect::<Vec<_>>(), point);
         assert_eq!(header.unions, ["screen.value"]);
     }
 
     /// Checks enumerations, handles, frees and a function after an inline body.
     ///
     /// An enumeration is named by its tag, else its typedef name, else its place; each enumerator keeps the expression
-    /// it is given. A body-less `struct wc_...` is a handle, freed when `<name>_free` is declared; a `static inline`
+    /// it is given. A body-less `struct wc_...` is a handle (another body-less structure is not), freed when
+    /// `<name>_free` is declared; a `static inline`
     /// function's body ends at its brace; only a lone `void` is a list of no parameters; the last declaration needs no
     /// `;`.
     #[test]
     fn enumerations_handles_and_functions_are_read_as_c_declares_them() {
-        let text = "typedef enum { RED, GREEN = 4, BLUE } color;\nenum shape { SQUARE = 1, ROUND };\nenum { LONE };\nstruct wc_made;\nstruct wc_kept;\nvoid wc_made_free(struct wc_made *made);\nstatic inline int twice(int x) { return x + x; }\nint after(void);\nint sum(int, unsigned, void *)\n";
+        let text = "typedef enum { RED, GREEN = 4, BLUE } color;\nenum shape { SQUARE = 1, ROUND };\nenum { LONE };\ntypedef enum tagged { SHIFTED = 1 << 3 } named;\nstruct wc_made;\nstruct other;\nstruct wc_kept;\nvoid wc_made_free(struct wc_made *made);\nstatic inline int twice(int x) { return x + x; }\nint after(void);\nint sum(int, unsigned, void *)\n";
         let header = read(&[text.to_string()]);
         let given = |value: Option<&str>| value.map(str::to_string);
         let expected_enumerators = vec![
             ("color".to_string(), vec![("RED".to_string(), None), ("GREEN".to_string(), given(Some("4"))), ("BLUE".to_string(), None)]),
             ("shape".to_string(), vec![("SQUARE".to_string(), given(Some("1"))), ("ROUND".to_string(), None)]),
             ("anonymous 2".to_string(), vec![("LONE".to_string(), None)]),
+            ("tagged".to_string(), vec![("SHIFTED".to_string(), given(Some("1 << 3")))]),
         ];
         assert_eq!(header.enumerators, expected_enumerators);
         assert_eq!(header.enumerations.keys().collect::<Vec<_>>(), ["shape"]);
@@ -756,14 +760,16 @@ mod made_up_headers {
 
     /// Checks that a field's values are found in the innermost named structure around it.
     ///
-    /// A declaration ending in `;` names no body, and a nested named structure that has closed no longer holds the
-    /// fields after it.
+    /// The field `logic` sits in both `outer_state` and `inner_state` and belongs to the inner one. A declaration ending
+    /// in `;` names no body, so the union opened on the lines after `*link;` is not `inner_state`; and a nested named
+    /// structure that has closed no longer holds the fields after it.
     #[test]
     fn a_fields_values_are_found_in_the_innermost_named_structure() {
-        let text = "struct outer_state {\n   struct inner_state {\n      unsigned a;\n   } inner;\n   struct inner_state *link;\n   union {\n      unsigned blend_mode:2; /**< PIPE_BLEND_x */\n   };\n   unsigned func:3; /**< PIPE_FUNC_x */\n};\n";
+        let text = "struct outer_state {\n   struct inner_state {\n      unsigned a;\n      unsigned logic:4; /**< PIPE_LOGICOP_x */\n   } inner;\n   struct inner_state *link;\n   union\n   {\n      unsigned blend_mode:2; /**< PIPE_BLEND_x */\n   };\n   unsigned func:3; /**< PIPE_FUNC_x */\n};\n";
         let header = read(&[text.to_string()]);
         let family = |name: &str, prefix: &str| ("outer_state".to_string(), name.to_string(), prefix.to_string());
-        assert_eq!(header.field_families, vec![family("blend_mode", "PIPE_BLEND_"), family("func", "PIPE_FUNC_")]);
+        let inner = ("inner_state".to_string(), "logic".to_string(), "PIPE_LOGICOP_".to_string());
+        assert_eq!(header.field_families, vec![inner, family("blend_mode", "PIPE_BLEND_"), family("func", "PIPE_FUNC_")]);
     }
 
     /// Checks that a C type's declared value type is found with or without `const` and `enum`, and a field's by its place.
