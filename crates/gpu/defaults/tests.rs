@@ -1401,6 +1401,21 @@ fn the_occlusion_counter_counts_each_topologys_primitives() {
     assert_eq!(of(Topology::TriangleFan, 9, 1), 7);
 }
 
+/// Several draws draw the sum of their primitives: 30 points, 6 triangles and 9 lines are 45; two
+/// draws of u32::MAX points for u32::MAX instances each pass u64::MAX together, which they reach.
+#[test]
+fn the_occlusion_counter_sums_the_primitives_of_its_draws() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let three = [
+        kept(Topology::PointList, (0, 10), (0, 3)),
+        kept(Topology::TriangleList, (0, 9), (0, 2)),
+        kept(Topology::LineStrip, (0, 10), (0, 1)),
+    ];
+    assert_eq!(Counter::primitives(&three), 45);
+    let most = || kept(Topology::PointList, (0, u32::MAX), (0, u32::MAX));
+    assert_eq!(Counter::primitives(&[most(), most()]), u64::MAX);
+}
+
 /// One draw reaching the counting format's bound is counted again in halves of its primitives:
 /// points 2 to 11 as 2 to 6 and 7 to 11; a list of 5 lines as 2 lines and 3; a strip of 10 lines
 /// (11 vertices) as 5 lines and 5, the vertex between them in both.

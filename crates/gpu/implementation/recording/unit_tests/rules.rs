@@ -4277,6 +4277,115 @@ fn a_block_past_a_small_levels_edge_is_inside_the_level() {
     );
 }
 
+/// A block 2 texels wide and 1 high puts each side on its own axis: given Rgbg8Unorm (2 by 1 texels
+/// in 4 bytes) through its caps, a 4 by 4 texture's levels are 2 blocks by 4 rows (32 bytes), 1 by
+/// 2 (8 bytes) and 1 by 1 (4 bytes). A region at (2, 1), 2 by 2 texels, lands in rows 1 and 2 at
+/// byte 4 of each; a block at the 1 by 1 level's corner is inside it; a corner at x = 1 is off the
+/// grid; and the 1 by 1 level, one block row high, has no room for a region 2 rows high.
+#[test]
+fn a_block_wider_than_high_keeps_each_side_on_its_own_axis() {
+    let mut r = with_caps(|c| {
+        let at = Format::Rgbg8Unorm as usize;
+        c.formats.uses[at] = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+        // One sample (bit n for 2^n samples).
+        c.formats.samples[at] = 1;
+    });
+    let t = r
+        .create_texture(&TextureDesc {
+            mip_levels: 3,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            ..texture_desc(Format::Rgbg8Unorm, 4)
+        })
+        .unwrap();
+    let at = |mip, x, y| TextureRegion {
+        mip,
+        origin: Origin { x, y, z: 0 },
+        ..region(&t)
+    };
+    let size = |width, height| Extent {
+        width,
+        height,
+        depth_or_layers: 1,
+    };
+    r.write_texture(&at(0, 2, 1), size(2, 2), &[5; 8], 4, 2, WriteMode::Ordered);
+    r.write_texture(&at(2, 0, 0), size(2, 1), &[7; 4], 4, 1, WriteMode::Ordered);
+    assert_eq!(r.violations, Vec::<String>::new());
+    let mut expected = vec![0u8; 44];
+    expected[12..16].fill(5);
+    expected[20..24].fill(5);
+    expected[40..44].fill(7);
+    assert_eq!(texture_bytes(&r, t).unwrap(), expected);
+    r.write_texture(&at(0, 1, 0), size(2, 1), &[6; 4], 4, 1, WriteMode::Ordered);
+    r.write_texture(&at(2, 0, 0), size(2, 2), &[6; 8], 4, 2, WriteMode::Ordered);
+    assert_eq!(
+        r.violations,
+        [
+            "a region corner off its block grid",
+            "a region outside its level"
+        ]
+    );
+}
+
+/// The copies move a 2 by 1 block format's blocks by their own axes. A 4 by 4 Rgbg8Unorm texture
+/// holds bytes 0 to 31, 8 a row; its region at (2, 1), 2 by 2 texels, is bytes 12 to 15 and 20 to
+/// 23. Copied out to a buffer at 4 bytes a row and 2 rows a layer, it is those 8 bytes; copied from
+/// that buffer to (0, 2) of a second texture, it lands at bytes 16 and 24 there; copied from the
+/// first texture to (2, 0) of a third, it lands at bytes 4 and 12 there.
+#[test]
+fn a_block_wider_than_high_is_copied_by_its_own_axes() {
+    fn at(t: &Id, x: u32, y: u32) -> TextureRegion<'_, Recorder> {
+        TextureRegion {
+            origin: Origin { x, y, z: 0 },
+            ..region(t)
+        }
+    }
+    fn side(buffer: &Id) -> CopyBufferTexture<'_, Recorder> {
+        CopyBufferTexture {
+            buffer,
+            offset: 0,
+            row_pitch: 4,
+            rows_per_layer: 2,
+        }
+    }
+    let mut r = with_caps(|c| {
+        let at = Format::Rgbg8Unorm as usize;
+        c.formats.uses[at] = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+        // One sample (bit n for 2^n samples).
+        c.formats.samples[at] = 1;
+    });
+    let mut make = || {
+        r.create_texture(&TextureDesc {
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            ..texture_desc(Format::Rgbg8Unorm, 4)
+        })
+        .unwrap()
+    };
+    let (a, b, c) = (make(), make(), make());
+    let held: Vec<u8> = (0..32).collect();
+    r.write_texture(&region(&a), extent(4), &held, 8, 4, WriteMode::Ordered);
+    let buf = buffer(&mut r, 8, BufferUsage::COPY_SRC | BufferUsage::COPY_DST);
+    let two = Extent {
+        width: 2,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    r.copy_texture_to_buffer(&at(&a, 2, 1), &side(&buf), two);
+    r.copy_buffer_to_texture(&side(&buf), &at(&b, 0, 2), two);
+    r.copy_texture(&at(&a, 2, 1), &at(&c, 2, 0), two);
+    assert_eq!(r.violations, Vec::<String>::new());
+    let moved = [12u8, 13, 14, 15, 20, 21, 22, 23];
+    let in_buffer: usize = n(&buf).parse().unwrap();
+    assert_eq!(contents(&r).0[in_buffer].as_deref(), Some(&moved[..]));
+    let placed = |rows: [usize; 2]| {
+        let mut bytes = vec![0u8; 32];
+        bytes[rows[0]..rows[0] + 4].copy_from_slice(&moved[..4]);
+        bytes[rows[1]..rows[1] + 4].copy_from_slice(&moved[4..]);
+        bytes
+    };
+    assert_eq!(texture_bytes(&r, b).unwrap(), placed([16, 24]));
+    assert_eq!(texture_bytes(&r, c).unwrap(), placed([4, 12]));
+}
+
 /// Every format this back end holds has blocks of one texel (the format table's).
 #[test]
 fn every_format_held_has_blocks_of_one_texel() {

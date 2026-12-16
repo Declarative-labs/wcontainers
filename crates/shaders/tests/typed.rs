@@ -270,3 +270,79 @@ fn a_store_into_a_texture_slots_view_is_malformed_whatever_its_access() {
     );
     assert!(matches!(made, Err(ConvertError::Malformed(_))), "{made:?}");
 }
+
+/// An exchange stand-in `fn(index: u32, value: f32) -> f32` named `name`, added to `m`.
+fn float_exchange(m: &mut naga::Module, name: &str) -> naga::Handle<naga::Function> {
+    let f32_ty = m.types.insert(
+        naga::Type {
+            name: None,
+            inner: TypeInner::Scalar(naga::Scalar::F32),
+        },
+        naga::Span::UNDEFINED,
+    );
+    let mut f = m.functions[forms::function(m, "counts_add")].clone();
+    f.arguments[1].ty = f32_ty;
+    if let Some(result) = &mut f.result {
+        result.ty = f32_ty;
+    }
+    f.name = Some(name.into());
+    m.functions.append(f, naga::Span::UNDEFINED)
+}
+
+/// A float view written only by an atomic exchange takes atomic u32 words, the float bits exchanged
+/// as words (as the DXBC route makes it): `written` viewed as `r32float`.
+#[test]
+fn a_float_views_atomics_take_atomic_u32_words() {
+    let (mut m, _) = forms::module("typed_texels");
+    let exchange = float_exchange(&mut m, "written_exchange");
+    let written = forms::variable(&m, "written");
+    let mut reflection = forms::typed_texels_reflection();
+    let mut k = key(TexelBufferRoute::Storage);
+    k.storage_formats[0].1 = Format::R32Float;
+    let buffer = TypedBuffer {
+        global: written,
+        kind: naga::ScalarKind::Float,
+        load: None,
+        store: None,
+        length: None,
+        atomics: vec![(typed::TypedAtomic::Exchange, exchange)],
+    };
+    typed::buffers(&mut m, &mut reflection, &k, &[buffer]).unwrap();
+    let words = match m.types[m.global_variables[written].ty].inner {
+        TypeInner::Array { base, .. } => m.types[base].inner.clone(),
+        ref other => panic!("{other:?}"),
+    };
+    assert_eq!(words, TypeInner::Atomic(naga::Scalar::U32));
+}
+
+/// An atomic writes, so a view bound read only given atomics alone is malformed: `floats` at a
+/// texture slot, and `counts` at a storage slot whose variable allows only loads, both viewed as
+/// `r32float`.
+#[test]
+fn an_atomic_alone_into_a_read_only_view_is_malformed() {
+    for name in ["floats", "counts"] {
+        let (mut m, _) = forms::module("typed_texels");
+        let exchange = float_exchange(&mut m, &format!("{name}_exchange"));
+        let global = forms::variable(&m, name);
+        m.global_variables.get_mut(global).space = AddressSpace::Storage {
+            access: naga::StorageAccess::LOAD,
+        };
+        let mut reflection = forms::typed_texels_reflection();
+        let mut k = key(TexelBufferRoute::Storage);
+        k.texel_formats[0].1 = Format::R32Float;
+        k.storage_formats[1].1 = Format::R32Float;
+        let buffer = TypedBuffer {
+            global,
+            kind: naga::ScalarKind::Float,
+            load: None,
+            store: None,
+            length: None,
+            atomics: vec![(typed::TypedAtomic::Exchange, exchange)],
+        };
+        let made = typed::buffers(&mut m, &mut reflection, &k, &[buffer]);
+        assert!(
+            matches!(made, Err(ConvertError::Malformed(_))),
+            "{name}: {made:?}"
+        );
+    }
+}
