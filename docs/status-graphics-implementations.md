@@ -5071,3 +5071,60 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; fmt of the fronts 13 known
   differences; `cargo check --all-targets` and `cargo doc` with `-D warnings` of the 13 track packages 0 errors,
   nir's library 0 errors. Cargo.lock d802e014bbff81bb before and after.
+
+## The seventy-third run (2026-12-16): the check's four survivors, tessellator points and bounds, the DXIL route's stage values
+
+- His main f144a82fe (it moved during the run) merged last (7a8005df6, "merge his main"). Every owner interface
+  and data file, AGENTS.md and reviewable-answers.toml are byte-identical to it. No graphics package depends on
+  what changed.
+- The check's four survivors, at 7a8005df6 (fresh clone, each plant alone after a clean baseline of shaders 342
+  passed and 5 ignored, MEASURED):
+  - P05, texel atomics as a pixel program's side effect: new `ps_texel_atomic` (InterlockedAdd on an
+    RWTexture2D<uint>, through its texel buffer) reports `side_effects: true`. CAUGHT by
+    `a_pixel_program_reports_its_writes_and_discards_wherever_they_lie`.
+  - T07, a NaN inner factor: the clamp is now one plain function (a NaN or a factor below the bound takes the
+    lower bound, one above the upper); `tess_min`, `tess_max` and `flush` are gone (their zero-sign and NaN
+    branches were reached by nothing: every bound is at least 1). The check's T07 text no longer exists; its
+    effect on the new clamp (a NaN taking the upper bound, T07n) is CAUGHT by
+    `a_nan_inner_factor_takes_the_lower_bound` (a triangle at 3 with a NaN inner factor: 10 points, 27 indices)
+    and `a_nan_inner_factor_takes_fractional_evens_lower_bound` (a quad at 2 with NaN inner factors: the grid of
+    0, 1/2, 1). Siblings C01 (a NaN kept), C02 (no lower clamp), C03 (no upper clamp) and C05 (fractional odd's
+    upper bound 64) CAUGHT.
+  - T08, fractional even's lower bound 2: `fractional_even_partitioning_takes_a_factor_below_two_as_two` states
+    the right outcome (a quad at 1.5 is the quad at 2). T08 SURVIVES as an EQUIVALENT plant: under fractional
+    even every factor in [1, 2] has a half factor in (1/2, 1] (exactly 1/2 is moved to 1), so its points are
+    0, 1/2 and 1, as at 2 (READ, and the test passes under the plant, MEASURED).
+  - T10, where points lie: four tests state every point of a quad from Direct3D's reference rule: fractional
+    even at 3.0 (0, 3/8, 1/2, 5/8, 1), fractional odd at 2.0 (0, 1/6, 5/6, 1, to the nearest 2^-16), integer
+    at 3 (0, 0x5555, 0xAAAB, 1 in 2^-16) and the 1.5 quad above. CAUGHT.
+- Siblings in the DXIL route's report of a pixel program: `per_sample` had no test; new `ps_sample_index` and
+  `ps_sample_input` run once per sample, `ps_plain` does not.
+- The check's non-blocking item on dxil_forms (shape only): `cs_constant_component` now runs on lavapipe with
+  a constant buffer of 1.0 to 8.0 and writes each value it picks at run time. An infinite constant's value is
+  stated by `float_to_integer_conversions_take_direct3ds_rule` (`|x| < infinity`).
+- dxil.rs misses: new tests/stage_values.rs states every input and output of `ps_modes` (each interpolation mode,
+  signed and unsigned, primitive number, front face, coverage), `vs_modes` (instance number; struct outputs, with
+  and without the pixel stage's modes asked) and `ps_float_and_uint` (an integer target is flat). New
+  `ps_clip_read`: a pixel program reading clip distances is refused unless the link is asked and names at least
+  one. `output_interpolation`'s retype of entry-point locals is removed: naga's reader makes the result with no
+  local, and no pass before it adds one (READ).
+- nir: its test targets still do not build under `forbid` (43 `unsafe` blocks); they move with GI8 part B.
+- cargo-mutants 27.1.0 over crates/shaders/src/dxil.rs whole at 7a8005df6 (two shards, each mutant in its own
+  copy and target folder, the shaders suite on lavapipe, MEASURED): 274 mutants, 161 caught, 14 missed, 99
+  unviable, 0 timeouts (was 31 missed of 275). The 14: the compute arm of the register layout 1 (equivalent:
+  a compute entry point has no located value), `unconverted`'s struct arm 1 and subgroup barrier 1 (reachable
+  only through AMD's AGS barrier in dxil-spirv, READ: a test owed), `helper_invocations`' struct arm 1, two
+  helper names 2 (labels only), the float conversion's function index 1, `direct3d_float_to_int` 1, `outline` 1,
+  `placed_value`'s own mask 3 (no placed value lacks a signature element in any program built here), `bindings`
+  2 (a class dxil-spirv never mismatches, and the slot limit's edge).
+- stage.rs's 45 misses, run again at c839229 with the Direct3D 11 front's suite added: 3 caught by it, 43 still
+  missed (the WebGL replay and line routes); stage.rs is unchanged since.
+- Suites at 7a8005df6 (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 892,
+  lavapipe 501 and the 3 known failures, shaders 342 and 5 ignored (was 327), converters 29, fronts 153 and
+  Direct3D 12's 4 known failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; fmt of
+  the fronts 13 known differences; `cargo check --all-targets` and `cargo doc` with `-D warnings` of the 13
+  track packages 0 errors. Cargo.lock d9fb71ac7444b776 (his main's) before and after.
+- Open misses, one number: 38 last run, 36 now (the 31 of dxil.rs are now 14 and stage.rs's 45 are now 43,
+  counted apart as before). Measured open: WebGL 3, nir 8. INFERRED 25: WebGPU's browser code 6 and window
+  code 9, 10 of the 12 shaders plants of the Windows draw suites (the texel-atomic and per-sample plants now
+  run here). Of this run's own plants, T08 is equivalent.
