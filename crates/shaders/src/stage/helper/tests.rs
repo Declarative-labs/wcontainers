@@ -859,13 +859,14 @@ fn tessellated(
     points: u32,
     indices: u32,
 ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
-    tessellated_under(domain, factor.to_bits(), factor, n, points, indices)
+    tessellated_under(domain, 0, factor.to_bits(), factor, n, points, indices)
 }
 
-/// As [`tessellated`], every factor the float of `factor_bits`, under the declared largest factor
-/// `max_factor`.
+/// As [`tessellated`], of `partitioning` ([`Tessellation`]'s codes), every factor the float of
+/// `factor_bits`, under the declared largest factor `max_factor`.
 fn tessellated_under(
     domain: u8,
+    partitioning: u8,
     factor_bits: u32,
     max_factor: f32,
     n: u32,
@@ -895,7 +896,7 @@ fn tessellated_under(
     b.write_buffer(&hull, 0, &bytes, WriteMode::Ordered);
     let declared = Tessellation {
         domain,
-        partitioning: 0,
+        partitioning,
         output: 2,
         max_factor,
     };
@@ -990,7 +991,7 @@ fn the_tessellator_holds_two_quads_at_the_largest_factor() {
 #[test]
 fn a_nan_factor_culls_its_patch_whatever_its_fraction() {
     for nan in [0x7fc0_0000, 0x7f80_0001] {
-        let made = tessellated_under(0, nan, 64.0, 2, 3, 3);
+        let made = tessellated_under(0, 0, nan, 64.0, 2, 3, 3);
         assert_eq!(made.0[0], 0, "indices drawn for {nan:#x}");
         assert_eq!(made.0[tess::POINT_TOTAL as usize], 0, "points made for {nan:#x}");
     }
@@ -1005,4 +1006,14 @@ fn integer_partitioning_rounds_a_factor_up() {
     let made = tessellated(0, 2.5, 1, 12, 39);
     assert_eq!(made.0[0], 39, "indices drawn");
     assert_eq!(made.0[tess::POINT_TOTAL as usize], 12, "points made");
+}
+
+/// Fractional even partitioning takes a factor up to the next even number of segments (Direct3D's
+/// rule): a quad patch at 3.0 everywhere has 4 segments on every edge and both inner axes, the grid
+/// of a quad at 4: 5 * 5 = 25 points and 2 * 4 * 4 = 32 triangles, 96 indices.
+#[test]
+fn fractional_even_partitioning_takes_a_factor_up_to_an_even_count() {
+    let made = tessellated_under(1, 3, 3f32.to_bits(), 64.0, 1, 25, 96);
+    assert_eq!(made.0[0], 96, "indices drawn");
+    assert_eq!(made.0[tess::POINT_TOTAL as usize], 25, "points made");
 }

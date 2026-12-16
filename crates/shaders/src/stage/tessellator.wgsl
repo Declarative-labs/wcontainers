@@ -202,14 +202,12 @@ fn clamp_factor(f: f32, lower: f32, upper: f32) -> f32 {
     return tess_min(upper, tess_max(lower, f));
 }
 
-// An f32 as unsigned 15.16 fixed point: NaN and negatives zero, too large the largest, rounded as the
-// reference rounds.
+// An f32 as unsigned 15.16 fixed point: negatives zero, too large the largest, rounded as the
+// reference rounds. Never given a NaN: every factor is culled (`culls`) or clamped (`clamp_factor`,
+// which takes a NaN to its bound) first.
 fn float_to_fixed(input: f32) -> u32 {
     let bits = bitcast<u32>(input);
     let exponent = i32((bits >> 23u) & 0xffu) - 127;
-    if exponent == 128 && (bits & 0x007fffffu) != 0u {
-        return 0u;
-    }
     if (bits & 0x80000000u) != 0u {
         return 0u;
     }
