@@ -312,3 +312,17 @@ float4 ps_atomic(float4 pos : SV_Position) : SV_Target {
     pixel_counter.InterlockedAdd(0, 1);
     return float4(1, 0, 0, 1);
 }
+
+// What the DXIL route refuses by name: a constant buffer's component picked at run time, and a
+// constant that is not finite.
+cbuffer picked : register(b0) {
+    float4 picked_values[2];
+};
+RWStructuredBuffer<float> picked_out : register(u0);
+[numthreads(8, 1, 1)]
+void cs_constant_component(uint3 id : SV_DispatchThreadID) {
+    picked_out[id.x] = picked_values[id.x / 4][id.x % 4];
+}
+float4 ps_infinity(float4 pos : SV_Position) : SV_Target {
+    return float4(pos.x > 1.0 ? asfloat(0x7f800000u) : 0.0, 0, 0, 1);
+}

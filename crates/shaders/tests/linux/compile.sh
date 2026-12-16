@@ -9,7 +9,7 @@ DXC=${DXC:-dxc}
 VKD3D=${VKD3D:-vkd3d-compiler}
 for e in ps_sample_position ps_sparse_load ps_component_of_second ps_pairs ps_shapes ps_float_and_uint \
     ps_colour_and_depth ps_front_then_centroid ps_centroid_uv ps_plain ps_store_in_branch ps_discard_in_loop \
-    ps_image_in_switch ps_atomic; do
+    ps_image_in_switch ps_atomic ps_infinity; do
   "$DXC" -T ps_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 "$DXC" -T ps_6_2 -enable-16bit-types -D SIXTEEN -E ps_half_to_int -Gis -Fo ps_half_to_int.dxil dxil.hlsl
@@ -21,7 +21,7 @@ for e in gs_clip_two gs_cull_two gs_two_streams gs_streams_apart gs_both_streams
   "$DXC" -T gs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_images cs_texture_atomics \
-    cs_line_arrays cs_vector_views cs_gather_offsets cs_gather_offsets_of_element; do
+    cs_line_arrays cs_vector_views cs_gather_offsets cs_gather_offsets_of_element cs_constant_component; do
   "$DXC" -T cs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 "$DXC" -T ds_6_0 -E ds_factors_none -Gis -Fo ds_factors_none.dxil dxil.hlsl
