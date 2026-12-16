@@ -4959,3 +4959,50 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   warnings` of the 13 track packages 0 errors; the ring's and the gpu crate's 17 plants CAUGHT again. At f1ca38d8c
   (the new tests formatted): fmt and fmt-shaders exit 0, recording 884, the shaders library with typed, rewrite and
   staged 93, clippy exit 0. Cargo.lock 0a0746d4cfbf2737 (his main's new crates) before and after each.
+
+## The seventy-first run (2026-12-16): the ring's odd alignments, the check's three weak tests and their siblings, one path for run-time gather offsets, the tessellator's buffers
+
+- His main merged twice (bb919da64 at 2480f7e9a, 03a9b46ff at aeab141ba; Cargo.lock taken as the union of both
+  sides' new packages). Every owner file is byte-identical to his main. No graphics package depends on what changed.
+- The ring (`write_buffer_ring`): each part now starts at the least common multiple of `align` and 4, and the fit
+  check is the exact end from the head. Before, an odd alignment could start a part off a word and write its
+  tail word past the ring's end (the check's Z01: 23 bytes before the end, 21 bytes aligned to 7). Since every
+  start and every ring size is a multiple of 4, no tail word passes the end. The empty-parts branch is gone: the
+  general path gives the same offsets. Tests: `a_part_of_an_odd_alignment_wraps_before_its_tail_word_passes_the_end`
+  (Z01's numbers) and `parts_of_an_odd_alignment_start_at_multiples_of_it_and_of_a_word` (3, 6 and 5 give steps
+  of 12, 12 and 20).
+- The block grid: a 2 by 1 block format (Rgbg8Unorm given by caps) tells the axes apart, for writes
+  (`a_block_wider_than_high_keeps_each_side_on_its_own_axis`) and for the three copies
+  (`a_block_wider_than_high_is_copied_by_its_own_axes`). The check's Q07 and Q08 are CAUGHT, and so is every site that
+  pairs a block's width or height (the level bound, the row length, the first byte and row, the region's rows,
+  `level_rows`, `write_texels`, and the copies), each planted. copy_buffer_to_texture's span, which sets only the range
+  a NoOverwrite write must not cover, is stated too (`a_copy_into_a_wide_block_format_uses_the_rows_it_reads`).
+- `OcclusionCounter::primitives` over several draws is the saturating sum (`the_occlusion_counter_sums_the_primitives_of_its_draws`):
+  the check's O04 is CAUGHT.
+- Typed buffers' atomics: a float view written only by an exchange takes atomic u32 words, and an atomic alone into a
+  view bound read only (a texture slot, or a storage slot whose variable allows only loads) is malformed. The
+  check's N07 and N08 are CAUGHT.
+- Run-time gather offsets (`gather4_po`) now take one path. The naga reader keeps the offset as given, and
+  `common::gather_offsets` moves the coordinate by its low six bits, signed, for the DXIL route (called in
+  `dxil::lower` after the arrays are split) as for the NIR route. The reader's own copy of the rule is removed, and so
+  is the DXBC route's shift, which re-extended what dxbc-spirv's `SBitExtract` had already taken (READ
+  dxbc_converter.cpp, programmable offsets). New: `cs_gather_offsets` in tests/linux (dxc 1.10.2605.37 and
+  vkd3d-compiler 2.1, which give the committed cs_texels_and_images.dxil and cs_flow.dxbc byte for byte) and
+  tests/gather.rs, which runs it on lavapipe through both routes and in the common form
+  (`tests/own/gather_offsets.wgsl` with its offset made a run-time value). Offsets 63, 1, -1 and 66 gather the texels
+  Direct3D's rule picks. common.rs:201, cargo-mutants' last miss there, is CAUGHT.
+- The tessellator on lavapipe: 100 triangle patches at factor 1 (more than one workgroup) make one triangle each at the
+  domain's corners, and two quad patches at factor 64 make 65 * 65 points and 24576 indices each, every index naming
+  its own patch's points. The scan pass's one group and the points' and indices' sizes are CAUGHT. The counts and
+  indices sizes made larger only cost memory. Taking the header's 4 words off the indices bound stays inside its
+  slack: a factor-64 quad uses 24576 of the 26136 words it reserves (measured for quads; for the other domains INFERRED).
+- Plants (each alone after a clean baseline, fresh clones of pushed commits, MEASURED): ring 7 of 7 CAUGHT; the
+  block axes 15 of 15 CAUGHT (8 single swaps did not compile under `warnings = deny` and were planted as pairs); the
+  occlusion sum 2 of 2; typed atomics 3 of 3; gathers 6 of 6; the tessellator 5 of 7 (the counts buffer made larger,
+  and the indices bound short of its header's 4 words, survive as above).
+- cargo-mutants 27.1.0: crates/gpu/interface.rs whole at d292819 (unchanged since), 75 mutants, 45 caught, 2 missed
+  (`|` made `^` of disjoint usage bits: equivalent), 28 unviable, 0 timeouts; the lines this run changed in the
+  shaders crate, 5 mutants, all unviable. naga is not a workspace member, so its changed lines have hand plants.
+- Open misses, one number: 41 (was 50). Closed: common.rs:201, the tessellator's 7 (5 CAUGHT, 2 equivalent: a larger
+  buffer, and 4 words inside the bound's slack), and the check's weak tests. Measured open: WebGL's browser-only
+  branch 1, `report` 1, `polygon_mode` 1. INFERRED: 38 of the earlier areas.
