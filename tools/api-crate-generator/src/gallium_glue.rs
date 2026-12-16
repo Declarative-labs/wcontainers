@@ -659,6 +659,16 @@ mod made_up_fields {
         assert_eq!(owned, ["    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::Inner2> {", "    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::Outer> {"]);
     }
 
+    /// Checks that a structure naming client memory, and no object, borrows from `held` for the life of its owned form.
+    #[test]
+    fn client_memory_borrows_from_held() {
+        let header = read(&["struct pipe_constant_buffer { unsigned buffer_offset; unsigned buffer_size; const void *user_buffer; };\n".to_string()]);
+        let mut writer = Writer { header: &header, done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
+        writer.structure("pipe_constant_buffer");
+        let owned: Vec<&str> = writer.rust.lines().filter(|line| line.contains("pub fn owned")).collect();
+        assert_eq!(owned, ["    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ConstantBuffer> {"]);
+    }
+
     /// Checks that a structure with a field of no kind is recorded as a failure and written nowhere.
     #[test]
     fn a_field_of_no_kind_fails_its_structure() {
