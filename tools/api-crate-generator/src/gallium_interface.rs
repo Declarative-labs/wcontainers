@@ -704,7 +704,8 @@ mod made_up_structures {
     }
 
     /// Checks the methods of a made-up plan: one per pointer of the implementation's, on the screen's trait or the
-    /// context's, and a failure for a pointer not in the headers and for a parameter no rule maps.
+    /// context's, and a failure for a pointer not in the headers and for a parameter no rule maps (numbers written
+    /// through a pointer among them: only numbers read, const, are a slice).
     ///
     /// A count, a pointer Mesa's own function fills and one the same as another have no method.
     #[test]
@@ -713,22 +714,30 @@ mod made_up_structures {
             entry("pipe_screen", "get_it", &[Role::Reads(&[])]),
             entry("pipe_context", "draw_it", &[Role::Reads(&[])]),
             entry("pipe_context", "odd", &[Role::Reads(&[])]),
+            entry("pipe_context", "values_in", &[Role::Reads(&[])]),
+            entry("pipe_context", "values_out", &[Role::Reads(&[])]),
             entry("pipe_context", "absent", &[Role::Reads(&[])]),
             entry("pipe_context", "filled", &[Role::MesaFills("u_default_filled")]),
             entry("pipe_context", "counted", &[Role::Counts("Fence")]),
             entry("u_transfer_vtbl", "draw_again", &[Role::SameAs("pipe_context.draw_it")]),
         ];
         let header = crate::cheader::read(&[
-            "struct pipe_screen { unsigned (*get_it)(struct pipe_screen *screen); };\nstruct pipe_context { void (*draw_it)(struct pipe_context *ctx, unsigned count); void (*odd)(struct pipe_context *ctx, struct wc_thing *thing); };\n".to_string(),
+            "struct pipe_screen { unsigned (*get_it)(struct pipe_screen *screen); };\nstruct pipe_context { void (*draw_it)(struct pipe_context *ctx, unsigned count); void (*odd)(struct pipe_context *ctx, struct wc_thing *thing); void (*values_in)(struct pipe_context *ctx, const unsigned *values); void (*values_out)(struct pipe_context *ctx, unsigned *out); };\n".to_string(),
         ]);
         let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
         let Methods { screen, context, written, count, failures } = methods_of(PLAN, &header, &mut structures);
         assert_eq!(screen, "    /// Mesa's `pipe_screen.get_it`, called first at made up.\n    fn get_it(&self) -> u32;\n\n");
-        assert_eq!(context, "    /// Mesa's `pipe_context.draw_it`, called first at made up.\n    fn draw_it(&self, count: u32);\n\n");
+        assert_eq!(
+            context,
+            "    /// Mesa's `pipe_context.draw_it`, called first at made up.\n    fn draw_it(&self, count: u32);\n\n    /// Mesa's `pipe_context.values_in`, called first at made up.\n    fn values_in(&self, values: &[u32]);\n\n"
+        );
         let shown: Vec<(bool, &str, Vec<&str>, &str)> = written.iter().map(|(screen, name, params, ret)| (*screen, name.as_str(), params.iter().map(String::as_str).collect(), ret.as_str())).collect();
-        assert_eq!(shown, [(true, "get_it", vec![], "u32"), (false, "draw_it", vec!["count: u32"], "")]);
-        assert_eq!(count, 2);
-        assert_eq!(failures, ["pipe_context.odd thing: struct wc_thing with 1 pointers: no rule", "pipe_context.absent: not in the headers"]);
+        assert_eq!(shown, [(true, "get_it", vec![], "u32"), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], "")]);
+        assert_eq!(count, 3);
+        assert_eq!(
+            failures,
+            ["pipe_context.odd thing: struct wc_thing with 1 pointers: no rule", "pipe_context.values_out out: unsigned with 1 pointers: no rule", "pipe_context.absent: not in the headers"]
+        );
     }
 
     /// Returns a made-up parameter.
