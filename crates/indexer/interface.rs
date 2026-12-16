@@ -1,7 +1,7 @@
 #![no_std]
 
 use vstd::prelude::*;
-use wcontainers_byte_source::{ByteSource, are_expected};
+use wcontainers_byte_source::ByteSource;
 use wcontainers_message::Message;
 
 verus! {
@@ -35,8 +35,10 @@ pub trait Indexer<M: Message> {
             produces_one_message::<M, Source>(source, length),
         ensures
             exists|bytes: Seq<u8>|
-                are_expected(source.will_produce(), bytes) && computed.order().to_set()
-                    == Self::tags(#[trigger] M::deserialize(bytes)->0[0]),
+                wcontainers_byte_source::are_expected(source.will_produce(), bytes)
+                    && computed.order().to_set() == Self::tags(
+                    #[trigger] M::deserialize(bytes)->0[0],
+                ),
         no_unwind
     ;
 
@@ -58,13 +60,13 @@ pub trait Indexer<M: Message> {
         requires
             produces_one_message::<M, Source>(source, length),
             forall|bytes: Seq<u8>|
-                are_expected(source.will_produce(), bytes) ==> Self::tags(
+                wcontainers_byte_source::are_expected(source.will_produce(), bytes) ==> Self::tags(
                     #[trigger] M::deserialize(bytes)->0[0],
                 ).contains(*tag),
         ensures
             exists|bytes: Seq<u8>|
                 {
-                    &&& are_expected(source.will_produce(), bytes)
+                    &&& wcontainers_byte_source::are_expected(source.will_produce(), bytes)
                     &&& read == Self::reads_without_view(
                         #[trigger] M::deserialize(bytes)->0[0],
                         *tag,
@@ -90,13 +92,12 @@ pub trait Indexer<M: Message> {
         requires
             source.will_produce() matches Some(expected) && expected.len() == length,
             exists|bytes: Seq<u8>|
-                are_expected(source.will_produce(), bytes) && #[trigger] M::deserialize(
-                    bytes,
-                ) is None,
+                wcontainers_byte_source::are_expected(source.will_produce(), bytes)
+                    && #[trigger] M::deserialize(bytes) is None,
         ensures
             exists|bytes: Seq<u8>|
                 {
-                    &&& are_expected(source.will_produce(), bytes)
+                    &&& wcontainers_byte_source::are_expected(source.will_produce(), bytes)
                     &&& #[trigger] M::deserialize(bytes) is None
                     &&& final(self).received_malformed() == old(self).received_malformed().push(
                         bytes,
@@ -124,10 +125,10 @@ pub open spec fn produces_one_message<M: Message, Source: ByteSource>(
 ) -> bool {
     &&& source.will_produce() matches Some(expected)
     &&& expected.len() == length
-    &&& exists|bytes: Seq<u8>| are_expected(source.will_produce(), bytes)
+    &&& exists|bytes: Seq<u8>| wcontainers_byte_source::are_expected(source.will_produce(), bytes)
     &&& forall|bytes: Seq<u8>|
-        are_expected(source.will_produce(), bytes) ==> (#[trigger] M::deserialize(bytes)) is Some
-            && M::deserialize(bytes)->0.len() == 1
+        wcontainers_byte_source::are_expected(source.will_produce(), bytes) ==> (
+        #[trigger] M::deserialize(bytes)) is Some && M::deserialize(bytes)->0.len() == 1
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]

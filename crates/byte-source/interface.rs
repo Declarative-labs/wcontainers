@@ -90,6 +90,17 @@ pub trait ByteExpectation {
     spec fn is_met_by(&self, byte: u8) -> bool;
 }
 
+/// Whether the bytes are all that the source produces, each as expected.
+pub open spec fn are_expected<Expected: ByteExpectation>(
+    will_produce: Option<Seq<Expected>>,
+    bytes: Seq<u8>,
+) -> bool {
+    &&& will_produce matches Some(expected)
+    &&& bytes.len() == expected.len()
+    &&& forall|index: int|
+        0 <= index < bytes.len() ==> (#[trigger] expected[index]).is_met_by(bytes[index])
+}
+
 #[derive(Debug, Error, PartialEq)]
 #[verifier::external_derive]
 pub enum BoundedSourceError<Error> {
