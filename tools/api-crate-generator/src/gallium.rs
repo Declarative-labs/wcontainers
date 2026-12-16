@@ -205,11 +205,11 @@ pub const FILLED: &[Filled] = &[
 
 /// Checks the plan against the list of pointers in scope and the headers' census, and prints it by kind: every pointer
 /// in scope placed once, each found in its structure, every kind made and given back by some pointer.
-pub fn check(in_scope: &str, header: &cheader::Header) -> Result<String, String> {
+pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result<String, String> {
     let mut report = String::new();
     let mut problems = Vec::new();
-    let planned: BTreeSet<(&str, &str)> = PLAN.iter().map(|entry| (entry.structure, entry.pointer)).collect();
-    if planned.len() != PLAN.len() {
+    let planned: BTreeSet<(&str, &str)> = plan.iter().map(|entry| (entry.structure, entry.pointer)).collect();
+    if planned.len() != plan.len() {
         problems.push("a pointer is planned twice".to_string());
     }
     let mut listed = BTreeSet::new();
@@ -226,7 +226,7 @@ pub fn check(in_scope: &str, header: &cheader::Header) -> Result<String, String>
             problems.push(format!("in scope, not planned: {structure}.{pointer}"));
         }
     }
-    for entry in PLAN {
+    for entry in plan {
         if !listed.contains(&(entry.structure, entry.pointer)) {
             problems.push(format!("planned, not in scope: {}.{}", entry.structure, entry.pointer));
         }
@@ -236,7 +236,7 @@ pub fn check(in_scope: &str, header: &cheader::Header) -> Result<String, String>
             None => problems.push(format!("no structure {} read", entry.structure)),
         }
     }
-    for entry in PLAN {
+    for entry in plan {
         for role in entry.roles {
             if let Role::SameAs(other) = role
                 && !planned.iter().any(|(structure, pointer)| format!("{structure}.{pointer}") == *other)
@@ -249,7 +249,7 @@ pub fn check(in_scope: &str, header: &cheader::Header) -> Result<String, String>
     let mut made: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut ended: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut used: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for entry in PLAN {
+    for entry in plan {
         for role in entry.roles {
             let (makes, ends, uses): (Vec<&str>, Vec<&str>, Vec<&str>) = match role {
                 Role::Makes(of) => (of.to_vec(), vec![], vec![]),
@@ -291,12 +291,12 @@ pub fn check(in_scope: &str, header: &cheader::Header) -> Result<String, String>
         let _ = writeln!(report, "KIND {kind} ({what}): made by [{makers}] given back by [{enders}] used by {users}");
     }
     let total: usize = header.callbacks.get("pipe_screen").map_or(0, Vec::len) + header.callbacks.get("pipe_context").map_or(0, Vec::len);
-    let in_headers = PLAN.iter().filter(|entry| entry.structure != "u_transfer_vtbl").count();
-    let _ = writeln!(report, "GALLIUM PLAN: {} pointers planned ({in_headers} of the {total} of pipe_screen and pipe_context, {} of u_transfer_vtbl), {} kinds", PLAN.len(), PLAN.len() - in_headers, KINDS.len());
-    for entry in PLAN {
+    let in_headers = plan.iter().filter(|entry| entry.structure != "u_transfer_vtbl").count();
+    let _ = writeln!(report, "GALLIUM PLAN: {} pointers planned ({in_headers} of the {total} of pipe_screen and pipe_context, {} of u_transfer_vtbl), {} kinds", plan.len(), plan.len() - in_headers, KINDS.len());
+    for entry in plan {
         let _ = writeln!(report, "  {}.{} {:?} called at {}", entry.structure, entry.pointer, entry.roles, entry.caller);
     }
-    for entry in PLAN {
+    for entry in plan {
         for role in entry.roles {
             if let Role::MesaFills(function) = role {
                 let _ = writeln!(report, "  FILLED BY THE DIRECT CRATE {}.{} with Mesa's {function}", entry.structure, entry.pointer);
@@ -304,11 +304,11 @@ pub fn check(in_scope: &str, header: &cheader::Header) -> Result<String, String>
         }
     }
     let _ = writeln!(report, "GALLIUM PLAIN DATA: each structure a planned pointer reads, its fields as read, the objects it names");
-    for (name, (fields, bits, handles)) in plain_structures(header) {
+    for (name, (fields, bits, handles)) in plain_structures(plan, header) {
         let union = if header.unions.contains(&name) { " (a union)" } else { "" };
         let _ = writeln!(report, "  {name}{union}: {fields} fields ({bits} bit-fields), names objects at [{}]", handles.join(" "));
     }
-    let (rows, unmapped) = mapping(header);
+    let (rows, unmapped) = mapping(plan, header);
     let _ = writeln!(report, "GALLIUM MAPPING: parameters and returns by row");
     for (row, count) in &rows {
         let _ = writeln!(report, "  {count} {row}");
@@ -357,12 +357,12 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
 ];
 
 /// One row of the Gallium mapping rule for a parameter (or the return) of a planned pointer.
-fn row(entry: &Entry, param: &cheader::CParam, first: bool, header: &cheader::Header) -> Option<&'static str> {
+fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, header: &cheader::Header) -> Option<&'static str> {
     // The same function as another pointer: that pointer's rows.
     if let Some(other) = entry.roles.iter().find_map(|role| if let Role::SameAs(other) = role { Some(*other) } else { None })
-        && let Some(same) = PLAN.iter().find(|planned| format!("{}.{}", planned.structure, planned.pointer) == other)
+        && let Some(same) = plan.iter().find(|planned| format!("{}.{}", planned.structure, planned.pointer) == other)
     {
-        return row(same, param, first, header);
+        return row(plan, same, param, first, header);
     }
     if let Some((_, _, row)) = EXCEPTIONS.iter().find(|(pointer, name, _)| *pointer == entry.pointer && *name == param.name) {
         return Some(row);
@@ -406,13 +406,13 @@ fn row(entry: &Entry, param: &cheader::CParam, first: bool, header: &cheader::He
 }
 
 /// Every parameter and return of every planned pointer of the two headers, by row; the unmapped ones listed.
-fn mapping(header: &cheader::Header) -> (BTreeMap<&'static str, usize>, Vec<String>) {
+fn mapping(plan: &[Entry], header: &cheader::Header) -> (BTreeMap<&'static str, usize>, Vec<String>) {
     let mut rows = BTreeMap::new();
     let mut unmapped = Vec::new();
-    for entry in PLAN {
+    for entry in plan {
         let Some(function) = header.callbacks.get(entry.structure).and_then(|callbacks| callbacks.iter().find(|function| function.name == entry.pointer)) else { continue };
         for (at, param) in std::iter::once(&function.ret).chain(&function.params).enumerate() {
-            match row(entry, param, at == 1, header) {
+            match row(plan, entry, param, at == 1, header) {
                 Some(row) => *rows.entry(row).or_default() += 1,
                 None => unmapped.push(format!("{}.{} {}: {}{}", entry.structure, entry.pointer, param.name, param.base, "*".repeat(param.pointers))),
             }
@@ -423,9 +423,9 @@ fn mapping(header: &cheader::Header) -> (BTreeMap<&'static str, usize>, Vec<Stri
 
 /// The structures a planned pointer reads as plain data, each with its field count as read and the fields (reached
 /// through structures held by value) that hold a handle of one of the kinds.
-fn plain_structures(header: &cheader::Header) -> BTreeMap<String, (usize, usize, Vec<String>)> {
+fn plain_structures(plan: &[Entry], header: &cheader::Header) -> BTreeMap<String, (usize, usize, Vec<String>)> {
     let mut out = BTreeMap::new();
-    for entry in PLAN {
+    for entry in plan {
         let Some(function) = header.callbacks.get(entry.structure).and_then(|callbacks| callbacks.iter().find(|function| function.name == entry.pointer)) else { continue };
         for param in &function.params {
             let base = param.base.trim_start_matches("const ").trim();
@@ -466,5 +466,94 @@ fn collect_handles(header: &cheader::Header, name: &str, path: &str, depth: usiz
         {
             collect_handles(header, inner, &at, depth + 1, out);
         }
+    }
+}
+
+#[cfg(test)]
+mod made_up_plans {
+    use super::{Entry, Role, check, row};
+    use crate::cheader::{self, CParam};
+
+    /// A planned pointer of a made-up plan.
+    const fn entry(structure: &'static str, pointer: &'static str, roles: &'static [Role]) -> Entry {
+        Entry { structure, pointer, roles, caller: "made up" }
+    }
+
+    /// A parameter of a made-up function.
+    fn param(name: &str, base: &str, pointers: usize) -> CParam {
+        CParam { name: name.to_string(), base: base.to_string(), pointers, array: None, bits: None }
+    }
+
+    /// The problems a check of the made-up plan reports, one a line.
+    fn problems(plan: &[Entry], in_scope: &str, header: &str) -> Vec<String> {
+        match check(plan, in_scope, &cheader::read(&[header.to_string()])) {
+            Ok(_) => Vec::new(),
+            Err(report) => report.split("PROBLEMS ").nth(1).unwrap_or_default().lines().skip(1).map(|line| line.trim().to_string()).collect(),
+        }
+    }
+
+    /// A planned pointer its structure lacks, a structure not read, and a pointer the same as one not planned are each
+    /// reported; a pointer found and one the same as a planned pointer are not.
+    #[test]
+    fn a_plans_pointers_are_found_in_their_structures() {
+        const PLAN: &[Entry] = &[
+            entry("pipe_screen", "context_create", &[Role::Makes(&["Context"])]),
+            entry("pipe_context", "destroy", &[Role::GivesBack(&["Context"])]),
+            entry("pipe_context", "texture_barrier", &[Role::Reads(&[])]),
+            entry("u_transfer_vtbl", "resource_create", &[Role::SameAs("pipe_screen.resource_create")]),
+            entry("u_transfer_vtbl", "context_made", &[Role::SameAs("pipe_screen.context_create")]),
+        ];
+        let in_scope = "screen context_create\ncontext destroy\ncontext texture_barrier\nhelper resource_create\nhelper context_made\n";
+        let header = "struct pipe_screen { struct pipe_context *(*context_create)(struct pipe_screen *screen, void *priv, unsigned flags); };\n\
+            struct pipe_context { void (*destroy)(struct pipe_context *ctx); void (*flush)(struct pipe_context *ctx); };\n";
+        let found = problems(PLAN, in_scope, header);
+        for wanted in [
+            "not in the header: pipe_context.texture_barrier",
+            "no structure u_transfer_vtbl read",
+            "u_transfer_vtbl.resource_create is the same as pipe_screen.resource_create, which is not planned",
+        ] {
+            assert!(found.iter().any(|problem| problem == wanted), "{wanted} not in {found:?}");
+        }
+        for unwanted in ["not in the header: pipe_context.destroy", "not in the header: pipe_screen.context_create"] {
+            assert!(!found.iter().any(|problem| problem == unwanted), "{unwanted} in {found:?}");
+        }
+        assert!(!found.iter().any(|problem| problem.starts_with("u_transfer_vtbl.context_made is the same")), "{found:?}");
+    }
+
+    /// Each guard of the mapping rule: a parameter its row's condition refuses has no row, as the rule states it.
+    #[test]
+    fn each_row_holds_only_under_its_condition() {
+        const PLAN: &[Entry] = &[
+            entry("pipe_screen", "plain", &[Role::Reads(&[])]),
+            entry("pipe_screen", "resource_create", &[Role::Makes(&["Resource"])]),
+            entry("u_transfer_vtbl", "resource_create", &[Role::SameAs("pipe_screen.resource_create")]),
+            entry("pipe_context", "bind_state", &[Role::Binds("Blend")]),
+        ];
+        let header = cheader::read(&[String::new()]);
+        let [plain, made, same, binds] = [&PLAN[0], &PLAN[1], &PLAN[2], &PLAN[3]];
+        let at = |entry: &Entry, name: &str, base: &str, pointers: usize, first: bool| row(PLAN, entry, &param(name, base, pointers), first, &header);
+        let made_row = Some("an object made: returned by value, None where refused");
+        // The same function as another pointer: that pointer's rows.
+        assert_eq!(at(same, "return", "struct pipe_resource", 1, false), made_row);
+        assert_eq!(at(made, "return", "struct pipe_resource", 1, false), made_row);
+        assert_eq!(at(plain, "return", "struct pipe_resource", 1, false), None);
+        assert_eq!(at(plain, "return", "void", 0, false), Some("nothing"));
+        assert_eq!(at(plain, "value", "void", 0, false), None);
+        assert_eq!(at(plain, "screen", "struct pipe_screen", 1, true), Some("the library: &self"));
+        assert_eq!(at(plain, "screen", "struct pipe_screen", 1, false), None);
+        // A void pointer is an object only for a pointer of some kind.
+        assert_eq!(at(binds, "state", "void", 1, false), Some("an object of the pointer's kind: by value where it gives it back, Option<&> where it binds"));
+        assert_eq!(at(plain, "state", "void", 1, false), None);
+        assert_eq!(at(plain, "values", "const unsigned", 1, false), Some("numbers read during the call, the count beside them"));
+        assert_eq!(at(plain, "values", "unsigned", 1, false), None);
+        assert_eq!(at(plain, "state", "const struct pipe_shader_state", 1, false), Some("a program: mesa-compiler's Received taken from it, the rest plain data"));
+        assert_eq!(at(plain, "state", "struct pipe_shader_state", 1, false), None);
+        assert_eq!(at(plain, "state", "struct pipe_box", 0, false), Some("plain data by value"));
+        assert_eq!(at(plain, "state", "struct wc_box", 0, false), None);
+        assert_eq!(at(plain, "return", "const char", 1, false), Some("text out: the driver's own text, copied"));
+        assert_eq!(at(plain, "name", "const char", 1, false), None);
+        assert_eq!(at(plain, "return", "char", 1, false), None);
+        assert_eq!(at(plain, "values", "float", 1, false), Some("plain data out: written from the owned value returned"));
+        assert_eq!(at(plain, "values", "const float", 1, false), None);
     }
 }

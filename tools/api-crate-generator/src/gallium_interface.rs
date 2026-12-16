@@ -578,7 +578,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
 }
 
 pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Result<String, String> {
-    crate::gallium::check(in_scope, &crate::cheader::read(texts))?;
+    crate::gallium::check(PLAN, in_scope, &crate::cheader::read(texts))?;
     let mut header = crate::cheader::read(texts);
     let values = crate::gallium_values::collect(&header)?;
     header.value_types = values.types();

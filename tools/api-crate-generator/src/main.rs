@@ -108,7 +108,7 @@ fn main() -> ExitCode {
     // Gallium's trait layer, planned (AC8): the pointers in scope, each with its roles over the kinds, checked.
     if let ("gallium-plan", [in_scope, headers @ ..]) = (command.as_str(), rest) {
         let texts: Result<Vec<String>, String> = std::iter::once(in_scope).chain(headers).map(|path| std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))).collect();
-        return match texts.and_then(|texts| gallium::check(&texts[0], &cheader::read(&texts[1..]))) {
+        return match texts.and_then(|texts| gallium::check(gallium::PLAN, &texts[0], &cheader::read(&texts[1..]))) {
             Ok(report) => {
                 print!("{report}");
                 ExitCode::SUCCESS
