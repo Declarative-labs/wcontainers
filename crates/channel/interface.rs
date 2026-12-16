@@ -28,18 +28,24 @@ pub trait Channel<
         ensures
             halves.0.history().channel_identifier == halves.1.channel_identifier(),
             halves.0.history().written.len() == 0,
-            halves.1.written().len() == 0,
             halves.1.viewed_tags() == Set::<Index::Tag>::empty(),
+            forall|tag: Index::Tag| (#[trigger] halves.1.tag_history(tag)).written.len() == 0,
+            halves.1.indexer().received_without_view().len() == 0,
             halves.0.is_writable(),
         no_unwind
     ;
 
-    /// Relates a writer and a reader of one channel: the reader knows a prefix of what was written.
-    proof fn lemma_relate_halves(tracked writer: &Self::Writer, tracked reader: &Self::Reader)
+    /// Relates a writer and a tag that has no view: the tag's history is of the writer's messages with the tag, in order.
+    proof fn lemma_relate_tag(
+        tracked writer: &Self::Writer,
+        tracked reader: &Self::Reader,
+        tag: Index::Tag,
+    )
         requires
             writer.history().channel_identifier == reader.channel_identifier(),
+            !reader.viewed_tags().contains(tag),
         ensures
-            reader.written().is_prefix_of(writer.history().written),
+            is_history_of_tag::<M, Index>(reader.tag_history(tag), tag, writer.history()),
     ;
 
     /// Relates a writer and a view of one channel: the view reads the writer's messages with its tag, in order.
@@ -50,25 +56,7 @@ pub trait Channel<
         requires
             writer.history().channel_identifier == view.tag_history().channel_identifier,
         ensures
-            view.tag_history().written.is_prefix_of(
-                entries_tagged::<M, Index>(writer.history().written, view.tag()),
-            ),
-            forall|index: int|
-                0 <= index < view.tag_history().written.len()
-                    && writer.history().deliveries.contains(
-                    #[trigger] positions_tagged::<M, Index>(
-                        writer.history().written,
-                        view.tag(),
-                    )[index],
-                ) ==> view.tag_history().deliveries.contains(index as nat),
-            forall|index: int|
-                0 <= index < view.tag_history().written.len() && writer.history().dropped.contains(
-                    #[trigger] positions_tagged::<M, Index>(
-                        writer.history().written,
-                        view.tag(),
-                    )[index],
-                ) ==> view.tag_history().deliveries.contains(index as nat)
-                    || view.tag_history().dropped.contains(index as nat),
+            is_history_of_tag::<M, Index>(view.tag_history(), view.tag(), writer.history()),
     ;
 }
 
@@ -124,41 +112,119 @@ pub trait ChannelReader<
 
     spec fn channel_identifier(&self) -> vstd::resource::Loc;
 
-    /// The written messages of every tag, as far as this half knows.
-    spec fn written(&self) -> Seq<Written<M>>;
-
     /// The tags that have a view.
     spec fn viewed_tags(&self) -> Set<Index::Tag>;
 
-    /// Opens the view of the tag, which reads the messages with the tag from the first one.
+    /// The history of the messages with the tag while the tag has no view, as far as this half knows.
+    spec fn tag_history(&self, tag: Index::Tag) -> ChannelHistory<M>;
+
+    /// The indexer, which receives each message that has a tag with no view.
+    spec fn indexer(&self) -> Index;
+
+    broadcast proof fn lemma_always_true(&self, tag: Index::Tag)
+        ensures
+            #![trigger self.tag_history(tag)]
+            !self.viewed_tags().contains(tag) ==> forall|position: nat|
+                position < self.tag_history(tag).written.len() && is_read_without_view::<M, Index>(
+                    #[trigger] self.tag_history(tag).written[position as int],
+                    tag,
+                ) ==> is_delivered::<Count>(self.tag_history(tag).deliveries, position)
+                    || self.tag_history(tag).dropped.contains(position),
+            !self.viewed_tags().contains(tag) ==> forall|position: nat|
+                position < self.tag_history(tag).written.len() && #[trigger] self.tag_history(
+                    tag,
+                ).written[position as int] is Message && !is_delivered::<Count>(
+                    self.tag_history(tag).deliveries,
+                    position,
+                ) && !self.tag_history(tag).dropped.contains(position)
+                    ==> self.indexer().received_without_view().contains(
+                    (self.tag_history(tag).written[position as int]->0, tag),
+                ),
+    ;
+
+    /// Opens the view of the tag, which continues the tag's history.
     fn open_view(&mut self, tag: Index::Tag) -> (view: Self::View)
         requires
             !old(self).viewed_tags().contains(tag),
         ensures
             final(self).channel_identifier() == old(self).channel_identifier(),
-            final(self).written() == old(self).written(),
             final(self).viewed_tags() == old(self).viewed_tags().insert(tag),
             view.tag() == tag,
+            view.tag_history() == old(self).tag_history(tag),
             view.tag_history().channel_identifier == old(self).channel_identifier(),
-            view.tag_history().written == entries_tagged::<M, Index>(old(self).written(), tag),
-            view.tag_history().deliveries.len() == 0,
+            final(self).indexer().received_without_view() == old(
+                self,
+            ).indexer().received_without_view(),
+            forall|other: Index::Tag|
+                other != tag ==> #[trigger] final(self).tag_history(other) == old(self).tag_history(
+                    other,
+                ),
         no_unwind
     ;
 
-    /// Reports a tag that has a message and no view, when there is one.
+    /// Closes the view, which frees its tag for a later view that continues the tag's history.
+    fn close_view(&mut self, view: Self::View)
+        requires
+            view.tag_history().channel_identifier == old(self).channel_identifier(),
+        ensures
+            final(self).channel_identifier() == old(self).channel_identifier(),
+            final(self).viewed_tags() == old(self).viewed_tags().remove(view.tag()),
+            old(self).indexer().received_without_view().is_prefix_of(
+                final(self).indexer().received_without_view(),
+            ),
+            has_grown_without_view::<M, Index>(
+                final(self).tag_history(view.tag()),
+                view.tag_history(),
+                view.tag(),
+                received_since::<M, Index>(
+                    final(self).indexer().received_without_view(),
+                    old(self).indexer().received_without_view(),
+                    view.tag(),
+                ),
+            ),
+            forall|other: Index::Tag|
+                other != view.tag() ==> {
+                    &&& #[trigger] final(self).tag_history(other) == old(self).tag_history(other)
+                    &&& received_since::<M, Index>(
+                        final(self).indexer().received_without_view(),
+                        old(self).indexer().received_without_view(),
+                        other,
+                    ).len() == 0
+                },
+        no_unwind
+    ;
+
+    /// Reports a tag that has a waiting message and no view, when there is one.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_unviewed_tag(&mut self, context: &mut Context<'_>) -> (polled: Poll<Index::Tag>)
         ensures
             final(self).channel_identifier() == old(self).channel_identifier(),
             final(self).viewed_tags() == old(self).viewed_tags(),
-            old(self).written().is_prefix_of(final(self).written()),
+            old(self).indexer().received_without_view().is_prefix_of(
+                final(self).indexer().received_without_view(),
+            ),
+            forall|tag: Index::Tag|
+                if final(self).viewed_tags().contains(tag) {
+                    (#[trigger] received_since::<M, Index>(
+                        final(self).indexer().received_without_view(),
+                        old(self).indexer().received_without_view(),
+                        tag,
+                    )).len() == 0
+                } else {
+                    has_grown_without_view::<M, Index>(
+                        final(self).tag_history(tag),
+                        old(self).tag_history(tag),
+                        tag,
+                        received_since::<M, Index>(
+                            final(self).indexer().received_without_view(),
+                            old(self).indexer().received_without_view(),
+                            tag,
+                        ),
+                    )
+                },
             polled matches Poll::Ready(tag) ==> {
                 &&& !final(self).viewed_tags().contains(tag)
-                &&& exists|position: int|
-                    0 <= position < final(self).written().len() && #[trigger] is_message_tagged::<
-                        M,
-                        Index,
-                    >(final(self).written()[position], tag)
+                &&& has_waiting_message::<M, Count>(final(self).tag_history(tag))
             },
         no_unwind
     ;
@@ -581,14 +647,6 @@ pub open spec fn is_tagged<M: Message, Index: Indexer<M>>(
     }
 }
 
-/// Whether the entry is a message with the tag.
-pub open spec fn is_message_tagged<M: Message, Index: Indexer<M>>(
-    entry: Written<M>,
-    tag: Index::Tag,
-) -> bool {
-    entry matches Written::Message(message) && Index::tags(message).contains(tag)
-}
-
 /// The positions of the entries that the view of the tag reads, in order.
 pub open spec fn positions_tagged<M: Message, Index: Indexer<M>>(
     written: Seq<Written<M>>,
@@ -605,6 +663,75 @@ pub open spec fn entries_tagged<M: Message, Index: Indexer<M>>(
     tag: Index::Tag,
 ) -> Seq<Written<M>> {
     written.filter(|entry: Written<M>| is_tagged::<M, Index>(entry, tag))
+}
+
+/// Whether the tag's history knows the writer's messages with the tag, in order, and each one that the writer knows as delivered or dropped.
+pub open spec fn is_history_of_tag<M: Message, Index: Indexer<M>>(
+    tag_history: ChannelHistory<M>,
+    tag: Index::Tag,
+    writer: ChannelHistory<M>,
+) -> bool {
+    &&& tag_history.written.is_prefix_of(entries_tagged::<M, Index>(writer.written, tag))
+    &&& forall|index: int|
+        0 <= index < tag_history.written.len() && writer.deliveries.contains(
+            #[trigger] positions_tagged::<M, Index>(writer.written, tag)[index],
+        ) ==> tag_history.deliveries.contains(index as nat)
+    &&& forall|index: int|
+        0 <= index < tag_history.written.len() && writer.dropped.contains(
+            #[trigger] positions_tagged::<M, Index>(writer.written, tag)[index],
+        ) ==> tag_history.deliveries.contains(index as nat) || tag_history.dropped.contains(
+            index as nat,
+        )
+}
+
+/// Whether the indexer reads the entry when the tag has no view: a message that it does not leave for a view.
+pub open spec fn is_read_without_view<M: Message, Index: Indexer<M>>(
+    entry: Written<M>,
+    tag: Index::Tag,
+) -> bool {
+    entry matches Written::Message(message) && Index::reads_without_view(message, tag)
+}
+
+/// The messages with the tag that the indexer received after the earlier record, oldest first.
+pub open spec fn received_since<M: Message, Index: Indexer<M>>(
+    later: Seq<(M, Index::Tag)>,
+    earlier: Seq<(M, Index::Tag)>,
+    tag: Index::Tag,
+) -> Seq<M> {
+    later.skip(earlier.len() as int).filter(|entry: (M, Index::Tag)| entry.1 == tag).map_values(
+        |entry: (M, Index::Tag)| entry.0,
+    )
+}
+
+/// Whether the later history is the earlier one after a time with no view of the tag, in which the indexer received the messages.
+pub open spec fn has_grown_without_view<M: Message, Index: Indexer<M>>(
+    later: ChannelHistory<M>,
+    earlier: ChannelHistory<M>,
+    tag: Index::Tag,
+    received: Seq<M>,
+) -> bool {
+    &&& later.channel_identifier == earlier.channel_identifier
+    &&& earlier.written.is_prefix_of(later.written)
+    &&& earlier.deliveries.is_prefix_of(later.deliveries)
+    &&& delivered_messages(
+        messages_of(later.written),
+        later.deliveries.skip(earlier.deliveries.len() as int),
+    ) == received.filter(|message: M| Index::reads_without_view(message, tag))
+    &&& forall|index: int|
+        0 <= index < received.len() ==> later.written.contains(
+            Written::Message(#[trigger] received[index]),
+        )
+    &&& earlier.dropped.is_prefix_of(later.dropped)
+    &&& earlier.rejected.is_prefix_of(later.rejected)
+}
+
+/// Whether a message of the history has been neither delivered nor dropped.
+pub open spec fn has_waiting_message<M, Count: DeliveryCount>(history: ChannelHistory<M>) -> bool {
+    exists|position: nat|
+        position < history.written.len() && #[trigger] history.written[position as int] is Message
+            && !is_delivered::<Count>(history.deliveries, position) && !history.dropped.contains(
+            position,
+        )
 }
 
 /// Whether the last of the written entries is the close.
@@ -696,6 +823,7 @@ pub open spec fn are_accounted_for<Count: DeliveryCount>(
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
 pub broadcast group group_channel_default {
+    ChannelReader::lemma_always_true,
     TagReader::lemma_always_true,
     ChannelWriter::lemma_always_true,
 }
