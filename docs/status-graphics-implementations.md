@@ -5003,6 +5003,7 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - cargo-mutants 27.1.0: crates/gpu/interface.rs whole at d292819 (unchanged since), 75 mutants, 45 caught, 2 missed
   (`|` made `^` of disjoint usage bits: equivalent), 28 unviable, 0 timeouts; the lines this run changed in the
   shaders crate, 5 mutants, all unviable. naga is not a workspace member, so its changed lines have hand plants.
-- Open misses, one number: 41 (was 50). Closed: common.rs:201, the tessellator's 7 (5 CAUGHT, 2 equivalent: a larger
-  buffer, and 4 words inside the bound's slack), and the check's weak tests. Measured open: WebGL's browser-only
-  branch 1, `report` 1, `polygon_mode` 1. INFERRED: 38 of the earlier areas.
+- Open misses, one number: 42 (was 50). Closed: common.rs:201 and the tessellator's 7 (5 CAUGHT, 2 equivalent: a
+  larger buffer, and 4 words inside the bound's slack). Measured open: WebGL's browser-only branch 1, `report` 1,
+  `polygon_mode` 1. INFERRED 39: WebGPU's browser code 6 and window code 9, the four WGSL survivors, the 12 shaders
+  plants of the Windows draw suites, nir 7 and nir lib.rs 1.
