@@ -585,7 +585,6 @@ impl<I: Iterator<Item = u32>> super::Frontend<I> {
         let mut level_types = Vec::new();
         let mut min_lod = None;
         let mut offset = None;
-        let mut moved = None;
         while image_ops != 0 {
             let bit = 1 << image_ops.trailing_zeros();
             match spirv::ImageOperands::from_bits_truncate(bit) {
@@ -681,7 +680,8 @@ impl<I: Iterator<Item = u32>> super::Frontend<I> {
                     );
                     offset = Some(offset_handle);
                 }
-                // A gather's run-time offset, kept for the shaders crate's rewrite (below).
+                // A gather's run-time offset, which the shaders crate's rewrite
+                // (`common::gather_offsets`) moves into the coordinate, as for every other route.
                 spirv::ImageOperands::OFFSET if options.gather => {
                     let offset_expr = self.next()?;
                     let offset_lexp = self.lookup_expression.lookup(offset_expr)?;
@@ -693,7 +693,7 @@ impl<I: Iterator<Item = u32>> super::Frontend<I> {
                         block,
                         body_idx,
                     );
-                    moved = Some((offset_handle, offset_lexp.type_id));
+                    offset = Some(offset_handle);
                 }
                 // A comparison takes no gradients, through which the minimum level is taken.
                 spirv::ImageOperands::MIN_LOD if !options.compare && !options.gather => {
@@ -902,19 +902,6 @@ impl<I: Iterator<Item = u32>> super::Frontend<I> {
                 clamp,
                 span,
             )?;
-        }
-
-        // A gather's run-time offset stays in the IR as a signed vector; the shaders crate's rewrite
-        // (`common::gather_offsets`) moves the coordinate by it, as for every other route.
-        if let Some((moved, offset_type_id)) = moved {
-            let kind = self.int_kind(ctx, offset_type_id)?;
-            offset = Some(Self::retype_int(
-                ctx,
-                moved,
-                kind,
-                Some(crate::ScalarKind::Sint),
-                span,
-            ));
         }
 
         let expr = crate::Expression::ImageSample {
