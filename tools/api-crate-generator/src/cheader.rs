@@ -507,7 +507,7 @@ fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static
         ("char", 1, true, true) => "texts by stage, each zero-ended or none: [Option<&CStr>; N]",
         ("uint32_t", 1, false, true) => "words read during the call, with the count beside them: &[u32]",
         ("uint32_t", 1, false, false) => "words written during the call, as many as the count beside them: &mut [u32]",
-        (structure, 1, false, true) if header.structures.contains_key(structure.trim_start_matches("struct ")) && param.array.is_none() => {
+        (structure, 1, false, true) if header.structures.contains_key(structure.trim_start_matches("struct ")) => {
             "plain data read during the call, with the count beside it: &[Mirror]"
         }
         (structure, 0, true, true) if header.structures.contains_key(structure.trim_start_matches("struct ")) => "plain data read during the call: [Mirror; N]",
@@ -692,18 +692,19 @@ mod made_up_headers {
     /// Checks a structure's members: function pointers, a typedef'd function pointer, bit-fields, arrays and nested bodies.
     ///
     /// Each function pointer member is a callback named by its member, a `(void)` list taking nothing and a parameter's
-    /// own parentheses kept inside it; a nested named body is a structure `outer.name` (a union listed as one), one
+    /// own parentheses kept inside it (also when it comes first); a `:` inside an array's length makes no bit-field; a
+    /// nested named body is a structure `outer.name` (a union listed as one), one
     /// body declaring two members gives each its copy, and an anonymous body's fields are the outer structure's.
     #[test]
     fn a_structures_members_are_read_as_c_declares_them() {
-        let text = "typedef void (*draw_func)(struct screen *screen, unsigned count, void (*done)(int, int));\nstruct screen {\n   int (*create)(struct screen *, const char *name, unsigned flags);\n   draw_func draw;\n   void (*flush)(void);\n   void (*resize)(struct screen *, unsigned);\n   unsigned width : 4;\n   unsigned mode : MODE_BITS;\n   int sizes[8];\n   union { int a; float b; } value;\n   struct { int x; int y; } dst, src;\n   struct { int inner_a; };\n};\n";
+        let text = "typedef void (*draw_func)(struct screen *screen, unsigned count, void (*done)(int, int));\nstruct screen {\n   int (*create)(struct screen *, const char *name, unsigned flags);\n   draw_func draw;\n   void (*flush)(void);\n   void (*resize)(struct screen *, unsigned);\n   void (*each)(void (*visit)(int, int), unsigned count);\n   unsigned width : 4;\n   unsigned mode : MODE_BITS;\n   int sizes[8];\n   int picked[WIDE ? 4 : 2];\n   union { int a; float b; } value;\n   struct { int x; int y; } dst, src;\n   struct { int inner_a; };\n};\n";
         let header = read(&[text.to_string()]);
         let typed = &header.function_types["draw_func"];
         assert_eq!((typed.name.as_str(), typed.ret.base.as_str(), typed.params.len()), ("draw_func", "void", 3));
         assert_eq!(typed.params[..2].iter().map(parts).collect::<Vec<_>>(), expected(&[("screen", "struct screen", 1, None, None), ("count", "unsigned", 0, None, None)]));
         let callbacks = &header.callbacks["screen"];
         let names: Vec<&str> = callbacks.iter().map(|function| function.name.as_str()).collect();
-        assert_eq!(names, ["create", "draw", "flush", "resize"]);
+        assert_eq!(names, ["create", "draw", "flush", "resize", "each"]);
         assert_eq!(
             callbacks[0].params.iter().map(parts).collect::<Vec<_>>(),
             expected(&[("", "struct screen", 1, None, None), ("name", "const char", 1, None, None), ("flags", "unsigned", 0, None, None)])
@@ -712,6 +713,8 @@ mod made_up_headers {
         assert_eq!(callbacks[1].params.len(), 3);
         assert!(callbacks[2].params.is_empty());
         assert_eq!(callbacks[3].params.iter().map(parts).collect::<Vec<_>>(), expected(&[("", "struct screen", 1, None, None), ("", "unsigned", 0, None, None)]));
+        assert_eq!(callbacks[4].params.len(), 2);
+        assert_eq!(parts(&callbacks[4].params[1]), ("count".to_string(), "unsigned".to_string(), 0, None, None));
         let fields: Vec<Parts> = header.structures["screen"].iter().map(parts).collect();
         assert_eq!(
             fields,
@@ -719,6 +722,7 @@ mod made_up_headers {
                 ("width", "unsigned", 0, None, Some("4")),
                 ("mode", "unsigned", 0, None, Some("MODE_BITS")),
                 ("sizes", "int", 0, Some("8"), None),
+                ("picked", "int", 0, Some("WIDE ? 4 : 2"), None),
                 ("value", "union screen.value", 0, None, None),
                 ("dst", "struct screen.dst", 0, None, None),
                 ("src", "struct screen.src", 0, None, None),
@@ -770,6 +774,34 @@ mod made_up_headers {
         let family = |name: &str, prefix: &str| ("outer_state".to_string(), name.to_string(), prefix.to_string());
         let inner = ("inner_state".to_string(), "logic".to_string(), "PIPE_LOGICOP_".to_string());
         assert_eq!(header.field_families, vec![inner, family("blend_mode", "PIPE_BLEND_"), family("func", "PIPE_FUNC_")]);
+    }
+
+    /// Checks the census of a header: its counts, each function's rows by parameter, the rows' totals, what no row
+    /// maps, its structures, and the declarations naming several fields.
+    #[test]
+    fn a_census_counts_what_the_header_declares() {
+        let text = "#define WC_SIZE 4\nenum wc_kind { WC_KIND_A };\nstruct wc_flat;\nstruct wc_pair { float min_lod, max_lod; unsigned a:1, b:2, c:3; };\nconst struct nir_shader_compiler_options *wc_compiler_options(void);\nvoid wc_go(uint32_t count, bool on);\nstruct wc_flat *wc_make(void);\nfloat *wc_odd(void);\n";
+        let expected = "C HEADER: functions 4, structures 1, enumerations 1, defines 1\n\
+            FUNCTION wc_compiler_options: return=the compiler's options for a Gallium screen\n\
+            FUNCTION wc_go: return=nothing count=number or bool by value on=number or bool by value\n\
+            FUNCTION wc_make: return=shader made\n\
+            FUNCTION wc_odd: return=UNMAPPED\n\
+            ROWS\n  1 nothing\n  2 number or bool by value\n  1 shader made: an owned shader of its place, given back by its free on drop, or None\n  1 the compiler's options for a Gallium screen: AC8's Gallium trait\n\
+            UNMAPPED 1\n  wc_odd(return): float pointers 1 array None\n\
+            STRUCTURE wc_pair: 5 fields\n\
+            SEVERAL NAMES: 2 declarations, 3 fields the reader dropped before (all but the last of each)\n  wc_pair: min_lod, max_lod (dropped before: min_lod)\n  wc_pair: a, b, c (dropped before: a, b)\n";
+        assert_eq!(super::census(&read(&[text.to_string()])), expected);
+    }
+
+    /// Checks Gallium's census: each structure's function pointers with their parameters' types, their total, and each
+    /// type with how often it is taken, the most taken first.
+    #[test]
+    fn a_gallium_census_counts_each_function_pointers_types() {
+        let text = "struct pipe_screen { void (*destroy)(struct pipe_screen *); int (*get)(struct pipe_screen *, unsigned cap); };\nstruct pipe_context { void (*draw)(struct pipe_context *ctx, unsigned count); };\n";
+        let expected = "STRUCTURE pipe_context: 1 function pointers\n  pipe_context.draw return:void ctx:struct pipe_context* count:unsigned\n\
+            STRUCTURE pipe_screen: 2 function pointers\n  pipe_screen.destroy return:void :struct pipe_screen*\n  pipe_screen.get return:int :struct pipe_screen* cap:unsigned\n\
+            FUNCTION POINTERS 3\nTYPES 5\n  2 struct pipe_screen*\n  2 unsigned\n  2 void\n  1 int\n  1 struct pipe_context*\n";
+        assert_eq!(super::gallium_census(&read(&[text.to_string()])), expected);
     }
 
     /// Checks that a C type's declared value type is found with or without `const` and `enum`, and a field's by its place.
