@@ -3787,6 +3787,7 @@ name = "wcontainers-indexer"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-byte-source",
  "wcontainers-message",
 ]
 
@@ -3795,6 +3796,7 @@ name = "wcontainers-indexer-unindexed"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-byte-source",
  "wcontainers-indexer",
  "wcontainers-message",
 ]

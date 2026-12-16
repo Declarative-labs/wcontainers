@@ -1,6 +1,7 @@
 #![no_std]
 
 use vstd::prelude::*;
+use wcontainers_byte_source::{ByteSource, are_expected};
 use wcontainers_message::Message;
 
 verus! {
@@ -16,6 +17,7 @@ pub trait Indexer<M: Message> {
     fn new(config: Self::Config) -> (indexer: Self) where Self: Sized
         ensures
             indexer.received_without_view().len() == 0,
+            indexer.received_malformed().len() == 0,
         no_unwind
     ;
 
@@ -28,11 +30,13 @@ pub trait Indexer<M: Message> {
                 Self::tags(message).contains(tag),
     ;
 
-    fn compute_tags(bytes: &[u8]) -> (computed: Self::Tags)
+    fn compute_tags<Source: ByteSource>(source: Source, length: usize) -> (computed: Self::Tags)
         requires
-            M::deserialize(bytes@) matches Some(messages) && messages.len() == 1,
+            produces_one_message::<M, Source>(source, length),
         ensures
-            computed.order().to_set() == Self::tags(M::deserialize(bytes@)->0[0]),
+            exists|bytes: Seq<u8>|
+                are_expected(source.will_produce(), bytes) && computed.order().to_set()
+                    == Self::tags(#[trigger] M::deserialize(bytes)->0[0]),
         no_unwind
     ;
 
@@ -45,15 +49,60 @@ pub trait Indexer<M: Message> {
     ///
     /// "read" being returned true treats the message as having been read,
     /// while returning false treats the message as having been peeked.
-    fn receive_without_view(&mut self, bytes: &[u8], tag: &Self::Tag) -> (read: bool)
+    fn receive_without_view<Source: ByteSource>(
+        &mut self,
+        source: Source,
+        length: usize,
+        tag: &Self::Tag,
+    ) -> (read: bool)
         requires
-            M::deserialize(bytes@) matches Some(messages) && messages.len() == 1,
-            Self::tags(M::deserialize(bytes@)->0[0]).contains(*tag),
+            produces_one_message::<M, Source>(source, length),
+            forall|bytes: Seq<u8>|
+                are_expected(source.will_produce(), bytes) ==> Self::tags(
+                    #[trigger] M::deserialize(bytes)->0[0],
+                ).contains(*tag),
         ensures
-            read == Self::reads_without_view(M::deserialize(bytes@)->0[0], *tag),
-            final(self).received_without_view() == old(self).received_without_view().push(
-                (M::deserialize(bytes@)->0[0], *tag),
-            ),
+            exists|bytes: Seq<u8>|
+                {
+                    &&& are_expected(source.will_produce(), bytes)
+                    &&& read == Self::reads_without_view(
+                        #[trigger] M::deserialize(bytes)->0[0],
+                        *tag,
+                    )
+                    &&& final(self).received_without_view() == old(
+                        self,
+                    ).received_without_view().push((M::deserialize(bytes)->0[0], *tag))
+                },
+            final(self).received_malformed() == old(self).received_malformed(),
+        no_unwind
+    ;
+
+    /// Each run of malformed bytes that `receive_malformed` has received, oldest first.
+    spec fn received_malformed(&self) -> Seq<Seq<u8>>;
+
+    /// Receives a run of bytes that arrived malformed, with the reason, which no view reads.
+    fn receive_malformed<Source: ByteSource>(
+        &mut self,
+        source: Source,
+        length: usize,
+        reason: M::MalformedError,
+    )
+        requires
+            source.will_produce() matches Some(expected) && expected.len() == length,
+            exists|bytes: Seq<u8>|
+                are_expected(source.will_produce(), bytes) && #[trigger] M::deserialize(
+                    bytes,
+                ) is None,
+        ensures
+            exists|bytes: Seq<u8>|
+                {
+                    &&& are_expected(source.will_produce(), bytes)
+                    &&& #[trigger] M::deserialize(bytes) is None
+                    &&& final(self).received_malformed() == old(self).received_malformed().push(
+                        bytes,
+                    )
+                },
+            final(self).received_without_view() == old(self).received_without_view(),
         no_unwind
     ;
 }
@@ -66,6 +115,19 @@ pub trait Tags<Tag> {
             slice@ == self.order(),
         no_unwind
     ;
+}
+
+/// Whether the source produces `length` bytes, and every run of bytes that it may produce is exactly one message.
+pub open spec fn produces_one_message<M: Message, Source: ByteSource>(
+    source: Source,
+    length: usize,
+) -> bool {
+    &&& source.will_produce() matches Some(expected)
+    &&& expected.len() == length
+    &&& exists|bytes: Seq<u8>| are_expected(source.will_produce(), bytes)
+    &&& forall|bytes: Seq<u8>|
+        are_expected(source.will_produce(), bytes) ==> (#[trigger] M::deserialize(bytes)) is Some
+            && M::deserialize(bytes)->0.len() == 1
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]

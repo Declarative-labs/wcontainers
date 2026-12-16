@@ -1,6 +1,7 @@
 #![no_std]
 
 use vstd::prelude::*;
+use wcontainers_byte_source::{ByteSource, are_expected};
 use wcontainers_indexer::{Indexer, Tags};
 use wcontainers_message::Message;
 
@@ -9,6 +10,7 @@ verus! {
 /// The indexer that gives every message one tag.
 pub struct Unindexed<M> {
     received: Ghost<Seq<(M, ())>>,
+    malformed: Ghost<Seq<Seq<u8>>>,
 }
 
 /// The one tag that every message has.
@@ -32,7 +34,7 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
     type Config = ();
 
     fn new(_config: ()) -> Self {
-        Unindexed { received: Ghost(Seq::empty()) }
+        Unindexed { received: Ghost(Seq::empty()), malformed: Ghost(Seq::empty()) }
     }
 
     open spec fn tags(message: M) -> Set<()> {
@@ -43,11 +45,14 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
         assert(Self::tags(message).contains(()));
     }
 
-    fn compute_tags(_bytes: &[u8]) -> OnlyTag {
+    fn compute_tags<Source: ByteSource>(_source: Source, _length: usize) -> OnlyTag {
         proof {
+            let bytes = choose|bytes: Seq<u8>| are_expected(_source.will_produce(), bytes);
+            assert(are_expected(_source.will_produce(), bytes));
             assert(seq![()].to_set() =~= set![()]) by {
                 assert(seq![()][0] == ());
             }
+            assert(Self::tags(M::deserialize(bytes)->0[0]) == set![()]);
         }
         OnlyTag
     }
@@ -60,9 +65,30 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
         self.received@
     }
 
-    fn receive_without_view(&mut self, _bytes: &[u8], _tag: &()) -> bool {
-        self.received = Ghost(self.received@.push((M::deserialize(_bytes@)->0[0], ())));
+    fn receive_without_view<Source: ByteSource>(
+        &mut self,
+        _source: Source,
+        _length: usize,
+        _tag: &(),
+    ) -> bool {
+        let ghost bytes = choose|bytes: Seq<u8>| are_expected(_source.will_produce(), bytes);
+        self.received = Ghost(self.received@.push((M::deserialize(bytes)->0[0], ())));
         false
+    }
+
+    closed spec fn received_malformed(&self) -> Seq<Seq<u8>> {
+        self.malformed@
+    }
+
+    fn receive_malformed<Source: ByteSource>(
+        &mut self,
+        _source: Source,
+        _length: usize,
+        _reason: M::MalformedError,
+    ) {
+        let ghost bytes = choose|bytes: Seq<u8>|
+            are_expected(_source.will_produce(), bytes) && M::deserialize(bytes) is None;
+        self.malformed = Ghost(self.malformed@.push(bytes));
     }
 }
 
