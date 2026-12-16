@@ -896,6 +896,24 @@ fn tessellated_with(
     points: u32,
     indices: u32,
 ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let declared = Tessellation {
+        domain,
+        partitioning,
+        output: 2,
+        max_factor,
+    };
+    tessellated_as(&declared, factors, n, points, indices)
+}
+
+/// As [`tessellated_with`], under the declaration `declared` (an isoline patch is drawn as points
+/// or lines).
+fn tessellated_as(
+    declared: &Tessellation,
+    factors: [u32; tess::FACTOR_WORDS as usize],
+    n: u32,
+    points: u32,
+    indices: u32,
+) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     let mut b = device();
     let mut t = Tessellator::new(&mut b).unwrap();
     let mut header = alloc::vec![tess::NO_SLOT; tess::HEADER_WORDS as usize];
@@ -917,18 +935,12 @@ fn tessellated_with(
         })
         .unwrap();
     b.write_buffer(&hull, 0, &bytes, WriteMode::Ordered);
-    let declared = Tessellation {
-        domain,
-        partitioning,
-        output: 2,
-        max_factor,
-    };
     let range = BufferRange {
         buffer: &hull,
         offset: 0,
         size: bytes.len() as u64,
     };
-    t.run(&mut b, &declared, range, n, n, 0).unwrap();
+    t.run(&mut b, declared, range, n, n, 0).unwrap();
     let counts = words(
         &mut b,
         t.counts().unwrap(),
@@ -1187,4 +1199,319 @@ fn a_factor_below_the_least_takes_the_least() {
     let made = tessellated_with(0, 2, factors, 64.0, 1, 3, 3);
     assert_eq!(made.0[0], 3, "indices drawn");
     assert_eq!(made.0[tess::POINT_TOTAL as usize], 3, "points made");
+}
+
+/// The (u, v) of a domain point in steps of 2^-16 (the reference's fixed point), as f32 bits.
+fn at(u: u32, v: u32) -> (u32, u32) {
+    let bits = |x: u32| (x as f32 / 65536.0).to_bits();
+    (bits(u), bits(v))
+}
+
+/// The (u, v) of the `n` points the tessellator made from point `first`, as f32 bits, sorted.
+fn points_from(made: &(Vec<u32>, Vec<u32>, Vec<u32>), first: usize, n: usize) -> Vec<(u32, u32)> {
+    let mut got: Vec<_> = made.1[4 * first..4 * (first + n)]
+        .chunks(4)
+        .map(|p| (p[0], p[1]))
+        .collect();
+    got.sort_unstable();
+    got
+}
+
+/// Each `(u, v)` of `want`, in steps of 2^-16, as f32 bits, sorted.
+fn sorted_at(want: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut want: Vec<_> = want.iter().map(|&(u, v)| at(u, v)).collect();
+    want.sort_unstable();
+    want
+}
+
+/// Under fractional odd partitioning, once any factor is past 1 (by more than half of 2^-16), an
+/// inner factor is raised to at least 1 + 2^-16 (Direct3D's reference tessellator), so a ring of
+/// inner points is made even for an inner factor at or below 1. At 1 + 2^-16 the ring lies at the
+/// odd counts 1 and 3 blended by 2^-16, which rounds to 1: on the domain's corners. A quad with
+/// edges at 3 (12 points on its border) and both inner factors 0.5, or 1, makes 16 points, its last
+/// four at the corners (0, 0), (1, 0), (0, 1) and (1, 1).
+#[test]
+fn fractional_odd_raises_a_quads_inner_factor_past_one_once_an_edge_is() {
+    let three = 3f32.to_bits();
+    for inner in [0.5f32, 1.0] {
+        let i = inner.to_bits();
+        let made = tessellated_with(
+            1,
+            2,
+            [three, three, three, three, i, i, 0, 0],
+            64.0,
+            1,
+            16,
+            0,
+        );
+        assert_eq!(made.0[tess::POINT_TOTAL as usize], 16, "points at {inner}");
+        let corners = [(0, 0), (0x10000, 0), (0, 0x10000), (0x10000, 0x10000)];
+        assert_eq!(
+            points_from(&made, 12, 4),
+            sorted_at(&corners),
+            "the inner ring at {inner}"
+        );
+    }
+}
+
+/// As for a quad, a triangle's inner factor under fractional odd partitioning is raised to 1 + 2^-16
+/// once an edge is past 1: with edges at 3 (9 points on its border) and an inner factor of 0.5, or 1,
+/// it makes 12 points, its last three at the domain's corners (u, v) = (0, 1), (0, 0) and (1, 0).
+#[test]
+fn fractional_odd_raises_a_triangles_inner_factor_past_one_once_an_edge_is() {
+    let three = 3f32.to_bits();
+    for inner in [0.5f32, 1.0] {
+        let made = tessellated_with(
+            0,
+            2,
+            [three, three, three, 0, inner.to_bits(), 0, 0, 0],
+            64.0,
+            1,
+            12,
+            0,
+        );
+        assert_eq!(made.0[tess::POINT_TOTAL as usize], 12, "points at {inner}");
+        let corners = [(0, 0x10000), (0, 0), (0x10000, 0)];
+        assert_eq!(
+            points_from(&made, 9, 3),
+            sorted_at(&corners),
+            "the inner ring at {inner}"
+        );
+    }
+}
+
+/// Any one edge past 1 raises the inner factors (fractional odd): a quad with that edge at 3, the
+/// others at 1 (6 points on its border) and both inner factors 0.5 makes 10 points, its last four
+/// at the corners; a triangle with one edge at 3 and the others at 1 (5 border points) makes 8, its
+/// last three at its corners.
+#[test]
+fn fractional_odd_raises_the_inner_factors_for_any_one_edge_past_one() {
+    let (one, three, half) = (1f32.to_bits(), 3f32.to_bits(), 0.5f32.to_bits());
+    for e in 0..4 {
+        let mut factors = [one, one, one, one, half, half, 0, 0];
+        factors[e] = three;
+        let made = tessellated_with(1, 2, factors, 64.0, 1, 10, 0);
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            10,
+            "quad points, edge {e} at 3"
+        );
+        let corners = [(0, 0), (0x10000, 0), (0, 0x10000), (0x10000, 0x10000)];
+        assert_eq!(
+            points_from(&made, 6, 4),
+            sorted_at(&corners),
+            "quad, edge {e} at 3"
+        );
+    }
+    for e in 0..3 {
+        let mut factors = [one, one, one, 0, half, 0, 0, 0];
+        factors[e] = three;
+        let made = tessellated_with(0, 2, factors, 64.0, 1, 8, 0);
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            8,
+            "triangle points, edge {e} at 3"
+        );
+        let corners = [(0, 0x10000), (0, 0), (0x10000, 0)];
+        assert_eq!(
+            points_from(&made, 5, 3),
+            sorted_at(&corners),
+            "triangle, edge {e} at 3"
+        );
+    }
+}
+
+/// Either inner factor of a quad past 1 raises the other (fractional odd): with edges at 1 (4 border
+/// points), inner factors 0.5 and 3 make 8 points; the ring's four lie at 0 and 1 on the axis at
+/// 1 + 2^-16 and at 1/3 and 2/3 (0x5555 and 0x10000 - 0x5555) on the axis at 3.
+#[test]
+fn fractional_odd_raises_one_inner_factor_past_one_for_the_other() {
+    let (one, three, half) = (1f32.to_bits(), 3f32.to_bits(), 0.5f32.to_bits());
+    let (third, two_thirds) = (0x5555, 0x10000 - 0x5555);
+    let cases = [
+        (
+            [half, three],
+            [
+                (0, third),
+                (0, two_thirds),
+                (0x10000, third),
+                (0x10000, two_thirds),
+            ],
+        ),
+        (
+            [three, half],
+            [
+                (third, 0),
+                (third, 0x10000),
+                (two_thirds, 0),
+                (two_thirds, 0x10000),
+            ],
+        ),
+    ];
+    for (inner, want) in cases {
+        let made = tessellated_with(
+            1,
+            2,
+            [one, one, one, one, inner[0], inner[1], 0, 0],
+            64.0,
+            1,
+            8,
+            0,
+        );
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            8,
+            "points for {inner:x?}"
+        );
+        assert_eq!(
+            points_from(&made, 4, 4),
+            sorted_at(&want),
+            "the ring for {inner:x?}"
+        );
+    }
+}
+
+/// Under integer partitioning a quad's inner factor of 1 counts as even (Direct3D's reference
+/// tessellator), so it makes one point at the centre, as at 2: with edges at 2 the quad is the grid
+/// of 0, 1/2 and 1 on both axes, 9 points and 8 triangles, 24 indices; with edges at 3 it is its 12
+/// border points around the centre, 13 points and 12 triangles, 36 indices. An inner factor of 0.5
+/// is taken up to 1 and gives the same.
+#[test]
+fn integer_partitioning_takes_a_quads_inner_factor_of_one_as_even() {
+    let (two, three) = (2f32.to_bits(), 3f32.to_bits());
+    for inner in [1f32, 0.5] {
+        let i = inner.to_bits();
+        let made = tessellated_with(1, 0, [two, two, two, two, i, i, 0, 0], 64.0, 1, 9, 24);
+        assert_eq!(made.0[0], 24, "indices drawn, edges 2, inner {inner}");
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            9,
+            "points made, edges 2, inner {inner}"
+        );
+        let want = grid_bits(&[0, 0x8000, 0x10000]);
+        assert_eq!(
+            point_bits(&made, 9),
+            want,
+            "the points, edges 2, inner {inner}"
+        );
+        let made = tessellated_with(
+            1,
+            0,
+            [three, three, three, three, i, i, 0, 0],
+            64.0,
+            1,
+            13,
+            36,
+        );
+        assert_eq!(made.0[0], 36, "indices drawn, edges 3, inner {inner}");
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            13,
+            "points made, edges 3, inner {inner}"
+        );
+        assert_eq!(
+            points_from(&made, 12, 1),
+            [at(0x8000, 0x8000)],
+            "the centre, inner {inner}"
+        );
+    }
+}
+
+/// An isoline patch (integer partitioning, drawn as lines) of `density` and `detail`: its point
+/// and index totals and its points, read for `points` points and `indices` indices.
+fn isolines(
+    density: f32,
+    detail: f32,
+    points: u32,
+    indices: u32,
+) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let declared = Tessellation {
+        domain: 2,
+        partitioning: 0,
+        output: 1,
+        max_factor: 64.0,
+    };
+    let factors = [density.to_bits(), detail.to_bits(), 0, 0, 0, 0, 0, 0];
+    tessellated_as(&declared, factors, 1, points, indices)
+}
+
+/// An isoline patch's density is clamped to 1 to 64 and taken up to a whole number of lines, which
+/// lie at v = k / lines for k below the count (Direct3D's rule: the line at v = 1 is not drawn);
+/// at detail 1 each line is one segment from u = 0 to 1. A density of 64, 1000 or infinity makes 64
+/// lines, 128 points and 128 indices; 2.5 makes 3 lines at 0, 1/3 and 2/3 (0x5555 and
+/// 0x10000 - 0x5555); 0.5 makes the one line at v = 0.
+#[test]
+fn an_isoline_density_is_clamped_and_taken_up_to_whole_lines() {
+    for density in [64f32, 1000.0, f32::INFINITY] {
+        let made = isolines(density, 1.0, 128, 128);
+        assert_eq!(made.0[0], 128, "indices drawn at density {density}");
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            128,
+            "points made at density {density}"
+        );
+        let want: Vec<_> = (0..64)
+            .flat_map(|k| [(0, k * 0x400), (0x10000, k * 0x400)])
+            .collect();
+        assert_eq!(
+            point_bits(&made, 128),
+            sorted_at(&want),
+            "the lines at density {density}"
+        );
+    }
+    let made = isolines(2.5, 1.0, 6, 6);
+    assert_eq!(made.0[0], 6, "indices drawn at density 2.5");
+    assert_eq!(
+        made.0[tess::POINT_TOTAL as usize],
+        6,
+        "points made at density 2.5"
+    );
+    let want: Vec<_> = [0, 0x5555, 0x10000 - 0x5555]
+        .into_iter()
+        .flat_map(|v| [(0, v), (0x10000, v)])
+        .collect();
+    assert_eq!(
+        point_bits(&made, 6),
+        sorted_at(&want),
+        "the lines at density 2.5"
+    );
+    let made = isolines(0.5, 1.0, 2, 2);
+    assert_eq!(made.0[0], 2, "indices drawn at density 0.5");
+    assert_eq!(
+        made.0[tess::POINT_TOTAL as usize],
+        2,
+        "points made at density 0.5"
+    );
+    assert_eq!(
+        point_bits(&made, 2),
+        sorted_at(&[(0, 0), (0x10000, 0)]),
+        "the line at density 0.5"
+    );
+}
+
+/// An isoline patch's detail is clamped to 1 to 64 under integer partitioning: at density 1, a
+/// detail of 100 is the line at v = 0 cut in 64 segments at u = k / 64, 65 points and 128 indices,
+/// and a detail of 0.5 is one segment, 2 points.
+#[test]
+fn an_isoline_detail_is_clamped() {
+    let made = isolines(1.0, 100.0, 65, 128);
+    assert_eq!(made.0[0], 128, "indices drawn at detail 100");
+    assert_eq!(
+        made.0[tess::POINT_TOTAL as usize],
+        65,
+        "points made at detail 100"
+    );
+    let want: Vec<_> = (0..=64).map(|k| (k * 0x400, 0)).collect();
+    assert_eq!(
+        point_bits(&made, 65),
+        sorted_at(&want),
+        "the points at detail 100"
+    );
+    let made = isolines(1.0, 0.5, 2, 2);
+    assert_eq!(made.0[0], 2, "indices drawn at detail 0.5");
+    assert_eq!(
+        made.0[tess::POINT_TOTAL as usize],
+        2,
+        "points made at detail 0.5"
+    );
 }
