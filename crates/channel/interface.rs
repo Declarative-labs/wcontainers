@@ -18,7 +18,7 @@ verus! {
 
 /// A message that a channel carries as bytes.
 pub trait Message: Sized {
-    /// The reason that bytes are not whole messages.
+    /// The reason that bytes are malformed.
     type MalformedError;
 
     /// The messages, in order, that the bytes of one buffer are, if they are whole messages and nothing else.
@@ -40,6 +40,7 @@ pub trait Channel<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Written
             halves.0.history().written.len() == 0,
             halves.1.history().deliveries.len() == 0,
             halves.1.history().dropped.len() == 0,
+            halves.1.history().rejected.len() == 0,
             halves.0.is_writable(),
         no_unwind
     ;
@@ -69,7 +70,14 @@ pub trait DirectChannel<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
             final(reader).history().written == writer.history().written,
             final(reader).history().deliveries == old(reader).history().deliveries,
             old(reader).history().dropped.is_prefix_of(final(reader).history().dropped),
+            final(reader).history().rejected == old(reader).history().rejected,
         no_unwind
+    ;
+
+    /// Shows that the reader has rejected nothing: what its writer wrote is never malformed.
+    proof fn lemma_nothing_is_rejected(tracked reader: &Self::Reader)
+        ensures
+            reader.history().rejected.len() == 0,
     ;
 }
 
@@ -89,6 +97,8 @@ pub ghost struct ChannelHistory<M> {
     pub deliveries: Seq<nat>,
     /// Each message or close that the channel has dropped and will never deliver, oldest first, as its position in `written`.
     pub dropped: Seq<nat>,
+    /// Each run of bytes that arrived and that the reader rejected as malformed, oldest first.
+    pub rejected: Seq<Seq<u8>>,
 }
 
 /// The operations of a channel that accept messages from a writer.
@@ -237,6 +247,10 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
                 )[index] as int] is Close ==> self.will_read(first).len() == 1,
             Count::minimum() == 0 || self.history().dropped.len() == 0,
             forall|index: int|
+                0 <= index < self.history().rejected.len() ==> M::deserialize(
+                    #[trigger] self.history().rejected[index],
+                ) is None,
+            forall|index: int|
                 0 <= index < self.history().dropped.len() ==> {
                     &&& #[trigger] self.history().dropped[index] < self.history().written.len()
                     &&& !self.history().deliveries.contains(self.history().dropped[index])
@@ -295,7 +309,15 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
                     )
                 },
                 Err(error) => {
-                    &&& final(self).history() == old(self).history()
+                    &&& if error is Malformed {
+                        exists|bytes: Seq<u8>|
+                            final(self).history() == (ChannelHistory {
+                                rejected: #[trigger] old(self).history().rejected.push(bytes),
+                                ..old(self).history()
+                            })
+                    } else {
+                        final(self).history() == old(self).history()
+                    }
                     &&& wrote_start_of_messages(
                         old(sink).has_written(),
                         final(sink).has_written(),
@@ -356,6 +378,7 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
             final(self).history().deliveries == old(self).history().deliveries,
             old(self).history().written.is_prefix_of(final(self).history().written),
             old(self).history().dropped.is_prefix_of(final(self).history().dropped),
+            old(self).history().rejected.is_prefix_of(final(self).history().rejected),
             polled is Ok <==> exists|limit: NonZeroU64|
                 (#[trigger] final(self).will_read(limit)).len() > 0,
         no_unwind
@@ -365,7 +388,7 @@ pub trait ChannelReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
 #[derive(Debug, Error, PartialEq)]
 #[verifier::external_derive]
 pub enum ReadToSinkError<MalformedError, TransmissionError, SinkError> {
-    #[error("the bytes that arrived are not whole messages: {0}")]
+    #[error("the bytes that arrived are malformed: {0}")]
     Malformed(MalformedError),
     #[error(transparent)]
     Transmission(TransmissionError),
@@ -387,7 +410,7 @@ pub struct WriteFromSourceError<Source, MalformedError, TransmissionError> {
 #[derive(Debug, Error, PartialEq)]
 #[verifier::external_derive]
 pub enum NotWrittenError<MalformedError, TransmissionError> {
-    #[error("the bytes of the source are not whole messages: {0}")]
+    #[error("the bytes of the source are malformed: {0}")]
     Malformed(MalformedError),
     #[error(transparent)]
     Transmission(TransmissionError),
