@@ -2,21 +2,25 @@
 //! Linux (tests/linux/dxil.hlsl): a constant buffer's component picked at run time
 //! (`cs_constant_component`) is read through the buffer's rows of 16 bytes, an infinite constant
 //! (`ps_infinity`) is made at run time, and clip distances are written by a vertex program with no
-//! link asked (`vs_clip_two`).
+//! link asked (`vs_clip_two`), and read by a pixel program only from linked values (`ps_clip_read`).
 
 use naga::{AddressSpace, Expression, Literal, TypeInner};
 use std::path::Path;
-use wcontainers_gpu::reflect::VariantKey;
+use wcontainers_gpu::reflect::{LinkedValues, VariantFlags, VariantKey};
 use wcontainers_shaders::{ConvertError, Converted, Source, convert};
 
 fn converted(name: &str) -> Result<Converted, ConvertError> {
+    converted_for(name, &VariantKey::default())
+}
+
+fn converted_for(name: &str, key: &VariantKey) -> Result<Converted, ConvertError> {
     let bytes = std::fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/linux")
             .join(format!("{name}.dxil")),
     )
     .expect(name);
-    convert(Source::Dxil(&bytes), &VariantKey::default(), None)
+    convert(Source::Dxil(&bytes), key, None)
 }
 
 /// Every uniform array of the module steps by a multiple of 16 bytes, as WGSL's uniform arrays
@@ -69,4 +73,36 @@ fn an_infinite_constant_is_made_at_run_time() {
 fn a_vertex_program_writes_clip_distances_with_no_link() {
     let c = converted("vs_clip_two").unwrap_or_else(|e| panic!("vs_clip_two: {e}"));
     assert_eq!(c.modules.len(), 1);
+}
+
+/// A pixel program reads clip distances only from the values the vertex stage links to it: it is
+/// refused by name unless the variant both asks for that link and names at least one distance (one
+/// sample a pixel, the count the linked route needs).
+#[test]
+fn a_pixel_program_reads_clip_distances_only_when_they_are_linked() {
+    let key = |flags, clip_distances| VariantKey {
+        flags,
+        linked: LinkedValues {
+            location: 0,
+            clip_distances,
+        },
+        samples: 1,
+        ..Default::default()
+    };
+    let refused = |k: &VariantKey| {
+        matches!(
+            converted_for("ps_clip_read", k),
+            Err(ConvertError::Unsupported(
+                wcontainers_shaders::refusal::CLIP_DISTANCE
+            ))
+        )
+    };
+    assert!(refused(&key(VariantFlags::empty(), 0)), "no link");
+    assert!(
+        refused(&key(VariantFlags::CLIP_DISTANCE, 0)),
+        "a link of none"
+    );
+    assert!(refused(&key(VariantFlags::empty(), 2)), "two not linked");
+    let linked = converted_for("ps_clip_read", &key(VariantFlags::CLIP_DISTANCE, 2));
+    assert!(linked.is_ok(), "{:?}", linked.err());
 }

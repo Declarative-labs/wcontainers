@@ -174,3 +174,36 @@ fn a_vertex_program_reflects_its_inputs_and_the_outputs_interpolation_asked() {
         "linear at 1, centroid at 2"
     );
 }
+
+/// `ps_float_and_uint` writes a float target and an unsigned one: the float is perspective, the
+/// unsigned integer flat, as integers are never interpolated.
+#[test]
+fn a_pixel_programs_integer_target_is_flat() {
+    use Interpolation::*;
+    use ScalarKind::*;
+    let r = reflected("ps_float_and_uint", &VariantKey::default());
+    let want = vec![
+        value(
+            "SV_Target",
+            0,
+            15,
+            Float,
+            Perspective,
+            Some(SystemValue::Target(0)),
+            0,
+        ),
+        StageValue {
+            semantic_index: 1,
+            ..value(
+                "SV_Target",
+                1,
+                15,
+                Uint,
+                Flat,
+                Some(SystemValue::Target(1)),
+                1,
+            )
+        },
+    ];
+    assert_eq!(r.outputs, want);
+}

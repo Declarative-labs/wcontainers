@@ -375,3 +375,8 @@ Modes vs_modes(float4 p : POSITION, uint instance : SV_InstanceID) {
     o.id = instance;
     return o;
 }
+
+// A pixel program reading the clip distances, which come only from the linked values.
+float4 ps_clip_read(float4 pos : SV_Position, float2 clip : SV_ClipDistance0) : SV_Target {
+    return pos + clip.xyxy;
+}
