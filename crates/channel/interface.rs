@@ -699,7 +699,7 @@ pub open spec fn received_since<M: Message, Index: Indexer<M>>(
     )
 }
 
-/// Whether the later history is the earlier one after a time with no view of the tag, in which the indexer received the messages.
+/// Whether the later history is the earlier one after a time with no view of the tag: the indexer received the messages, and the close needs no reader.
 pub open spec fn has_grown_without_view<M: Message, Index: Indexer<M>>(
     later: ChannelHistory<M>,
     earlier: ChannelHistory<M>,
@@ -711,7 +711,9 @@ pub open spec fn has_grown_without_view<M: Message, Index: Indexer<M>>(
     &&& earlier.deliveries.is_prefix_of(later.deliveries)
     &&& delivered_messages(
         messages_of(later.written),
-        later.deliveries.skip(earlier.deliveries.len() as int),
+        later.deliveries.skip(earlier.deliveries.len() as int).filter(
+            |position: nat| later.written[position as int] is Message,
+        ),
     ) == received.filter(|message: M| Index::reads_without_view(message, tag))
     &&& forall|index: int|
         0 <= index < received.len() ==> later.written.contains(
