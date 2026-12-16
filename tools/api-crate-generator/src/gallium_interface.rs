@@ -420,8 +420,9 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
             (_, 0) if param_value(header, entry.pointer, &param.name).is_some() => format!("{name}: {}", param_value(header, entry.pointer, &param.name).unwrap_or_default()),
             (b, 0) if header.value_type(b).is_some() => format!("{name}: {}", header.value_type(b).map(|(ty, _)| ty).unwrap_or_default()),
             (b, 0) if number(b).is_some() => {
-                // A count is its list's length, unless the list may be NULL (then None unbinds that many slots).
-                let list_nullable = function.params[at + 1..].iter().any(|later| later.pointers >= 1 && nullable(entry.pointer, &later.name));
+                // A count is its list's length, unless the list may be NULL (then None unbinds that many slots). The count
+                // itself, a number, is no list.
+                let list_nullable = function.params[at..].iter().any(|later| later.pointers >= 1 && nullable(entry.pointer, &later.name));
                 if (is_count(function, at) && !list_nullable) || counts_the_list_before(function, at) {
                     continue;
                 }
@@ -707,36 +708,51 @@ mod made_up_structures {
     /// context's, and a failure for a pointer not in the headers and for a parameter no rule maps (numbers written
     /// through a pointer among them: only numbers read, const, are a slice).
     ///
-    /// A count, a pointer Mesa's own function fills and one the same as another have no method.
+    /// A count, a pointer Mesa's own function fills and one the same as another have no method. A counted handle is
+    /// passed as a reference to its `Arc`, and a turn that returns an object returns the kind it turns into.
     #[test]
     fn a_made_up_plans_methods_and_failures() {
         const PLAN: &[Entry] = &[
             entry("pipe_screen", "get_it", &[Role::Reads(&[])]),
             entry("pipe_context", "draw_it", &[Role::Reads(&[])]),
             entry("pipe_context", "odd", &[Role::Reads(&[])]),
+            entry("pipe_context", "odd_value", &[Role::Reads(&[])]),
             entry("pipe_context", "values_in", &[Role::Reads(&[])]),
             entry("pipe_context", "values_out", &[Role::Reads(&[])]),
+            entry("pipe_context", "view_it", &[Role::Reads(&["SamplerView"])]),
+            entry("pipe_context", "turn_it", &[Role::TurnsOrGivesBack("Query", "ActiveQuery", "its handle kept")]),
             entry("pipe_context", "absent", &[Role::Reads(&[])]),
             entry("pipe_context", "filled", &[Role::MesaFills("u_default_filled")]),
             entry("pipe_context", "counted", &[Role::Counts("Fence")]),
             entry("u_transfer_vtbl", "draw_again", &[Role::SameAs("pipe_context.draw_it")]),
         ];
         let header = crate::cheader::read(&[
-            "struct pipe_screen { unsigned (*get_it)(struct pipe_screen *screen); };\nstruct pipe_context { void (*draw_it)(struct pipe_context *ctx, unsigned count); void (*odd)(struct pipe_context *ctx, struct wc_thing *thing); void (*values_in)(struct pipe_context *ctx, const unsigned *values); void (*values_out)(struct pipe_context *ctx, unsigned *out); };\n".to_string(),
+            "struct pipe_screen { unsigned (*get_it)(struct pipe_screen *screen); };\nstruct pipe_context { void (*draw_it)(struct pipe_context *ctx, unsigned count); void (*odd)(struct pipe_context *ctx, struct wc_thing *thing); void (*odd_value)(struct pipe_context *ctx, struct wc_thing thing); void (*values_in)(struct pipe_context *ctx, const unsigned *values); void (*values_out)(struct pipe_context *ctx, unsigned *out); \
+            void (*view_it)(struct pipe_context *ctx, struct pipe_sampler_view *view, struct pipe_stream_output_target *target); struct pipe_query *(*turn_it)(struct pipe_context *ctx, struct pipe_query *q); };\n".to_string(),
         ]);
         let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
         let Methods { screen, context, written, count, failures } = methods_of(PLAN, &header, &mut structures);
         assert_eq!(screen, "    /// Mesa's `pipe_screen.get_it`, called first at made up.\n    fn get_it(&self) -> u32;\n\n");
-        assert_eq!(
-            context,
-            "    /// Mesa's `pipe_context.draw_it`, called first at made up.\n    fn draw_it(&self, count: u32);\n\n    /// Mesa's `pipe_context.values_in`, called first at made up.\n    fn values_in(&self, values: &[u32]);\n\n"
-        );
+        let expected = [
+            "    /// Mesa's `pipe_context.draw_it`, called first at made up.\n    fn draw_it(&self, count: u32);\n\n",
+            "    /// Mesa's `pipe_context.values_in`, called first at made up.\n    fn values_in(&self, values: &[u32]);\n\n",
+            "    /// Mesa's `pipe_context.view_it`, called first at made up.\n",
+            "    fn view_it(&self, view: &Arc<<Self::Screen as Gallium>::SamplerView>, target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>);\n\n",
+            "    /// Mesa's `pipe_context.turn_it`, called first at made up.\n    ///\n    /// A failure hands back what it took: its handle kept.\n",
+            "    fn turn_it(&self, q: <Self::Screen as Gallium>::Query) -> Option<<Self::Screen as Gallium>::ActiveQuery>;\n\n",
+        ];
+        assert_eq!(context, expected.concat());
         let shown: Vec<(bool, &str, Vec<&str>, &str)> = written.iter().map(|(screen, name, params, ret)| (*screen, name.as_str(), params.iter().map(String::as_str).collect(), ret.as_str())).collect();
-        assert_eq!(shown, [(true, "get_it", vec![], "u32"), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], "")]);
-        assert_eq!(count, 3);
+        assert_eq!(shown, [(true, "get_it", vec![], "u32"), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], ""), (false, "view_it", vec!["view: &Arc<<Self::Screen as Gallium>::SamplerView>", "target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], ""), (false, "turn_it", vec!["q: <Self::Screen as Gallium>::Query"], "Option<<Self::Screen as Gallium>::ActiveQuery>")]);
+        assert_eq!(count, 5);
         assert_eq!(
             failures,
-            ["pipe_context.odd thing: struct wc_thing with 1 pointers: no rule", "pipe_context.values_out out: unsigned with 1 pointers: no rule", "pipe_context.absent: not in the headers"]
+            [
+                "pipe_context.odd thing: struct wc_thing with 1 pointers: no rule",
+                "pipe_context.odd_value thing: struct wc_thing with 0 pointers: no rule",
+                "pipe_context.values_out out: unsigned with 1 pointers: no rule",
+                "pipe_context.absent: not in the headers",
+            ]
         );
     }
 
