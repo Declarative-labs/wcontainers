@@ -258,11 +258,10 @@ pub fn read(texts: &[String]) -> Header {
             if rest.is_empty() {
                 break;
             }
-            let end = rest.find(';').unwrap_or(rest.len());
-            let open = rest.find('{').filter(|&open| open < end);
-            let Some(open) = open else {
-                let statement = &rest[..end];
-                rest = rest.get(end + 1..).unwrap_or("");
+            // The statement up to its `;` (the last needs none); a `{` inside it opens a body.
+            let (statement, after) = rest.split_once(';').unwrap_or((rest, ""));
+            let Some(open) = statement.find('{') else {
+                rest = after;
                 if let Some(name) = statement.trim().strip_prefix("struct ")
                     && name.starts_with("wc_")
                     && !name.contains(char::is_whitespace)
@@ -776,18 +775,19 @@ mod made_up_headers {
         assert_eq!(header.field_families, vec![inner, family("blend_mode", "PIPE_BLEND_"), family("func", "PIPE_FUNC_")]);
     }
 
-    /// Checks the census of a header: its counts, each function's rows by parameter, the rows' totals, what no row
-    /// maps, its structures, and the declarations naming several fields.
+    /// Checks the census of a header: its counts, each function's rows by parameter (a shader returned is made, so a
+    /// const one has no row), the rows' totals, what no row maps, its structures, and the declarations naming several fields.
     #[test]
     fn a_census_counts_what_the_header_declares() {
-        let text = "#define WC_SIZE 4\nenum wc_kind { WC_KIND_A };\nstruct wc_flat;\nstruct wc_pair { float min_lod, max_lod; unsigned a:1, b:2, c:3; };\nconst struct nir_shader_compiler_options *wc_compiler_options(void);\nvoid wc_go(uint32_t count, bool on);\nstruct wc_flat *wc_make(void);\nfloat *wc_odd(void);\n";
-        let expected = "C HEADER: functions 4, structures 1, enumerations 1, defines 1\n\
+        let text = "#define WC_SIZE 4\nenum wc_kind { WC_KIND_A };\nstruct wc_flat;\nstruct wc_pair { float min_lod, max_lod; unsigned a:1, b:2, c:3; };\nconst struct nir_shader_compiler_options *wc_compiler_options(void);\nvoid wc_go(uint32_t count, bool on);\nstruct wc_flat *wc_make(void);\nfloat *wc_odd(void);\nconst struct wc_flat *wc_peek(void);\n";
+        let expected = "C HEADER: functions 5, structures 1, enumerations 1, defines 1\n\
             FUNCTION wc_compiler_options: return=the compiler's options for a Gallium screen\n\
             FUNCTION wc_go: return=nothing count=number or bool by value on=number or bool by value\n\
             FUNCTION wc_make: return=shader made\n\
             FUNCTION wc_odd: return=UNMAPPED\n\
+            FUNCTION wc_peek: return=UNMAPPED\n\
             ROWS\n  1 nothing\n  2 number or bool by value\n  1 shader made: an owned shader of its place, given back by its free on drop, or None\n  1 the compiler's options for a Gallium screen: AC8's Gallium trait\n\
-            UNMAPPED 1\n  wc_odd(return): float pointers 1 array None\n\
+            UNMAPPED 2\n  wc_odd(return): float pointers 1 array None\n  wc_peek(return): const struct wc_flat pointers 1 array None\n\
             STRUCTURE wc_pair: 5 fields\n\
             SEVERAL NAMES: 2 declarations, 3 fields the reader dropped before (all but the last of each)\n  wc_pair: min_lod, max_lod (dropped before: min_lod)\n  wc_pair: a, b, c (dropped before: a, b)\n";
         assert_eq!(super::census(&read(&[text.to_string()])), expected);
