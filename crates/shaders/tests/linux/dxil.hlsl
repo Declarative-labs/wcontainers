@@ -272,3 +272,43 @@ Texture2D<float> gathered_pair[2] : register(t1);
 void cs_gather_offsets_of_element(uint3 id : SV_DispatchThreadID) {
     gathered_out[id.x] = gathered_pair[1].GatherRed(gather_point, float2(0.5, 0.5), int2(gather_x[id.x], 0));
 }
+
+// Pixel programs whose one side effect or discard lies in one kind of control flow: what the DXIL
+// route reports a pixel program asks of the pipeline beyond its code (StageExtras::Pixel).
+RWStructuredBuffer<uint> pixel_marks : register(u0);
+RWTexture2D<float4> pixel_image : register(u0);
+RWByteAddressBuffer pixel_counter : register(u0);
+float4 ps_plain(float4 pos : SV_Position) : SV_Target {
+    return pos;
+}
+float4 ps_store_in_branch(float4 pos : SV_Position) : SV_Target {
+    [branch] if (pos.x > 2.0) {
+        pixel_marks[uint(pos.y)] = 1;
+    }
+    return float4(1, 0, 0, 1);
+}
+float4 ps_discard_in_loop(float4 pos : SV_Position, nointerpolation uint n : COUNT) : SV_Target {
+    [loop] for (uint i = 0; i < n; i++) {
+        [branch] if (pos.x < float(i)) {
+            discard;
+        }
+    }
+    return float4(1, 0, 0, 1);
+}
+float4 ps_image_in_switch(float4 pos : SV_Position) : SV_Target {
+    [forcecase] switch (uint(pos.x)) {
+        case 1:
+            pixel_image[uint2(0, 0)] = float4(1, 0, 0, 1);
+            break;
+        case 2:
+            pixel_image[uint2(1, 0)] = float4(0, 1, 0, 1);
+            break;
+        default:
+            break;
+    }
+    return float4(1, 0, 0, 1);
+}
+float4 ps_atomic(float4 pos : SV_Position) : SV_Target {
+    pixel_counter.InterlockedAdd(0, 1);
+    return float4(1, 0, 0, 1);
+}
