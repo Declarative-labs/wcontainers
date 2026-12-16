@@ -3,6 +3,8 @@
 extern crate alloc;
 
 mod foreign_implementation {
+    #[path = "chain/implementation.rs"]
+    mod chain;
     #[path = "queue/implementation.rs"]
     mod queue;
     #[path = "slice/implementation.rs"]
@@ -50,7 +52,7 @@ pub trait ByteSource {
         &mut self,
         into: &mut Bytes,
         into_offset: u64,
-    ) -> (read: Result<usize, Self::Error>)
+    ) -> (read: Result<u64, Self::Error>)
         requires
             into_offset <= old(into).spec_view_target().length,
         ensures
