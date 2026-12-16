@@ -1,5 +1,6 @@
 #![no_std]
 
+use core::convert::Infallible;
 use core::num::NonZeroU64;
 use core::task::{Context, Poll};
 use thiserror::Error;
@@ -80,7 +81,14 @@ pub trait DirectChannel<
     Order: DeliveryOrder<Written<M>>,
     Index: Indexer<M>,
     Source: ByteSource,
->: Channel<M, Count, Order, Index, Source> {
+>: Channel<M, Count, Order, Index, Source> where
+    <<Self as Channel<M, Count, Order, Index, Source>>::Reader as ChannelReader<
+        M,
+        Count,
+        Order,
+        Index,
+    >>::View: TagReader<M, Count, Order, ReadError = Infallible, PeekError = Infallible>,
+ {
     /// Transfers every write of the writer that the view reads to the view.
     fn transfer(
         writer: &Self::Writer,
@@ -208,7 +216,7 @@ pub trait ChannelReader<
         no_unwind
     ;
 
-    /// Reports a tag that has a waiting message and no view, when there is one.
+    /// Reports a tag that has a waiting message and no view, exactly when there is one.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
     fn poll_unviewed_tag(&mut self, context: &mut Context<'_>) -> (polled: Poll<Index::Tag>)
         ensures
@@ -241,6 +249,10 @@ pub trait ChannelReader<
                 &&& !final(self).viewed_tags().contains(tag)
                 &&& has_waiting_message::<M, Count>(final(self).tag_history(tag))
             },
+            polled is Pending ==> forall|tag: Index::Tag|
+                !final(self).viewed_tags().contains(tag) ==> !has_waiting_message::<M, Count>(
+                    #[trigger] final(self).tag_history(tag),
+                ),
         no_unwind
     ;
 }
@@ -699,7 +711,7 @@ pub open spec fn received_since<M: Message, Index: Indexer<M>>(
     )
 }
 
-/// Whether the later history is the earlier one after a time with no view of the tag, in which the indexer received the messages.
+/// Whether the later history is the earlier one after a time with no view of the tag: the indexer received the messages, and the close needs no reader.
 pub open spec fn has_grown_without_view<M: Message, Index: Indexer<M>>(
     later: ChannelHistory<M>,
     earlier: ChannelHistory<M>,
@@ -711,7 +723,9 @@ pub open spec fn has_grown_without_view<M: Message, Index: Indexer<M>>(
     &&& earlier.deliveries.is_prefix_of(later.deliveries)
     &&& delivered_messages(
         messages_of(later.written),
-        later.deliveries.skip(earlier.deliveries.len() as int),
+        later.deliveries.skip(earlier.deliveries.len() as int).filter(
+            |position: nat| later.written[position as int] is Message,
+        ),
     ) == received.filter(|message: M| Index::reads_without_view(message, tag))
     &&& forall|index: int|
         0 <= index < received.len() ==> later.written.contains(

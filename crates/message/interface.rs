@@ -20,6 +20,27 @@ pub trait Message: Sized {
 
     /// The number of bytes that the message serializes to.
     spec fn length(&self) -> nat;
+
+    broadcast proof fn lemma_always_true(&self)
+        ensures
+            #[trigger] self.length() > 0,
+    ;
+
+    // VERUS: a clause of a trait cannot call a function bounded by that trait, so the sum of the lengths is written out.
+    broadcast proof fn lemma_deserialized_length(bytes: Seq<u8>)
+        ensures
+            #![trigger Self::deserialize(bytes)]
+            Self::deserialize(bytes) matches Some(messages) ==> messages.fold_left(
+                0nat,
+                |sum: nat, message: Self| sum + message.length(),
+            ) == bytes.len(),
+    ;
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
+pub broadcast group group_message_default {
+    Message::lemma_always_true,
+    Message::lemma_deserialized_length,
 }
 
 } // verus!

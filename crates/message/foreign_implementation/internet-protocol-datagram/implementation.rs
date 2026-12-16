@@ -18,6 +18,31 @@ impl Message for InternetProtocolDatagram {
     open spec fn length(&self) -> nat {
         datagram_bytes(*self).len()
     }
+
+    proof fn lemma_always_true(&self) {
+    }
+
+    proof fn lemma_deserialized_length(bytes: Seq<u8>) {
+        if datagrams_of(bytes) is Some {
+            lemma_lengths_add_up(datagrams_of(bytes)->0);
+        }
+    }
+}
+
+proof fn lemma_lengths_add_up(datagrams: Seq<InternetProtocolDatagram>)
+    ensures
+        datagrams.fold_left(
+            0nat,
+            |sum: nat, message: InternetProtocolDatagram| sum + message.length(),
+        ) == datagrams.fold_left(
+            Seq::<u8>::empty(),
+            |before: Seq<u8>, datagram: InternetProtocolDatagram| before + datagram_bytes(datagram),
+        ).len(),
+    decreases datagrams.len(),
+{
+    if datagrams.len() > 0 {
+        lemma_lengths_add_up(datagrams.drop_last());
+    }
 }
 
 } // verus!
