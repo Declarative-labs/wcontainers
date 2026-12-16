@@ -12,6 +12,7 @@ publish = false
 path = "implementation.rs"
 
 [dependencies]
+wcontainers-byte-source = { path = "../../../byte-source" }
 wcontainers-indexer = { path = "../.." }
 wcontainers-message = { path = "../../../message" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }

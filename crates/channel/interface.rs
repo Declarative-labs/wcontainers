@@ -5,7 +5,7 @@ use core::task::{Context, Poll};
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::{ByteExpectation, ByteSource};
+use wcontainers_byte_source::ByteSource;
 use wcontainers_delivery_count::DeliveryCount;
 use wcontainers_delivery_order::DeliveryOrder;
 use wcontainers_indexer::Indexer;
@@ -280,7 +280,7 @@ pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
             match wrote {
                 Ok(()) => exists|bytes: Seq<u8>|
                     {
-                        &&& are_expected(source.will_produce(), bytes)
+                        &&& wcontainers_byte_source::are_expected(source.will_produce(), bytes)
                         &&& #[trigger] M::deserialize(bytes) matches Some(messages)
                         &&& final(self).history() == (ChannelHistory {
                             written: old(self).history().written + messages.map_values(
@@ -298,9 +298,8 @@ pub trait ChannelWriter<M: Message, Count: DeliveryCount, Order: DeliveryOrder<W
                     &&& failed.error is Transmission ==> failed.unwritten.will_produce()
                         == source.will_produce()
                     &&& failed.error is Malformed ==> exists|bytes: Seq<u8>|
-                        are_expected(source.will_produce(), bytes) && #[trigger] M::deserialize(
-                            bytes,
-                        ) is None
+                        wcontainers_byte_source::are_expected(source.will_produce(), bytes)
+                            && #[trigger] M::deserialize(bytes) is None
                 },
             },
         no_unwind
@@ -549,17 +548,6 @@ pub enum NotWrittenError<MalformedError, TransmissionError> {
     Malformed(MalformedError),
     #[error(transparent)]
     Transmission(TransmissionError),
-}
-
-/// Whether the bytes are all that the source produces, each as expected.
-pub open spec fn are_expected<Expected: ByteExpectation>(
-    will_produce: Option<Seq<Expected>>,
-    bytes: Seq<u8>,
-) -> bool {
-    &&& will_produce matches Some(expected)
-    &&& bytes.len() == expected.len()
-    &&& forall|index: int|
-        0 <= index < bytes.len() ==> (#[trigger] expected[index]).is_met_by(bytes[index])
 }
 
 /// Whether the sink's bytes grew by exactly the messages at the positions, as many bytes as `read` holds, or by nothing for the close.
