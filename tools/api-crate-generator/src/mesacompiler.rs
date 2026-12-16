@@ -661,8 +661,7 @@ struct Param {
 /// What a function returns, read from its C return and its out parameter.
 struct Out {
     ty: String,
-    after: Vec<String>,
-    /// The structure copied out.
+    /// The structure copied out, given back by the bridge's `<structure>_free`.
     structure: String,
 }
 
@@ -839,12 +838,11 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
             }
             "the bridge's memory, copied out whole into owned Rust values, then given back once" => {
                 let structure = base.trim_start_matches("struct ");
-                let free = format!("{}_free", structure);
                 let owned = match container(structure) {
                     Some(element) => format!("Vec<{element}>"),
                     None => owned_structure(structure, header, "Self::"),
                 };
-                out = Some(Out { ty: owned, after: vec![String::new(), free], structure: structure.to_string() });
+                out = Some(Out { ty: owned, structure: structure.to_string() });
                 Param {
                     signature: None,
                     before: vec![format!("let mut {name} = {}Mirror::default();", type_name(structure))],
@@ -880,7 +878,7 @@ fn return_of(function: &CFunction, header: &Header) -> Result<(String, Option<St
         // Mesa's options for a Gallium screen: declared, not offered.
         ("struct nir_shader_compiler_options", 1) => (" -> *const c_void".to_string(), None),
         ("bool", 0) => (" -> u8".to_string(), Some("bool".to_string())),
-        (enumeration, 0) if enumeration.starts_with("enum ") => (" -> u32".to_string(), Some("u32".to_string())),
+        // A number, or an enumeration as `u32`.
         (number_type, 0) => {
             let ty = c_scalar(number_type).ok_or_else(|| format!("{}: returns {number_type}", function.name))?;
             (format!(" -> {ty}"), Some(ty.to_string()))
@@ -1017,7 +1015,6 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         let method_ret = match (&ret, &out_param) {
             (_, Some(out)) if function.name == "wc_glsl_to_nir" => format!("Result<{}, Vec<u8>>", out.ty),
             (Some(r), Some(out)) if r == "u32" => format!("Result<{}, u32>", out.ty),
-            (Some(r), Some(out)) if r == "bool" && out.ty.starts_with("Option<") => out.ty.clone(),
             (Some(r), Some(out)) if r == "bool" => format!("Option<{}>", out.ty),
             (None, Some(out)) => out.ty.clone(),
             (Some(r), None) => r.clone(),
@@ -1030,9 +1027,8 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         // The header's comment on the function (the callers it mirrors), then the function it calls.
         let opening = format!("{}(", function.name);
         let said = comments.iter().find(|(key, _)| key.contains(&opening)).map(|(_, text)| text.clone());
-        if let Some(said) = said {
-            let _ = writeln!(method_text, "    /// {}.\n    ///", said.trim().trim_end_matches('.').replace('\n', " "));
-        }
+        // Kept apart from the method's text, so that no character of it is read as a mark.
+        let said = said.map(|said| format!("    /// {}.\n    ///\n", said.trim().trim_end_matches('.').replace('\n', " "))).unwrap_or_default();
         let _ = writeln!(method_text, "    /// Calls the bridge's `{}`{STAGE_DOC}.\n    fn {method}({receiver}){arrow};\n", function.name);
         // The glue.
         let facts: Vec<String> = params.iter().filter_map(|p| p.fact.clone()).collect();
@@ -1075,9 +1071,9 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             (Some(_), None, _) if !tail_only && !(plain_return && c_ret == " -> u8") => {
                 let _ = writeln!(glue_text, "        result");
             }
-            (_, Some(out), _) if out.after.len() == 2 && out.after[0].is_empty() => {
+            (_, Some(out), _) => {
                 // Copied out whole, then given back once.
-                let free = &out.after[1];
+                let free = format!("{}_free", out.structure);
                 let mirror_name = params.iter().find(|p| p.argument.starts_with("&raw mut ")).map(|p| p.argument.trim_start_matches("&raw mut ").to_string()).unwrap_or_default();
                 let makers: Vec<String> = handles(out.structure.as_str(), &header).iter().filter(|handle| by_stage(handle)).map(|handle| format!("{}::owning", handle_type(handle))).collect();
                 let _ = writeln!(glue_text, "        let copied = {mirror_name}.owned({});", makers.join(", "));
@@ -1093,17 +1089,12 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
                 };
                 let _ = writeln!(glue_text, "        {tail}");
             }
-            (_, Some(out), _) => {
-                for line in out.after.iter().filter(|line| !line.is_empty()) {
-                    let _ = writeln!(glue_text, "        {line}");
-                }
-            }
             _ => {}
         }
         let _ = writeln!(glue_text, "    }}\n");
         // Once, or once a stage for a function of a shader by stage.
-        let bare = |text: &str| text.replace(METHOD, "").replace(STAGE_DOC, "");
-        let staged = bare(&method_text).contains(STAGE_MARK) || bare(&glue_text).contains(STAGE_MARK);
+        // By its types: a header comment may hold the mark's character.
+        let staged = signature_params.iter().chain(std::iter::once(&method_ret)).any(|text| text.contains(STAGE_MARK));
         let instances: Vec<(String, String, String)> = if staged {
             offered_stages(&function.name, &header)?
                 .into_iter()
@@ -1142,6 +1133,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             for (method, stage, stage_doc) in &instances {
                 offered += 1;
                 let fill = |text: &str| text.replace(METHOD, method).replace(STAGE_DOC, stage_doc).replace(STAGE_MARK, stage);
+                interface.push_str(&said);
                 interface.push_str(&fill(&method_text));
                 calls.push_str(&fill(&call_text));
             }
@@ -1149,6 +1141,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             for (method, stage, stage_doc) in &instances {
                 offered += 1;
                 let fill = |text: &str| text.replace(METHOD, method).replace(STAGE_DOC, stage_doc).replace(STAGE_MARK, stage);
+                interface.push_str(&said);
                 interface.push_str(&fill(&method_text));
                 calls.push_str(&fill(&glue_text));
             }
@@ -1173,4 +1166,232 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     write(direct.join("implementation.rs"), &direct_text)?;
     write(direct.join("Cargo.toml"), include_str!("../templates/mesa-compiler/direct.toml"))?;
     Ok(report)
+}
+
+#[cfg(test)]
+mod made_up_bridges {
+    use super::{fields, generate, handles, return_of};
+    use crate::cheader::read;
+
+    /// The stages a bridge header declares: every bridge needs the ones `STAGES_TAKEN` names.
+    const STAGES: &str = "enum wc_stage { WC_STAGE_VERTEX, WC_STAGE_TESS_EVALUATION, WC_STAGE_GEOMETRY, WC_STAGES };\n";
+
+    /// A made-up bridge: one function for each way a C return meets an out structure or a filled array, a count
+    /// beside a slice, two enumerations (one ending in a count used as an array length), a shader made, taken and by
+    /// stage, a structure only given back, and a function whose comment holds the character `@`.
+    const BRIDGE: &str = "enum wc_kind { WC_KIND_A, WC_KIND_B };\nenum wc_odd { WC_ODD_A, WC_ODD_B DEPRECATED, WC_ODD_C(1), WC_ODD_D };\nstruct wc_received;\nstruct wc_flat;\nstruct wc_counts { uint32_t total; uint32_t per_stage[WC_STAGES]; };\nstruct wc_listing { uint32_t *values; uint32_t value_count; size_t *sizes; size_t size_count; bool *flags; uint32_t flag_count; };\nvoid wc_flat_free(struct wc_flat *flat);\nvoid wc_received_free(struct wc_received *shader);\nvoid wc_listing_free(struct wc_listing *listing);\nstruct wc_only { uint32_t total; };\nvoid wc_only_free(struct wc_only *only);\nstruct wc_flat *wc_flat_make(uint32_t size);\nvoid wc_flat_give(struct wc_flat *taken);\nvoid wc_write_words(uint32_t *words, uint32_t count);\nuint32_t wc_list(const struct wc_flat *flat, struct wc_listing *listing);\nbool wc_listed(const struct wc_flat *flat, struct wc_listing *listing);\nbool wc_check(const struct wc_flat *flat);\nint32_t wc_level(const struct wc_flat *flat);\nuint32_t wc_fill(const struct wc_flat *flat, struct wc_counts *counts, uint32_t capacity);\nbool wc_fill_any(const struct wc_flat *flat, struct wc_counts *counts, uint32_t capacity);\nvoid wc_words(const uint32_t *words, size_t count);\nuint32_t wc_kinded(enum wc_kind kind);\nuint32_t wc_stage_size(enum wc_stage stage);\nvoid wc_received_count(const struct wc_received *shader);\nstruct wc_received *wc_received_make(uint32_t size);\n/* Reads @flat */\nvoid wc_commented(const struct wc_flat *flat);\n";
+
+    /// The files written from `text`: the trait, the constants and the glue; or the generator's error.
+    fn written(text: &str, name: &str) -> Result<(String, String, String), String> {
+        let out = std::env::temp_dir().join(format!("gac-bridge-{name}-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let result = generate(&[format!("{STAGES}{text}")], &out).map(|_| {
+            let crate_folder = out.join("crates").join("mesa-compiler");
+            let file = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+            (file(crate_folder.join("interface.rs")), file(crate_folder.join("constants.rs")), file(crate_folder.join("implementation").join("direct").join("implementation.rs")))
+        });
+        let _ = std::fs::remove_dir_all(&out);
+        result
+    }
+
+    /// The lines of the glue method `name`, trimmed, from its first line to its closing brace (not included), without
+    /// the marks and their safety comments.
+    fn glue(implementation: &str, name: &str) -> Vec<String> {
+        let first = format!("    fn {name}(&self");
+        implementation
+            .lines()
+            .skip_while(|line| !line.starts_with(&first))
+            .take_while(|line| *line != "    }")
+            .map(str::trim)
+            .filter(|line| !line.starts_with("#[expect(") && !line.starts_with("// SAFETY"))
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Checks what a method returns and does after the call, for each C return with and without an out structure.
+    ///
+    /// A `uint32_t` status with an out structure is `Ok` of the copy when 0, else `Err` of the status; a `bool` with
+    /// one is the copy when true. Either way the copy is made before the bridge's free, given back once. A C `bool`
+    /// is nonzero when true; a number returned alone is the method's value; a number returned beside an array the
+    /// call fills is kept until that array is copied.
+    #[test]
+    fn each_return_is_read_as_the_bridge_gives_it() {
+        let (_, _, implementation) = written(BRIDGE, "returns").expect("the made-up bridge is written");
+        let room = "let mut counts_room: Vec<CountsMirror> = vec![CountsMirror::default(); counts.len()];";
+        let capacity = "let Ok(capacity) = u32::try_from(counts.len()) else { return Default::default(); };";
+        let copy = "for (to, from) in counts.iter_mut().zip(counts_room.iter_mut()) { *to = from.owned(); }";
+        let cases: [(&str, &[&str]); 6] = [
+            (
+                "list",
+                &[
+                    "fn list(&self, flat: &Flat) -> Result<Listing, u32> {",
+                    "let mut listing = ListingMirror::default();",
+                    "let result = unsafe { wc_list(flat.nir.as_ptr(), &raw mut listing) };",
+                    "let copied = listing.owned();",
+                    "unsafe { wc_listing_free(&raw mut listing) };",
+                    "if result == 0 { Ok(copied) } else { Err(result) }",
+                ],
+            ),
+            (
+                "listed",
+                &[
+                    "fn listed(&self, flat: &Flat) -> Option<Listing> {",
+                    "let mut listing = ListingMirror::default();",
+                    "let result = unsafe { wc_listed(flat.nir.as_ptr(), &raw mut listing) };",
+                    "let result = result != 0;",
+                    "let copied = listing.owned();",
+                    "unsafe { wc_listing_free(&raw mut listing) };",
+                    "result.then_some(copied)",
+                ],
+            ),
+            ("check", &["fn check(&self, flat: &Flat) -> bool {", "let result = unsafe { wc_check(flat.nir.as_ptr()) };", "result != 0"]),
+            ("level", &["fn level(&self, flat: &Flat) -> i32 {", "unsafe { wc_level(flat.nir.as_ptr()) }"]),
+            (
+                "fill",
+                &[
+                    "fn fill(&self, flat: &Flat, counts: &mut [Counts]) -> u32 {",
+                    room,
+                    capacity,
+                    "let result = unsafe { wc_fill(flat.nir.as_ptr(), counts_room.as_mut_ptr(), capacity) };",
+                    copy,
+                    "result",
+                ],
+            ),
+            (
+                "fill_any",
+                &[
+                    "fn fill_any(&self, flat: &Flat, counts: &mut [Counts]) -> bool {",
+                    room,
+                    capacity,
+                    "let result = unsafe { wc_fill_any(flat.nir.as_ptr(), counts_room.as_mut_ptr(), capacity) };",
+                    "let result = result != 0;",
+                    copy,
+                    "result",
+                ],
+            ),
+        ];
+        for (name, lines) in cases {
+            assert_eq!(glue(&implementation, name), lines, "{name}");
+        }
+    }
+
+    /// Checks shaders: one returned is owned (none for null), one named `taken` is given to the bridge whole, and only
+    /// a type some function takes can be given away; a structure the bridge only gives back is never copied out.
+    #[test]
+    fn shaders_made_and_taken_and_structures_only_given_back() {
+        let (interface, _, implementation) = written(BRIDGE, "shaders").expect("the made-up bridge is written");
+        assert!(interface.contains("    fn flat_make(&self, size: u32) -> Option<Self::Flat>;\n"));
+        assert_eq!(glue(&implementation, "flat_make"), ["fn flat_make(&self, size: u32) -> Option<Flat> {", "let result = unsafe { wc_flat_make(size) };", "Flat::owning(result)"]);
+        assert_eq!(glue(&implementation, "flat_give"), ["fn flat_give(&self, taken: Flat) {", "unsafe { wc_flat_give(taken.into_raw()) };"]);
+        assert_eq!(implementation.matches("fn into_raw(self) -> *mut c_void").count(), 1);
+        assert!(implementation.contains("pub(crate) struct OnlyMirror {") && !implementation.contains("impl OnlyMirror {"));
+    }
+
+    /// Checks that a parameter of no rule fails the generator: an enumeration or a structure the header does not
+    /// declare, a pointer to or an array of a number other than 32-bit words, and a shader neither read, taken nor freed.
+    #[test]
+    fn a_parameter_of_no_rule_fails_the_generator() {
+        let cases = [
+            ("void wc_take(enum wc_unknown value);\n", "wc_take(value)"),
+            ("void wc_by(struct wc_unknown value);\n", "wc_by(value)"),
+            ("void wc_floats(const float *values, uint32_t count);\n", "wc_floats(values)"),
+            ("void wc_fixed(const float values[4]);\n", "wc_fixed(values)"),
+            ("void wc_floats_out(float *values, uint32_t capacity);\n", "wc_floats_out(values)"),
+            ("struct wc_flat;\nuint32_t wc_flat_grow(struct wc_flat *flat);\n", "wc_flat_grow(flat)"),
+        ];
+        for (at, (text, parameter)) in cases.iter().enumerate() {
+            assert_eq!(written(text, &format!("unmapped{at}")).err(), Some(format!("{parameter}: unmapped")), "{text}");
+        }
+    }
+
+    /// Checks that a number returned with an out structure, neither a status nor a `bool`, fails the generator.
+    #[test]
+    fn a_number_returned_with_an_out_structure_has_no_rule() {
+        let text = "struct wc_flat;\nstruct wc_listing { uint32_t *values; uint32_t value_count; };\nvoid wc_listing_free(struct wc_listing *listing);\nint32_t wc_sum(const struct wc_flat *flat, struct wc_listing *listing);\n";
+        assert_eq!(written(text, "sum").err(), Some("wc_sum: returns i32 with Listing".to_string()));
+    }
+
+    /// Checks parameters: a `size_t` or `uint32_t` count beside a slice is the slice's length and no parameter of the
+    /// method; an enumeration is checked against its count of values, its last left out when the header uses it as an
+    /// array length (`WC_STAGES`, used only in a structure here).
+    #[test]
+    fn counts_and_enumerations_are_checked_as_the_header_says() {
+        let (interface, _, implementation) = written(BRIDGE, "parameters").expect("the made-up bridge is written");
+        assert!(interface.contains("    fn words(&self, words: &[u32]);\n"));
+        assert_eq!(
+            glue(&implementation, "write_words"),
+            ["fn write_words(&self, words: &mut [u32]) {", "let Ok(count) = u32::try_from(words.len()) else { return Default::default(); };", "unsafe { wc_write_words(words.as_mut_ptr(), count) };"]
+        );
+        assert_eq!(glue(&implementation, "words"), ["fn words(&self, words: &[u32]) {", "unsafe { wc_words(words.as_ptr(), words.len()) };"]);
+        assert_eq!(glue(&implementation, "kinded"), ["fn kinded(&self, kind: u32) -> u32 {", "if kind >= 2 { return Default::default(); }", "unsafe { wc_kinded(kind) }"]);
+        assert_eq!(glue(&implementation, "stage_size"), ["fn stage_size(&self, stage: u32) -> u32 {", "if stage >= 3 { return Default::default(); }", "unsafe { wc_stage_size(stage) }"]);
+    }
+
+    /// Checks the copy of the bridge's arrays: a `size_t` element becomes a `u64`, a C `bool` element is true when
+    /// nonzero, and a 32-bit number is copied as it is.
+    #[test]
+    fn an_arrays_elements_are_copied_as_their_kind_says() {
+        let (interface, _, implementation) = written(BRIDGE, "arrays").expect("the made-up bridge is written");
+        assert!(implementation.contains("values: array(self.values, self.value_count), "));
+        assert!(implementation.contains("sizes: array(self.sizes, self.size_count).iter_mut().map(|element| u64::try_from(*element).unwrap_or(u64::MAX)).collect(), "));
+        assert!(implementation.contains("flags: array(self.flags, self.flag_count).iter_mut().map(|element| *element != 0).collect() }"));
+        for field in ["    pub values: Vec<u32>,\n", "    pub sizes: Vec<u64>,\n", "    pub flags: Vec<bool>,\n"] {
+            assert!(interface.contains(field), "{field}");
+        }
+    }
+
+    /// Checks that a function taking a shader by stage is offered once a stage, and any other once, even when its
+    /// comment holds `@`, the comment kept whole.
+    #[test]
+    fn only_a_shader_by_stage_makes_a_method_a_stage() {
+        let (interface, _, _) = written(BRIDGE, "stages").expect("the made-up bridge is written");
+        for (snake, stage) in [("vertex", "Vertex"), ("tess_evaluation", "TessEvaluation"), ("geometry", "Geometry")] {
+            assert!(interface.contains(&format!("    fn received_{snake}_count(&self, shader: &Self::Received{stage});\n")), "{stage}");
+            assert!(interface.contains(&format!("    fn received_{snake}_make(&self, size: u32) -> Option<Self::Received{stage}>;\n")), "{stage}");
+        }
+        assert!(interface.contains("    /// Reads @flat.\n    ///\n    /// Calls the bridge's `wc_commented`.\n    fn commented(&self, flat: &Self::Flat);\n"));
+        assert_eq!(interface.matches("fn commented(").count(), 1);
+    }
+
+    /// Checks the constants: each enumerator that is a plain name is a constant of its place; one with more words or a
+    /// parenthesis is none, and keeps its place.
+    #[test]
+    fn only_a_plain_enumerator_is_a_constant() {
+        let (_, constants, _) = written(BRIDGE, "constants").expect("the made-up bridge is written");
+        let odd: Vec<&str> = constants.lines().filter(|line| line.starts_with("pub const ODD_")).collect();
+        assert_eq!(odd, ["pub const ODD_A: u32 = 0;", "pub const ODD_D: u32 = 3;"]);
+    }
+
+    /// Checks that a structure read out may hold shaders by stage, but not inside a structure it holds.
+    #[test]
+    fn shaders_by_stage_inside_a_held_structure_fail_the_generator() {
+        let text = "struct wc_prepared;\nstruct wc_inner { struct wc_prepared *shader; };\nstruct wc_outer { struct wc_prepared *first; struct wc_inner inner; };\nvoid wc_outer_free(struct wc_outer *outer);\nvoid wc_made(struct wc_outer *made);\n";
+        assert_eq!(written(text, "nested").err(), Some("wc_outer: a structure holding shaders by stage inside another".to_string()));
+    }
+
+    /// Checks a structure's fields: a pointer needs a number named `...count` or `...size` right after it.
+    #[test]
+    fn a_pointer_field_needs_its_count_after_it() {
+        let header = read(&["struct lone { uint32_t *values; uint32_t other; };\nstruct pointed { uint32_t *values; uint32_t *value_count; };\n".to_string()]);
+        assert_eq!(fields("lone", &header).err(), Some("lone.values: a pointer with no count after it".to_string()));
+        assert_eq!(fields("pointed", &header).err(), Some("pointed.values: a pointer with no count after it".to_string()));
+    }
+
+    /// Checks a structure's handles: its own and those of the structures it holds, each once, in the order met.
+    #[test]
+    fn a_structures_handles_include_those_of_the_structures_it_holds() {
+        let header = read(&["struct wc_x;\nstruct wc_y;\nstruct inner { struct wc_y *y; struct wc_x *again; };\nstruct outer { struct wc_x *x; struct inner a; };\n".to_string()]);
+        assert_eq!(handles("outer", &header), ["wc_x", "wc_y"]);
+    }
+
+    /// Checks C returns: Mesa's options are a `*const c_void` the trait does not offer, an enumeration a `u32`, a
+    /// number its own type, and a pointer to anything else no rule.
+    #[test]
+    fn a_c_return_is_declared_as_its_type() {
+        let header = read(&["enum wc_kind { WC_KIND_A };\nconst struct nir_shader_compiler_options *wc_compiler_options(void);\nchar *wc_name(void);\nenum wc_kind wc_kind_of(void);\nint32_t wc_level(void);\n".to_string()]);
+        let of = |name: &str| header.functions.iter().find(|function| function.name == name).map(|function| return_of(function, &header));
+        assert_eq!(of("wc_compiler_options"), Some(Ok((" -> *const c_void".to_string(), None))));
+        assert_eq!(of("wc_name"), Some(Err("wc_name: returns char with 1 pointers".to_string())));
+        assert_eq!(of("wc_kind_of"), Some(Ok((" -> u32".to_string(), Some("u32".to_string())))));
+        assert_eq!(of("wc_level"), Some(Ok((" -> i32".to_string(), Some("i32".to_string())))));
+    }
 }
