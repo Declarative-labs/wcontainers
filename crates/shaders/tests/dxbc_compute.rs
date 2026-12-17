@@ -508,3 +508,24 @@ fn a_storage_texture_taking_atomics_through_its_buffer_keeps_its_stores() {
     );
     assert_eq!(signed, [5, (-9i32).cast_unsigned(), 30, 40]);
 }
+
+/// A vector constant holding infinities keeps them: (inf, -inf) added to (1.5, 2.5) is (inf, -inf).
+#[test]
+fn a_vector_constant_keeps_its_infinities() {
+    let got = run(
+        "cs_infinite_vector",
+        &[[0.0f32, 0.0, 1.5, 2.5].map(f32::to_bits).to_vec()],
+    );
+    assert_eq!(
+        got[0],
+        [f32::INFINITY, f32::NEG_INFINITY, 1.5, 2.5].map(f32::to_bits)
+    );
+}
+
+/// Branches one after another are not nested: 140 of them, more than the nesting limit of 128,
+/// lower, and only the one word 0 chooses adds its number to word 1: 137 to 1000, and 0 to 5.
+#[test]
+fn branches_one_after_another_take_no_nesting() {
+    assert_eq!(run("cs_many_branches", &[vec![137, 1000]]), [[137, 1137]]);
+    assert_eq!(run("cs_many_branches", &[vec![0, 5]]), [[0, 5]]);
+}
