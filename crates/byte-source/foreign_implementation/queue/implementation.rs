@@ -18,6 +18,10 @@ impl ByteSource for VecDeque<u8> {
         Some(self@.map_values(|byte: u8| set![byte]))
     }
 
+    open spec fn is_applicable(&self, error: BoundedSourceError<Infallible>) -> bool {
+        error is Empty && self@.len() == 0
+    }
+
     fn read(&mut self, into: &mut [u8]) -> Result<usize, BoundedSourceError<Infallible>> {
         if self.is_empty() {
             return Err(BoundedSourceError::Empty);

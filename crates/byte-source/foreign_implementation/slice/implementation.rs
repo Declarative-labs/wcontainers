@@ -15,6 +15,10 @@ impl ByteSource for &[u8] {
         Some(self@.map_values(|byte: u8| set![byte]))
     }
 
+    open spec fn is_applicable(&self, error: BoundedSourceError<Infallible>) -> bool {
+        error is Closed && self@.len() == 0
+    }
+
     fn read(&mut self, into: &mut [u8]) -> Result<usize, BoundedSourceError<Infallible>> {
         if self.len() == usize::MIN {
             return Err(BoundedSourceError::Closed);
