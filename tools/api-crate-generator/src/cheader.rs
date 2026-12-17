@@ -101,10 +101,13 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
     let mut out = String::new();
     let mut rest = text;
     while let Some(character) = rest.chars().next() {
+        // As the C preprocessor does, a comment becomes one space, and a line comment ends before its line's end.
         if let Some(after) = rest.strip_prefix("/*") {
+            out.push(' ');
             rest = after.split_once("*/").map_or("", |(_, after)| after);
         } else if let Some(after) = rest.strip_prefix("//") {
-            rest = after.split_once('\n').map_or("", |(_, after)| after);
+            out.push(' ');
+            rest = after.find('\n').map_or("", |end| &after[end..]);
         } else {
             out.push(character);
             rest = &rest[character.len_utf8()..];
@@ -654,12 +657,14 @@ mod continued {
     }
 
     /// Checks that a character of several bytes outside a comment is kept, with all the text after it.
+    ///
+    /// A line comment ends at its line's end, which ends the define before it; a comment between two words parts them.
     #[test]
     fn a_character_of_several_bytes_is_kept_with_the_text_after_it() {
-        let header = read(&["/* c */\n#define NAME \"\u{e9}\" // \u{fc}\nint after(void);\n".to_string()]);
+        let header = read(&["/* c */\n#define NAME \"\u{e9}\" // \u{fc}\nint after(void);\nint/* c */later(void);\n".to_string()]);
         assert_eq!(header.define_texts.get("NAME").map(String::as_str), Some("\"\u{e9}\""));
         let names: Vec<&str> = header.functions.iter().map(|function| function.name.as_str()).collect();
-        assert_eq!(names, ["after"]);
+        assert_eq!(names, ["after", "later"]);
     }
 }
 
