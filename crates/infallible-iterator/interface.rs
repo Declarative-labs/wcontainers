@@ -12,6 +12,10 @@ pub trait InfallibleIterator {
     #[verifier::prophetic]
     spec fn remaining(&self) -> Seq<Self::Item>;
 
+    /// The most items that the iterator may still produce.
+    // VERUS: no prophetic value in a `decreases` clause, so a loop over the iterator names this number there.
+    spec fn maximum_remaining_count(&self) -> nat;
+
     fn next(&mut self) -> (next: Option<Self::Item>)
         ensures
             match next {
@@ -19,6 +23,7 @@ pub trait InfallibleIterator {
                     &&& old(self).remaining().len() > 0
                     &&& item == old(self).remaining().first()
                     &&& final(self).remaining() == old(self).remaining().drop_first()
+                    &&& final(self).maximum_remaining_count() < old(self).maximum_remaining_count()
                 },
                 None => {
                     &&& old(self).remaining().len() == 0

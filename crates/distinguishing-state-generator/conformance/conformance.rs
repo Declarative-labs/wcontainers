@@ -1,7 +1,7 @@
 //! The tests every implementation of wcontainers-distinguishing-state-generator runs, written against its traits alone.
 
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
-use wcontainers_processor_architecture::{ExecutionState, ProcessorArchitecture, Simulator};
+use wcontainers_processor_architecture::{ExecutionState, ProcessorArchitecture, PreciseInstructionSimulator};
 
 /// For every two distinct candidates of one instruction, some generated state gives different states after.
 pub fn distinguishes_every_two_candidates<Architecture, Generator>(

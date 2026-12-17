@@ -6,7 +6,9 @@ use vstd::prelude::*;
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_infallible_iterator::InfallibleIterator;
-use wcontainers_processor_architecture::{ExecutionState, ProcessorArchitecture, Simulator};
+use wcontainers_processor_architecture::{
+    ExecutionState, PreciseInstructionSimulator, ProcessorArchitecture,
+};
 
 verus! {
 
@@ -39,12 +41,10 @@ pub trait InstructionBehaviorProbe<
     ) -> (measurements: Self::Measurements<
         'measured,
     >) where
-    // VERUS: no trait that refers back to itself, so the `Simulator` bound is stated here.
+    // VERUS: no trait that refers back to itself, so the `PreciseInstructionSimulator` bound is stated here.
 
-        <Source::Architecture as ProcessorArchitecture>::PreciseInstruction: Simulator<
-            Source::Architecture,
-            Error = Infallible,
-        >,
+        <Source::Architecture as ProcessorArchitecture>::PreciseInstruction:
+            PreciseInstructionSimulator<Source::Architecture, Error = Infallible>,
 
         ensures
             instructions_of(measurements.remaining()).no_duplicates(),
