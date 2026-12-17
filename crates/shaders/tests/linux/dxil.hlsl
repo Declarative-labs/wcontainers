@@ -401,3 +401,65 @@ float4 ps_sixteen_samplers(float4 p : SV_Position) : SV_Target { return sixteen(
 float4 ps_seventeen_samplers(float4 p : SV_Position) : SV_Target {
     return sixteen(p.xy) + sampled.Sample(sm16, p.xy);
 }
+
+// Constant buffers read as storage: one beside a storage buffer and a texture, and one past 64 storage
+// buffers, as many as a stage's storage slots.
+cbuffer Moved : register(b0) { float4 moved_value; };
+RWByteAddressBuffer moved_into : register(u0);
+Texture2D<float4> beside : register(t0);
+[numthreads(1, 1, 1)]
+void cs_constants_beside_views(uint3 id : SV_DispatchThreadID) {
+    moved_into.Store4(0, asuint(moved_value + beside.Load(int3(id.xy, 0))));
+}
+RWByteAddressBuffer full0 : register(u0); RWByteAddressBuffer full1 : register(u1);
+RWByteAddressBuffer full2 : register(u2); RWByteAddressBuffer full3 : register(u3);
+RWByteAddressBuffer full4 : register(u4); RWByteAddressBuffer full5 : register(u5);
+RWByteAddressBuffer full6 : register(u6); RWByteAddressBuffer full7 : register(u7);
+RWByteAddressBuffer full8 : register(u8); RWByteAddressBuffer full9 : register(u9);
+RWByteAddressBuffer full10 : register(u10); RWByteAddressBuffer full11 : register(u11);
+RWByteAddressBuffer full12 : register(u12); RWByteAddressBuffer full13 : register(u13);
+RWByteAddressBuffer full14 : register(u14); RWByteAddressBuffer full15 : register(u15);
+RWByteAddressBuffer full16 : register(u16); RWByteAddressBuffer full17 : register(u17);
+RWByteAddressBuffer full18 : register(u18); RWByteAddressBuffer full19 : register(u19);
+RWByteAddressBuffer full20 : register(u20); RWByteAddressBuffer full21 : register(u21);
+RWByteAddressBuffer full22 : register(u22); RWByteAddressBuffer full23 : register(u23);
+RWByteAddressBuffer full24 : register(u24); RWByteAddressBuffer full25 : register(u25);
+RWByteAddressBuffer full26 : register(u26); RWByteAddressBuffer full27 : register(u27);
+RWByteAddressBuffer full28 : register(u28); RWByteAddressBuffer full29 : register(u29);
+RWByteAddressBuffer full30 : register(u30); RWByteAddressBuffer full31 : register(u31);
+RWByteAddressBuffer full32 : register(u32); RWByteAddressBuffer full33 : register(u33);
+RWByteAddressBuffer full34 : register(u34); RWByteAddressBuffer full35 : register(u35);
+RWByteAddressBuffer full36 : register(u36); RWByteAddressBuffer full37 : register(u37);
+RWByteAddressBuffer full38 : register(u38); RWByteAddressBuffer full39 : register(u39);
+RWByteAddressBuffer full40 : register(u40); RWByteAddressBuffer full41 : register(u41);
+RWByteAddressBuffer full42 : register(u42); RWByteAddressBuffer full43 : register(u43);
+RWByteAddressBuffer full44 : register(u44); RWByteAddressBuffer full45 : register(u45);
+RWByteAddressBuffer full46 : register(u46); RWByteAddressBuffer full47 : register(u47);
+RWByteAddressBuffer full48 : register(u48); RWByteAddressBuffer full49 : register(u49);
+RWByteAddressBuffer full50 : register(u50); RWByteAddressBuffer full51 : register(u51);
+RWByteAddressBuffer full52 : register(u52); RWByteAddressBuffer full53 : register(u53);
+RWByteAddressBuffer full54 : register(u54); RWByteAddressBuffer full55 : register(u55);
+RWByteAddressBuffer full56 : register(u56); RWByteAddressBuffer full57 : register(u57);
+RWByteAddressBuffer full58 : register(u58); RWByteAddressBuffer full59 : register(u59);
+RWByteAddressBuffer full60 : register(u60); RWByteAddressBuffer full61 : register(u61);
+RWByteAddressBuffer full62 : register(u62); RWByteAddressBuffer full63 : register(u63);
+cbuffer Past : register(b0) { uint past_value; };
+[numthreads(1, 1, 1)]
+void cs_constants_past_storage(uint3 id : SV_DispatchThreadID) {
+    full0.Store(0, past_value + 0); full1.Store(0, past_value + 1); full2.Store(0, past_value + 2); full3.Store(0, past_value + 3);
+    full4.Store(0, past_value + 4); full5.Store(0, past_value + 5); full6.Store(0, past_value + 6); full7.Store(0, past_value + 7);
+    full8.Store(0, past_value + 8); full9.Store(0, past_value + 9); full10.Store(0, past_value + 10); full11.Store(0, past_value + 11);
+    full12.Store(0, past_value + 12); full13.Store(0, past_value + 13); full14.Store(0, past_value + 14); full15.Store(0, past_value + 15);
+    full16.Store(0, past_value + 16); full17.Store(0, past_value + 17); full18.Store(0, past_value + 18); full19.Store(0, past_value + 19);
+    full20.Store(0, past_value + 20); full21.Store(0, past_value + 21); full22.Store(0, past_value + 22); full23.Store(0, past_value + 23);
+    full24.Store(0, past_value + 24); full25.Store(0, past_value + 25); full26.Store(0, past_value + 26); full27.Store(0, past_value + 27);
+    full28.Store(0, past_value + 28); full29.Store(0, past_value + 29); full30.Store(0, past_value + 30); full31.Store(0, past_value + 31);
+    full32.Store(0, past_value + 32); full33.Store(0, past_value + 33); full34.Store(0, past_value + 34); full35.Store(0, past_value + 35);
+    full36.Store(0, past_value + 36); full37.Store(0, past_value + 37); full38.Store(0, past_value + 38); full39.Store(0, past_value + 39);
+    full40.Store(0, past_value + 40); full41.Store(0, past_value + 41); full42.Store(0, past_value + 42); full43.Store(0, past_value + 43);
+    full44.Store(0, past_value + 44); full45.Store(0, past_value + 45); full46.Store(0, past_value + 46); full47.Store(0, past_value + 47);
+    full48.Store(0, past_value + 48); full49.Store(0, past_value + 49); full50.Store(0, past_value + 50); full51.Store(0, past_value + 51);
+    full52.Store(0, past_value + 52); full53.Store(0, past_value + 53); full54.Store(0, past_value + 54); full55.Store(0, past_value + 55);
+    full56.Store(0, past_value + 56); full57.Store(0, past_value + 57); full58.Store(0, past_value + 58); full59.Store(0, past_value + 59);
+    full60.Store(0, past_value + 60); full61.Store(0, past_value + 61); full62.Store(0, past_value + 62); full63.Store(0, past_value + 63);
+}

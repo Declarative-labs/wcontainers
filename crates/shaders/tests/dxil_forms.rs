@@ -134,3 +134,55 @@ fn a_stages_samplers_take_its_sixteen_slots_and_no_more() {
         ))
     );
 }
+
+/// A constant buffer read as storage (`constants_as_storage`) takes the storage binding past the
+/// highest the program uses, named as added: in `cs_constants_beside_views` the buffer at b0 moves
+/// to the binding after its storage buffer's (u0, the storage range's first), and that storage
+/// buffer and its texture (t0, the texture range's first) keep their kinds and bindings.
+#[test]
+fn a_constant_buffer_read_as_storage_takes_the_next_storage_binding() {
+    use wcontainers_gpu::reflect::{AddedBinding, SLOT_KINDS, SlotKind};
+    let key = VariantKey {
+        constants_as_storage: 1,
+        ..Default::default()
+    };
+    let c = converted_for("cs_constants_beside_views", &key).unwrap_or_else(|e| panic!("{e}"));
+    let mut got: Vec<_> = c
+        .reflection
+        .bindings
+        .iter()
+        .filter(|b| b.set != wcontainers_gpu::reflect::HELPER_SET)
+        .map(|b| (b.kind, b.binding, b.added))
+        .collect();
+    got.sort_unstable_by_key(|g| g.1);
+    let storage = SLOT_KINDS[SlotKind::Storage as usize].first_binding;
+    let texture = SLOT_KINDS[SlotKind::Texture as usize].first_binding;
+    let want = vec![
+        (SlotKind::Texture, texture, None),
+        (SlotKind::Storage, storage, None),
+        (
+            SlotKind::Storage,
+            storage + 1,
+            Some(AddedBinding::ConstantsAsStorage(0)),
+        ),
+    ];
+    assert_eq!(got, want);
+}
+
+/// A constant buffer read as storage past a program's 64 storage buffers, as many as a stage's
+/// storage slots, has no binding left and is refused by name; read as a constant buffer, the program
+/// converts.
+#[test]
+fn a_constant_buffer_read_as_storage_past_the_storage_slots_is_refused() {
+    converted("cs_constants_past_storage").unwrap_or_else(|e| panic!("{e}"));
+    let key = VariantKey {
+        constants_as_storage: 1,
+        ..Default::default()
+    };
+    assert_eq!(
+        converted_for("cs_constants_past_storage", &key).map(|_| ()),
+        Err(ConvertError::Unsupported(
+            wcontainers_shaders::refusal::BINDINGS_BEYOND_LIMIT
+        ))
+    );
+}

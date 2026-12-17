@@ -23,7 +23,7 @@ for e in gs_clip_two gs_cull_two gs_two_streams gs_streams_apart gs_both_streams
 done
 for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_images cs_texture_atomics \
     cs_line_arrays cs_vector_views cs_gather_offsets cs_gather_offsets_of_element cs_constant_component \
-    cs_float_to_int; do
+    cs_float_to_int cs_constants_beside_views cs_constants_past_storage; do
   "$DXC" -T cs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 "$DXC" -T ds_6_0 -E ds_factors_none -Gis -Fo ds_factors_none.dxil dxil.hlsl
