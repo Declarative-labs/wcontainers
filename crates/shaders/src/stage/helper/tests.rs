@@ -2296,3 +2296,41 @@ fn the_pass_through_takes_each_locations_value_and_its_interpolation() {
         ]
     );
 }
+
+/// A pass-through after a geometry stage naming layers places a vertex outside the run its helper
+/// constants name at (0, 0, 0, -1), outside every clip volume.
+#[test]
+fn a_pass_through_places_vertices_of_other_runs_outside_every_clip_volume() {
+    let mut reflection = program("vs_patch.dxbc").reflection;
+    let mut layer = value(
+        "SV_RenderTargetArrayIndex",
+        0,
+        Some(SystemValue::RenderTargetArrayIndex),
+        (1, 0),
+        0,
+    );
+    layer.scalar = ScalarKind::Uint;
+    reflection.outputs = alloc::vec![
+        value("SV_POSITION", 0, Some(SystemValue::Position), (0, 0), 0),
+        value("COLOR", 0, None, (0, 0), 0),
+        layer,
+    ];
+    let made = crate::stage::passthrough(&reflection, None, None).expect("the pass-through");
+    let f = &made.entry_points[0].function;
+    let literal = |h| match f.expressions[h] {
+        naga::Expression::Literal(naga::Literal::F32(x)) => Some(x),
+        _ => None,
+    };
+    let placed: Vec<Vec<Option<f32>>> = f
+        .expressions
+        .iter()
+        .filter_map(|(_, x)| match x {
+            naga::Expression::Compose { components, .. } if components.len() == 4 => {
+                let parts: Vec<_> = components.iter().map(|&c| literal(c)).collect();
+                parts.iter().all(Option::is_some).then_some(parts)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(placed, [[Some(0.0), Some(0.0), Some(0.0), Some(-1.0)]]);
+}
