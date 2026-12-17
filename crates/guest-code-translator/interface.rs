@@ -3,7 +3,10 @@
 use core::num::NonZeroU64;
 use vstd::prelude::*;
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
-use wcontainers_processor_architecture::ProcessorArchitecture;
+use wcontainers_processor_architecture::{
+    InstructionBehavior, MemoryDelta, ProcessorArchitecture, ProcessorState, RelativeMachineState,
+};
+use wcontainers_translation_records::TranslationRecords;
 use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
@@ -42,11 +45,49 @@ pub trait GuestCodeTranslator<
         no_unwind
     ;
 
+    /// The host addresses that translated code may write, which are where this translator keeps guest state and its own scratch data.
+    spec fn writable_host_memory(&self) -> Set<u64>;
+
+    /// Whether the host machine state holds the guest machine state, as this translator lays guest state out on the host.
+    spec fn holds_guest_state(
+        &self,
+        host: RelativeMachineState<HostArchitecture>,
+        guest: RelativeMachineState<GuestArchitecture>,
+    ) -> bool;
+
+    /// Establishes that every guest machine state can be held by a host machine state at any program counter.
+    proof fn lemma_guest_state_can_be_held(
+        &self,
+        guest: RelativeMachineState<GuestArchitecture>,
+        host_code_address: u64,
+    )
+        ensures
+            exists|host: RelativeMachineState<HostArchitecture>| #[trigger]
+                self.holds_guest_state(host, guest) && HostArchitecture::next_instruction_address(
+                    host.processor,
+                ) == host_code_address,
+    ;
+
+    /// Establishes that a host machine state holds at most one guest machine state.
+    proof fn lemma_held_guest_state_is_unique(
+        &self,
+        host: RelativeMachineState<HostArchitecture>,
+        first: RelativeMachineState<GuestArchitecture>,
+        second: RelativeMachineState<GuestArchitecture>,
+    )
+        requires
+            self.holds_guest_state(host, first),
+            self.holds_guest_state(host, second),
+        ensures
+            first == second,
+    ;
+
     /// Translates whole guest instructions from the starting point on, and returns the bytes written and the next starting point, if code is left.
     fn translate<
         GuestSet: PreciseInstructionSet<GuestArchitecture>,
         HostSet: PreciseInstructionSet<HostArchitecture>,
         GuestCode: VolatileBytes,
+        Records: TranslationRecords,
     >(
         &self,
         guest_precise_instruction_set: &GuestSet,
@@ -56,28 +97,247 @@ pub trait GuestCodeTranslator<
         starting_point_address: u64,
         limit: TranslationLimit,
         host_code: &mut [u8],
-    ) -> (translated: (usize, Option<u64>))
+        host_code_address: u64,
+        translation_records: &Records,
+        exit_handler_address: u64,
+    ) -> (translated: (
+        usize,
+        Option<u64>,
+    )) where
+    // VERUS: no trait that refers back to itself, so the `InstructionBehavior` bounds are stated here.
+
+        GuestArchitecture::PreciseInstruction: InstructionBehavior<GuestArchitecture>,
+        HostArchitecture::PreciseInstruction: InstructionBehavior<HostArchitecture>,
+
         requires
             forall|instruction: GuestArchitecture::Instruction|
                 self.supported_guest_instructions().contains(
                     #[trigger] guest_precise_instruction_set.pinned_behavior(instruction),
                 ),
             forall|index: int|
-                0 <= index < self.required_host_instructions().len() ==> exists|
-                    instruction: HostArchitecture::Instruction,
-                | #[trigger]
-                    host_precise_instruction_set.pinned_behavior(instruction)
-                        == #[trigger] self.required_host_instructions()[index],
+                0 <= index < self.required_host_instructions().len()
+                    ==> host_precise_instruction_set.pinned_behavior(
+                    HostArchitecture::instruction_of(
+                        #[trigger] self.required_host_instructions()[index],
+                    ),
+                ) == self.required_host_instructions()[index],
             old(host_code)@.len() >= self.longest_instruction_host_code(),
             guest_code_address <= starting_point_address < guest_code_address
                 + guest_code.spec_view_target().length,
+            guest_code_address + guest_code.spec_view_target().length <= u64::MAX,
         ensures
             final(host_code)@.len() == old(host_code)@.len(),
             translated.0 <= final(host_code)@.len(),
             translated.1 matches Some(next) ==> guest_code_address <= next < guest_code_address
                 + guest_code.spec_view_target().length,
+            exists|guest_bytes: Seq<u8>|
+                {
+                    &&& #[trigger] wcontainers_volatile_bytes::ever_holds(
+                        guest_code.spec_view_target(),
+                        (starting_point_address - guest_code_address) as u64,
+                        guest_bytes,
+                    )
+                    &&& guest_bytes.len() == translated_guest_length(
+                        guest_code_address,
+                        guest_code.spec_view_target().length,
+                        starting_point_address,
+                        translated.1,
+                    )
+                    &&& forall|
+                        guest: RelativeMachineState<GuestArchitecture>,
+                        host: RelativeMachineState<HostArchitecture>,
+                        guest_instruction_memory: Seq<MemoryDelta<'static, GuestArchitecture>>,
+                        host_instruction_memory: Seq<MemoryDelta<'static, HostArchitecture>>,
+                    |
+                        #![trigger
+                            self.holds_guest_state(host, guest),
+                            is_at_code(guest, guest_instruction_memory, starting_point_address, guest_bytes),
+                            is_at_code(host, host_instruction_memory, host_code_address, final(host_code)@.take(translated.0 as int)),
+                        ]
+                        {
+                            &&& self.holds_guest_state(host, guest)
+                            &&& guest.processor.exception_cause() is None
+                            &&& is_at_code(
+                                guest,
+                                guest_instruction_memory,
+                                starting_point_address,
+                                guest_bytes,
+                            )
+                            &&& is_at_code(
+                                host,
+                                host_instruction_memory,
+                                host_code_address,
+                                final(host_code)@.take(translated.0 as int),
+                            )
+                        } ==> exists|guest_count: nat, host_count: nat|
+                            {
+                                let guest_after =
+                                    #[trigger] wcontainers_precise_instruction_set::state_after_instructions(
+
+                                    *guest_precise_instruction_set,
+                                    guest,
+                                    guest_instruction_memory,
+                                    guest_count,
+                                );
+                                let host_after =
+                                    #[trigger] wcontainers_precise_instruction_set::state_after_instructions(
+
+                                    *host_precise_instruction_set,
+                                    host,
+                                    host_instruction_memory,
+                                    host_count,
+                                );
+                                &&& guest_count > 0
+                                &&& limit matches TranslationLimit::Instructions(most)
+                                    ==> guest_count <= most.get()
+                                &&& raises_no_exception_before(
+                                    *guest_precise_instruction_set,
+                                    guest,
+                                    guest_instruction_memory,
+                                    guest_count,
+                                )
+                                &&& raises_no_exception_before(
+                                    *host_precise_instruction_set,
+                                    host,
+                                    host_instruction_memory,
+                                    host_count,
+                                )
+                                &&& host_after.processor.exception_cause() is Some
+                                    ==> guest_after.processor.exception_cause() is Some
+                                &&& stays_in_code_before(
+                                    *host_precise_instruction_set,
+                                    host,
+                                    host_instruction_memory,
+                                    host_count,
+                                    host_code_address,
+                                    translated.0 as nat,
+                                )
+                                &&& self.holds_guest_state(host_after, guest_after)
+                                &&& is_exit(
+                                    HostArchitecture::next_instruction_address(
+                                        host_after.processor,
+                                    ),
+                                    host_code_address + translated.0,
+                                    GuestArchitecture::next_instruction_address(
+                                        guest_after.processor,
+                                    ),
+                                    starting_point_address + guest_bytes.len(),
+                                    guest_after.processor.exception_cause() is Some,
+                                    translation_records.records(),
+                                    exit_handler_address,
+                                )
+                                &&& writes_only_within(
+                                    host.memory_mutations,
+                                    host_after.memory_mutations,
+                                    self.writable_host_memory(),
+                                )
+                            }
+                },
         no_unwind
     ;
+}
+
+/// Whether the machine state runs the code next, which its instruction memory has at the address.
+pub open spec fn is_at_code<Architecture: ProcessorArchitecture>(
+    state: RelativeMachineState<Architecture>,
+    instruction_memory: Seq<MemoryDelta<'static, Architecture>>,
+    address: u64,
+    code: Seq<u8>,
+) -> bool {
+    &&& Architecture::next_instruction_address(state.processor) == address
+    &&& wcontainers_processor_architecture::instruction_bytes(
+        instruction_memory,
+        address,
+        code.len(),
+    ) == code
+}
+
+/// Whether no machine state after the first and before the given number of instructions has raised an exception.
+pub open spec fn raises_no_exception_before<
+    Architecture: ProcessorArchitecture,
+    PreciseSet: PreciseInstructionSet<Architecture>,
+>(
+    precise_instruction_set: PreciseSet,
+    state: RelativeMachineState<Architecture>,
+    instruction_memory: Seq<MemoryDelta<'static, Architecture>>,
+    count: nat,
+) -> bool where Architecture::PreciseInstruction: InstructionBehavior<Architecture> {
+    forall|earlier: nat|
+        0 < earlier < count ==> (
+        #[trigger] wcontainers_precise_instruction_set::state_after_instructions(
+            precise_instruction_set,
+            state,
+            instruction_memory,
+            earlier,
+        )).processor.exception_cause() is None
+}
+
+/// Whether the machine state runs an instruction inside the code at the address before each of the given number of instructions.
+pub open spec fn stays_in_code_before<
+    Architecture: ProcessorArchitecture,
+    PreciseSet: PreciseInstructionSet<Architecture>,
+>(
+    precise_instruction_set: PreciseSet,
+    state: RelativeMachineState<Architecture>,
+    instruction_memory: Seq<MemoryDelta<'static, Architecture>>,
+    count: nat,
+    code_address: u64,
+    code_length: nat,
+) -> bool where Architecture::PreciseInstruction: InstructionBehavior<Architecture> {
+    forall|earlier: nat|
+        earlier < count ==> code_address <= Architecture::next_instruction_address(
+            (#[trigger] wcontainers_precise_instruction_set::state_after_instructions(
+                precise_instruction_set,
+                state,
+                instruction_memory,
+                earlier,
+            )).processor,
+        ) < code_address + code_length
+}
+
+/// Whether a run may leave its code this way: off its end, into a listed entry, or to the exit handler.
+pub open spec fn is_exit(
+    host_address: u64,
+    end_host_address: int,
+    guest_address: u64,
+    next_guest_address: int,
+    has_raised_exception: bool,
+    translation_records: Map<u64, u64>,
+    exit_handler_address: u64,
+) -> bool {
+    ||| host_address == end_host_address && guest_address == next_guest_address
+        && !has_raised_exception
+    ||| translation_records.contains_key(guest_address) && translation_records.index(guest_address)
+        == host_address && !has_raised_exception
+    ||| host_address == exit_handler_address
+}
+
+/// Whether the memory changes after are those before followed only by value assignments to addresses of the set.
+pub open spec fn writes_only_within<Architecture: ProcessorArchitecture>(
+    before: Seq<MemoryDelta<'static, Architecture>>,
+    after: Seq<MemoryDelta<'static, Architecture>>,
+    addresses: Set<u64>,
+) -> bool {
+    &&& before.is_prefix_of(after)
+    &&& forall|index: int|
+        before.len() <= index < after.len() ==> match #[trigger] after[index] {
+            MemoryDelta::ValueAssignment { start, bytes } => forall|address: u64|
+                start <= address < start + bytes@.len() ==> #[trigger] addresses.contains(address),
+            MemoryDelta::PermissionAssignment { .. } => false,
+        }
+}
+
+/// How many bytes of guest code a call of `translate` translated, which end at the next starting point or at the end of the guest code.
+pub open spec fn translated_guest_length(
+    guest_code_address: u64,
+    guest_code_length: u64,
+    starting_point_address: u64,
+    next_starting_point_address: Option<u64>,
+) -> nat {
+    match next_starting_point_address {
+        Some(next) => (next - starting_point_address) as nat,
+        None => (guest_code_address + guest_code_length - starting_point_address) as nat,
+    }
 }
 
 /// The limit on what one call of `translate` translates.

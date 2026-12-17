@@ -21,6 +21,10 @@ pub trait PreciseInstructionSet<Architecture: ProcessorArchitecture>: Sized {
             forall|first: int, second: int|
                 0 <= first < second < measurements@.len() ==> measurements@[first].0
                     != measurements@[second].0,
+            forall|index: int|
+                0 <= index < measurements@.len() ==> Architecture::instruction_of(
+                    #[trigger] measurements@[index].1,
+                ) == measurements@[index].0,
         ensures
             forall|index: int|
                 0 <= index < measurements@.len() ==> set.pinned_behavior(
@@ -57,6 +61,32 @@ pub open spec fn state_after<
             processor: before.processor.as_if_no_instruction(reason),
             memory_mutations: before.memory_mutations,
         },
+    }
+}
+
+/// The machine state after this many instructions, each read from the same instruction memory.
+pub open spec fn state_after_instructions<
+    Architecture: ProcessorArchitecture,
+    PreciseSet: PreciseInstructionSet<Architecture>,
+>(
+    precise_instruction_set: PreciseSet,
+    before: RelativeMachineState<Architecture>,
+    instruction_memory: Seq<MemoryDelta<'static, Architecture>>,
+    count: nat,
+) -> RelativeMachineState<Architecture> where
+    Architecture::PreciseInstruction: InstructionBehavior<Architecture>,
+
+    decreases count,
+{
+    if count == 0 {
+        before
+    } else {
+        state_after_instructions(
+            precise_instruction_set,
+            state_after(precise_instruction_set, before, instruction_memory),
+            instruction_memory,
+            (count - 1) as nat,
+        )
     }
 }
 
