@@ -36,7 +36,7 @@ pub trait ProcessorArchitecture: Sized + Clone {
     type Instruction: Copy + Eq;
 
     /// An instruction with a specific pinned behavior that should be expected of it.
-    // VERUS: no trait that refers back to itself, so code that simulates states `Simulator` itself.
+    // VERUS: no trait that refers back to itself, so code that simulates states `PreciseInstructionSimulator` itself.
     type PreciseInstruction: Copy + Eq;
 
     // VERUS: no `impl Trait` in a trait, so each returned iterator is a named type.
@@ -68,11 +68,17 @@ pub trait ProcessorArchitecture: Sized + Clone {
     /// A mapping function from the generic MemoryPermissions concept (what our kernel uses) to the architecture specific PagePermission.
     spec fn page_permission(permissions: MemoryPermissions) -> Self::PagePermission;
 
-    /// Returns whether the observed processor has every value the expectation holds.
+    spec fn is_expected(
+        processor: Self::ProcessorState,
+        expectation: Self::ProcessorStateExpectation,
+    ) -> bool;
+
     fn meets_expectations(
         observed: &Self::ProcessorState,
         expectation: &Self::ProcessorStateExpectation,
-    ) -> bool
+    ) -> (met: bool)
+        ensures
+            met == Self::is_expected(*observed, *expectation),
         no_unwind
     ;
 }
@@ -149,13 +155,10 @@ pub trait InstructionBehavior<Architecture: ProcessorArchitecture>: Sized {
         RelativeMachineState<Architecture>);
 }
 
-} // verus!
-
-#[allow(
-    reviewable::trait_not_verified,
-    reason = "the contract is not written yet"
-)]
-pub trait Simulator<Architecture: ProcessorArchitecture> {
+/// The code that computes what one precise instruction does, as its behavior says.
+pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: InstructionBehavior<
+    Architecture,
+> {
     #[allow(
         reviewable::explicit_shared_error,
         reason = "simulate_state only runs simulate and passes its error on unchanged"
@@ -165,35 +168,105 @@ pub trait Simulator<Architecture: ProcessorArchitecture> {
     /// Simulates applying this instruction to the given processor + memory.
     ///
     /// The processor expected afterwards is returned, memory changes are written through the hook.
-    fn simulate(
+    fn simulate<Sink: MemorySink<Architecture>>(
         &self,
         processor: &Architecture::ProcessorState,
         memory: MemorySnapshot<'_, '_, Architecture>,
-        mutation_hook: &mut impl MemorySink<Architecture>,
-    ) -> Result<Architecture::ProcessorStateExpectation, Self::Error>;
+        mutation_hook: &mut Sink,
+    ) -> (simulated: Result<Architecture::ProcessorStateExpectation, Self::Error>)
+        ensures
+            old(mutation_hook).received().is_prefix_of(final(mutation_hook).received()),
+            simulated matches Ok(expectation) ==> {
+                let after = self.behavior(
+                    RelativeMachineState {
+                        processor: *processor,
+                        memory_mutations: memory.mutations@,
+                    },
+                );
+                &&& Architecture::is_expected(after.processor, expectation)
+                &&& are_same_assignments(
+                    after.memory_mutations,
+                    memory.mutations@ + final(mutation_hook).received().skip(
+                        old(mutation_hook).received().len() as int,
+                    ),
+                )
+            },
+    ;
 
     /// Simulates applying this instruction to the before state.
     fn simulate_state<'memory>(
         &self,
         mut before: ExecutionState<'memory, Architecture>,
-    ) -> Result<ExecutionStateExpectation<'memory, Architecture>, Self::Error> {
+    ) -> (simulated: Result<ExecutionStateExpectation<'memory, Architecture>, Self::Error>)
+        ensures
+            simulated matches Ok(expectation) ==> {
+                let after = self.behavior(
+                    RelativeMachineState {
+                        processor: before.processor,
+                        memory_mutations: before.memory_mutations@,
+                    },
+                );
+                &&& Architecture::is_expected(after.processor, expectation.processor)
+                &&& are_same_assignments(after.memory_mutations, expectation.memory_mutations@)
+            },
+    {
+        let ghost given = before.memory_mutations@;
         let mut mutations = Vec::new();
-        let processor = self.simulate(&before.processor, before.memory(), &mut mutations)?;
+        let processor = self.simulate(
+            &before.processor,
+            MemorySnapshot { mutations: before.memory_mutations.as_slice() },
+            &mut mutations,
+        )?;
+        let ghost made = mutations@;
+        assert(mutations.received().skip(0) =~= made);
         before.memory_mutations.append(&mut mutations);
-        Ok(ExecutionStateExpectation {
-            processor,
-            memory_mutations: before.memory_mutations,
-        })
+        assert(before.memory_mutations@ =~= given + made);
+        Ok(ExecutionStateExpectation { processor, memory_mutations: before.memory_mutations })
     }
 }
 
 // VERUS: no contract on what a closure has received, so the memory hook is a trait.
-#[allow(
-    reviewable::trait_not_verified,
-    reason = "the contract is not written yet"
-)]
 pub trait MemorySink<Architecture: ProcessorArchitecture> {
-    fn on_memory_mutated(&mut self, mutation: MemoryDelta<'_, Architecture>);
+    /// Every memory change this sink has received, in order.
+    spec fn received(&self) -> Seq<MemoryDelta<'static, Architecture>>;
+
+    fn on_memory_mutated(&mut self, mutation: MemoryDelta<'_, Architecture>)
+        ensures
+            final(self).received().len() == old(self).received().len() + 1,
+            final(self).received().drop_last() == old(self).received(),
+            is_same_assignment(final(self).received().last(), mutation),
+    ;
+}
+
+/// Whether the two changes assign the same thing to the same addresses.
+pub open spec fn is_same_assignment<Architecture: ProcessorArchitecture>(
+    first: MemoryDelta<'_, Architecture>,
+    second: MemoryDelta<'_, Architecture>,
+) -> bool {
+    match (first, second) {
+        (
+            MemoryDelta::PermissionAssignment { addresses, permission },
+            MemoryDelta::PermissionAssignment {
+                addresses: second_addresses,
+                permission: second_permission,
+            },
+        ) => addresses == second_addresses && permission == second_permission,
+        (
+            MemoryDelta::ValueAssignment { start, bytes },
+            MemoryDelta::ValueAssignment { start: second_start, bytes: second_bytes },
+        ) => start == second_start && bytes@ == second_bytes@,
+        _ => false,
+    }
+}
+
+/// Whether the two lists hold the same assignments in the same order.
+pub open spec fn are_same_assignments<Architecture: ProcessorArchitecture>(
+    first: Seq<MemoryDelta<'_, Architecture>>,
+    second: Seq<MemoryDelta<'_, Architecture>>,
+) -> bool {
+    &&& first.len() == second.len()
+    &&& forall|index: int|
+        0 <= index < first.len() ==> is_same_assignment(#[trigger] first[index], second[index])
 }
 
 /// What a behavior expects an instruction to leave behind.
@@ -204,28 +277,35 @@ pub struct ExecutionStateExpectation<'memory, Architecture: ProcessorArchitectur
     pub memory_mutations: Vec<MemoryDelta<'memory, Architecture>>,
 }
 
+/// Memory as the mutations applied to it from a fully zeroed out state, in chronological order.
+pub struct MemorySnapshot<'snapshot, 'memory, Architecture: ProcessorArchitecture> {
+    pub mutations: &'snapshot [MemoryDelta<'memory, Architecture>],
+}
+
 impl<Architecture: ProcessorArchitecture> MemoryDelta<'_, Architecture> {
-    pub fn into_owned(self) -> MemoryDelta<'static, Architecture> {
+    pub fn into_owned(self) -> (owned: MemoryDelta<'static, Architecture>)
+        ensures
+            is_same_assignment(owned, self),
+    {
         match self {
             Self::PermissionAssignment {
                 addresses,
                 permission,
-            } => MemoryDelta::PermissionAssignment {
-                addresses,
-                permission,
-            },
+            } => MemoryDelta::PermissionAssignment { addresses, permission },
             Self::ValueAssignment { start, bytes } => MemoryDelta::ValueAssignment {
                 start,
-                bytes: Cow::Owned(bytes.into_owned()),
+                bytes: Cow::Owned(
+                    match bytes {
+                        Cow::Borrowed(borrowed) => vstd::slice::slice_to_vec(borrowed),
+                        Cow::Owned(owned) => owned,
+                    },
+                ),
             },
         }
     }
 }
 
-/// Memory as the mutations applied to it from a fully zeroed out state, in chronological order.
-pub struct MemorySnapshot<'snapshot, 'memory, Architecture: ProcessorArchitecture> {
-    pub mutations: &'snapshot [MemoryDelta<'memory, Architecture>],
-}
+} // verus!
 
 impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
     /// Calls the hook with each mutation that turns this snapshot into the new one, bytes before permissions.

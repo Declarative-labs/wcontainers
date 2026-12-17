@@ -11,7 +11,7 @@ use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_executor::Executor;
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
 use wcontainers_processor_architecture::{
-    ExecutionState, MemoryDelta, ProcessorArchitecture, Simulator,
+    ExecutionState, MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator,
 };
 use wcontainers_processor_architecture_conformance::leave_same_memory;
 

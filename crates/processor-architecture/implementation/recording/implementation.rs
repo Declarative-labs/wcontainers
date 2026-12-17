@@ -3,7 +3,7 @@
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_executor::Executor;
 use wcontainers_processor_architecture::{
-    ExecutionState, MemoryDelta, ProcessorArchitecture, Simulator,
+    ExecutionState, MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator,
 };
 
 #[cfg(test)]
@@ -42,7 +42,7 @@ impl<Architecture: ProcessorArchitecture + Clone + Eq> Recording<Architecture> {
     }
 }
 
-impl<Architecture: ProcessorArchitecture + Clone + Eq> Simulator<Architecture>
+impl<Architecture: ProcessorArchitecture + Clone + Eq> PreciseInstructionSimulator<Architecture>
     for Recording<Architecture>
 {
     type Error = NotRecorded;
