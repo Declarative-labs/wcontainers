@@ -100,17 +100,14 @@ impl Header {
 fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut BTreeMap<String, String>) -> String {
     let mut out = String::new();
     let mut rest = text;
-    while !rest.is_empty() {
+    while let Some(character) = rest.chars().next() {
         if let Some(after) = rest.strip_prefix("/*") {
             rest = after.split_once("*/").map_or("", |(_, after)| after);
         } else if let Some(after) = rest.strip_prefix("//") {
             rest = after.split_once('\n').map_or("", |(_, after)| after);
         } else {
-            let mut characters = rest.chars();
-            if let Some(character) = characters.next() {
-                out.push(character);
-            }
-            rest = characters.as_str();
+            out.push(character);
+            rest = &rest[character.len_utf8()..];
         }
     }
     // A backslash at a line's end continues it (a define over several lines, p_defines.h:178): the lines are one, as
