@@ -39,6 +39,9 @@ pub trait ProcessorArchitecture: Sized + Clone {
     // VERUS: no trait that refers back to itself, so code that simulates states `PreciseInstructionSimulator` itself.
     type PreciseInstruction: Copy + Eq;
 
+    /// The instruction whose behavior the precise instruction pins.
+    spec fn instruction_of(precise_instruction: Self::PreciseInstruction) -> Self::Instruction;
+
     // VERUS: no `impl Trait` in a trait, so each returned iterator is a named type.
     type Instructions: Iterator<Item = Self::Instruction>;
 
@@ -62,20 +65,37 @@ pub trait ProcessorArchitecture: Sized + Clone {
     /// The address of the instruction that the processor runs next.
     spec fn next_instruction_address(processor: Self::ProcessorState) -> u64;
 
-    /// The instruction that the bytes start with and its length in bytes, if they start with one.
-    spec fn decode_instruction(bytes: Seq<u8>) -> Option<(Self::Instruction, nat)>;
+    /// What the bytes start with: an instruction and its length, no instruction, or too few bytes to tell.
+    spec fn decode_instruction(bytes: Seq<u8>) -> Decoded<Self::Instruction>;
 
-    /// Establishes that an instruction is decoded from its own bytes alone, whatever bytes come after them.
+    /// Establishes that an instruction, or the lack of one, is decoded from the first bytes alone, whatever bytes come after them.
     proof fn lemma_decode_instruction_reads_a_prefix(bytes: Seq<u8>, later: Seq<u8>)
         ensures
-            Self::decode_instruction(bytes) matches Some((_, length)) ==> {
+            Self::decode_instruction(bytes) matches Decoded::Instruction { length, .. } ==> {
                 &&& 0 < length <= bytes.len()
                 &&& Self::decode_instruction(bytes + later) == Self::decode_instruction(bytes)
+                &&& Self::decode_instruction(bytes.take(length as int)) == Self::decode_instruction(
+                    bytes,
+                )
             },
+            Self::decode_instruction(bytes) is NotAnInstruction ==> Self::decode_instruction(
+                bytes + later,
+            ) is NotAnInstruction,
     ;
 
     /// A mapping function from the generic MemoryPermissions concept (what our kernel uses) to the architecture specific PagePermission.
     spec fn page_permission(permissions: MemoryPermissions) -> Self::PagePermission;
+
+    /// Establishes that two memory permissions with the same page permission agree on whether the memory is executable.
+    proof fn lemma_page_permission_keeps_execute(
+        first: MemoryPermissions,
+        second: MemoryPermissions,
+    )
+        requires
+            Self::page_permission(first) == Self::page_permission(second),
+        ensures
+            first.execute == second.execute,
+    ;
 
     spec fn is_expected(
         processor: Self::ProcessorState,
@@ -179,19 +199,36 @@ pub open spec fn next_instruction<Architecture: ProcessorArchitecture>(
     state: RelativeMachineState<Architecture>,
 ) -> Result<Architecture::Instruction, NoInstruction> {
     let address = Architecture::next_instruction_address(state.processor);
+    let bytes = instruction_bytes(
+        state.memory_mutations,
+        address,
+        (Architecture::ADDRESSABLE.end - address) as nat,
+    );
     match no_instruction_byte(state.memory_mutations, address) {
         Some(reason) => Err(reason),
-        None => match Architecture::decode_instruction(
-            instruction_bytes(
+        None => match Architecture::decode_instruction(bytes) {
+            Decoded::Instruction { instruction, .. } => Ok(instruction),
+            Decoded::NotAnInstruction => Err(NoInstruction::NotAnInstruction),
+            // The instruction goes on into the first byte that the processor cannot run.
+            Decoded::Incomplete => match no_instruction_byte(
                 state.memory_mutations,
-                address,
-                (Architecture::ADDRESSABLE.end - address) as nat,
-            ),
-        ) {
-            Some((instruction, _)) => Ok(instruction),
-            None => Err(NoInstruction::NotAnInstruction),
+                (address + bytes.len()) as u64,
+            ) {
+                Some(reason) => Err(reason),
+                None => Err(NoInstruction::OutOfRange),
+            },
         },
     }
+}
+
+/// What a run of bytes starts with.
+pub ghost enum Decoded<Instruction> {
+    /// The bytes start with the instruction, which is this many bytes long.
+    Instruction { instruction: Instruction, length: nat },
+    /// No instruction starts with the bytes, whatever bytes come after them.
+    NotAnInstruction,
+    /// The bytes are too few to tell.
+    Incomplete,
 }
 
 /// Why the processor has no instruction to run next.
@@ -221,6 +258,12 @@ pub trait ProcessorState: Clone + Eq {
 
     /// The processor as if it found no instruction to run next for the reason.
     spec fn as_if_no_instruction(self, reason: NoInstruction) -> Self;
+
+    /// Establishes that a processor that finds no instruction to run raises an exception.
+    proof fn lemma_no_instruction_raises_an_exception(self, reason: NoInstruction)
+        ensures
+            self.as_if_no_instruction(reason).exception_cause() is Some,
+    ;
 }
 
 /// Why an instruction raised an exception.
@@ -295,6 +338,8 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
                     },
                 );
                 &&& Architecture::is_expected(after.processor, expectation)
+                &&& exists|other: Architecture::ProcessorState|
+                    !#[trigger] Architecture::is_expected(other, expectation)
                 &&& are_same_assignments(
                     after.memory_mutations,
                     memory.mutations@ + final(mutation_hook).received().skip(
@@ -318,6 +363,8 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
                     },
                 );
                 &&& Architecture::is_expected(after.processor, expectation.processor)
+                &&& exists|other: Architecture::ProcessorState|
+                    !#[trigger] Architecture::is_expected(other, expectation.processor)
                 &&& are_same_assignments(after.memory_mutations, expectation.memory_mutations@)
             },
     {
