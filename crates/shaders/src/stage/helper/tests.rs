@@ -2239,3 +2239,60 @@ fn a_vertex_program_without_a_position_is_placed_outside_every_clip_volume() {
         .collect();
     assert_eq!(placed, [[Some(0.0), Some(0.0), Some(0.0), Some(-1.0)]]);
 }
+
+/// A geometry stage's record holds a slot per input location, then its clip distances and its
+/// cull distances four a slot each: two locations, five clip and two cull distances are 2 + 2 + 1
+/// slots; none of either, the locations alone.
+#[test]
+fn a_records_read_slots_are_its_locations_then_each_kinds_distances() {
+    assert_eq!(crate::stage::read_slots(&[0, 3], (5, 2)), 5);
+    assert_eq!(crate::stage::read_slots(&[1, 2, 4], (0, 0)), 3);
+    assert_eq!(crate::stage::read_slots(&[], (4, 4)), 2);
+}
+
+/// The pass-through after a geometry stage passes each location's value with its own interpolation
+/// if a float and flat otherwise, taking the value at the location and never a system value placed
+/// there: a clip distance (perspective) and a linear float share location 0, and a signed integer
+/// declared perspective is at location 1; location 0 is passed linear and location 1 flat.
+#[test]
+fn the_pass_through_takes_each_locations_value_and_its_interpolation() {
+    use wcontainers_gpu::reflect::Interpolation as Asked;
+    let mut reflection = program("vs_patch.dxbc").reflection;
+    let mut clip = value(
+        "SV_ClipDistance",
+        0,
+        Some(SystemValue::ClipDistance),
+        (0, 0),
+        0,
+    );
+    clip.mask = 0x1;
+    let mut uv = value("TEXCOORD", 0, None, (0, 1), 0);
+    uv.interpolation = Asked::Linear;
+    let mut number = value("NUMBER", 0, None, (1, 0), 0);
+    number.scalar = ScalarKind::Sint;
+    reflection.outputs = alloc::vec![
+        value("SV_POSITION", 0, Some(SystemValue::Position), (0, 0), 0),
+        clip,
+        uv,
+        number,
+    ];
+    let made = crate::stage::passthrough(&reflection, None, None).expect("the pass-through");
+    let passed: Vec<_> = result_members(&made)
+        .into_iter()
+        .filter_map(|m| match m.binding {
+            Some(naga::Binding::Location {
+                location,
+                interpolation,
+                ..
+            }) => Some((location, interpolation)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        passed,
+        [
+            (0, Some(naga::Interpolation::Linear)),
+            (1, Some(naga::Interpolation::Flat))
+        ]
+    );
+}
