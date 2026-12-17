@@ -1506,7 +1506,12 @@ fn a_quad_with_one_factor_past_one_is_not_two_triangles() {
     let (one, two) = (1f32.to_bits(), 2f32.to_bits());
     let corners = [(0, 0), (0x10000, 0), (0, 0x10000), (0x10000, 0x10000)];
     let centre = (0x8000, 0x8000);
-    let middles = [(0, 0x8000), (0x8000, 0), (0x10000, 0x8000), (0x8000, 0x10000)];
+    let middles = [
+        (0, 0x8000),
+        (0x8000, 0),
+        (0x10000, 0x8000),
+        (0x8000, 0x10000),
+    ];
     for at in 0..6 {
         let mut factors = [one, one, one, one, one, one, 0, 0];
         factors[at] = two;
