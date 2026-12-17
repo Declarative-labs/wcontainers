@@ -664,7 +664,16 @@ mod tests {
 
 #[cfg(test)]
 mod continued {
-    use super::read;
+    use super::{clean, read};
+    use std::collections::BTreeMap;
+
+    /// Checks that the cleaned text keeps each line that is no preprocessor line, with its line end, and no other.
+    #[test]
+    fn each_line_that_is_no_preprocessor_line_is_kept_with_its_line_end() {
+        let (mut defines, mut define_texts) = (BTreeMap::new(), BTreeMap::new());
+        let cleaned = clean("int first;\n#define NAME 1\n#ifdef __cplusplus\nint dropped;\n#endif\nint second;\nint third;\n", &mut defines, &mut define_texts);
+        assert_eq!(cleaned, "int first;\nint second;\nint third;\n");
+    }
 
     /// Checks that a define continued over lines hides no statement after it.
     ///
@@ -899,13 +908,14 @@ mod made_up_headers {
     /// Checks that a keyword ending its line, or followed by a tab, is read as one followed by a space (C11 6.4: any
     /// white space separates words).
     ///
-    /// The `__cplusplus` and Windows branches are dropped and the GNU one read; a body-less `struct` is a handle; an
+    /// The `__cplusplus` branch is dropped with the `#ifndef` nested in it, which closes nothing of it; the Windows
+    /// branch is dropped and the GNU one read; a body-less `struct` is a handle; an
     /// enumeration, a typedef'd enumeration, a structure, a union and a typedef'd function pointer are each read.
     #[test]
     fn a_keyword_ending_its_line_is_read_as_one_followed_by_a_space() {
-        let text = "#ifdef\t__cplusplus\nint cpp_only(void);\n#endif\n#if\tdefined(_WIN32)\nint windows(void);\n#elif\tdefined(__GNUC__)\nint gnu(void);\n#endif\nstruct\nwc_made;\nenum\nflags { FLAG_A = 1 };\ntypedef\nenum\n{ TYPED_A } typed;\nstruct\npoint { int x; };\nunion\tvalue { int i; float f; };\ntypedef\tvoid (*callback)(int);\nint after(void);\n";
+        let text = "#ifdef\t__cplusplus\n#ifndef\tNOT_DEFINED\nint cpp_nested(void);\n#endif\nint cpp_only(void);\n#endif\n#ifndef\tNOT_DEFINED\nint not_defined(void);\n#endif\n#if\tdefined(_WIN32)\nint windows(void);\n#elif\tdefined(__GNUC__)\nint gnu(void);\n#endif\nstruct\nwc_made;\nenum\nflags { FLAG_A = 1 };\ntypedef\nenum\n{ TYPED_A } typed;\nstruct\npoint { int x; };\nunion\tvalue { int i; float f; };\ntypedef\tvoid (*callback)(int);\nint after(void);\n";
         let header = read(&[text.to_string()]);
-        assert_eq!(header.functions.iter().map(|function| function.name.as_str()).collect::<Vec<_>>(), ["gnu", "after"]);
+        assert_eq!(header.functions.iter().map(|function| function.name.as_str()).collect::<Vec<_>>(), ["not_defined", "gnu", "after"]);
         assert_eq!(header.handles, ["wc_made"]);
         assert_eq!(header.enumerations.keys().collect::<Vec<_>>(), ["flags"]);
         let expected_enumerators = vec![("flags".to_string(), vec![("FLAG_A".to_string(), Some("1".to_string()))]), ("typed".to_string(), vec![("TYPED_A".to_string(), None)])];
@@ -913,9 +923,9 @@ mod made_up_headers {
         assert_eq!(header.structures.keys().collect::<Vec<_>>(), ["point", "value"]);
         assert_eq!(header.unions, ["value"]);
         assert_eq!(header.function_types.keys().collect::<Vec<_>>(), ["callback"]);
-        let fields = "struct\nouter {\n   union\tinner {\n      unsigned\tlogic:4; /**< PIPE_LOGICOP_x */\n   } in;\n   unsigned\n   func:3; /**< PIPE_FUNC_x */\n};\n";
+        let fields = "struct\nouter {\n   union\ninner {\n      unsigned\tlogic:4; /**< PIPE_LOGICOP_x */\n   } in;\n   unsigned\n   func:3; /**< PIPE_FUNC_x */\n};\nstruct\tsecond {\n   union\tthird {\n      unsigned mode:1; /**< PIPE_MODE_x */\n   } t;\n   unsigned blend:2; /**< PIPE_BLEND_x */\n};\n";
         let family = |structure: &str, name: &str, prefix: &str| (structure.to_string(), name.to_string(), prefix.to_string());
-        assert_eq!(read(&[fields.to_string()]).field_families, vec![family("inner", "logic", "PIPE_LOGICOP_"), family("outer", "func", "PIPE_FUNC_")]);
+        assert_eq!(read(&[fields.to_string()]).field_families, vec![family("inner", "logic", "PIPE_LOGICOP_"), family("outer", "func", "PIPE_FUNC_"), family("third", "mode", "PIPE_MODE_"), family("second", "blend", "PIPE_BLEND_")]);
     }
 
     /// Checks that a handle is found by its type with or without `const`, and a structure that is no handle is not.
