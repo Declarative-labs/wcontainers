@@ -175,3 +175,23 @@ void cs_components(uint3 id : SV_DispatchThreadID) {
     parts[2].s = quads[0].z;
     quads[i + 4].x = a.y;
 }
+
+// Atomic operations on group shared signed words, in both signednesses, copied out to the buffer:
+// words 0 to 3 are the shared words' first values and the operands, words 4 to 6 the results.
+groupshared int shared_words[3];
+RWStructuredBuffer<int> shared_out : register(u0);
+[numthreads(1, 1, 1)]
+void cs_shared_atomics(uint3 id : SV_DispatchThreadID) {
+    shared_words[0] = shared_out[0];
+    shared_words[1] = shared_out[1];
+    shared_words[2] = shared_out[2];
+    uint b = asuint(shared_out[3]);
+    GroupMemoryBarrierWithGroupSync();
+    InterlockedMin(shared_words[0], b);
+    InterlockedMax(shared_words[1], b);
+    InterlockedMin(shared_words[2], asint(b));
+    GroupMemoryBarrierWithGroupSync();
+    shared_out[4] = shared_words[0];
+    shared_out[5] = shared_words[1];
+    shared_out[6] = shared_words[2];
+}
