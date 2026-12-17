@@ -27,7 +27,7 @@ const MEMORY_LENGTH: &[(&str, &str, MemoryLength)] = &[
     ("pipe_constant_buffer", "user_buffer", MemoryLength::Fields("buffer_offset", "buffer_size")),
 ];
 
-/// The length of `structure`'s client memory field `field`, by `MEMORY_LENGTH`.
+/// Returns the length of `structure`'s client memory field `field`, by `MEMORY_LENGTH`.
 fn memory_length(structure: &str, field: &str) -> Option<MemoryLength> {
     MEMORY_LENGTH.iter().find(|(s, f, _)| (*s, *f) == (structure, field)).map(|(_, _, length)| *length)
 }

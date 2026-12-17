@@ -2190,7 +2190,10 @@ impl Writer<'_, '_> {
 /// 63badaa79): MinGW's libdxgi.a holds dxgi.dll's other five exports and not this one.
 const NOT_LINKED: &[(&str, &str)] = &[("dxgi.dll", "DXGIDisableVBlankVirtualization")];
 
-/// Whether `dll`'s export `export` is one `NOT_LINKED` names.
+/// The end of the system API's summary when an export of `NOT_LINKED` is among its entries.
+const LOOKED_UP_BY_NAME: &str = " (an export newer than MinGW's import library is looked up by name when called)";
+
+/// Returns whether `dll`'s export `export` is one `NOT_LINKED` names.
 fn not_linked(dll: &str, export: &str) -> bool {
     NOT_LINKED.iter().any(|(library, name)| *library == dll && *name == export)
 }
@@ -2319,7 +2322,7 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
     let fields: Vec<String> = entries.iter().map(|(_, field, _)| format!("{field}: system_{field}")).collect();
     let _ = writeln!(text, "#[cfg(windows)]\nimpl crate::System{top_name} {{");
     let _ = writeln!(text, "    /// Returns the API over the system's {dll}, linked by name: each entry is that library's own export of its");
-    let _ = writeln!(text, "    /// name, declared here with the parameters the metadata gives{}.", if entries.iter().any(|(c_name, _, _)| not_linked(dll, c_name)) { " (an export newer than MinGW's import library is looked up by name when called)" } else { "" });
+    let _ = writeln!(text, "    /// name, declared here with the parameters the metadata gives{}.", if entries.iter().any(|(c_name, _, _)| not_linked(dll, c_name)) { LOOKED_UP_BY_NAME } else { "" });
     let _ = writeln!(text, "    pub fn system() -> crate::System{top_name} {{");
     let _ = writeln!(text, "        let library = Library {{ {} }};", fields.join(", "));
     let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"{dll}'s own exports, linked by name above\")]");

@@ -813,8 +813,9 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Which member of a list of descriptors a method's parameter is, its count or its range flag, if it is one: dropped
-    /// from the trait (the list's length is its slice's).
+    /// Returns which member of a list of descriptors a method's parameter is, if it is one.
+    ///
+    /// The count and the range flag are dropped from the trait: the list's length is its slice's.
     fn descriptor_list_member(&self, method: &str, param: &str) -> Option<ListMember> {
         self.exceptions().find_map(|e| match e {
             Exception::DescriptorOf { method: m, list: Some((count, range, _)), .. } if *m == method => {
@@ -830,8 +831,9 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// The rule of lengths.rs an exception line has the glues judge parameter `param` of the method at `place` by, if any
-    /// (src/api.rs `Exception::Checked`).
+    /// Returns the rule of lengths.rs by which both glues judge parameter `param` of the method at `place`, if any.
+    ///
+    /// The rule is the one an exception line names (src/api.rs `Exception::Checked`).
     fn checked_rule(&self, place: &str, param: &str) -> Option<&'static str> {
         self.exceptions().find_map(|exception| match exception {
             Exception::Checked { method, param: checked, rule } if *method == place && *checked == param => Some(*rule),
@@ -3874,14 +3876,15 @@ mod written_text_tests {
     }
 }
 
-/// The lookups of an exception line by a pair (method and parameter, record and field), each asked of the lines of
-/// src/api.rs as they are: a pair found, and pairs whose one half is of one line and whose other half is of another.
+/// The lookups of an exception line by a pair: a method and a parameter, or a record and a field.
+///
+/// Each is asked of the lines of src/api.rs as they are: a pair found, and pairs whose halves are of two lines.
 #[cfg(test)]
 mod exception_pair_tests {
     use super::{Generator, ListMember};
     use crate::api::Exception;
 
-    /// The Direct3D 11 and 12 glue set, whose lines both APIs' exception lines are.
+    /// Returns a generator of the Direct3D 11 and 12 glue set, which holds both APIs' exception lines.
     fn direct3d() -> Generator<'static> {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
@@ -3889,9 +3892,9 @@ mod exception_pair_tests {
         Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set")
     }
 
-    /// Checks the record and field lookups: an initial-data line's bytes, a bytes field's length and the record fields
-    /// a bytes field's length drops.
+    /// Checks the record and field lookups.
     ///
+    /// They are an initial-data line's bytes, a bytes field's length and the record fields a bytes field's length drops.
     /// `D3D11_SUBRESOURCE_DATA::pSysMem` is the initial data's bytes; `D3D12_SHADER_BYTECODE::pShaderBytecode` has
     /// the length `BytecodeLength` and `D3D12_CACHED_PIPELINE_STATE::pCachedBlob` the length `CachedBlobSizeInBytes`.
     #[test]
@@ -3913,9 +3916,9 @@ mod exception_pair_tests {
         assert_eq!(dropped, [true, true, false]);
     }
 
-    /// Checks the method and parameter lookups: a Mapped line's data, a count's range, a checked description and the
-    /// members of a list of descriptors.
+    /// Checks the method and parameter lookups.
     ///
+    /// They are a Mapped line's data, a count's range, a checked description and the members of a list of descriptors.
     /// `ID3D12Resource::Map` lends through `ppData`; `OMSetRenderTargetsAndUnorderedAccessViews` counts `NumRTVs` to 8
     /// and `NumUAVs` to 64; `CreateBuffer`'s `pDesc` is judged by `checked_buffer`; `OMSetRenderTargets` counts its
     /// render targets by `NumRenderTargetDescriptors` with the range flag `RTsSingleHandleToDescriptorRange`.

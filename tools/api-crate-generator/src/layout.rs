@@ -255,10 +255,10 @@ mod against_the_headers {
         assert_eq!(layouts.offsets(class), names.into_iter().zip([0, 8, 16, 20, 24, 32, 40, 48, 56, 64]).collect::<Vec<(String, u64)>>());
     }
 
-    /// Checks that only `System.Guid` is a GUID, which guiddef.h makes 16 bytes aligned to 4, and that an `IUnknown` is
-    /// a pointer, though the namespace that declares it is not read.
+    /// Checks that only `System.Guid` is a GUID and that an `IUnknown` is a pointer.
     ///
-    /// The type of d3d11.h's `D3D11_VIDEO_DECODER_DESC::Guid` is one; the same type renamed `Made.Guid` or `System.Made`
+    /// guiddef.h makes a GUID 16 bytes aligned to 4; an `IUnknown` is a pointer though its namespace is not read. The
+    /// type of d3d11.h's `D3D11_VIDEO_DECODER_DESC::Guid` is a GUID; the same type renamed `Made.Guid` or `System.Made`
     /// names nothing the metadata holds, so it has no layout.
     #[test]
     #[ignore = "needs GAC_WINMD"]
