@@ -176,3 +176,57 @@ pub fn write_check(index: &TypeIndex, apis: &[&Api], out: &Path, left_out: &[Str
     std::fs::write(out, text).map_err(|error| format!("{}: {error}", out.display()))?;
     Ok(count)
 }
+
+/// Sizes and offsets checked against Microsoft's C headers for 64-bit Windows (d3d11.h, d3d12.h), not against the
+/// generator's own rules.
+#[cfg(test)]
+mod against_the_headers {
+    use super::Layouts;
+    use crate::metadata::{self, Namespaces, Record};
+
+    /// Direct3D 11's and 12's records, read from the pinned metadata.
+    fn read() -> Namespaces {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        metadata::read(&index, &["Windows.Win32.Graphics.Direct3D11", "Windows.Win32.Graphics.Direct3D12", "Windows.Win32.Graphics.Dxgi.Common", "Windows.Win32.Graphics.Direct3D"])
+    }
+
+    /// The record of that name in that namespace.
+    fn record<'a>(read: &'a Namespaces, namespace: &str, name: &str) -> &'a Record {
+        read.records.get(&(namespace.to_string(), name.to_string())).expect("a record of the pinned metadata")
+    }
+
+    /// Checks the offsets the layout check asserts: every named field's (d3d11.h's `D3D11_BUFFER_DESC`, six `UINT`s),
+    /// none of a bit-field (`D3D12_RAYTRACING_INSTANCE_DESC`'s four, in two words after the 48 bytes of `Transform`)
+    /// and none of an anonymous union (`D3D12_RESOURCE_BARRIER`'s, after `Type` and `Flags`); and the sizes of the
+    /// last two (64 and 32 bytes, each aligned to 8).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn offsets_and_sizes_are_those_of_the_headers() {
+        let read = read();
+        let layouts = Layouts { read: &read };
+        let eleven = "Windows.Win32.Graphics.Direct3D11";
+        let twelve = "Windows.Win32.Graphics.Direct3D12";
+        let named = |record: &Record| layouts.offsets(record);
+        let expected = |pairs: &[(&str, u64)]| pairs.iter().map(|(name, offset)| ((*name).to_string(), *offset)).collect::<Vec<(String, u64)>>();
+        let buffer = record(&read, eleven, "D3D11_BUFFER_DESC");
+        assert_eq!(named(buffer), expected(&[("ByteWidth", 0), ("Usage", 4), ("BindFlags", 8), ("CPUAccessFlags", 12), ("MiscFlags", 16), ("StructureByteStride", 20)]));
+        let instance = record(&read, twelve, "D3D12_RAYTRACING_INSTANCE_DESC");
+        assert_eq!(named(instance), expected(&[("Transform", 0), ("AccelerationStructure", 56)]));
+        let barrier = record(&read, twelve, "D3D12_RESOURCE_BARRIER");
+        assert_eq!(named(barrier), expected(&[("Type", 0), ("Flags", 4)]));
+        assert_eq!([layouts.of_record(instance), layouts.of_record(barrier)], [Some((64, 8)), Some((32, 8))]);
+    }
+
+    /// Checks that a record's packing is kept: wingdi.h's `BITMAPFILEHEADER`, packed to 2 (`WORD`, `DWORD`, two
+    /// `WORD`s, `DWORD`), is 14 bytes aligned to 2, not the 16 aligned to 4 its fields alone would make.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_packed_record_keeps_its_packing() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let read = metadata::read(&index, &["Windows.Win32.Graphics.Gdi"]);
+        let layouts = Layouts { read: &read };
+        assert_eq!(layouts.of_record(record(&read, "Windows.Win32.Graphics.Gdi", "BITMAPFILEHEADER")), Some((14, 2)));
+    }
+}
