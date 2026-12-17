@@ -1,18 +1,27 @@
 #![no_std]
 
+use vstd::prelude::*;
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_processor_architecture::{ExecutionState, ProcessorArchitecture};
 
+verus! {
 
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait DistinguishingStateGenerator<Architecture: ProcessorArchitecture> {
     // VERUS: no `impl Trait` in a trait, so the returned iterator is a named type.
-    type States<'generator>: Iterator<Item = ExecutionState<'static, Architecture>>
-    where
-        Self: 'generator;
+    type States<'generator>: InfallibleIterator<Item = ExecutionState<'static, Architecture>> where
+        Self: 'generator,
+    ;
 
     /// Returns a set of execution states that can be used to distinguish between all possible behaviors of the given instruction.
-    fn generate_states(
-        &self,
-        instruction: Architecture::Instruction,
-    ) -> Self::States<'_>;
+    fn generate_states(&self, instruction: Architecture::Instruction) -> (states: Self::States<'_>)
+        ensures
+            states.remaining().len() > 0,
+            forall|index: int|
+                0 <= index < states.remaining().len() ==> Architecture::next_instruction(
+                    #[trigger] states.remaining()[index]@,
+                ) == Ok(instruction),
+        no_unwind
+    ;
 }
+
+} // verus!

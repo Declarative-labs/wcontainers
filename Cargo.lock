@@ -3339,7 +3339,7 @@ dependencies = [
 name = "wcontainers-behavior-source"
 version = "0.1.0"
 dependencies = [
- "wcontainers-distinguishing-state-generator",
+ "vstd",
  "wcontainers-processor-architecture",
 ]
 
@@ -3585,6 +3585,8 @@ dependencies = [
 name = "wcontainers-distinguishing-state-generator"
 version = "0.1.0"
 dependencies = [
+ "vstd",
+ "wcontainers-infallible-iterator",
  "wcontainers-processor-architecture",
 ]
 
@@ -3811,10 +3813,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-infallible-iterator"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
 name = "wcontainers-infallible-partial-eq"
 version = "0.1.0"
 dependencies = [
  "vstd",
+]
+
+[[package]]
+name = "wcontainers-instruction-behavior-probe"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-behavior-source",
+ "wcontainers-distinguishing-state-generator",
+ "wcontainers-infallible-iterator",
+ "wcontainers-processor-architecture",
 ]
 
 [[package]]
@@ -4032,21 +4052,6 @@ dependencies = [
  "spirv",
  "wcontainers-gpu",
  "wcontainers-shaders",
-]
-
-[[package]]
-name = "wcontainers-observation-collector"
-version = "0.1.0"
-dependencies = [
- "wcontainers-processor-architecture",
-]
-
-[[package]]
-name = "wcontainers-observation-collector-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-observation-collector",
- "wcontainers-processor-architecture",
 ]
 
 [[package]]
