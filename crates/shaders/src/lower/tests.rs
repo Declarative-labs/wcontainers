@@ -580,3 +580,37 @@ fn a_pixel_programs_texel_helpers_are_at_its_helper_binding() {
         assert_eq!(bindings, [12], "{name}'s helper bindings");
     }
 }
+
+/// Declarations the common form cannot take are refused by name, and a temporary still declared
+/// (dxbc-spirv leaves none after its SSA pass) is malformed: a pixel program's input target,
+/// either kind of push data (opcodes 36 and 37) and a stream output.
+#[test]
+fn declarations_without_a_common_form_are_refused() {
+    let plain = VariantKey::default();
+    let cases = [
+        (
+            code::DCL_TMP,
+            ConvertError::Malformed("temporary left after SSA".into()),
+        ),
+        (
+            code::DCL_INPUT_TARGET,
+            ConvertError::Unsupported(crate::refusal::INPUT_TARGET),
+        ),
+        (36, ConvertError::Unsupported(crate::refusal::PUSH_DATA)),
+        (37, ConvertError::Unsupported(crate::refusal::PUSH_DATA)),
+        (47, ConvertError::Unsupported(crate::refusal::STREAM_OUTPUT)),
+    ];
+    for (c, want) in cases {
+        let mut ir = entry_only(ir::stage::PIXEL);
+        ir.ops.push(Op {
+            code: c,
+            flags: 0,
+            ty: Ty::default(),
+            refs: vec![],
+            lits: vec![],
+        });
+        let mut l = Lowering::new(&ir, &plain).expect("an entry point alone");
+        let op = ir.ops[1].clone();
+        assert_eq!(l.declare_op(2, &op), Err(want), "opcode {c}");
+    }
+}

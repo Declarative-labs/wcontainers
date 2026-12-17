@@ -529,3 +529,18 @@ fn branches_one_after_another_take_no_nesting() {
     assert_eq!(run("cs_many_branches", &[vec![137, 1000]]), [[137, 1137]]);
     assert_eq!(run("cs_many_branches", &[vec![0, 5]]), [[0, 5]]);
 }
+
+/// Group shared structures of members of several types take no atomic operation, which the common
+/// form has only on a word of its own: `cs_struct_atomic`, adding to the word of a structure of a
+/// word and a float, is refused by name.
+#[test]
+fn an_atomic_on_a_group_shared_structure_is_refused() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_struct_atomic.dxbc");
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    assert_eq!(
+        convert(Source::Dxbc(&bytes), &VariantKey::default(), None).err(),
+        Some(wcontainers_shaders::ConvertError::Unsupported(
+            wcontainers_shaders::refusal::STRUCT_ATOMIC
+        ))
+    );
+}
