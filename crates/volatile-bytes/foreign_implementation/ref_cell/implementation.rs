@@ -14,6 +14,10 @@ impl VolatileBytes for RefCell<&mut [u8]> {
         arbitrary()
     }
 
+    spec fn writer(&self) -> crate::memory_allocation::MemoryWriter {
+        arbitrary()
+    }
+
     spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite> {
         arbitrary()
     }
@@ -47,8 +51,8 @@ impl VolatileBytesMut for RefCell<&mut [u8]> {
         proof_from_false()
     }
 
-    proof fn borrow_write_log(tracked &self) -> (tracked log:
-        &crate::memory_allocation::MemoryWriteLog) {
+    proof fn borrow_writer_log(tracked &self) -> (tracked log:
+        &crate::memory_allocation::WriterLog) {
         proof_from_false()
     }
 
