@@ -8,10 +8,11 @@
 
 use std::path::Path;
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups,
-    reflect::SlotKind, reflect::VariantKey, resource::BindingEntry, resource::BindingResource,
-    resource::BufferDesc, resource::BufferRange, resource::BufferUsage, resource::MapIntent,
-    resource::ReadSource, resource::WriteMode, shader::Program, shader::StageSet, slow::SlowPath,
+    Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups, format::Format,
+    reflect::HELPER_SET, reflect::HelperValue, reflect::SlotKind, reflect::VariantKey,
+    resource::BindingEntry, resource::BindingResource, resource::BufferDesc, resource::BufferRange,
+    resource::BufferUsage, resource::MapIntent, resource::ReadSource, resource::WriteMode,
+    shader::Program, shader::StageSet, slow::SlowPath,
 };
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::{Source, convert};
@@ -320,4 +321,122 @@ fn only_memory_taking_both_signednesses_loops() {
         ["cs_extremes_apart", "cs_atomic_ops", "cs_shared_atomics"].map(loops),
         [false, true, true]
     );
+}
+
+/// The words of a 2D storage texture of 32-bit texels after the Linux DXBC program `name` reads and
+/// writes it through a buffer of its texels (`VariantKey::texels_through_buffer`), the buffer holding
+/// `texels` at first in `layout` (`HelperValue::TexelLayout`: row pitch, rows per layer, width,
+/// height, layers).
+fn run_through(name: &str, texels: &[u32], layout: [u32; 5]) -> Vec<u32> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxbc"));
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let key = VariantKey {
+        texels_through_buffer: 1,
+        storage_formats: vec![(0, Format::R32Uint)],
+        ..Default::default()
+    };
+    let c = convert(Source::Dxbc(&bytes), &key, None)
+        .unwrap_or_else(|e| panic!("{name} converts: {e}"));
+    let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
+        backends: wgpu::Backends::PRIMARY,
+        lavapipe: true,
+        software: false,
+        required: wgpu::Features::empty(),
+        without: wgpu::Features::empty(),
+    })
+    .expect("a WebGPU device (lavapipe where VK_DRIVER_FILES names it)");
+    let shader = b.create_shader(&c.modules[0]).expect("create_shader");
+    let program = b
+        .create_program(&Program::Compute(&shader))
+        .expect("create_program");
+    let make = |b: &mut WebGpu, words: &[u32], usage: BufferUsage| {
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let buffer = b
+            .create_buffer(&BufferDesc {
+                size: bytes.len() as u64,
+                usage: usage | BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+                intent: MapIntent::Rarely,
+            })
+            .expect("create_buffer");
+        b.write_buffer(&buffer, 0, &bytes, WriteMode::Ordered);
+        buffer
+    };
+    let texel_buffer = make(&mut b, texels, BufferUsage::STORAGE);
+    let mut helpers = vec![0u32; c.reflection.helper_size as usize / 4];
+    for h in &c.reflection.helpers {
+        assert_eq!(h.value, HelperValue::TexelLayout { slot: 0 });
+        let at = h.offset as usize / 4;
+        helpers[at..at + 5].copy_from_slice(&layout);
+    }
+    let helper_buffer = make(&mut b, &helpers, BufferUsage::UNIFORM);
+    let [r] = &c.reflection.bindings[..] else {
+        panic!("one binding: {:?}", c.reflection.bindings);
+    };
+    let size = (texels.len() * 4) as u64;
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: r.binding,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageBuffer {
+                range: BufferRange {
+                    buffer: &texel_buffer,
+                    offset: 0,
+                    size,
+                },
+                writable: true,
+            },
+        }])
+        .expect("create_binding_set");
+    let helper_set = b
+        .create_binding_set(&[BindingEntry {
+            binding: wcontainers_gpu::shader::ShaderStage::Compute.helper_binding(),
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &helper_buffer,
+                offset: 0,
+                size: (helpers.len() * 4) as u64,
+            }),
+        }])
+        .expect("create_binding_set");
+    let mut bindings = [None; MAX_BINDING_SETS];
+    bindings[r.set as usize] = Some(&set);
+    bindings[HELPER_SET as usize] = Some(&helper_set);
+    b.dispatch(&DispatchCall {
+        program: &program,
+        bindings,
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    })
+    .expect("dispatch");
+    let mut out = vec![0u8; size as usize];
+    b.read_back_now(
+        &ReadSource::Buffer {
+            buffer: &texel_buffer,
+            offset: 0,
+            size,
+        },
+        &mut out,
+    )
+    .expect("read_back_now");
+    out.chunks_exact(4)
+        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+        .collect()
+}
+
+/// A storage texture read through a buffer of its texels takes texel (x, y) at x + y * pitch, reads
+/// zero outside its view and takes no write there: in a 4 by 4 view laid out with a row pitch of 6 and
+/// 5 rows, every word seeded 100 + its place, (2, 1) takes (1, 2)'s value plus one, (3, 3) takes the
+/// value outside at (9, 0) plus 7, and the write of 99 to (5, 1), inside the buffer's padding but
+/// outside the view, is dropped.
+#[test]
+fn a_storage_texture_through_its_buffer_reads_and_writes_its_own_texels() {
+    let (pitch, rows) = (6u32, 5u32);
+    let seeded: Vec<u32> = (0..pitch * rows).map(|i| 100 + i).collect();
+    let got = run_through("cs_through_2d", &seeded, [pitch, rows, 4, 4, 1]);
+    let at = |x: u32, y: u32| (x + y * pitch) as usize;
+    let mut want = seeded.clone();
+    want[at(2, 1)] = seeded[at(1, 2)] + 1;
+    want[at(3, 3)] = 7;
+    assert_eq!(got, want);
+    assert_eq!((want[8], want[21], want[11]), (114, 7, 111), "worked out");
 }
