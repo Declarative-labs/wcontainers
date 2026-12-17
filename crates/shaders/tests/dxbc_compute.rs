@@ -284,22 +284,49 @@ fn group_shared_atomic_operations_compare_as_their_instruction_says() {
     assert_eq!(got, [1, 4, 7, b, 1, b, i32::MIN.cast_unsigned()]);
 }
 
-/// Whether the conversion of the Linux DXBC program `name` makes an atomic compare-exchange loop.
-fn loops(name: &str) -> bool {
+/// Whether the conversion of the Linux DXBC program `name` makes an atomic compare-exchange loop, and
+/// how many loops its functions hold.
+fn loops(name: &str) -> (bool, usize) {
+    fn count(block: &naga::Block) -> usize {
+        block
+            .iter()
+            .map(|s| match s {
+                naga::Statement::Loop {
+                    body, continuing, ..
+                } => 1 + count(body) + count(continuing),
+                naga::Statement::If { accept, reject, .. } => count(accept) + count(reject),
+                naga::Statement::Block(b) => count(b),
+                naga::Statement::Switch { cases, .. } => cases.iter().map(|c| count(&c.body)).sum(),
+                _ => 0,
+            })
+            .sum()
+    }
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxbc"));
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    convert(Source::Dxbc(&bytes), &VariantKey::default(), None)
-        .unwrap_or_else(|e| panic!("{name} converts: {e}"))
-        .reflection
-        .slow_paths
-        .contains(&SlowPath::AtomicExchangeLoop)
+    let c = convert(Source::Dxbc(&bytes), &VariantKey::default(), None)
+        .unwrap_or_else(|e| panic!("{name} converts: {e}"));
+    let m = &c.modules[0].module;
+    let n = m
+        .functions
+        .iter()
+        .map(|(_, f)| count(&f.body))
+        .chain(m.entry_points.iter().map(|e| count(&e.function.body)))
+        .sum();
+    (
+        c.reflection
+            .slow_paths
+            .contains(&SlowPath::AtomicExchangeLoop),
+        n,
+    )
 }
 
-/// A buffer's words take the signedness of the minimums and maximums done on them, so that only a
-/// buffer taking both needs a compare-exchange loop: `cs_extremes_apart`, with signed ones alone on
-/// one buffer and unsigned ones alone on another, needs none and gives -5 for `imin` of -5 into 3
-/// and `imax` into -9, 7 for `umin` of 0x80000000 into 7 and 0x80000000 for `umax`; `cs_atomic_ops`
-/// and `cs_shared_atomics`, each taking both on one buffer, need it.
+/// A buffer's words take the signedness of the minimums and maximums done on them, unsigned where
+/// it takes both, so that only the signed ones on a buffer taking both need a compare-exchange loop:
+/// `cs_extremes_apart`, with signed ones alone on one buffer and unsigned ones alone on another,
+/// needs none and gives -5 for `imin` of -5 into 3 and `imax` into -9, 7 for `umin` of 0x80000000
+/// into 7 and 0x80000000 for `umax`; `cs_atomic_ops`, whose signed buffer takes four signed ones and
+/// one unsigned one, needs four, one for each signed one; `cs_shared_atomics`, whose group shared
+/// words take two unsigned ones and one signed one, needs one.
 #[test]
 fn only_memory_taking_both_signednesses_loops() {
     let b = 0x8000_0000u32;
@@ -319,7 +346,7 @@ fn only_memory_taking_both_signednesses_loops() {
     );
     assert_eq!(
         ["cs_extremes_apart", "cs_atomic_ops", "cs_shared_atomics"].map(loops),
-        [false, true, true]
+        [(false, 0), (true, 4), (true, 1)]
     );
 }
 
