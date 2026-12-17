@@ -27,7 +27,12 @@ const MEMORY_LENGTH: &[(&str, &str, MemoryLength)] = &[
     ("pipe_constant_buffer", "user_buffer", MemoryLength::Fields("buffer_offset", "buffer_size")),
 ];
 
-#[derive(Clone, Copy)]
+/// The length of `structure`'s client memory field `field`, by `MEMORY_LENGTH`.
+fn memory_length(structure: &str, field: &str) -> Option<MemoryLength> {
+    MEMORY_LENGTH.iter().find(|(s, f, _)| (*s, *f) == (structure, field)).map(|(_, _, length)| *length)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MemoryLength {
     /// The indices the draws of the call read, from index 0 (draw_vbo computes it from its draws).
     IndexBytes,
@@ -158,7 +163,7 @@ fn kind_of(structure: &str, field: &CParam, header: &Header) -> Result<Kind, Str
             }
         }
         1 if client_memory(structure, &field.name).is_some() => {
-            let length = MEMORY_LENGTH.iter().find(|(s, f, _)| (*s, *f) == (structure, field.name.as_str())).map(|(_, _, length)| *length).ok_or_else(|| format!("{structure}.{}: client memory of no length", field.name))?;
+            let length = memory_length(structure, &field.name).ok_or_else(|| format!("{structure}.{}: client memory of no length", field.name))?;
             Kind::Memory(length)
         }
         1 => match HANDLE_KINDS.iter().find(|(handle, _)| *handle == base) {
@@ -613,7 +618,7 @@ mod made_up_lengths {
 mod made_up_fields {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, Writer, c_number, field_layouts, fields, keys_of, owned_value};
+    use super::{Field, Kind, MemoryLength, Writer, c_number, field_layouts, fields, keys_of, memory_length, owned_value};
     use crate::cheader::read;
 
     /// Returns a made-up field of a kind and array lengths.
@@ -631,6 +636,16 @@ mod made_up_fields {
             Kind::Color => "color".to_string(),
             Kind::Nested(inner) => format!("nested {inner}"),
         }
+    }
+
+    /// Checks that a client memory field's length is found by its structure and its field together.
+    ///
+    /// `pipe_draw_info.index`'s `user` holds the indices and `pipe_constant_buffer`'s `user_buffer` the bytes its
+    /// offset and size fields state; neither field of the other structure has a length.
+    #[test]
+    fn a_memory_length_is_found_by_structure_and_field() {
+        let found = [("pipe_draw_info.index", "user"), ("pipe_constant_buffer", "user_buffer"), ("pipe_constant_buffer", "user"), ("pipe_draw_info.index", "user_buffer")].map(|(structure, field)| memory_length(structure, field));
+        assert_eq!(found, [Some(MemoryLength::IndexBytes), Some(MemoryLength::Fields("buffer_offset", "buffer_size")), None, None]);
     }
 
     /// Checks the C type of each Rust number, and `uintptr_t` for any other.

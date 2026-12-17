@@ -693,6 +693,31 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     ))
 }
 
+/// The lookups of a pointer's parameter or a structure's field in the hand-written tables, each by both names.
+#[cfg(test)]
+mod pair_lookups {
+    use super::{client_memory, nullable};
+
+    /// Checks that a client memory field is found by its structure and its field together.
+    ///
+    /// `pipe_draw_info.index`'s `user` and `pipe_constant_buffer`'s `user_buffer` are client memory; neither field of
+    /// the other structure is.
+    #[test]
+    fn client_memory_is_found_by_structure_and_field() {
+        let found = [("pipe_draw_info.index", "user"), ("pipe_constant_buffer", "user_buffer"), ("pipe_constant_buffer", "user"), ("pipe_draw_info.index", "user_buffer")].map(|(structure, field)| client_memory(structure, field).is_some());
+        assert_eq!(found, [true, true, false, false]);
+    }
+
+    /// Checks that a parameter that may be null is found by its pointer and its name together.
+    ///
+    /// `draw_vbo`'s `indirect` and `clear`'s `scissor_state` may be null; neither name of the other pointer may be.
+    #[test]
+    fn a_nullable_parameter_is_found_by_pointer_and_name() {
+        let found = [("draw_vbo", "indirect"), ("clear", "scissor_state"), ("clear", "indirect"), ("draw_vbo", "scissor_state")].map(|(pointer, param)| nullable(pointer, param));
+        assert_eq!(found, [true, true, false, false]);
+    }
+}
+
 #[cfg(test)]
 mod made_up_structures {
     use std::collections::BTreeSet;

@@ -813,10 +813,30 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Whether a method's parameter is the count or the range flag of a list of descriptors: dropped from the trait (the
-    /// list's length is its slice's).
-    fn descriptor_list_member(&self, method: &str, param: &str) -> bool {
-        self.exceptions().any(|e| matches!(e, Exception::DescriptorOf { method: m, list: Some((count, range, _)), .. } if *m == method && (*count == param || *range == param)))
+    /// Which member of a list of descriptors a method's parameter is, its count or its range flag, if it is one: dropped
+    /// from the trait (the list's length is its slice's).
+    fn descriptor_list_member(&self, method: &str, param: &str) -> Option<ListMember> {
+        self.exceptions().find_map(|e| match e {
+            Exception::DescriptorOf { method: m, list: Some((count, range, _)), .. } if *m == method => {
+                if *count == param {
+                    Some(ListMember::Count)
+                } else if *range == param {
+                    Some(ListMember::Range)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        })
+    }
+
+    /// The rule of lengths.rs an exception line has the glues judge parameter `param` of the method at `place` by, if any
+    /// (src/api.rs `Exception::Checked`).
+    fn checked_rule(&self, place: &str, param: &str) -> Option<&'static str> {
+        self.exceptions().find_map(|exception| match exception {
+            Exception::Checked { method, param: checked, rule } if *method == place && *checked == param => Some(*rule),
+            _ => None,
+        })
     }
 
     /// The path, named from outside the crates, of the constant of the descriptor line's heap type `heap_type`:
@@ -1244,7 +1264,7 @@ impl<'a> Generator<'a> {
                 self.count(Row::ExceptionLine);
                 continue;
             }
-            if self.descriptor_list_member(method_place, &param.name) {
+            if self.descriptor_list_member(method_place, &param.name).is_some() {
                 // A list of descriptors' count and range flag: the list's length is its slice's (the descriptor line).
                 self.count(Row::ExceptionLine);
                 continue;
@@ -2497,6 +2517,15 @@ fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
     let library_code = code_taken_in(library)?;
     let test_code = code_taken_in(tests)?;
     std::fs::write(&manifest_path, with_dependencies_named(&manifest, &library_code, &test_code)).map_err(|error| format!("{}: {error}", manifest_path.display()))
+}
+
+/// The member of a list of descriptors a parameter is (src/api.rs `Exception::DescriptorOf`'s list).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ListMember {
+    /// The number of descriptors.
+    Count,
+    /// The flag that says the descriptors are one range.
+    Range,
 }
 
 /// The text of `files` and of every file they take in by `#[path = "..."]`, each read once.
@@ -3842,5 +3871,70 @@ mod written_text_tests {
             g.constant_body(&field, 3, &mut out);
             assert_eq!((out.as_str(), g.unmapped.borrow().len()), ("", 1), "{what}");
         }
+    }
+}
+
+/// The lookups of an exception line by a pair (method and parameter, record and field), each asked of the lines of
+/// src/api.rs as they are: a pair found, and pairs whose one half is of one line and whose other half is of another.
+#[cfg(test)]
+mod exception_pair_tests {
+    use super::{Generator, ListMember};
+    use crate::api::Exception;
+
+    /// The Direct3D 11 and 12 glue set, whose lines both APIs' exception lines are.
+    fn direct3d() -> Generator<'static> {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-glue").expect("the set");
+        Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set")
+    }
+
+    /// Checks the record and field lookups: an initial-data line's bytes, a bytes field's length and the record fields
+    /// a bytes field's length drops.
+    ///
+    /// `D3D11_SUBRESOURCE_DATA::pSysMem` is the initial data's bytes; `D3D12_SHADER_BYTECODE::pShaderBytecode` has
+    /// the length `BytecodeLength` and `D3D12_CACHED_PIPELINE_STATE::pCachedBlob` the length `CachedBlobSizeInBytes`.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_record_line_is_found_by_record_and_field() {
+        let g = direct3d();
+        let initial = [("D3D11_SUBRESOURCE_DATA", "pSysMem"), ("D3D11_SUBRESOURCE_DATA", "SysMemPitch"), ("D3D12_SHADER_BYTECODE", "pSysMem")].map(|(record, field)| g.initial_bytes_field(record, field));
+        assert_eq!(initial, [true, false, false]);
+        let lengths = [
+            ("D3D12_SHADER_BYTECODE", "pShaderBytecode"),
+            ("D3D12_CACHED_PIPELINE_STATE", "pCachedBlob"),
+            ("D3D12_SHADER_BYTECODE", "pCachedBlob"),
+            ("D3D12_CACHED_PIPELINE_STATE", "pShaderBytecode"),
+        ]
+        .map(|(record, field)| g.bytes_field(record, field));
+        assert_eq!(lengths, [Some("BytecodeLength"), Some("CachedBlobSizeInBytes"), None, None]);
+        let record = |name: &str| g.read.records.get(&("Windows.Win32.Graphics.Direct3D12".to_string(), name.to_string())).expect("a record of the set");
+        let dropped = [("D3D12_SHADER_BYTECODE", "BytecodeLength"), ("D3D12_CACHED_PIPELINE_STATE", "CachedBlobSizeInBytes"), ("D3D12_CACHED_PIPELINE_STATE", "BytecodeLength")].map(|(name, field)| g.dropped_field(record(name), field));
+        assert_eq!(dropped, [true, true, false]);
+    }
+
+    /// Checks the method and parameter lookups: a Mapped line's data, a count's range, a checked description and the
+    /// members of a list of descriptors.
+    ///
+    /// `ID3D12Resource::Map` lends through `ppData`; `OMSetRenderTargetsAndUnorderedAccessViews` counts `NumRTVs` to 8
+    /// and `NumUAVs` to 64; `CreateBuffer`'s `pDesc` is judged by `checked_buffer`; `OMSetRenderTargets` counts its
+    /// render targets by `NumRenderTargetDescriptors` with the range flag `RTsSingleHandleToDescriptorRange`.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_method_line_is_found_by_method_and_parameter() {
+        let g = direct3d();
+        let mapped = [("ID3D12Resource::Map", "ppData"), ("ID3D12Resource::Unmap", "ppData"), ("ID3D12Resource::Map", "Subresource")].map(|(place, param)| g.mapped_data(place, param));
+        assert_eq!(mapped, [true, false, false]);
+        let both = "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews";
+        let most = |method: &str, count: &str| match g.count_range(method, count) {
+            Some(Exception::CountRange { most, .. }) => Some(*most),
+            _ => None,
+        };
+        assert_eq!([most(both, "NumRTVs"), most(both, "NumUAVs"), most("ID3D11DeviceContext::IASetVertexBuffers", "NumUAVs")], [Some(8), Some(64), None]);
+        let checked = [("ID3D11Device::CreateBuffer", "pDesc"), ("ID3D11Device::CreateTexture1D", "pDesc"), ("ID3D11Device::CreateBuffer", "pInitialData"), ("ID3D11Device::CreateQuery", "pDesc")].map(|(place, param)| g.checked_rule(place, param));
+        assert_eq!(checked, [Some("checked_buffer"), Some("checked_texture_1d"), None, None]);
+        let list = "ID3D12GraphicsCommandList::OMSetRenderTargets";
+        let members = [(list, "NumRenderTargetDescriptors"), (list, "RTsSingleHandleToDescriptorRange"), (list, "pDepthStencilDescriptor"), ("ID3D12GraphicsCommandList::ClearRenderTargetView", "NumRenderTargetDescriptors")].map(|(place, param)| g.descriptor_list_member(place, param));
+        assert_eq!(members, [Some(ListMember::Count), Some(ListMember::Range), None, None]);
     }
 }

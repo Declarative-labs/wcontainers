@@ -687,7 +687,7 @@ impl Writer<'_, '_> {
 
     /// Whether `param` of the method at `place` is a description an exception line has the glues judge.
     fn checked_param(&self, place: &str, param: &str) -> bool {
-        self.g.exceptions().any(|exception| matches!(exception, crate::api::Exception::Checked { method, param: checked, .. } if *method == place && *checked == param))
+        self.g.checked_rule(place, param).is_some()
     }
 
     /// Whether a glued entry takes a description an exception line has the glues judge.

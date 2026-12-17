@@ -166,13 +166,6 @@ impl Writer<'_, '_> {
 
     // ---- The serving glue.
 
-    /// The rule of lengths.rs an exception line has the glues judge parameter `param` of the method at `place` by, if any.
-    fn checked_rule(&self, place: &str, param: &str) -> Option<&'static str> {
-        self.g.exceptions().find_map(|exception| match exception {
-            Exception::Checked { method, param: checked, rule } if *method == place && *checked == param => Some(*rule),
-            _ => None,
-        })
-    }
 
     /// One serving entry: `this` is the bound on the object's type, or none for an export (whose module is `M`).
     fn serving_entry(&self, fn_name: &str, method: &Method, glued: &Glued, bound: Option<&str>, top: &str, place: &str) -> String {
@@ -337,14 +330,14 @@ impl Writer<'_, '_> {
                         // (Read is false only for null, which is none: `read_bytes`.)
                         // A description the header's ranges judge (an exception line) is judged as soon as it is read, so
                         // that nothing it counts is read past those ranges.
-                        if let Some(rule) = self.checked_rule(place, metadata) {
+                        if let Some(rule) = self.g.checked_rule(place, metadata) {
                             let _ = writeln!(inner, "            if {name}.as_ref().is_some_and(|value| !crate::lengths::{rule}(value)) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
                             judged_early.push(name.clone());
                         }
                         args.push(format!("{name}.as_ref()"));
                     } else {
                         let _ = writeln!(inner, "            let {name} = {};", fail(name, "E_INVALIDARG"));
-                        if let Some(rule) = self.checked_rule(place, metadata) {
+                        if let Some(rule) = self.g.checked_rule(place, metadata) {
                             let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
                             judged_early.push(name.clone());
                         }
@@ -2197,6 +2190,11 @@ impl Writer<'_, '_> {
 /// 63badaa79): MinGW's libdxgi.a holds dxgi.dll's other five exports and not this one.
 const NOT_LINKED: &[(&str, &str)] = &[("dxgi.dll", "DXGIDisableVBlankVirtualization")];
 
+/// Whether `dll`'s export `export` is one `NOT_LINKED` names.
+fn not_linked(dll: &str, export: &str) -> bool {
+    NOT_LINKED.iter().any(|(library, name)| *library == dll && *name == export)
+}
+
 /// An export of a system library as `system_library` takes it: its name, its Rust name, and its parameters (name, type)
 /// with its return type.
 type LibraryEntry = (String, String, (Vec<(String, String)>, String));
@@ -2288,17 +2286,16 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
         return text;
     }
     let link = dll.strip_suffix(".dll").unwrap_or(dll);
-    let unlinked = |c_name: &str| NOT_LINKED.iter().find(|(library, export)| *library == dll && *export == c_name);
     let _ = writeln!(text, "#[cfg(windows)]\n#[link(name = \"{link}\")]");
     let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{dll}'s own exports, declared with the parameters the metadata gives\")]");
     let _ = writeln!(text, "unsafe extern \"system\" {{");
-    for (c_name, field, (parameters, returned)) in entries.iter().filter(|(c_name, _, _)| unlinked(c_name).is_none()) {
+    for (c_name, field, (parameters, returned)) in entries.iter().filter(|(c_name, _, _)| !not_linked(dll, c_name)) {
         let list: Vec<String> = parameters.iter().map(|(name, c)| format!("{name}: {c}")).collect();
         let returns = if returned == "()" { String::new() } else { format!(" -> {returned}") };
         let _ = writeln!(text, "    #[link_name = \"{c_name}\"]\n    fn system_{field}({}){returns};", list.join(", "));
     }
     let _ = writeln!(text, "}}\n");
-    if entries.iter().any(|(c_name, _, _)| unlinked(c_name).is_some()) {
+    if entries.iter().any(|(c_name, _, _)| not_linked(dll, c_name)) {
         let _ = writeln!(text, "#[cfg(windows)]\n#[link(name = \"kernel32\")]");
         let _ = writeln!(text, "#[expect(unsafe_code, reason = \"kernel32.dll's GetModuleHandleW and GetProcAddress (libloaderapi.h), by which an export is looked up by name in the loaded library\")]");
         let _ = writeln!(text, "unsafe extern \"system\" {{\n    fn GetModuleHandleW(module: *const u16) -> Raw;\n    fn GetProcAddress(module: Raw, name: *const core::ffi::c_char) -> Option<unsafe extern \"system\" fn() -> isize>;\n}}\n");
@@ -2306,7 +2303,7 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
         let _ = writeln!(text, "/// {dll}'s name, NUL-terminated UTF-16, for GetModuleHandleW.\n#[cfg(windows)]\nconst SYSTEM_MODULE: [u16; {}] = [{}];\n", module.len(), module.join(", "));
     }
     for (c_name, field, (parameters, returned)) in entries {
-        if unlinked(c_name).is_none() {
+        if !not_linked(dll, c_name) {
             continue;
         }
         assert!(returned == "i32", "{c_name}: an export left unlinked answers an HRESULT");
@@ -2322,7 +2319,7 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
     let fields: Vec<String> = entries.iter().map(|(_, field, _)| format!("{field}: system_{field}")).collect();
     let _ = writeln!(text, "#[cfg(windows)]\nimpl crate::System{top_name} {{");
     let _ = writeln!(text, "    /// Returns the API over the system's {dll}, linked by name: each entry is that library's own export of its");
-    let _ = writeln!(text, "    /// name, declared here with the parameters the metadata gives{}.", if entries.iter().any(|(c_name, _, _)| unlinked(c_name).is_some()) { " (an export newer than MinGW's import library is looked up by name when called)" } else { "" });
+    let _ = writeln!(text, "    /// name, declared here with the parameters the metadata gives{}.", if entries.iter().any(|(c_name, _, _)| not_linked(dll, c_name)) { " (an export newer than MinGW's import library is looked up by name when called)" } else { "" });
     let _ = writeln!(text, "    pub fn system() -> crate::System{top_name} {{");
     let _ = writeln!(text, "        let library = Library {{ {} }};", fields.join(", "));
     let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"{dll}'s own exports, linked by name above\")]");
@@ -2445,6 +2442,22 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
         }
     }
     Some(text.replace("@IMPORTS@", &imports.join("\n")))
+}
+
+/// Which exports are looked up by name instead of linked.
+#[cfg(test)]
+mod not_linked_tests {
+    use super::not_linked;
+
+    /// Checks that an export is left unlinked only by its own library and its own name.
+    ///
+    /// dxgi.dll's `DXGIDisableVBlankVirtualization` is newer than MinGW's import library; dxgi.dll's
+    /// `CreateDXGIFactory1` and an export of that name in d3d11.dll are linked.
+    #[test]
+    fn an_export_is_unlinked_by_library_and_name() {
+        let found = [("dxgi.dll", "DXGIDisableVBlankVirtualization"), ("dxgi.dll", "CreateDXGIFactory1"), ("d3d11.dll", "DXGIDisableVBlankVirtualization")].map(|(dll, export)| not_linked(dll, export));
+        assert_eq!(found, [true, false, false]);
+    }
 }
 
 #[cfg(test)]

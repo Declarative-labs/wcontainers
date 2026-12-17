@@ -255,7 +255,8 @@ mod against_the_headers {
         assert_eq!(layouts.offsets(class), names.into_iter().zip([0, 8, 16, 20, 24, 32, 40, 48, 56, 64]).collect::<Vec<(String, u64)>>());
     }
 
-    /// Checks that only `System.Guid` is a GUID, which guiddef.h makes 16 bytes aligned to 4.
+    /// Checks that only `System.Guid` is a GUID, which guiddef.h makes 16 bytes aligned to 4, and that an `IUnknown` is
+    /// a pointer, though the namespace that declares it is not read.
     ///
     /// The type of d3d11.h's `D3D11_VIDEO_DECODER_DESC::Guid` is one; the same type renamed `Made.Guid` or `System.Made`
     /// names nothing the metadata holds, so it has no layout.
@@ -277,5 +278,7 @@ mod against_the_headers {
         assert_eq!(layouts.of_type(guid, decoder), Some((16, 4)));
         assert_eq!(layouts.of_type(&renamed("Made", "Guid"), decoder), None);
         assert_eq!(layouts.of_type(&renamed("System", "Made"), decoder), None);
+        // unknwn.h: an `IUnknown` is met only through a pointer, from whatever namespace the metadata reads.
+        assert_eq!(layouts.of_type(&renamed("Windows.Win32.System.Com", "IUnknown"), decoder), Some((8, 8)));
     }
 }

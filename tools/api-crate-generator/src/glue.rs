@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 
 use windows_metadata::Type;
 
-use super::{FOUNDATION, GUID, Generator, Key, Module, Typedef, UNKNOWN, alias, key, named, nested_name, pointee, primitive, unused_name};
+use super::{FOUNDATION, GUID, Generator, Key, ListMember, Module, Typedef, UNKNOWN, alias, key, named, nested_name, pointee, primitive, unused_name};
 use crate::api::{Exception, Shape};
 use crate::layout::Layouts;
 use crate::metadata::{Method, Param, Record, RecordKind, attribute_named};
@@ -1292,9 +1292,11 @@ impl<'g, 'a> Writer<'g, 'a> {
                 None => Part::Descriptor { heap_type, by_pointer: pointee(&param.ty).is_some(), optional: param.is_optional, gpu },
             }));
         }
-        if self.g.descriptor_list_member(place, &param.name) {
-            let is_range = self.g.exceptions().any(|e| matches!(e, Exception::DescriptorOf { method: m, list: Some((_, range, _)), .. } if *m == place && *range == param.name));
-            return Ok(Some(if is_range { Part::RangeFlag } else { Part::Count }));
+        if let Some(member) = self.g.descriptor_list_member(place, &param.name) {
+            return Ok(Some(match member {
+                ListMember::Range => Part::RangeFlag,
+                ListMember::Count => Part::Count,
+            }));
         }
         if let Some(Exception::Upload { resource, subresource, region, row_pitch, depth_pitch, .. }) = self.g.upload_of(place, &param.name) {
             return Ok(Some(Part::Upload {
