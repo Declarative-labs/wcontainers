@@ -125,13 +125,17 @@ fn nullable(pointer: &str, param: &str) -> bool {
     NULLABLE.iter().any(|(p, name, _)| *p == pointer && *name == param)
 }
 
-/// Whether a parameter is a count of a list given later in the same call (`counted_list`).
+/// Tells whether a parameter counts a list given later in the same call.
+///
+/// The list is `counted_list`'s.
 fn is_count(function: &CFunction, at: usize) -> bool {
     let param = &function.params[at];
     (param.name.starts_with("num_") || param.name == "count" || param.name == "nboxes") && counted_list(function, at).is_some()
 }
 
-/// The list a count counts: the first parameter after it that points at something other than numbers.
+/// Returns the list a count counts.
+///
+/// It is the first parameter after the count that points at something other than numbers.
 fn counted_list(function: &CFunction, at: usize) -> Option<&CParam> {
     function.params[at + 1..].iter().find(|later| later.pointers >= 1 && !later.base.contains("unsigned"))
 }

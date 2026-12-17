@@ -336,8 +336,10 @@ mod tests {
         assert_eq!(tokens(" _lead + x_1 "), ["_lead", "+", "x_1"]);
     }
 
-    /// Checks that a define is evaluated through any number of others, and that a loop of defines has no value, nor has
-    /// a define naming the loop. Run in a process of its own, so that an evaluation that never ends fails this test.
+    /// Checks that a define is evaluated through others, and a loop of defines has no value.
+    ///
+    /// A define naming the loop has none either. It runs in a process of its own, so that an evaluation that never
+    /// ends fails this test.
     #[test]
     fn defines_are_followed_and_a_loop_has_no_value() {
         crate::own_process::run(module_path!(), "defines_are_followed_and_a_loop_has_no_value", || {

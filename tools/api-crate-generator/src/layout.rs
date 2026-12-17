@@ -177,29 +177,31 @@ pub fn write_check(index: &TypeIndex, apis: &[&Api], out: &Path, left_out: &[Str
     Ok(count)
 }
 
-/// Sizes and offsets checked against Microsoft's C headers for 64-bit Windows (d3d11.h, d3d12.h), not against the
-/// generator's own rules.
+/// Sizes and offsets checked against Microsoft's C headers.
+///
+/// The headers are d3d11.h, d3d12.h and wingdi.h for 64-bit Windows, not the generator's own rules.
 #[cfg(test)]
 mod against_the_headers {
     use super::Layouts;
     use crate::metadata::{self, Namespaces, Record};
 
-    /// Direct3D 11's and 12's records, read from the pinned metadata.
+    /// Reads Direct3D 11's and 12's records from the pinned metadata.
     fn read() -> Namespaces {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
         metadata::read(&index, &["Windows.Win32.Graphics.Direct3D11", "Windows.Win32.Graphics.Direct3D12", "Windows.Win32.Graphics.Dxgi.Common", "Windows.Win32.Graphics.Direct3D"])
     }
 
-    /// The record of that name in that namespace.
+    /// Returns the record of that name in that namespace.
     fn record<'a>(read: &'a Namespaces, namespace: &str, name: &str) -> &'a Record {
         read.records.get(&(namespace.to_string(), name.to_string())).expect("a record of the pinned metadata")
     }
 
-    /// Checks the offsets the layout check asserts: every named field's (d3d11.h's `D3D11_BUFFER_DESC`, six `UINT`s),
-    /// none of a bit-field (`D3D12_RAYTRACING_INSTANCE_DESC`'s four, in two words after the 48 bytes of `Transform`)
-    /// and none of an anonymous union (`D3D12_RESOURCE_BARRIER`'s, after `Type` and `Flags`); and the sizes of the
-    /// last two (64 and 32 bytes, each aligned to 8).
+    /// Checks the offsets the layout check asserts, and two sizes.
+    ///
+    /// Every named field has one (d3d11.h's `D3D11_BUFFER_DESC`, six `UINT`s). A bit-field has none
+    /// (`D3D12_RAYTRACING_INSTANCE_DESC`'s four, in two words after the 48 bytes of `Transform`), nor has an anonymous
+    /// union (`D3D12_RESOURCE_BARRIER`'s, after `Type` and `Flags`). The last two are 64 and 32 bytes, each aligned to 8.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn offsets_and_sizes_are_those_of_the_headers() {
@@ -218,8 +220,10 @@ mod against_the_headers {
         assert_eq!([layouts.of_record(instance), layouts.of_record(barrier)], [Some((64, 8)), Some((32, 8))]);
     }
 
-    /// Checks that a record's packing is kept: wingdi.h's `BITMAPFILEHEADER`, packed to 2 (`WORD`, `DWORD`, two
-    /// `WORD`s, `DWORD`), is 14 bytes aligned to 2, not the 16 aligned to 4 its fields alone would make.
+    /// Checks that a record's packing is kept.
+    ///
+    /// wingdi.h's `BITMAPFILEHEADER`, packed to 2 (`WORD`, `DWORD`, two `WORD`s, `DWORD`), is 14 bytes aligned to 2, not
+    /// the 16 aligned to 4 its fields alone would make.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_packed_record_keeps_its_packing() {

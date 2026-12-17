@@ -9,8 +9,10 @@ use std::path::Path;
 
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
 
-/// One parameter text split at its top-level commas (`program: P, state: &S` is two): a comma inside `<>` or `()` is
-/// the type's (no Rust type has a comma directly inside `[]`).
+/// Splits parameter texts at their top-level commas.
+///
+/// `program: P, state: &S` is two. A comma inside `<>` or `()` is the type's; no Rust type has a comma directly inside
+/// `[]`.
 fn split_params(params: &[String]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for text in params {

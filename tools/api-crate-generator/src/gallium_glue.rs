@@ -524,9 +524,10 @@ mod made_up_lengths {
         assert_eq!(found, [Some(2), Some(16), Some(4), Some(8), None, None]);
     }
 
-    /// Checks that a define is followed through any number of defines, and a loop of defines names no length, whether
-    /// the lookup starts in the loop or one or two defines before it. Run in a process of its own, so that a lookup that
-    /// never ends fails this test.
+    /// Checks that a chain of defines is followed and a loop of defines names no length.
+    ///
+    /// The lookup starts in the loop, or one or two defines before it. It runs in a process of its own, so that a
+    /// lookup that never ends fails this test.
     #[test]
     fn a_chain_of_defines_is_followed_and_a_loop_names_none() {
         crate::own_process::run(module_path!(), "a_chain_of_defines_is_followed_and_a_loop_names_none", || {
@@ -553,8 +554,10 @@ mod made_up_lengths {
         });
     }
 
-    /// Checks that a structure's handles name their kinds at any depth, and a loop of structures ends, whether the walk
-    /// starts in the loop or above it. Run in a process of its own, so that a walk that never ends fails this test.
+    /// Checks that a structure's handles name their kinds at any depth, and a loop of structures ends.
+    ///
+    /// The walk starts in the loop or above it. It runs in a process of its own, so that a walk that never ends fails
+    /// this test.
     #[test]
     fn kinds_are_found_at_any_depth_and_a_loop_ends() {
         crate::own_process::run(module_path!(), "kinds_are_found_at_any_depth_and_a_loop_ends", || {
@@ -571,8 +574,9 @@ mod made_up_lengths {
         });
     }
 
-    /// Nine structures each held by value in the one before, a handle in the last, two loops, and a structure above
-    /// each loop.
+    /// Nine structures held by value in a chain, two loops, and a structure above each loop.
+    ///
+    /// Each of the nine is held in the one before, and the last holds a handle.
     ///
     /// C forbids the loops; one of them holds a handle.
     const DEEP: &str = "struct pipe_l1 { struct pipe_l2 a; };\nstruct pipe_l2 { struct pipe_l3 b; };\nstruct pipe_l3 { struct pipe_l4 c; };\n\

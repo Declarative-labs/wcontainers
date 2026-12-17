@@ -1,5 +1,7 @@
-//! Runs a test's body in a process of its own, so that a walk that never ends, overflows its stack or runs out of
-//! memory fails that test by name instead of ending the whole test binary.
+//! Runs a test's body in a process of its own.
+//!
+//! A walk that never ends, overflows its stack or runs out of memory then fails that test by name, instead of ending
+//! the whole test binary.
 
 use std::io::Read;
 use std::process::{Command, Stdio};
@@ -20,19 +22,32 @@ const MEMORY_KIBIBYTES: u64 = 4 * 1024 * 1024;
 /// The line of the test harness when the one test it ran passed.
 const ONE_PASSED: &str = "test result: ok. 1 passed;";
 
-/// Runs `body` in a new process of this test binary that runs only the test `name` of the module `module` (each as
-/// `module_path!()` and the function's name give them); fails unless that process runs that one test and it passes
-/// within the time and memory limits. In that process, `body` itself runs.
+/// Rust's separator of a path's parts.
+const PATH_SEPARATOR: &str = "::";
+
+/// The shell that sets the memory limit, then runs the binary in its place (`$0` the binary, `$@` its arguments).
+const SHELL: [&str; 2] = ["sh", "-c"];
+
+/// The harness's arguments that run the one test named before them, ignored or not, alone.
+const ONLY_THAT_TEST: [&str; 3] = ["--exact", "--include-ignored", "--test-threads=1"];
+
+/// Runs `body` in a new process of this test binary.
+///
+/// That process runs only the test `name` of the module `module`, each as `module_path!()` and the function's name
+/// give them, and there `body` itself runs. This fails unless that one test runs and passes within the time and memory
+/// limits.
 pub fn run(module: &str, name: &str, body: impl FnOnce()) {
     // The harness names a test by its path without the crate's name.
-    let path = module.split_once("::").map_or(String::new(), |(_, inside)| format!("{inside}::")) + name;
+    let path = module.split_once(PATH_SEPARATOR).map_or(String::new(), |(_, inside)| format!("{inside}{PATH_SEPARATOR}")) + name;
     if std::env::var(BODY_OF).is_ok_and(|of| of == path) {
         body();
         return;
     }
     let binary = std::env::current_exe().expect("the path of this test binary");
-    let mut child = Command::new("sh")
-        .args(["-c", &format!("ulimit -v {MEMORY_KIBIBYTES} && exec \"$0\" \"$@\""), &binary.to_string_lossy(), &path, "--exact", "--include-ignored", "--test-threads=1"])
+    let script = format!("ulimit -v {MEMORY_KIBIBYTES} && exec \"$0\" \"$@\"");
+    let mut child = Command::new(SHELL[0])
+        .args([SHELL[1], &script, &binary.to_string_lossy(), &path])
+        .args(ONLY_THAT_TEST)
         .env(BODY_OF, &path)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
