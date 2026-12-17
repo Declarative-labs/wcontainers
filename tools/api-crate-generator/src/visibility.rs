@@ -280,3 +280,39 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
     }
     Ok(format!("VISIBILITY: {narrowed} items and fields of the direct crates narrowed to the crate, {kept} kept public (named by another crate or by a public item's declaration)\n"))
 }
+
+#[cfg(test)]
+mod made_up_lines {
+    use std::collections::BTreeSet;
+
+    use super::{declared, named_through, signature};
+
+    /// Checks the name a `pub` line declares: an item's after its keywords, a field's before its colon (a name with an
+    /// underscore whole), and none for a line that is no item or field.
+    #[test]
+    fn a_public_line_declares_its_item_or_field() {
+        let lines = ["    pub fn make(x: u8) {", "pub unsafe extern \"system\" fn Wc_Call(", "    pub byte_width: u32,", "    pub byte_width : u32,", "pub mod inner;", "pub(crate) fn hidden() {", "    let x = 1;"];
+        let found: Vec<Option<String>> = lines.iter().map(|line| declared(line)).collect();
+        let expected = [Some("make"), Some("Wc_Call"), Some("byte_width"), None, None, None, None].map(|name| name.map(str::to_string));
+        assert_eq!(found, expected);
+    }
+
+    /// Checks a declaration's text: a function's lines to its first `{`, a structure's header, public fields and close.
+    #[test]
+    fn a_declarations_text_is_its_signature() {
+        let function = ["pub fn f(", "    a: A,", ") -> B {", "    body", "}"];
+        assert_eq!(signature(&function, 0), "pub fn f(\n    a: A,\n) -> B {\n");
+        let structure = ["pub struct S {", "    pub a: A,", "    b: Own,", "}", "pub fn after() {}"];
+        assert_eq!(signature(&structure, 0), "pub struct S {\n    pub a: A,\n}\n");
+    }
+
+    /// Checks the names a text reaches through a crate's path: each name of a path with its generic arguments, each of
+    /// a `use` list, and none through a longer word that ends in the path.
+    #[test]
+    fn names_are_reached_only_through_the_path() {
+        let mut names = BTreeSet::new();
+        named_through("other_wcontainers_x::Hidden; wcontainers_x::Name::<A, B>::MEMBER, after; use wcontainers_x::{One, Two};", &["wcontainers_x".to_string()], &mut names);
+        let expected: BTreeSet<String> = ["A", "B", "MEMBER", "Name", "One", "Two"].map(str::to_string).into();
+        assert_eq!(names, expected);
+    }
+}
