@@ -2888,3 +2888,68 @@ fn webgl_pairs_one_loaded_texture_with_each_of_its_samplers() {
     want.sort();
     assert_eq!(pairs, want, "{}", text.source);
 }
+
+/// A vertex program's own output at or past the linked location is refused by name unless a flag
+/// asks the stage to pass a named layer or primitive number on there: `vs_transform` writes its
+/// texture coordinate at location 1 and its vertex number (not interpolated, so in its own register)
+/// at 2; linked at 2 with no distances, the named layer and the primitive number would also sit at
+/// 2, yet neither is asked, so location 2 is taken, on both routes.
+#[test]
+fn an_output_at_the_linked_location_is_taken_unless_passed_on() {
+    let code = own_pair("vs_transform");
+    let key = VariantKey {
+        flags: VariantFlags::CLIP_DISTANCE,
+        linked: LinkedValues {
+            location: 2,
+            clip_distances: 0,
+        },
+        ..Default::default()
+    };
+    for (source, route) in [
+        (Source::Dxbc(&code[0]), "dxbc"),
+        (Source::Dxil(&code[1]), "dxil"),
+    ] {
+        assert_eq!(
+            convert(source, &key, None).map(|_| ()),
+            Err(ConvertError::Unsupported(
+                wcontainers_shaders::refusal::LINKED_LOCATION_TAKEN
+            )),
+            "{route}"
+        );
+    }
+}
+
+/// A pixel program reads clip distances from the linked values only when the key asks for them
+/// (`CLIP_DISTANCE`) and names at least one: `ps_textured` keyed with two distances at location 3
+/// but no flag, or with the flag and none, reads no input at location 3, on both routes.
+#[test]
+fn a_pixel_program_reads_linked_distances_only_when_asked_and_named() {
+    let code = own_pair("ps_textured");
+    let keys = [
+        VariantKey {
+            linked: LinkedValues {
+                location: 3,
+                clip_distances: 2,
+            },
+            ..Default::default()
+        },
+        VariantKey {
+            flags: VariantFlags::CLIP_DISTANCE,
+            linked: LinkedValues {
+                location: 3,
+                clip_distances: 0,
+            },
+            ..Default::default()
+        },
+    ];
+    for key in keys {
+        for (c, route) in both(&code, &key).iter().zip(["dxbc", "dxil"]) {
+            let ep = &c.modules[0].module.entry_points[0].function;
+            let at_three = ep
+                .arguments
+                .iter()
+                .any(|a| matches!(a.binding, Some(naga::Binding::Location { location: 3, .. })));
+            assert!(!at_three, "{route} {key:?}");
+        }
+    }
+}
