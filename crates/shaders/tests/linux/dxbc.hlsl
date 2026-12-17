@@ -264,3 +264,17 @@ void cs_many_branches(uint3 id : SV_DispatchThreadID) {
         }
     }
 }
+
+// Group shared structures of a word and a float, the word taking an atomic addition.
+struct SharedPair { uint a; float b; };
+groupshared SharedPair shared_pairs[4];
+RWStructuredBuffer<uint> pair_out : register(u0);
+[numthreads(1, 1, 1)]
+void cs_struct_atomic(uint3 id : SV_DispatchThreadID) {
+    shared_pairs[id.x].a = pair_out[0];
+    shared_pairs[id.x].b = asfloat(pair_out[1]);
+    GroupMemoryBarrierWithGroupSync();
+    InterlockedAdd(shared_pairs[0].a, 3);
+    GroupMemoryBarrierWithGroupSync();
+    pair_out[2] = shared_pairs[0].a + uint(shared_pairs[0].b);
+}
