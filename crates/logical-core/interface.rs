@@ -223,6 +223,10 @@ pub trait LogicalCore<
                 old(self).memory_capabilities(),
             ),
             final(self).write_log_sequence() == old(self).write_log_sequence(),
+            borrowed matches Ok(bytes) ==> bytes.writer()
+                == wcontainers_volatile_bytes::memory_allocation::MemoryWriter::LogicalCore(
+                old(self).index(),
+            ),
             borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
                 == wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
                 old(self).write_log_sequence(),
@@ -265,6 +269,10 @@ pub trait LogicalCore<
                 old(self).translation_lookaside_buffer(),
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
+            ),
+            borrowed matches Ok(bytes) ==> bytes.writer()
+                == wcontainers_volatile_bytes::memory_allocation::MemoryWriter::LogicalCore(
+                old(self).index(),
             ),
             borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
                 == wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
