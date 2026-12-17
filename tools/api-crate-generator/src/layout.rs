@@ -62,7 +62,7 @@ impl Layouts<'_> {
                 let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
                 self.of_record(nested)
             }
-            Type::Name(name) if name.namespace == "System" && name.name == "Guid" => Some(GUID),
+            Type::Name(name) if (name.namespace.as_str(), name.name.as_str()) == ("System", "Guid") => Some(GUID),
             Type::Name(name) => {
                 let key = (name.namespace.clone(), name.name.clone());
                 if self.read.interfaces.contains_key(&key) || name.name == "IUnknown" {
@@ -236,5 +236,22 @@ mod against_the_headers {
         let names = ["bfType", "bfSize", "bfReserved1", "bfReserved2", "bfOffBits"].map(str::to_string);
         assert_eq!(layouts.offsets(header), names.into_iter().zip([0, 2, 6, 8, 10]).collect::<Vec<(String, u64)>>());
         assert_eq!(layouts.field_places(header), Some(vec![(0, 2), (2, 4), (6, 2), (8, 2), (10, 4)]));
+    }
+
+    /// Checks that a function pointer is a pointer.
+    ///
+    /// winuser.h's `WNDCLASSW` holds `WNDPROC lpfnWndProc` after one `UINT`, then two `int`s, five handles and two
+    /// strings: 72 bytes aligned to 8, the function pointer at 8.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_function_pointer_is_a_pointer() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let read = metadata::read(&index, &["Windows.Win32.UI.WindowsAndMessaging", "Windows.Win32.Foundation", "Windows.Win32.Graphics.Gdi"]);
+        let layouts = Layouts { read: &read };
+        let class = record(&read, "Windows.Win32.UI.WindowsAndMessaging", "WNDCLASSW");
+        assert_eq!(layouts.of_record(class), Some((72, 8)));
+        let names = ["style", "lpfnWndProc", "cbClsExtra", "cbWndExtra", "hInstance", "hIcon", "hCursor", "hbrBackground", "lpszMenuName", "lpszClassName"].map(str::to_string);
+        assert_eq!(layouts.offsets(class), names.into_iter().zip([0, 8, 16, 20, 24, 32, 40, 48, 56, 64]).collect::<Vec<(String, u64)>>());
     }
 }
