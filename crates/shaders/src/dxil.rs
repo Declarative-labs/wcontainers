@@ -1899,8 +1899,9 @@ mod tests {
     }
 
     /// A resource is taken only where the resource list names its own class, or a storage view for
-    /// its counter: a view, a constant buffer or a sampler listed as storage is refused by name as a
-    /// resource of another class, and a storage view or its counter listed as storage is taken.
+    /// its counter: of every resource and every class the list may name, a view, a constant buffer,
+    /// a sampler and a storage view are taken only under their own class, a counter under its own or
+    /// as storage, and every other pairing is refused by name as a resource of another class.
     #[test]
     fn a_resource_listed_as_another_class_is_refused() {
         let reflection = || Reflection {
@@ -1914,13 +1915,17 @@ mod tests {
             extras: StageExtras::None,
             slow_paths: Vec::new(),
         };
-        for (group, taken) in [
-            (VIEW, false),
-            (CONSTANTS, false),
-            (SAMPLER, false),
-            (STORAGE, true),
-            (COUNTER, true),
-        ] {
+        let taken_pairs = [
+            (VIEW, VIEW),
+            (CONSTANTS, CONSTANTS),
+            (SAMPLER, SAMPLER),
+            (STORAGE, STORAGE),
+            (COUNTER, COUNTER),
+            (COUNTER, STORAGE),
+        ];
+        let classes = [VIEW, CONSTANTS, SAMPLER, STORAGE, COUNTER];
+        for (group, class) in classes.iter().flat_map(|&g| classes.map(|c| (g, c))) {
+            let taken = taken_pairs.contains(&(group, class));
             let mut module = Module::default();
             let ty = module.types.insert(
                 Type {
@@ -1940,7 +1945,7 @@ mod tests {
                 },
                 Span::UNDEFINED,
             );
-            let listed: Resources = alloc::vec![[STORAGE, 0, 0]];
+            let listed: Resources = alloc::vec![[class, 0, 0]];
             let got = bindings(&mut module, &listed, &listed, 0, &mut reflection()).map(|_| ());
             let want = match taken {
                 true => Ok(()),
@@ -1948,8 +1953,67 @@ mod tests {
                     "a resource of another class".into(),
                 )),
             };
-            assert_eq!(got, want, "group {group}");
+            assert_eq!(got, want, "group {group} listed as {class}");
         }
+    }
+
+    /// A counter takes its storage view's slot, ranked among the storage slots by (space, register):
+    /// with storage views at u1 and u3 and the counter of u3, the views take storage slots 0 and 1 and
+    /// the counter counter slot 1.
+    #[test]
+    fn a_counter_takes_its_views_slot() {
+        let mut module = Module::default();
+        let ty = module.types.insert(
+            Type {
+                name: None,
+                inner: TypeInner::Scalar(Scalar::U32),
+            },
+            Span::UNDEFINED,
+        );
+        let vars: Vec<_> = [STORAGE, STORAGE, COUNTER]
+            .into_iter()
+            .zip(0u32..)
+            .map(|(group, binding)| {
+                module.global_variables.append(
+                    naga::GlobalVariable {
+                        name: None,
+                        space: AddressSpace::Handle,
+                        binding: Some(naga::ResourceBinding { group, binding }),
+                        ty,
+                        init: None,
+                        memory_decorations: Default::default(),
+                    },
+                    Span::UNDEFINED,
+                )
+            })
+            .collect();
+        let listed: Resources = alloc::vec![[STORAGE, 0, 1], [STORAGE, 0, 3], [STORAGE, 0, 3]];
+        let mut reflection = Reflection {
+            stage: SourceStage::Compute,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        let slots = bindings(&mut module, &listed, &listed, 0, &mut reflection).unwrap();
+        assert_eq!(slots, [(vars[0], 0), (vars[1], 1), (vars[2], 1)]);
+        let numbers: Vec<(SlotKind, u32)> = reflection
+            .bindings
+            .iter()
+            .map(|b| (b.kind, b.binding))
+            .collect();
+        assert_eq!(
+            numbers,
+            [
+                (SlotKind::Storage, 160),
+                (SlotKind::Storage, 161),
+                (SlotKind::Counter, 225),
+            ]
+        );
     }
 
     /// A value the signature does not name (a container with no signature chunk, as a guest may
@@ -2062,6 +2126,118 @@ mod tests {
             };
             assert_eq!(unconverted(&module, &VariantKey::default()), want, "{text}");
         }
+    }
+
+    /// The built-in argument of a vertex, a pixel and a compute program, each taken as it stands.
+    fn with_builtin_argument() -> [(naga::ShaderStage, Module); 3] {
+        [
+            "@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+                 return vec4<f32>(f32(i));
+             }",
+            "@fragment fn main(@builtin(sample_index) i: u32) -> @location(0) vec4<f32> {
+                 return vec4<f32>(f32(i));
+             }",
+            "@compute @workgroup_size(1) fn main(@builtin(local_invocation_index) i: u32) {}",
+        ]
+        .map(|text| {
+            let module = naga::front::wgsl::parse_str(text).expect("parses");
+            assert_eq!(
+                unconverted(&module, &VariantKey::default()),
+                Ok(()),
+                "{text}"
+            );
+            (module.entry_points[0].stage, module)
+        })
+    }
+
+    /// Cull distances are read by a vertex program, and by a pixel program only from the linked
+    /// values: an argument read as a cull distance is taken in a vertex program with or without the
+    /// flag that links them, in a pixel program only with it, and in a compute program never.
+    #[test]
+    fn only_a_vertex_program_or_a_linked_pixel_program_reads_cull_distances() {
+        use naga::ShaderStage::{Fragment, Vertex};
+        let taken = [(Vertex, false), (Vertex, true), (Fragment, true)];
+        for (stage, mut module) in with_builtin_argument() {
+            module.entry_points[0].function.arguments[0].binding =
+                Some(Binding::BuiltIn(BuiltIn::CullDistance));
+            for linked in [false, true] {
+                let variant = VariantKey {
+                    flags: match linked {
+                        true => wcontainers_gpu::reflect::VariantFlags::CULL_DISTANCE_LINKED,
+                        false => wcontainers_gpu::reflect::VariantFlags::empty(),
+                    },
+                    ..Default::default()
+                };
+                let want = match taken.contains(&(stage, linked)) {
+                    true => Ok(()),
+                    false => Err(ConvertError::Unsupported(crate::refusal::CULL_DISTANCE)),
+                };
+                assert_eq!(
+                    unconverted(&module, &variant),
+                    want,
+                    "{stage:?} linked {linked}"
+                );
+            }
+        }
+    }
+
+    /// WebGPU's subgroups serve pixel and compute programs only: an argument read as the subgroup
+    /// invocation is refused by name in a vertex program and taken in a pixel or a compute program.
+    #[test]
+    fn subgroups_are_refused_in_a_vertex_program_only() {
+        for (stage, mut module) in with_builtin_argument() {
+            module.entry_points[0].function.arguments[0].binding =
+                Some(Binding::BuiltIn(BuiltIn::SubgroupInvocationId));
+            let want = match stage {
+                naga::ShaderStage::Vertex => Err(ConvertError::Unsupported(
+                    crate::refusal::SUBGROUPS_IN_VERTEX,
+                )),
+                _ => Ok(()),
+            };
+            assert_eq!(
+                unconverted(&module, &VariantKey::default()),
+                want,
+                "{stage:?}"
+            );
+        }
+    }
+
+    /// A sample mask the coverage rewrites leave an array (a pixel program's result that is the mask
+    /// alone) is refused by name; the same result as one word is taken.
+    #[test]
+    fn a_sample_mask_left_an_array_is_refused() {
+        let mut module = naga::front::wgsl::parse_str(
+            "@fragment fn main() -> @builtin(sample_mask) u32 { return 1u; }",
+        )
+        .expect("parses");
+        assert_eq!(unconverted(&module, &VariantKey::default()), Ok(()));
+        let word = module.entry_points[0]
+            .function
+            .result
+            .as_ref()
+            .expect("a result")
+            .ty;
+        let array = module.types.insert(
+            Type {
+                name: None,
+                inner: TypeInner::Array {
+                    base: word,
+                    size: naga::ArraySize::Constant(core::num::NonZeroU32::MIN),
+                    stride: 4,
+                },
+            },
+            Span::UNDEFINED,
+        );
+        if let Some(result) = module.entry_points[0].function.result.as_mut() {
+            result.ty = array;
+        }
+        sample_mask_output(&mut module);
+        assert_eq!(
+            unconverted(&module, &VariantKey::default()),
+            Err(ConvertError::Reader(
+                "the sample mask stays an array".into()
+            ))
+        );
     }
 
     /// A subgroup barrier anywhere in the program, in the entry point or in a function it calls, is
