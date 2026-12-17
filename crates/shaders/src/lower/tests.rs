@@ -411,3 +411,128 @@ fn only_a_compare_of_zero_with_the_level_count_asks_for_level_zero() {
         assert_eq!(level_zero_check(&ir, &compare), want, "{c} {refs:?}");
     }
 }
+
+/// The reflection names each built-in value Direct3D gives a system-value semantic by that
+/// semantic: `SV_Position`, `SV_VertexID`, `SV_InstanceID`, `SV_IsFrontFace`, `SV_PrimitiveID`,
+/// `SV_SampleIndex`, `SV_Coverage`, `SV_Depth`, `SV_ClipDistance`, `SV_CullDistance`,
+/// `SV_RenderTargetArrayIndex` and `SV_ViewportArrayIndex`; every other built-in value has none.
+#[test]
+fn each_built_in_value_is_reflected_as_its_semantic() {
+    use builtin::*;
+    let named = [
+        (POSITION, SystemValue::Position),
+        (VERTEX_ID, SystemValue::VertexId),
+        (INSTANCE_ID, SystemValue::InstanceId),
+        (IS_FRONT_FACE, SystemValue::FrontFacing),
+        (PRIMITIVE_ID, SystemValue::PrimitiveId),
+        (SAMPLE_ID, SystemValue::SampleIndex),
+        (SAMPLE_MASK, SystemValue::Coverage),
+        (DEPTH, SystemValue::Depth),
+        (CLIP_DISTANCE, SystemValue::ClipDistance),
+        (CULL_DISTANCE, SystemValue::CullDistance),
+        (LAYER_INDEX, SystemValue::RenderTargetArrayIndex),
+        (VIEWPORT_INDEX, SystemValue::ViewportArrayIndex),
+    ];
+    for b in BUILT_INS {
+        let want = named.iter().find(|(n, _)| *n == b).map(|(_, v)| *v);
+        assert_eq!(system_value(b), want, "built-in {b}");
+    }
+}
+
+/// A vector of one to four words takes 4, 8, 12 and 16 bytes, aligned in WGSL's layout to 4, 8, 16
+/// and 16.
+#[test]
+fn a_vectors_size_and_alignment_follow_wgsls_layout() {
+    let got: Vec<(u32, u32)> = (1..=4)
+        .map(|size| {
+            let b = Basic {
+                scalar: scalar::F32,
+                size,
+            };
+            (basic_size(b), basic_align(b))
+        })
+        .collect();
+    assert_eq!(got, [(4, 4), (8, 8), (12, 16), (16, 16)]);
+}
+
+/// The zero of each scalar kind is its own zero (false for a boolean); the all-ones value is -1 as
+/// a signed integer, true as a boolean and every bit set otherwise; a constant's bits are read as
+/// its kind, a boolean true for any bit set.
+#[test]
+fn each_kinds_zero_ones_and_literal_are_its_own() {
+    let kinds = [Scalar::F32, Scalar::I32, Scalar::U32, Scalar::BOOL];
+    assert_eq!(
+        kinds.map(zero),
+        [
+            Literal::F32(0.0),
+            Literal::I32(0),
+            Literal::U32(0),
+            Literal::Bool(false)
+        ]
+    );
+    assert_eq!(
+        kinds.map(ones),
+        [
+            Literal::U32(u32::MAX),
+            Literal::I32(-1),
+            Literal::U32(u32::MAX),
+            Literal::Bool(true)
+        ]
+    );
+    let bits = 0xc000_0000u64;
+    assert_eq!(
+        kinds.map(|s| literal(s, bits)),
+        [
+            Literal::F32(-2.0),
+            Literal::I32(i32::MIN >> 1),
+            Literal::U32(0xc000_0000),
+            Literal::Bool(true)
+        ]
+    );
+    assert_eq!(literal(Scalar::BOOL, 0), Literal::Bool(false));
+}
+
+/// A resource array takes its declared count, or without one the rest of the layout's register
+/// range holding its first register, and is refused past the slots its kind binds: 16 samplers are
+/// taken and 17 refused, a range of samplers 2 to 18 gives one declared from 2 without a count 16
+/// and one from 1 17 (refused), and one without a count outside every range is refused as unbounded.
+#[test]
+fn a_resource_arrays_length_is_bounded_by_its_kinds_slots() {
+    let op = |register: u64, count: u64| Op {
+        code: code::DCL_SAMPLER,
+        flags: 0,
+        ty: Ty::default(),
+        refs: vec![],
+        lits: vec![0, register, count],
+    };
+    let plain = VariantKey::default();
+    let beyond = Err(ConvertError::Unsupported(
+        crate::refusal::BINDINGS_BEYOND_LIMIT,
+    ));
+    assert_eq!(
+        declared_length(&plain, SlotKind::Sampler, &op(0, 16)),
+        Ok(16)
+    );
+    assert_eq!(
+        declared_length(&plain, SlotKind::Sampler, &op(0, 17)),
+        beyond
+    );
+    let ranged = VariantKey {
+        register_ranges: vec![(SlotKind::Sampler, 0, 1..18)],
+        ..Default::default()
+    };
+    assert_eq!(
+        declared_length(&ranged, SlotKind::Sampler, &op(2, 0)),
+        Ok(16)
+    );
+    assert_eq!(
+        declared_length(&ranged, SlotKind::Sampler, &op(1, 0)),
+        beyond
+    );
+    assert_eq!(
+        declared_length(&plain, SlotKind::Sampler, &op(2, 0)),
+        Err(ConvertError::Unsupported(
+            crate::refusal::UNBOUNDED_RESOURCE_ARRAY
+        ))
+    );
+}
