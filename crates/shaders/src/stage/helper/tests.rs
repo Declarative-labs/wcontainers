@@ -2334,3 +2334,43 @@ fn a_pass_through_places_vertices_of_other_runs_outside_every_clip_volume() {
         .collect();
     assert_eq!(placed, [[Some(0.0), Some(0.0), Some(0.0), Some(-1.0)]]);
 }
+
+/// The pass-through reads a record's distance slots after its position's slot and its passed
+/// values' slots, one location each in order: with one value passed and six clip distances (two
+/// slots), the distances are read at the locations 2 and 3.
+#[test]
+fn the_pass_through_reads_distance_slots_in_order_after_the_values() {
+    let mut reflection = program("vs_patch.dxbc").reflection;
+    let clip = |index, register, mask| {
+        let mut v = value(
+            "SV_ClipDistance",
+            index,
+            Some(SystemValue::ClipDistance),
+            (register, 0),
+            0,
+        );
+        v.mask = mask;
+        v
+    };
+    reflection.outputs = alloc::vec![
+        value("SV_POSITION", 0, Some(SystemValue::Position), (0, 0), 0),
+        value("COLOR", 0, None, (0, 0), 0),
+        clip(0, 1, 0xf),
+        clip(1, 2, 0x3),
+    ];
+    let made = crate::stage::passthrough(&reflection, None, None).expect("the pass-through");
+    let read: Vec<(String, u32)> = made.entry_points[0]
+        .function
+        .arguments
+        .iter()
+        .filter_map(|a| match (&a.name, &a.binding) {
+            (Some(name), Some(naga::Binding::Location { location, .. }))
+                if name.starts_with("clip") =>
+            {
+                Some((name.clone(), *location))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(read, [("clip0".into(), 2), ("clip1".into(), 3)]);
+}
