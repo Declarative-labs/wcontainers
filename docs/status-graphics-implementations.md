@@ -5128,3 +5128,29 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   INFERRED 27, WebGPU's browser code 6 and window code 9 and the 12 shaders plants of the Windows draw suites.
   Counted apart, as before: dxil.rs 14 (was 31), stage.rs 43 (was 45), last run's own FI5, FI8 and DF1, and
   this run's T08 (equivalent).
+
+## Run 74 (2026-12-17)
+- His main c32978c45, then 800d759c7, merged (85b75a9e0, 31282a163); every interface file of his main, AGENTS.md
+  and reviewable-answers.toml byte-identical at the tip. No graphics package of his changed.
+- The check's five survivors are caught, each by a named test (shaders suite on lavapipe, fresh clone of
+  0985e5a95, MEASURED): X11 and X18 (fractional odd raises an inner factor at or below 1 to 1 + 2^-16 once an edge
+  is past 1: the inner ring lies on the corners), X13 (an isoline's density is clamped to 64), X14 (an integer
+  quad's inner factor of 1 counts as even), X07 (clip and cull distances reflect as perspective floats). Their 27
+  siblings (the frame rule per inner factor and per edge, the isoline bounds and rounding, the triangle's even rule,
+  each built-in's reflection, the per-sample rule, the coverage argument) are caught but S22 (a vector built-in's
+  kind taken as float), which is equivalent: the one vector built-in reflected is the position, a float4 by
+  SPIR-V's rule.
+- Removed as reached by nothing: the struct arms of `pixel_extras`' per-sample rule and of `helper_invocations`'
+  coverage search; both routes give every entry-point input its own argument (naga's SPIR-V reader, READ, and
+  the DXBC lowering's own argument code, READ).
+- cargo-mutants 27.1.0, whole files at 0985e5a95, each mutant in its own copy and target folder, shaders suite on
+  lavapipe (MEASURED): dxil.rs 272 mutants, 160 caught, 13 missed, 99 unviable, 0 timeouts; variant.rs 463
+  mutants, 217 caught, 71 missed, 175 unviable, 0 timeouts. New tests then catch nine of the misses, each run as a
+  plant at 6559491b0: the sampler slot limit (`ps_sixteen_samplers`, `ps_seventeen_samplers`), where constant
+  buffers read as storage bind (`cs_constants_beside_views`, `cs_constants_past_storage`) and the linked-location
+  rules of vertex and pixel programs.
+- dxil.rs's 12 left: 6 with a reason (the compute arm of the register layout, three function names, the entry
+  point index with one entry point, a resource class dxil-spirv never mismatches) and 6 open (the result struct
+  arm, AGS's subgroup barrier, `outline` with a read in the entry point beside other functions, `placed_value`'s
+  own mask 3). variant.rs's 62 left: 5 with a reason (Uniform's first binding is 0, twice; three function names)
+  and 57 open, nearly all arithmetic of the programs a variant writes, which only the Windows draw suites run.
