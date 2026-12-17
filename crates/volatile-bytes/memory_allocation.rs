@@ -1,4 +1,5 @@
 use vstd::prelude::*;
+use vstd::resource::map::{GhostMapAuth, GhostPointsTo};
 
 verus! {
 
@@ -8,6 +9,147 @@ pub ghost struct MemoryAllocationIdentifier {
     pub machine: wcontainers_machine_owned::MachineIdentifier,
     /// How many bytes the allocation has, which never changes.
     pub length: u64,
+    /// The value of each byte before any write to it.
+    pub initial_contents: Seq<u8>,
+}
+
+/// Who writes to memory.
+pub ghost enum MemoryWriter {
+    LogicalCore(nat),
+    /// A device writing via [DMA](https://en.wikipedia.org/wiki/Direct_memory_access).
+    Device(nat),
+}
+
+/// A proof primitive for tracking byte write operations to a buffer that may be written to in parallel, without forcing runtime coordination cost.
+pub tracked struct MemoryWriteLogs {
+    pub ghost allocation: MemoryAllocationIdentifier,
+    pub tracked logs: GhostMapAuth<MemoryWriter, Seq<MemoryWrite>>,
+}
+
+impl MemoryWriteLogs {
+    pub open spec fn writes(self) -> Map<MemoryWriter, Seq<MemoryWrite>> {
+        self.logs@
+    }
+
+    /// The last thing the given MemoryWriter wrote at the given position, if it wrote anything at all.
+    pub open spec fn last_written_value(self, writer: MemoryWriter, position: int) -> Option<u8> {
+        let writes_to_byte = self.writes().index(writer).filter(
+            is_write_to(self.allocation, position),
+        );
+        if !self.writes().contains_key(writer) || writes_to_byte.len() == 0 {
+            None
+        } else {
+            Some(writes_to_byte.last().value)
+        }
+    }
+
+    /// Makes the logs of an allocation that no writer has a log in yet.
+    pub proof fn new(allocation: MemoryAllocationIdentifier) -> (tracked logs: Self)
+        ensures
+            logs.allocation == allocation,
+            logs.writes() == Map::<MemoryWriter, Seq<MemoryWrite>>::empty(),
+    {
+        let tracked (logs, _) = GhostMapAuth::new(Map::empty());
+        MemoryWriteLogs { allocation, logs }
+    }
+
+    /// Gives a writer that has no log yet its own log, with no write in it.
+    pub proof fn add_writer(tracked &mut self, writer: MemoryWriter) -> (tracked log: WriterLog)
+        requires
+            !old(self).writes().contains_key(writer),
+        ensures
+            final(self).allocation == old(self).allocation,
+            final(self).logs.id() == old(self).logs.id(),
+            final(self).writes() == old(self).writes().insert(writer, Seq::empty()),
+            log.is_log_in(*final(self)),
+            log.writer() == writer,
+            log.writes() == Seq::<MemoryWrite>::empty(),
+    {
+        let tracked log = self.logs.insert(writer, Seq::empty());
+        WriterLog { log }
+    }
+}
+
+/// The log of one writer in the memory write logs of an allocation, which only the holder of this value adds to.
+pub tracked struct WriterLog {
+    pub tracked log: GhostPointsTo<MemoryWriter, Seq<MemoryWrite>>,
+}
+
+impl WriterLog {
+    pub open spec fn writer(self) -> MemoryWriter {
+        self.log.key()
+    }
+
+    pub open spec fn writes(self) -> Seq<MemoryWrite> {
+        self.log.value()
+    }
+
+    pub open spec fn is_log_in(self, logs: MemoryWriteLogs) -> bool {
+        self.log.id() == logs.logs.id()
+    }
+
+    /// Records the given write into the appropriately MemoryWriter scoped log.
+    pub proof fn observe_write(
+        tracked &mut self,
+        tracked logs: &mut MemoryWriteLogs,
+        position: nat,
+        value: u8,
+    )
+        requires
+            old(self).is_log_in(*old(logs)),
+        ensures
+            final(self).is_log_in(*final(logs)),
+            final(self).writer() == old(self).writer(),
+            final(self).writes() == old(self).writes().push(
+                MemoryWrite { allocation: old(logs).allocation, position, value },
+            ),
+            final(logs).allocation == old(logs).allocation,
+            final(logs).logs.id() == old(logs).logs.id(),
+            final(logs).writes() == old(logs).writes().insert(
+                old(self).writer(),
+                final(self).writes(),
+            ),
+    {
+        self.log.agree(&logs.logs);
+        let longer = self.log.value().push(
+            MemoryWrite { allocation: logs.allocation, position, value },
+        );
+        self.log.update(&mut logs.logs, longer);
+        assert(logs.logs@ =~= old(logs).logs@.insert(old(self).log.key(), longer));
+    }
+
+    /// Shows that the logs have exactly this log for the writer.
+    pub proof fn lemma_is_the_log_of_its_writer(tracked &self, tracked logs: &MemoryWriteLogs)
+        requires
+            self.is_log_in(*logs),
+        ensures
+            logs.writes().contains_key(self.writer()),
+            logs.writes().index(self.writer()) == self.writes(),
+    {
+        self.log.agree(&logs.logs);
+    }
+
+    /// Shows that two logs in the same memory write logs are of two writers.
+    pub proof fn lemma_logs_are_of_two_writers(tracked &mut self, tracked other: &Self)
+        requires
+            old(self).log.id() == other.log.id(),
+        ensures
+            final(self).log.id() == old(self).log.id(),
+            final(self).writer() == old(self).writer(),
+            final(self).writes() == old(self).writes(),
+            final(self).writer() != other.writer(),
+    {
+        self.log.disjoint(&other.log);
+    }
+}
+
+/// Whether the byte at the position may have the value: it is a writer's last write to the byte, or the initial value if no writer has written it.
+pub open spec fn is_possible_value(logs: MemoryWriteLogs, position: int, value: u8) -> bool {
+    ||| exists|writer: MemoryWriter| #[trigger]
+        logs.last_written_value(writer, position) == Some(value)
+    ||| logs.allocation.initial_contents[position] == value && forall|writer: MemoryWriter|
+     #[trigger]
+        logs.last_written_value(writer, position) is None
 }
 
 /// Whether the byte at the position in the allocation ever holds the value, which only bytes that read or wrote it there can claim.
