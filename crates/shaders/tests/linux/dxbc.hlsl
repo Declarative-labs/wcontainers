@@ -244,3 +244,23 @@ void cs_through_signed(uint3 id : SV_DispatchThreadID) {
     InterlockedAdd(through_signed[uint2(0, 0)], -5);
     through_signed[uint2(1, 0)] = -9;
 }
+
+// A vector constant holding infinities, added to a vector read from the buffer.
+RWStructuredBuffer<float2> pairs : register(u0);
+[numthreads(1, 1, 1)]
+void cs_infinite_vector(uint3 id : SV_DispatchThreadID) {
+    pairs[0] = float2(1.0 / 0.0, -1.0 / 0.0) + pairs[1];
+}
+
+// More branches one after another than the lowering's nesting limit (128), word 0 choosing which
+// adds its number to word 1.
+RWStructuredBuffer<uint> chosen : register(u0);
+[numthreads(1, 1, 1)]
+void cs_many_branches(uint3 id : SV_DispatchThreadID) {
+    uint n = chosen[0];
+    [unroll] for (uint i = 0; i < 140; i++) {
+        [branch] if (n == i) {
+            chosen[1] += i;
+        }
+    }
+}
