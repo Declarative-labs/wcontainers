@@ -102,8 +102,30 @@ const COMMENT_SPACE: char = ' ';
 /// The end of a line, which ends a line comment and a preprocessor line.
 const LINE_END: char = '\n';
 
-/// The text after `keyword` and the white space that ends it, if `text` starts with that word: C separates words by
-/// any white space, a line end as well as a space or a tab (C11 6.4).
+/// The keyword that declares a structure (C11 6.7.2.1).
+const STRUCT: &str = "struct";
+/// The keyword that declares a union (C11 6.7.2.1).
+const UNION: &str = "union";
+/// The keyword that declares an enumeration (C11 6.7.2.2).
+const ENUM: &str = "enum";
+/// The keyword that names a type (C11 6.7.8).
+const TYPEDEF: &str = "typedef";
+/// The type word of a field whose comment may name its values (C11 6.7.2).
+const UNSIGNED: &str = "unsigned";
+/// The directive whose branch holds when its condition does (C11 6.10.1).
+const IF: &str = "#if";
+/// The directive whose branch holds when a name is defined (C11 6.10.1).
+const IFDEF: &str = "#ifdef";
+/// The directive whose branch holds when a name is not defined (C11 6.10.1).
+const IFNDEF: &str = "#ifndef";
+/// The directive of a further branch with its own condition (C11 6.10.1).
+const ELIF: &str = "#elif";
+/// The condition an `#ifndef` is read as: it holds, since no header read here defines its name before it.
+const ALWAYS_HOLDS: &str = "1";
+
+/// Returns the text after a leading `keyword` and the white space that ends it.
+///
+/// C separates words by any white space: a line end as well as a space or a tab (C11 6.4).
 fn after_keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
     let rest = text.strip_prefix(keyword)?;
     rest.starts_with(char::is_whitespace).then(|| rest.trim_start())
@@ -134,12 +156,12 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
     for line in out.lines() {
         let trimmed = line.trim();
         let outer = branches.iter().all(|(kept, _)| *kept);
-        if let Some(condition) = after_keyword(trimmed, "#ifdef").or_else(|| after_keyword(trimmed, "#if")).or_else(|| after_keyword(trimmed, "#ifndef").map(|_| "1")) {
+        if let Some(condition) = after_keyword(trimmed, IFDEF).or_else(|| after_keyword(trimmed, IF)).or_else(|| after_keyword(trimmed, IFNDEF).map(|_| ALWAYS_HOLDS)) {
             let holds = condition_holds(condition.trim());
             branches.push((holds, holds));
             continue;
         }
-        if let Some(condition) = after_keyword(trimmed, "#elif") {
+        if let Some(condition) = after_keyword(trimmed, ELIF) {
             if let Some((kept, taken)) = branches.last_mut() {
                 let holds = !*taken && condition_holds(condition.trim());
                 *kept = holds;
@@ -274,14 +296,14 @@ pub fn read(texts: &[String]) -> Header {
             let (statement, after) = rest.split_once(';').unwrap_or((rest, ""));
             let Some(open) = statement.find('{') else {
                 rest = after;
-                if let Some(name) = after_keyword(statement.trim_end(), "struct")
+                if let Some(name) = after_keyword(statement.trim_end(), STRUCT)
                     && name.starts_with("wc_")
                     && !name.contains(char::is_whitespace)
                 {
                     header.handles.push(name.to_string());
                     continue;
                 }
-                if let Some(typedef) = after_keyword(statement, "typedef") {
+                if let Some(typedef) = after_keyword(statement, TYPEDEF) {
                     if let Some(function) = function_pointer(typedef) {
                         header.function_types.insert(function.name.clone(), function);
                     }
@@ -308,8 +330,8 @@ pub fn read(texts: &[String]) -> Header {
             // its brace.
             let defines_a_type = ["struct", "union", "enum", "typedef"].iter().any(|word| head.starts_with(word));
             rest = if defines_a_type { rest[close..].split_once(';').map_or("", |(_, after)| after) } else { rest.get(close + 1..).unwrap_or("") };
-            let enum_head = after_keyword(&head, "typedef").unwrap_or(&head);
-            if enum_head == "enum" || after_keyword(enum_head, "enum").is_some() {
+            let enum_head = after_keyword(&head, TYPEDEF).unwrap_or(&head);
+            if enum_head == ENUM || after_keyword(enum_head, ENUM).is_some() {
                 let enumerators: Vec<(String, Option<String>)> = body
                     .split(',')
                     .filter_map(|item| {
@@ -320,7 +342,7 @@ pub fn read(texts: &[String]) -> Header {
                     .collect();
                 // The tag, else the typedef's name (between the closing brace and the semicolon), else its place.
                 let tag = enum_head.trim_start_matches("enum").split_whitespace().last().map(str::to_string);
-                let typedef = if after_keyword(&head, "typedef").is_some() {
+                let typedef = if after_keyword(&head, TYPEDEF).is_some() {
                     rest_before.get(close + 1..).and_then(|after| after.split(';').next()).map(|name| name.trim().to_string()).filter(|name| !name.is_empty())
                 } else {
                     None
@@ -328,10 +350,10 @@ pub fn read(texts: &[String]) -> Header {
                 let name = tag.or(typedef).unwrap_or_else(|| format!("anonymous {}", header.enumerators.len()));
                 header.enumerators.push((name, enumerators));
             }
-            if let Some(name) = after_keyword(&head, "enum") {
+            if let Some(name) = after_keyword(&head, ENUM) {
                 let values = body.split(',').map(|v| v.split('=').next().unwrap_or_default().trim().to_string()).filter(|v| !v.is_empty()).collect();
                 header.enumerations.insert(name.trim().to_string(), values);
-            } else if let Some((union, name)) = after_keyword(&head, "struct").map(|name| (false, name)).or_else(|| after_keyword(&head, "union").map(|name| (true, name))) {
+            } else if let Some((union, name)) = after_keyword(&head, STRUCT).map(|name| (false, name)).or_else(|| after_keyword(&head, UNION).map(|name| (true, name))) {
                 if union {
                     header.unions.push(name.trim().to_string());
                 }
@@ -344,7 +366,7 @@ pub fn read(texts: &[String]) -> Header {
 }
 
 /// The keywords the scan for fields' values reads: the two that open a named body and the type of such a field.
-const SCANNED_KEYWORDS: [&str; 3] = ["struct", "union", "unsigned"];
+const SCANNED_KEYWORDS: &[&str] = &[STRUCT, UNION, UNSIGNED];
 
 /// The `unsigned` fields of the text whose comment names the values they hold, by a scan of its lines before the
 /// comments are dropped: the structure each sits in (the innermost named one around it), its name, and the prefix the
@@ -363,7 +385,7 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
             continue;
         }
         let code = &alone.take().map_or_else(|| code.to_string(), |keyword| format!("{keyword} {code}"));
-        if let Some(name) = after_keyword(code, "struct").or_else(|| after_keyword(code, "union")).map(|rest| rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or_default()) {
+        if let Some(name) = after_keyword(code, STRUCT).or_else(|| after_keyword(code, UNION)).map(|rest| rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or_default()) {
             named = (!name.is_empty() && !code.ends_with(';')).then(|| name.to_string());
         }
         for character in code.chars() {
@@ -375,7 +397,7 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
                 _ => {}
             }
         }
-        let Some(declared) = after_keyword(code, "unsigned").and_then(|rest| rest.strip_suffix(';')) else { continue };
+        let Some(declared) = after_keyword(code, UNSIGNED).and_then(|rest| rest.strip_suffix(';')) else { continue };
         let name = declared.split(':').next().unwrap_or_default().trim();
         let Some(at) = comment.find("PIPE_") else { continue };
         let prefix: String = comment[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
@@ -905,10 +927,9 @@ mod made_up_headers {
         assert_eq!(header.field_families, vec![("spaced".to_string(), "func".to_string(), "PIPE_FUNC_".to_string())]);
     }
 
-    /// Checks that a keyword ending its line, or followed by a tab, is read as one followed by a space (C11 6.4: any
-    /// white space separates words).
+    /// Checks that a keyword followed by a line end or a tab is read as one followed by a space.
     ///
-    /// The `__cplusplus` branch is dropped with the `#ifndef` nested in it, which closes nothing of it; the Windows
+    /// Any white space separates words (C11 6.4). The `__cplusplus` branch is dropped with the `#ifndef` nested in it, which closes nothing of it; the Windows
     /// branch is dropped and the GNU one read; a body-less `struct` is a handle; an
     /// enumeration, a typedef'd enumeration, a structure, a union and a typedef'd function pointer are each read.
     #[test]
