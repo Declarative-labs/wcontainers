@@ -11,6 +11,28 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-17 (third): the check's survivors closed; one lookup per exception pair; the Win32 front measured whole
+
+His main is 6ca7614f3 (his inline type parameters), merged as f7068bb6a: in the 20 graphics files where both sides
+changed, this branch's newer code is kept, and five files this branch had removed stay removed. All his interface files,
+the root manifest, reviewable-answers.toml and AGENTS.md are byte-identical to it. Evidence: d3d/evidence/run-1249/.
+
+- A block comment inside a define is one space and the define goes on after it, over one line or two (C11 5.1.1.2).
+- Only `System.Guid` is a GUID (16 bytes aligned to 4), and an `IUnknown` is a pointer though its namespace is not read.
+- Only the two glue sets write glue; the two trait layers do not.
+- Every lookup of an exception line by a pair (method and parameter, record and field) is one method of the generator,
+  and a test asks it a pair whose halves come from two lines: bytes fields, initial data, Mapped data, count ranges,
+  checked descriptions, the members of a list of descriptors, Gallium's client memory, its nullable parameters and its
+  memory lengths, and the exports looked up by name. Checked descriptions and list members were looked up twice before
+  (in the serving glue, the C caller and the descriptor parts); each now has one place.
+- Three literals are named: the space a comment becomes, the line end, and the GUID's metadata name.
+- The whole Win32 front is measured file by file (cargo-mutants; tested / caught / missed / timeouts, unviable):
+  emit.rs 678 / 635 / 0 / 0 (43), glue.rs 368 / 336 / 0 / 0 (32), glue_write.rs 370 / 346 / 0 / 0 (24),
+  glue_c_caller.rs 182 / 169 / 0 / 0 (13), glue_record.rs 248 / 238 / 0 / 0 (10), glue_hostile.rs 585 / 555 / 1 / 0 (29).
+  glue_hostile.rs's one miss was a guard that only repeated what the unused-dependency dropper does (a hostile crate's
+  dependency on another API's hostile crate, kept only when its code names it); the guard is removed, and the written
+  tree is the same.
+
 ## Run of 2026-12-17 (second): the check's two survivors closed; layout, visibility and main measured whole
 
 His main is 19c2f632d, merged (56a648599 for 118263972, c2bb878f0 for 19c2f632d); all 44 interface files of his, the
