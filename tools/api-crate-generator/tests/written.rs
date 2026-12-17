@@ -40,6 +40,16 @@ const GALLIUM_HEADERS: [&str; 10] = [
     "source/src/gallium/auxiliary/util/u_transfer_helper.h",
 ];
 
+/// The C file of compile-time assertions `layout-check` writes for the Direct3D set, kept in the tree: check-layout.sh
+/// compiles it against MinGW's headers for 64-bit Windows, which share no code with the generator, and every assertion
+/// holds there.
+const LAYOUT_CHECK: &str = "tools/api-crate-generator/tests/layout-direct3d-glue.c";
+/// The records MinGW's headers do not declare, one per line, which that file leaves out.
+const LAYOUT_LEFT_OUT: &str = "tools/api-crate-generator/tests/layout-left-out.txt";
+
+/// The first line of the report's section that `once-check` prints too, and the start of its last line.
+const ONCE_CHECK_SECTION: (&str, &str) = ("OTHER PARTY (", "ASKED ONCE (text, cross-check)");
+
 /// The API folders the set writes.
 const FOLDERS: [&str; 5] = ["component-object-model", "direct3d-common", "directx-graphics-infrastructure", "direct3d-11", "direct3d-12"];
 
@@ -105,8 +115,50 @@ fn written_equals_the_tree() {
     if std::fs::read(out.join("MAPPING.md")).ok() != std::fs::read(&kept_mapping).ok() {
         differing.push("MAPPING.md".to_string());
     }
+    // `once-check` on the written crates prints the report's section it shares with `generate`.
+    let once = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("once-check").arg(&winmd).arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
+    let report = String::from_utf8_lossy(&run.stdout);
+    let section: String = report
+        .lines()
+        .skip_while(|line| !line.starts_with(ONCE_CHECK_SECTION.0))
+        .take_while(|line| !line.starts_with(ONCE_CHECK_SECTION.1))
+        .chain(report.lines().filter(|line| line.starts_with(ONCE_CHECK_SECTION.1)))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    if !once.status.success() || String::from_utf8_lossy(&once.stdout) != section + "\n" {
+        differing.push(format!("once-check ({})", once.status));
+    }
     let _ = std::fs::remove_dir_all(&out);
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
+}
+
+/// Checks that `layout-check` writes, for the Direct3D set less the records MinGW's headers lack, the kept file.
+///
+/// It needs `GAC_WINMD` and `GAC_TREE`, and fails when asked for without them.
+#[test]
+#[ignore = "needs GAC_WINMD and GAC_TREE"]
+fn layout_check_equals_the_kept_file() {
+    let (Some(winmd), Some(tree)) = (std::env::var_os("GAC_WINMD"), std::env::var_os("GAC_TREE")) else {
+        panic!("GAC_WINMD (the pinned metadata) and GAC_TREE (the repository's root) must be set");
+    };
+    let left_out = std::fs::read_to_string(Path::new(&tree).join(LAYOUT_LEFT_OUT)).expect("the kept list of records left out");
+    let kept = std::fs::read_to_string(Path::new(&tree).join(LAYOUT_CHECK)).expect("the kept layout check");
+    let out = std::env::temp_dir().join(format!("gac-layout-{}.c", std::process::id()));
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator"))
+        .arg("layout-check")
+        .arg(&winmd)
+        .arg("direct3d-glue")
+        .arg(&out)
+        .args(left_out.lines())
+        .stderr(Stdio::null())
+        .output()
+        .expect("the generator runs");
+    let written = std::fs::read_to_string(&out);
+    let _ = std::fs::remove_file(&out);
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    let assertions = kept.lines().filter(|line| line.starts_with("_Static_assert(")).count();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), format!("LAYOUT CHECK: {assertions} assertions written to {}\n", out.display()));
+    assert!(written.is_ok_and(|written| written == kept), "the layout check differs from {LAYOUT_CHECK}");
 }
 
 /// Checks a sample of the `names` modules' texts against Microsoft's documentation, typed here.

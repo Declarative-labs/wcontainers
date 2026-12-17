@@ -208,9 +208,6 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
             let implementation_type = name.starts_with("System") && text.contains("struct ") || name.ends_with("_interfaces");
             let reached = others.contains(name) || associated.contains(name) && others_loose.contains_key(name);
             if reached || elsewhere == 0 || implementation_type {
-                if std::env::var("VISIBILITY_WHY").is_ok_and(|why| why == *name) {
-                    eprintln!("VISIBILITY WHY {name}: reached {reached}, elsewhere {elsewhere}, implementation type {implementation_type}");
-                }
                 public.insert(name.clone());
             }
         }
@@ -222,9 +219,6 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
                     identifiers(text, &mut named);
                     for word in named.keys() {
                         if declarations.iter().any(|(declared, _)| declared == word) {
-                            if !public.contains(word) && std::env::var("VISIBILITY_WHY").is_ok_and(|why| why == *word) {
-                                eprintln!("VISIBILITY WHY {word}: named by the public declaration of {name}");
-                            }
                             public.insert(word.clone());
                         }
                     }
@@ -237,7 +231,8 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
         for path in &own {
             let text = &texts[path];
             let mut written = String::with_capacity(text.len());
-            // The structure whose fields the lines are in, and whether it stays public: its fields follow it.
+            // The last structure with a body, and whether it stays public: a field line (`    pub name: Type,`) is found
+            // only inside a structure's body, so it is a field of that structure.
             let mut structure: Option<bool> = None;
             for line in text.lines() {
                 let trimmed = line.trim_start();
@@ -246,8 +241,6 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
                     if rest.trim_end().ends_with('{') {
                         structure = Some(public.contains(&name) && trimmed.starts_with("pub struct "));
                     }
-                } else if trimmed.starts_with('}') && !line.starts_with(' ') {
-                    structure = None;
                 }
                 let is_field = structure.is_some() && line.starts_with("    pub ") && !ITEMS.iter().any(|keyword| line.trim_start()["pub ".len()..].starts_with(keyword));
                 if is_field && !line.contains('$') {
@@ -319,5 +312,69 @@ mod made_up_lines {
         named_through("other_wcontainers_x::Hidden; wcontainers_x::Name::<A, B>::MEMBER, after; use wcontainers_x::{One, Two};", &["wcontainers_x".to_string()], &mut names);
         let expected: BTreeSet<String> = ["A", "B", "MEMBER", "Name", "One", "Two"].map(str::to_string).into();
         assert_eq!(names, expected);
+    }
+}
+
+#[cfg(test)]
+mod made_up_crates {
+    use super::narrow;
+
+    /// A direct crate's file: what keeps each item public is said beside it.
+    const DIRECT: &str = "pub struct Bottom {
+    pub value: u8,
+}
+pub struct Middle {
+    pub bottom: Bottom,
+}
+pub struct Top {
+    pub middle: Middle,
+
+    pub after_blank: u8,
+}
+pub struct Hidden {
+    pub inner: u8,
+}
+pub fn unused_here() {}
+fn uses(_: Bottom, _: Middle, _: Top, _: Hidden) {}
+";
+
+    /// The same file narrowed: only `Hidden` and its field, which nothing outside names, are the crate's own.
+    const NARROWED: &str = "pub struct Bottom {
+    pub value: u8,
+}
+pub struct Middle {
+    pub bottom: Bottom,
+}
+pub struct Top {
+    pub middle: Middle,
+
+    pub after_blank: u8,
+}
+pub(crate) struct Hidden {
+    pub(crate) inner: u8,
+}
+pub fn unused_here() {}
+fn uses(_: Bottom, _: Middle, _: Top, _: Hidden) {}
+";
+
+    /// Checks what a direct crate keeps public.
+    ///
+    /// Another crate names `Top`; `Top`'s declaration names `Middle`, and `Middle`'s names `Bottom`, which is declared
+    /// before both, so only a second pass finds it. A field after a blank line is still its structure's. An item the
+    /// crate never uses stays as it is; `Hidden`, which only its own crate uses, is narrowed with its field.
+    #[test]
+    fn only_what_no_other_crate_reaches_is_narrowed() {
+        let out = std::env::temp_dir().join(format!("gac-narrow-{}", std::process::id()));
+        let direct = out.join("crates").join("x").join("implementation").join("direct");
+        let user = out.join("crates").join("user");
+        std::fs::create_dir_all(&direct).expect("a made-up direct crate");
+        std::fs::create_dir_all(&user).expect("a made-up user crate");
+        std::fs::write(direct.join("lib.rs"), DIRECT).expect("the direct crate's file");
+        std::fs::write(user.join("lib.rs"), "use wcontainers_x_direct::Top;\n").expect("the user crate's file");
+        let report = narrow(&out, &["x"]);
+        let written = std::fs::read_to_string(direct.join("lib.rs"));
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(report, Ok("VISIBILITY: 2 items and fields of the direct crates narrowed to the crate, 8 kept public (named by another crate or by a public item's declaration)\n".to_string()));
+        assert_eq!(written.expect("the narrowed file"), NARROWED);
     }
 }
