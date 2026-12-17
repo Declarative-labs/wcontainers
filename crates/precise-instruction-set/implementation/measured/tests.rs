@@ -10,7 +10,7 @@ use wcontainers_precise_instruction_set::PreciseInstructionSet;
 use wcontainers_precise_instruction_set_apple_m5::AppleM5;
 use wcontainers_precise_instruction_set_neoverse_v2::NeoverseV2;
 use wcontainers_processor_architecture::{
-    ExecutionState, MemoryDelta, ProcessorArchitecture, Simulator,
+    ExecutionState, MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator,
 };
 use wcontainers_processor_architecture_arm64::{Arm64, Instruction, PreciseInstruction, Processor};
 

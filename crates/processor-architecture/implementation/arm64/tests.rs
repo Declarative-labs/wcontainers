@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use wcontainers_processor_architecture::{
-    ExecutionState, MemoryDelta, ProcessorArchitecture, Simulator,
+    ExecutionState, MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator,
 };
 
 use crate::encoding::{

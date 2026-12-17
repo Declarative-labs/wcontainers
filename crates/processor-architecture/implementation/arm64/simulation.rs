@@ -4,7 +4,7 @@ use alloc::borrow::Cow;
 use core::convert::Infallible;
 
 use aarch64_cpu::registers::ESR_EL1;
-use wcontainers_processor_architecture::{MemoryDelta, Simulator};
+use wcontainers_processor_architecture::{MemoryDelta, PreciseInstructionSimulator};
 
 use crate::encoding::{
     COND, IMM7, IMM9, IMM12, IMM16, RD, RDVL_IMM6, RM, RN, RT, RT2, SHIFT, SHIFT_IMM6,
@@ -122,7 +122,7 @@ enum FlagSetting {
     Sets,
 }
 
-impl Simulator<Arm64> for PreciseInstruction {
+impl PreciseInstructionSimulator<Arm64> for PreciseInstruction {
     type Error = Infallible;
 
     /// Fetches the word at the program counter and applies this behavior to it, reading its operands from it.

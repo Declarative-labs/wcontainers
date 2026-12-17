@@ -13,7 +13,7 @@ question for the owner are in pyro-parked/wcontainers-scratch/instruction-slice/
   tests.rs: 23 hand-worked cases.
 - crates/instruction-input-domain/implementation/arm64: `Arm64InputDomain` on the committed interface.
 - crates/distinguishing-state-generator/implementation/input-domain: `CriticalValueProduct<Domain>`.
-- crates/processor-architecture/implementation/recording: `Recording` (a `Simulator` whose error is
+- crates/processor-architecture/implementation/recording: `Recording` (a `PreciseInstructionSimulator` whose error is
   `NotRecorded`) and its text form (text.rs).
 - crates/precise-instruction-set/implementation: `AppleM5` and `NeoverseV2`, each checked against its own
   recordings (recordings/ beside each); `Translator` and `UnicornMax`, the WebAssembly and unicorn back ends;

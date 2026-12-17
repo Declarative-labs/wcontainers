@@ -4,7 +4,7 @@
 
 use wcontainers_executor::Executor;
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
-use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture, Simulator};
+use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator};
 use wcontainers_processor_architecture_arm64::memory::read_bytes;
 use wcontainers_processor_architecture_arm64::{Arm64, Processor};
 

@@ -4,7 +4,7 @@
 //! what the derives of `ExecutionState` require of it.
 
 use wcontainers_processor_architecture::{
-    ExecutionState, MemoryDelta, ProcessorArchitecture, Simulator,
+    ExecutionState, MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator,
 };
 
 /// The provided `simulate` gives what `simulate_in_place` does: its processor, and its memory mutations appended.
@@ -12,7 +12,7 @@ pub fn simulate_agrees_with_simulate_in_place<Architecture, S>(
     cases: impl IntoIterator<Item = (S, ExecutionState<'static, Architecture>)>,
 ) where
     Architecture: ProcessorArchitecture + Clone + Eq,
-    S: Simulator<Architecture>,
+    S: PreciseInstructionSimulator<Architecture>,
 {
     for (simulator, before) in cases {
         let mut processor = before.processor.clone();
@@ -47,7 +47,7 @@ pub fn simulation_is_deterministic<Architecture, S>(
     cases: impl IntoIterator<Item = (S, ExecutionState<'static, Architecture>)>,
 ) where
     Architecture: ProcessorArchitecture + Clone + Eq,
-    S: Simulator<Architecture>,
+    S: PreciseInstructionSimulator<Architecture>,
     S::Error: PartialEq,
 {
     for (simulator, before) in cases {
@@ -60,7 +60,7 @@ pub fn failed_simulation_leaves_the_processor_unchanged<Architecture, S>(
     cases: impl IntoIterator<Item = (S, ExecutionState<'static, Architecture>)>,
 ) where
     Architecture: ProcessorArchitecture + Clone + Eq,
-    S: Simulator<Architecture>,
+    S: PreciseInstructionSimulator<Architecture>,
 {
     for (simulator, before) in cases {
         let mut processor = before.processor.clone();

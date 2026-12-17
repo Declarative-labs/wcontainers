@@ -4,7 +4,7 @@ use wcontainers_distinguishing_state_generator_input_domain::CriticalValueProduc
 use wcontainers_executor_simulation::Simulation;
 use wcontainers_instruction_input_domain_arm64::Arm64InputDomain;
 use wcontainers_precise_instruction_set_apple_m5::AppleM5;
-use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture, Simulator};
+use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator};
 use wcontainers_processor_architecture_arm64::{
     Arm64, DataAccess, Instruction, InstructionFetch, PagePermission,
 };

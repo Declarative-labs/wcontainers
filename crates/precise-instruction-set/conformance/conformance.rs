@@ -1,7 +1,7 @@
 //! The tests every implementation of wcontainers-precise-instruction-set runs, written against its traits alone.
 
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
-use wcontainers_processor_architecture::{ExecutionState, ProcessorArchitecture, Simulator};
+use wcontainers_processor_architecture::{ExecutionState, ProcessorArchitecture, PreciseInstructionSimulator};
 use wcontainers_processor_architecture_conformance::leave_same_memory;
 
 /// The behavior the set gives each recorded instruction turns every state a chip was recorded from into the
