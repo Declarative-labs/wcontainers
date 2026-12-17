@@ -1898,6 +1898,60 @@ mod tests {
         assert_eq!(slots, used);
     }
 
+    /// A resource is taken only where the resource list names its own class, or a storage view for
+    /// its counter: a view, a constant buffer or a sampler listed as storage is refused by name as a
+    /// resource of another class, and a storage view or its counter listed as storage is taken.
+    #[test]
+    fn a_resource_listed_as_another_class_is_refused() {
+        let reflection = || Reflection {
+            stage: SourceStage::Compute,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        for (group, taken) in [
+            (VIEW, false),
+            (CONSTANTS, false),
+            (SAMPLER, false),
+            (STORAGE, true),
+            (COUNTER, true),
+        ] {
+            let mut module = Module::default();
+            let ty = module.types.insert(
+                Type {
+                    name: None,
+                    inner: TypeInner::Scalar(Scalar::U32),
+                },
+                Span::UNDEFINED,
+            );
+            module.global_variables.append(
+                naga::GlobalVariable {
+                    name: None,
+                    space: AddressSpace::Handle,
+                    binding: Some(naga::ResourceBinding { group, binding: 0 }),
+                    ty,
+                    init: None,
+                    memory_decorations: Default::default(),
+                },
+                Span::UNDEFINED,
+            );
+            let listed: Resources = alloc::vec![[STORAGE, 0, 0]];
+            let got = bindings(&mut module, &listed, &listed, 0, &mut reflection()).map(|_| ());
+            let want = match taken {
+                true => Ok(()),
+                false => Err(ConvertError::Malformed(
+                    "a resource of another class".into(),
+                )),
+            };
+            assert_eq!(got, want, "group {group}");
+        }
+    }
+
     /// A value the signature does not name (a container with no signature chunk, as a guest may
     /// give) takes the components its own type covers from its first component, a bit each (x = 1):
     /// a two-float value at y takes y and z (0b0110), a three-float one at x takes x to z (0b0111) and
