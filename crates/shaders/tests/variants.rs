@@ -930,7 +930,7 @@ fn clip_distances_and_depth_clamp_pass_through_the_linked_location() {
 
 /// A pixel program reading its clip distances, on both routes: refused by name without the
 /// distances in the linked values (no back end reads the built-in in a pixel program), read from
-/// them with, and refused where it reads more than they hold.
+/// them with, and refused where it reads more than they hold (one named distance among them).
 #[test]
 fn clip_distances_a_pixel_program_reads_come_from_the_linked_values() {
     let ps = own_pair("ps_clip_read");
@@ -972,12 +972,15 @@ fn clip_distances_a_pixel_program_reads_come_from_the_linked_values() {
             .map(|v| v.mask)
             .collect();
         assert_eq!(reads.iter().map(|m| m.count_ones()).sum::<u32>(), 6);
-        assert_eq!(
-            convert(source, &key(5), None).map(|_| ()),
-            Err(ConvertError::Unsupported(
-                wcontainers_shaders::refusal::LINKED_CLIP_DISTANCE_COUNT
-            ))
-        );
+        for fewer in [5, 1] {
+            assert_eq!(
+                convert(source, &key(fewer), None).map(|_| ()),
+                Err(ConvertError::Unsupported(
+                    wcontainers_shaders::refusal::LINKED_CLIP_DISTANCE_COUNT
+                )),
+                "{fewer} linked"
+            );
+        }
     }
 }
 
