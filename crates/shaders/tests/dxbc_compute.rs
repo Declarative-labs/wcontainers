@@ -1,7 +1,8 @@
-//! DXBC programs' arithmetic and atomic operations whose results Direct3D defines exactly:
-//! `cs_arithmetic` and `cs_atomic_ops` (linux/dxbc.hlsl) run as compute on a WebGPU device (lavapipe on the build machines, decision D6 of
-//! the graphics brief), its results against Direct3D's rules (the Direct3D 11.3 functional
-//! specification's instructions), worked out here with Rust's own arithmetic.
+//! Linux-built DXBC compute programs (linux/dxbc.hlsl) whose results Direct3D defines exactly, run on
+//! a WebGPU device (lavapipe on the build machines, decision D6 of the graphics brief), against
+//! Direct3D's rules (the Direct3D 11.3 functional specification's instructions and HLSL's structured
+//! buffers), worked out here with Rust's own arithmetic: `cs_arithmetic`, `cs_atomic_ops` and
+//! `cs_components`.
 
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -199,6 +200,75 @@ fn atomic_operations_compare_as_their_instruction_says() {
     assert_eq!(
         (signed_want[1], unsigned_want[2], unsigned_want[10]),
         (0xffff_fffb, 0x8000_0000, 0xffff_fffb),
+        "worked out"
+    );
+}
+
+/// Parts of structured buffer elements, as HLSL reads and writes them: with `parts` elements of a
+/// float4, a uint2 and a float (seven words) and `quads` elements of a float4, and i = 1 read from
+/// `parts[0].w.x`, the program copies `quads[i].yz` into `quads[2].yz`, `quads[0].xy` into
+/// `quads[3].zw`, composes `quads[4]` of `parts[i].v.w`, `parts[i].s`, `parts[i].w.y`'s bits and
+/// `quads[i].w`, copies `quads[i].xyz` into `parts[2].v.yzw`, writes i into `parts[2].w.y` and
+/// `quads[0].z` into `parts[2].s`, and `quads[i].z` into `quads[i + 4].x`; every other word stays.
+#[test]
+fn structured_buffer_parts_are_read_and_written_in_place() {
+    let f = f32::to_bits;
+    let mut parts = vec![0u32; 21];
+    parts[4] = 1;
+    parts[7..14].copy_from_slice(&[f(10.0), f(11.0), f(12.0), f(13.0), 14, 0x4180_0000, f(15.0)]);
+    let mut quads = vec![0u32; 24];
+    for (w, v) in quads.iter_mut().take(8).zip(1u32..) {
+        *w = f(v as f32);
+    }
+    let got = run("cs_components", &[parts.clone(), quads.clone()]);
+    // The same writes on the words, element e's word k at e * stride + k.
+    let (p, q) = (
+        |e: usize, k: usize| e * 7 + k,
+        |e: usize, k: usize| e * 4 + k,
+    );
+    let i = parts[p(0, 4)] as usize;
+    quads[q(2, 1)] = quads[q(i, 1)];
+    quads[q(2, 2)] = quads[q(i, 2)];
+    quads[q(3, 2)] = quads[q(0, 0)];
+    quads[q(3, 3)] = quads[q(0, 1)];
+    let composed = [
+        parts[p(i, 3)],
+        parts[p(i, 6)],
+        parts[p(i, 5)],
+        quads[q(i, 3)],
+    ];
+    quads[q(4, 0)..q(5, 0)].copy_from_slice(&composed);
+    for k in 0..3 {
+        parts[p(2, 1 + k)] = quads[q(i, k)];
+    }
+    parts[p(2, 5)] = i as u32;
+    parts[p(2, 6)] = quads[q(0, 2)];
+    quads[q(i + 4, 0)] = quads[q(i, 2)];
+    assert_eq!(got[0], parts, "parts");
+    assert_eq!(got[1], quads, "quads");
+    assert_eq!(
+        (&got[1][q(2, 0)..q(6, 0)], &got[0][p(2, 0)..p(3, 0)]),
+        (
+            &[
+                0,
+                f(6.0),
+                f(7.0),
+                0,
+                0,
+                0,
+                f(1.0),
+                f(2.0),
+                f(13.0),
+                f(15.0),
+                0x4180_0000,
+                f(8.0),
+                f(7.0),
+                0,
+                0,
+                0
+            ][..],
+            &[0, f(5.0), f(6.0), f(7.0), 0, 1, f(3.0)][..]
+        ),
         "worked out"
     );
 }
