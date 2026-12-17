@@ -2013,3 +2013,96 @@ fn the_domain_cull_route_takes_exactly_the_programs_writing_cull_distances() {
         );
     }
 }
+
+/// `vs_clip_one` with its module replaced by the vertex program `wgsl`.
+fn vertex_of(wgsl: &str) -> Converted {
+    let module = naga::front::wgsl::parse_str(wgsl).expect("parses");
+    let mut vs = linux_program("vs_clip_one.dxil");
+    vs.modules[0].info = crate::validate(&module).expect("validates");
+    vs.modules[0].module = module;
+    vs
+}
+
+/// The members of the result structure of `module`'s entry point.
+fn result_members(module: &naga::Module) -> Vec<naga::StructMember> {
+    let result = module.entry_points[0]
+        .function
+        .result
+        .as_ref()
+        .expect("a result");
+    match &module.types[result.ty].inner {
+        naga::TypeInner::Struct { members, .. } => members.clone(),
+        other => panic!("the result is {other:?}"),
+    }
+}
+
+/// A vertex program is captured whether its result is the position alone or a structure, and a
+/// captured output may be a scalar: the capture of one returning only its position writes the one
+/// slot of its position, and of one writing a scalar at location 0 beside its position, read at
+/// location 0, two slots, flat at the locations 0 and 1; each then the position it is drawn at.
+#[test]
+fn a_vertex_program_of_a_lone_position_or_a_scalar_output_is_captured() {
+    let lone =
+        vertex_of("@vertex fn main() -> @builtin(position) vec4<f32> { return vec4<f32>(1.0); }");
+    let scalar = vertex_of(
+        "struct Out { @builtin(position) p: vec4<f32>, @location(0) x: f32 }
+         @vertex fn main() -> Out { return Out(vec4<f32>(1.0), 2.0); }",
+    );
+    for (vs, inputs, slots) in [(&lone, &[][..], 1u32), (&scalar, &[0][..], 2)] {
+        let made = crate::stage::capture_program_for(vs, inputs, (0, 0), b"test")
+            .unwrap_or_else(|e| panic!("{slots} slots: {e}"));
+        let bindings: Vec<_> = result_members(&made.module)
+            .into_iter()
+            .map(|m| m.binding)
+            .collect();
+        let mut want: Vec<_> = (0..slots)
+            .map(|location| {
+                Some(naga::Binding::Location {
+                    location,
+                    interpolation: Some(naga::Interpolation::Flat),
+                    sampling: None,
+                    blend_src: None,
+                    per_primitive: false,
+                })
+            })
+            .collect();
+        want.push(Some(naga::Binding::BuiltIn(naga::BuiltIn::Position {
+            invariant: false,
+        })));
+        assert_eq!(bindings, want, "{slots} slots");
+    }
+}
+
+/// The line route's pass-through writes each of the vertex program's output locations and the
+/// coverage values at the location after them: `vs_line`'s two at their own locations, then the
+/// coverage.
+#[test]
+fn the_line_pass_through_writes_every_output_and_the_coverage() {
+    let key = VariantKey {
+        pulled: alloc::vec![(0, VertexFormat::Float32x3), (1, VertexFormat::Float32x4),],
+        ..Default::default()
+    };
+    let vs = keyed("vs_line.dxbc", &key);
+    let mut outputs = crate::stage::locations(&vs.reflection.outputs);
+    assert_eq!(outputs.len(), 2, "vs_line's outputs");
+    let location = outputs.last().map_or(0, |l| l + 1);
+    let pixel = VariantKey {
+        flags: VariantFlags::LINE_COVERAGE,
+        linked: LinkedValues {
+            location,
+            clip_distances: 0,
+        },
+        ..Default::default()
+    };
+    let made = crate::stage::line_programs(&vs, &pixel).expect("the line programs");
+    let mut written: Vec<u32> = result_members(&made.passthrough.module)
+        .iter()
+        .filter_map(|m| match m.binding {
+            Some(naga::Binding::Location { location, .. }) => Some(location),
+            _ => None,
+        })
+        .collect();
+    written.sort_unstable();
+    outputs.push(crate::stage::line_coverage_location(&pixel));
+    assert_eq!(written, outputs);
+}
