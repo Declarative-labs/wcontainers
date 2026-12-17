@@ -444,8 +444,8 @@ pub open spec fn asks<
     }
 }
 
-pub open spec fn belong_to_machine<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>>(
-    address_spaces: Seq<&mut Space>,
+pub open spec fn belong_to_machine<Memory: wcontainers_memory::Memory>(
+    address_spaces: Seq<&mut impl AddressSpace<Memory>>,
     machine: wcontainers_machine_owned::MachineIdentifier,
 ) -> bool {
     forall|index: int|
@@ -605,14 +605,13 @@ pub open spec fn no_copy_allows_access<
 pub open spec fn copy_lends_bytes<
     Memory: wcontainers_memory::Memory,
     MemoryCapabilities: MemoryCapabilityTable<Memory>,
-    Bytes: VolatileBytes,
 >(
     copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
     memory_capabilities: MemoryCapabilities,
     address: u64,
     length: u64,
     access: Access,
-    bytes: Bytes,
+    bytes: impl VolatileBytes,
 ) -> bool {
     exists|
         start_in_task: u64,

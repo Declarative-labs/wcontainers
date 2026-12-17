@@ -43,15 +43,11 @@ pub enum MalformedRecording {
 }
 
 /// Records every listed instruction on the chip, each into the file named after it in the folder.
-pub fn write_recordings<Chip, Generator>(
-    chip: &mut Chip,
-    generator: &Generator,
+pub fn write_recordings(
+    chip: &mut impl Executor<Architecture = Arm64>,
+    generator: &impl DistinguishingStateGenerator<Arm64>,
     folder: &Path,
-) -> io::Result<()>
-where
-    Chip: Executor<Architecture = Arm64>,
-    Generator: DistinguishingStateGenerator<Arm64>,
-{
+) -> io::Result<()> {
     for instruction in Arm64::list_instructions() {
         let recording = record(chip, generator, instruction);
         fs::write(

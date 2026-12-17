@@ -703,7 +703,7 @@ impl Context {
         r.value
     }
 
-    fn integer_of<F: Bits>(&mut self, bits: usize, truncate: bool, v: F) -> u128 {
+    fn integer_of(&mut self, bits: usize, truncate: bool, v: impl Bits) -> u128 {
         let indefinite = 1u128 << (bits - 1);
         if v.is_nan() {
             self.flags |= MXCSR_INVALID;

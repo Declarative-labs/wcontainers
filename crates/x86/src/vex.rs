@@ -292,8 +292,8 @@ fn lane_instruction(
 
 /// Run the legacy form `code` (`legacy xmm1, xmm2`) on the vectors in locals `a`, its destination's value,
 /// which becomes its result, and `b`, as `part` of the VEX instruction `i`.
-pub(crate) fn run_legacy<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn run_legacy(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     code: iced_x86::Code,
     part: Part,
@@ -335,7 +335,7 @@ pub fn written(i: &Instruction) -> bool {
         || lane_instruction(i, 0).is_some_and(|(form, ..)| crate::meaning::written(&form))
 }
 
-pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+pub fn emit(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let ins = &i.iced;
     match m {

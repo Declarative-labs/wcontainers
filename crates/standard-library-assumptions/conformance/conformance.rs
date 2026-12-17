@@ -40,17 +40,15 @@ pub fn vector_before(length: usize) -> Vec<u64> {
 }
 
 /// Calls `get_disjoint_mut` on a slice of `length` elements and panics on the first assumed clause the result breaks.
-pub fn check_get_disjoint_mut<const N: usize, Operation>(
-    get_disjoint_mut: &mut Operation,
-    length: usize,
-    indices: [usize; N],
-) -> Result<(), GetDisjointMutError>
-where
-    Operation: for<'slice> FnMut(
+pub fn check_get_disjoint_mut<const N: usize>(
+    get_disjoint_mut: &mut impl for<'slice> FnMut(
         &'slice mut [u64],
         [usize; N],
-    ) -> Result<[&'slice mut u64; N], GetDisjointMutError>,
-{
+    )
+        -> Result<[&'slice mut u64; N], GetDisjointMutError>,
+    length: usize,
+    indices: [usize; N],
+) -> Result<(), GetDisjointMutError> {
     let mut storage = [0u64; LONGEST_SLICE];
     for (position, element) in storage.iter_mut().enumerate() {
         *element = value_before(position);
@@ -180,10 +178,9 @@ fn counted_waker() -> (Waker, Arc<CountedTask>) {
 }
 
 /// Checks that the waker a context hands out is the one it was made from.
-pub fn check_context_waker<Get>(waker_of: Get)
-where
-    Get: for<'context, 'waker> Fn(&'context Context<'waker>) -> &'waker Waker,
-{
+pub fn check_context_waker(
+    waker_of: impl for<'context, 'waker> Fn(&'context Context<'waker>) -> &'waker Waker,
+) {
     let (waker, _task) = counted_waker();
     let context = Context::from_waker(&waker);
     let handed_out = waker_of(&context);
@@ -194,10 +191,7 @@ where
 }
 
 /// Checks that a waker and its clone wake the same task and that wakers of two tasks do not.
-pub fn check_will_wake<WillWake>(will_wake: WillWake)
-where
-    WillWake: Fn(&Waker, &Waker) -> bool,
-{
+pub fn check_will_wake(will_wake: impl Fn(&Waker, &Waker) -> bool) {
     let (first, _first_task) = counted_waker();
     let (second, _second_task) = counted_waker();
     assert!(
@@ -211,30 +205,21 @@ where
 }
 
 /// Checks that waking wakes the task once.
-pub fn check_wake<WakeOnce>(wake: WakeOnce)
-where
-    WakeOnce: Fn(Waker),
-{
+pub fn check_wake(wake: impl Fn(Waker)) {
     let (waker, task) = counted_waker();
     wake(waker);
     assert_eq!(task.wakes.load(SeqCst), 1, "the task was not woken once");
 }
 
 /// Checks that a new vector holds nothing and allocates nothing.
-pub fn check_new_vector<New>(new: New)
-where
-    New: Fn() -> Vec<u64>,
-{
+pub fn check_new_vector(new: impl Fn() -> Vec<u64>) {
     let made = new();
     assert!(made.is_empty(), "the new vector holds an element");
     assert_eq!(made.capacity(), 0, "the new vector allocated");
 }
 
 /// Checks that the stated capacity is the length plus the spare places and that filling it keeps the buffer in place.
-pub fn check_vector_capacity<Capacity>(capacity: Capacity)
-where
-    Capacity: Fn(&Vec<u64>) -> usize,
-{
+pub fn check_vector_capacity(capacity: impl Fn(&Vec<u64>) -> usize) {
     for length in 0..=LONGEST_SLICE {
         let mut vector = vector_before(length);
         vector.reserve(LONGEST_SLICE);
@@ -257,10 +242,7 @@ where
 }
 
 /// Checks that popping hands back the last element and leaves the rest, or leaves an empty vector as it was.
-pub fn check_pop<Pop>(pop: Pop)
-where
-    Pop: Fn(&mut Vec<u64>) -> Option<u64>,
-{
+pub fn check_pop(pop: impl Fn(&mut Vec<u64>) -> Option<u64>) {
     for length in 0..=LONGEST_SLICE {
         let before = vector_before(length);
         let mut vector = before.clone();
@@ -279,10 +261,7 @@ where
 }
 
 /// Checks that swap-removing hands back the element and puts the last one in its place.
-pub fn check_swap_remove<SwapRemove>(swap_remove: SwapRemove)
-where
-    SwapRemove: Fn(&mut Vec<u64>, usize) -> u64,
-{
+pub fn check_swap_remove(swap_remove: impl Fn(&mut Vec<u64>, usize) -> u64) {
     for length in 1..=LONGEST_SLICE {
         let before = vector_before(length);
         let last = length - 1;
@@ -311,10 +290,7 @@ where
 }
 
 /// Checks that removing hands back the element and keeps the others in order.
-pub fn check_remove<Remove>(remove: Remove)
-where
-    Remove: Fn(&mut Vec<u64>, usize) -> u64,
-{
+pub fn check_remove(remove: impl Fn(&mut Vec<u64>, usize) -> u64) {
     for length in 1..=LONGEST_SLICE {
         let before = vector_before(length);
         for index in 0..length {
@@ -332,10 +308,7 @@ where
 }
 
 /// Checks that inserting below the capacity puts the element in its place and keeps the capacity and the buffer.
-pub fn check_insert_within_capacity<Insert>(insert: Insert)
-where
-    Insert: Fn(&mut Vec<u64>, usize, u64),
-{
+pub fn check_insert_within_capacity(insert: impl Fn(&mut Vec<u64>, usize, u64)) {
     for length in 0..=LONGEST_SLICE {
         for index in 0..=length {
             let mut vector = Vec::with_capacity(LONGEST_SLICE + 1);
@@ -375,10 +348,9 @@ where
 }
 
 /// Checks that reserving leaves the elements and, when it succeeds, holds the additional places; counts successes and failures.
-pub fn check_try_reserve<TryReserve>(try_reserve: TryReserve) -> [usize; 2]
-where
-    TryReserve: Fn(&mut Vec<u64>, usize) -> Result<(), TryReserveError>,
-{
+pub fn check_try_reserve(
+    try_reserve: impl Fn(&mut Vec<u64>, usize) -> Result<(), TryReserveError>,
+) -> [usize; 2] {
     let mut counts = [0usize; 2];
     for length in 0..=LONGEST_SLICE {
         for additional in [0, 1, LONGEST_SLICE, usize::MAX - length, usize::MAX] {
@@ -402,10 +374,7 @@ where
 }
 
 /// Checks that a fallible push appends the value, or hands it back and leaves the vector as it was.
-pub fn check_try_push<TryPush>(try_push: TryPush)
-where
-    TryPush: Fn(&mut Vec<u64>, u64) -> Result<(), (TryReserveError, u64)>,
-{
+pub fn check_try_push(try_push: impl Fn(&mut Vec<u64>, u64) -> Result<(), (TryReserveError, u64)>) {
     for length in 0..=LONGEST_SLICE {
         let before = vector_before(length);
         let mut vector = before.clone();
@@ -424,10 +393,9 @@ where
 }
 
 /// Checks that a fallible resize appends copies of the byte, or leaves the vector as it was; counts successes and failures.
-pub fn check_try_resize<TryResize>(try_resize: TryResize) -> [usize; 2]
-where
-    TryResize: Fn(&mut Vec<u8>, usize, u8) -> Result<(), TryReserveError>,
-{
+pub fn check_try_resize(
+    try_resize: impl Fn(&mut Vec<u8>, usize, u8) -> Result<(), TryReserveError>,
+) -> [usize; 2] {
     let mut counts = [0usize; 2];
     for length in 0..=LONGEST_SLICE {
         for target in (length..=LONGEST_SLICE).chain([usize::MAX]) {
@@ -456,10 +424,11 @@ where
 }
 
 /// Checks that a fallible box holds the value, or hands the value back.
-pub fn check_try_new_box<Value, Error, Make>(make: Make, values: impl IntoIterator<Item = Value>)
-where
+pub fn check_try_new_box<Value, Error>(
+    make: impl Fn(Value) -> Result<Box<Value>, (Error, Value)>,
+    values: impl IntoIterator<Item = Value>,
+) where
     Value: Clone + PartialEq + core::fmt::Debug,
-    Make: Fn(Value) -> Result<Box<Value>, (Error, Value)>,
 {
     for value in values {
         match make(value.clone()) {
@@ -472,23 +441,18 @@ where
 }
 
 /// Checks that a new atomic holds the value it was made with.
-pub fn check_new_atomic<Atomic, Make, Load>(make: Make, load: Load)
-where
-    Make: Fn(bool) -> Atomic,
-    Load: Fn(&Atomic) -> bool,
-{
+pub fn check_new_atomic<Atomic>(make: impl Fn(bool) -> Atomic, load: impl Fn(&Atomic) -> bool) {
     for value in [false, true] {
         assert_eq!(load(&make(value)), value, "the atomic holds another value");
     }
 }
 
 /// Checks that a fallible shared atomic is the atomic it was made from.
-pub fn check_try_new_arc<Atomic, Error, Make, Load, Share>(make: Make, load: Load, share: Share)
-where
-    Make: Fn(bool) -> Atomic,
-    Load: Fn(&Atomic) -> bool,
-    Share: Fn(Atomic) -> Result<Arc<Atomic>, Error>,
-{
+pub fn check_try_new_arc<Atomic, Error>(
+    make: impl Fn(bool) -> Atomic,
+    load: impl Fn(&Atomic) -> bool,
+    share: impl Fn(Atomic) -> Result<Arc<Atomic>, Error>,
+) {
     for value in [false, true] {
         if let Ok(shared) = share(make(value)) {
             assert_eq!(

@@ -127,7 +127,7 @@ impl Layout {
     }
 }
 
-pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+pub fn emit(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let ins = &i.iced;
     let k = ins.immediate8();

@@ -30,11 +30,11 @@ pub trait BehaviorSource {
     /// Executes exactly one instruction on the given processor + memory.
     ///
     /// Processor changes are written in place, memory changes are written through the hook.
-    fn execute_single_instruction_in_place<Sink: MemorySink<Self::Architecture>>(
+    fn execute_single_instruction_in_place(
         &mut self,
         processor: &mut <Self::Architecture as ProcessorArchitecture>::ProcessorState,
         memory: MemorySnapshot<'_, '_, Self::Architecture>,
-        mutation_hook: &mut Sink,
+        mutation_hook: &mut impl MemorySink<Self::Architecture>,
     ) -> (executed: Result<(), Self::Error>)
         ensures
             old(mutation_hook).received().is_prefix_of(final(mutation_hook).received()),

@@ -168,7 +168,7 @@ fn mmx_as(m: Mnemonic) -> Mnemonic {
 }
 
 /// An MMX instruction's x87 side (plan 5.8): TOP 0 and every register valid, and `emms` every one empty.
-pub(crate) fn mmx_transition<E: Emitter<X86_64> + ?Sized>(e: &mut E, empty: bool) {
+pub(crate) fn mmx_transition(e: &mut (impl Emitter<X86_64> + ?Sized), empty: bool) {
     e.get_control(Control::X87StatusTag);
     let tags = if empty {
         0
@@ -184,7 +184,7 @@ pub(crate) fn mmx_transition<E: Emitter<X86_64> + ?Sized>(e: &mut E, empty: bool
 }
 
 /// TOP 0, the tags as they are.
-fn mmx_top<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
+fn mmx_top(e: &mut (impl Emitter<X86_64> + ?Sized)) {
     e.get_control(Control::X87StatusTag);
     e.sink().i32_const(!i32::from(crate::x87::TOP)).i32_and();
     e.set_control(Control::X87StatusTag);
@@ -192,7 +192,7 @@ fn mmx_top<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
 
 /// Write the low 64 bits of the vector in `value` to MMX register `n`, whose sign and exponent field becomes
 /// all ones.
-fn set_mmx<E: Emitter<X86_64> + ?Sized>(e: &mut E, n: u8, value: u32) {
+fn set_mmx(e: &mut (impl Emitter<X86_64> + ?Sized), n: u8, value: u32) {
     e.sink().local_get(value).i64x2_extract_lane(0);
     e.set(mmx_register(n));
     e.sink().i32_const(i32::from(u16::MAX));
@@ -492,7 +492,7 @@ fn shift_lanes(s: &mut InstructionSink<'_>, lane: u8, kind: u8) {
 
 /// Stop with general protection unless the address in `at` is a multiple of 16, as legacy SSE's aligned
 /// moves and its other 16-byte memory operands require, before the access's own check.
-pub(crate) fn aligned16<E: Emitter<X86_64> + ?Sized>(e: &mut E, at: u32) {
+pub(crate) fn aligned16(e: &mut (impl Emitter<X86_64> + ?Sized), at: u32) {
     e.sink()
         .local_get(at)
         .i64_const(15)
@@ -1258,7 +1258,7 @@ pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic
 
 /// `maskmovq`: the bytes of its first MMX register whose byte in the second has its top bit set, to the eight
 /// bytes at rdi (checked whole first, as `maskmovdqu`'s halves are).
-fn masked_store_mmx<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn masked_store_mmx(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let ins = &i.iced;
     let bytes = QWORD;
     let at = register_address(e, i, RDI, 0);

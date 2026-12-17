@@ -223,8 +223,8 @@ fn stack_access(displacement: i64, kind: AccessKind) -> MemoryAccess<u8> {
 
 /// Push the guest address `d` bytes from register `base` (if any), from the segment base when `segment`,
 /// into a fresh local.
-fn address<const F: bool, E: Emitter<Test<F>> + ?Sized>(
-    e: &mut E,
+fn address<const F: bool>(
+    e: &mut (impl Emitter<Test<F>> + ?Sized),
     base: Option<u8>,
     d: i64,
     segment: bool,
@@ -243,7 +243,7 @@ fn address<const F: bool, E: Emitter<Test<F>> + ?Sized>(
     at
 }
 
-fn emit_op<const F: bool, E: Emitter<Test<F>> + ?Sized>(e: &mut E, op: Op) {
+fn emit_op<const F: bool>(e: &mut (impl Emitter<Test<F>> + ?Sized), op: Op) {
     match op {
         Op::Nop => {}
         Op::Add(r, imm) => {
@@ -540,7 +540,7 @@ impl<const F: bool> Guest for Test<F> {
         }
     }
 
-    fn condition_from_flags<E: Emitter<Self> + ?Sized>(e: &mut E, cond: Flag) {
+    fn condition_from_flags(e: &mut (impl Emitter<Self> + ?Sized), cond: Flag) {
         e.flag(cond);
     }
 
@@ -556,7 +556,7 @@ impl<const F: bool> Guest for Test<F> {
         MODE
     }
 
-    fn float_slow<E: Emitter<Self> + ?Sized>(e: &mut E) {
+    fn float_slow(e: &mut (impl Emitter<Self> + ?Sized)) {
         e.get_control(Control::Mode);
     }
 
@@ -640,7 +640,7 @@ impl<const F: bool> Guest for Test<F> {
         MemoryFault::Page
     }
 
-    fn emit<E: Emitter<Self> + ?Sized>(e: &mut E, i: &Op) {
+    fn emit(e: &mut (impl Emitter<Self> + ?Sized), i: &Op) {
         emit_op(e, *i);
     }
 
@@ -753,7 +753,7 @@ impl<const F: bool> Guest for Test<F> {
         sink.local_get(local);
     }
 
-    fn branch_target<E: Emitter<Self> + ?Sized>(e: &mut E, local: u32) {
+    fn branch_target(e: &mut (impl Emitter<Self> + ?Sized), local: u32) {
         e.sink().local_get(local);
     }
 

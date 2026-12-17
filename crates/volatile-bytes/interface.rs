@@ -374,9 +374,9 @@ pub open spec fn writes_to(target: MemoryViewTarget, offset: u64, bytes: Seq<u8>
 }
 
 /// Whether bytes are a view of `length` bytes of other bytes, starting `offset` bytes in.
-pub open spec fn views_bytes_of<Bytes: VolatileBytes, Other: VolatileBytes>(
-    bytes: Bytes,
-    other: Other,
+pub open spec fn views_bytes_of(
+    bytes: impl VolatileBytes,
+    other: impl VolatileBytes,
     offset: int,
     length: int,
 ) -> bool {
@@ -386,8 +386,8 @@ pub open spec fn views_bytes_of<Bytes: VolatileBytes, Other: VolatileBytes>(
 }
 
 /// The share of the allocation that the bytes have, none when they are of another allocation.
-pub open spec fn allocation_share<Bytes: VolatileBytes>(
-    bytes: Bytes,
+pub open spec fn allocation_share(
+    bytes: impl VolatileBytes,
     allocation: crate::memory_allocation::MemoryAllocationIdentifier,
 ) -> real {
     let ownership = bytes.spec_view_target().ownership;

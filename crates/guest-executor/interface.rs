@@ -123,11 +123,10 @@ pub trait Execution<
 /// Whether each processor after the first is the one before it after one instruction, fetched and run on what the core's copies had.
 pub open spec fn steps<
     Architecture: ProcessorArchitecture,
-    PreciseSet: PreciseInstructionSet<Architecture>,
     Memory: wcontainers_memory::Memory,
     MemoryCapabilities: MemoryCapabilityTable<Memory>,
 >(
-    precise_instruction_set: PreciseSet,
+    precise_instruction_set: impl PreciseInstructionSet<Architecture>,
     copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
     memory_capabilities: MemoryCapabilities,
     processors: Seq<Architecture::ProcessorState>,

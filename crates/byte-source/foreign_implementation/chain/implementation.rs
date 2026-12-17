@@ -167,11 +167,8 @@ impl<
         }
     }
 
-    fn read_volatile<Bytes: VolatileBytesMut>(
-        &mut self,
-        into: &mut Bytes,
-        into_offset: u64,
-    ) -> (read: Result<u64, BoundedSourceError<Failure>>) {
+    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> (read:
+        Result<u64, BoundedSourceError<Failure>>) {
         let ghost target = into.spec_view_target();
         let ghost log = into.write_log_sequence();
         let ghost first_expected = self.0.will_produce();
@@ -376,11 +373,10 @@ impl ByteSource for Repeated {
         Ok(count)
     }
 
-    fn read_volatile<Bytes: VolatileBytesMut>(
-        &mut self,
-        into: &mut Bytes,
-        into_offset: u64,
-    ) -> Result<u64, BoundedSourceError<Infallible>> {
+    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> Result<
+        u64,
+        BoundedSourceError<Infallible>,
+    > {
         if self.left == usize::MIN {
             return Err(BoundedSourceError::Closed);
         }
@@ -417,11 +413,10 @@ impl ByteSource for FailsFirst {
         self.bytes.read(into)
     }
 
-    fn read_volatile<Bytes: VolatileBytesMut>(
-        &mut self,
-        into: &mut Bytes,
-        into_offset: u64,
-    ) -> Result<u64, BoundedSourceError<Infallible>> {
+    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> Result<
+        u64,
+        BoundedSourceError<Infallible>,
+    > {
         if !self.failed {
             self.failed = true;
             return Err(BoundedSourceError::Empty);

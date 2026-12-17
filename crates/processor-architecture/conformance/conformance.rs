@@ -4,7 +4,7 @@
 //! what the derives of `ExecutionState` require of it.
 
 use wcontainers_processor_architecture::{
-    ExecutionState, MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator,
+    ExecutionState, MemoryDelta, PreciseInstructionSimulator, ProcessorArchitecture,
 };
 
 /// The provided `simulate` gives what `simulate_in_place` does: its processor, and its memory mutations appended.
@@ -113,10 +113,7 @@ pub fn leave_same_memory<Architecture: ProcessorArchitecture>(
 }
 
 /// Reads a byte of the memory the second list of changes leaves after the first.
-fn read_byte<Architecture: ProcessorArchitecture>(
-    lists: [&[MemoryDelta<'_, Architecture>]; 2],
-    address: u64,
-) -> u8 {
+fn read_byte(lists: [&[MemoryDelta<'_, impl ProcessorArchitecture>]; 2], address: u64) -> u8 {
     lists
         .into_iter()
         .rev()
