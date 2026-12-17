@@ -821,8 +821,8 @@ const MAX_BLEND: wcontainers_gpu::BlendComponent = wcontainers_gpu::BlendCompone
 /// The rig's tessellation scene by real Direct3D 11, every patch drawn solid or, as the scene draws
 /// it, all but the last as lines; with `max`, blended as [`scene_ours`] blends.
 fn direct3d_scene(gpu: &Gpu, all_solid: bool, max: bool) -> Vec<u8> {
-    let rig = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../graphics-test/shaders/dxbc");
+    let rig =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../graphics-test/shaders/dxbc");
     let read = |name: &str| std::fs::read(rig.join(format!("tessellation.{name}.dxbc"))).unwrap();
     let (target, rtv) = gpu
         .target(
@@ -1549,7 +1549,7 @@ const RING_PLACES: u64 = 12;
 /// Leaves the data ring `parts` parts short of its end, so that the next writes into it wrap at
 /// the `parts`th part: one write fills a ring of [`PLACED_RING_BYTES`], the next refills it from
 /// the start.
-fn place_data_ring<B: Backend>(b: &mut B, parts: u64) {
+fn place_data_ring(b: &mut impl Backend, parts: u64) {
     let align = b.caps().limits.min_uniform_offset_alignment;
     let mut offsets = [0u64];
     let full = vec![0u8; PLACED_RING_BYTES as usize];

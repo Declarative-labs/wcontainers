@@ -39,7 +39,7 @@ macro_rules! unbuilt {
 
 /// Ends the process once the back end has lost its device: every later call of the context
 /// would fail, so a case would read nothing back, and the loss belongs to the case that made it.
-pub fn end_if_lost<B: Backend>(backend: &mut B) {
+pub fn end_if_lost(backend: &mut impl Backend) {
     if let DeviceStatus::Lost(reason) = backend.status() {
         state::refuse(format_args!("the device was lost: {reason:?}"));
     }

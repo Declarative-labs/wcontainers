@@ -42,11 +42,10 @@ impl ByteSource for &[u8] {
         Ok(count)
     }
 
-    fn read_volatile<Bytes: VolatileBytesMut>(
-        &mut self,
-        into: &mut Bytes,
-        into_offset: u64,
-    ) -> Result<u64, BoundedSourceError<Infallible>> {
+    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> Result<
+        u64,
+        BoundedSourceError<Infallible>,
+    > {
         if self.len() == usize::MIN {
             return Err(BoundedSourceError::Closed);
         }

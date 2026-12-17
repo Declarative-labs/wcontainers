@@ -50,7 +50,7 @@ use objects::{Blob, Device, Factory};
 ///
 /// # Safety
 /// `riid` and `out` are the caller's, as COM passes them.
-unsafe fn hand_out<I: Interface>(object: &I, riid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+unsafe fn hand_out(object: &impl Interface, riid: *const GUID, out: *mut *mut c_void) -> HRESULT {
     if out.is_null() || riid.is_null() {
         return E_POINTER;
     }

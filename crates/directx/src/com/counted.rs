@@ -44,13 +44,13 @@ pub unsafe trait Counted: IUnknownImpl + Sized + 'static {
 }
 
 /// How many references the program holds.
-pub fn public_count<O: Counted>(o: &O) -> u32 {
+pub fn public_count(o: &impl Counted) -> u32 {
     o.counts().public.load(Ordering::Relaxed)
 }
 
 /// The program takes a reference: the first since it had none takes one of the library's and one
 /// on the device.
-pub fn add_public<O: Counted>(o: &O) -> u32 {
+pub fn add_public(o: &impl Counted) -> u32 {
     let n = o.counts().public.fetch_add(1, Ordering::Relaxed) + 1;
     if n == 1 {
         o.counts().private.fetch_add(1, Ordering::Relaxed);
@@ -65,7 +65,7 @@ pub fn add_public<O: Counted>(o: &O) -> u32 {
 ///
 /// # Safety
 /// `o` is a live object whose reference the caller held, or one the library holds.
-pub unsafe fn release_public<O: Counted>(o: *mut O) -> u32 {
+pub unsafe fn release_public(o: *mut impl Counted) -> u32 {
     let public = &unsafe { &*o }.counts().public;
     let Ok(held) = public.try_update(Ordering::Release, Ordering::Relaxed, |n| n.checked_sub(1))
     else {
@@ -86,7 +86,7 @@ pub unsafe fn release_public<O: Counted>(o: *mut O) -> u32 {
 ///
 /// # Safety
 /// `o` is a live object one of whose library references the caller held.
-pub unsafe fn release_private<O: Counted>(o: *mut O) {
+pub unsafe fn release_private(o: *mut impl Counted) {
     if unsafe { &*o }
         .counts()
         .private

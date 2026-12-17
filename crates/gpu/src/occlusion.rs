@@ -832,7 +832,7 @@ fn whole_copy<B: Backend>(b: &mut B, from: &Pooled<B>, to: &Pooled<B>) {
 
 /// How many primitives the draws draw at most, which bounds how many fragments pass at one sample;
 /// an indirect draw's is unknown.
-fn primitives<B: Backend>(draws: &[Kept<B>]) -> u64 {
+fn primitives(draws: &[Kept<impl Backend>]) -> u64 {
     draws
         .iter()
         .map(|k| {

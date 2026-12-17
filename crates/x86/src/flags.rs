@@ -354,7 +354,7 @@ impl Condition {
 }
 
 /// Push whether `cond` holds, from the flags one by one.
-pub fn condition_from_flags<E: Emitter<X86_64> + ?Sized>(e: &mut E, cond: Condition) {
+pub fn condition_from_flags(e: &mut (impl Emitter<X86_64> + ?Sized), cond: Condition) {
     match cond.test() {
         Test::Overflow => e.flag(Flag::O),
         Test::Below => e.flag(Flag::C),

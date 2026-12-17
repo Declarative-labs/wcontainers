@@ -399,7 +399,7 @@ impl Guest for Arm64 {
         condition_direct(sink, flags, cond)
     }
 
-    fn condition_from_flags<E: Emitter<Self> + ?Sized>(e: &mut E, cond: Cond) {
+    fn condition_from_flags(e: &mut (impl Emitter<Self> + ?Sized), cond: Cond) {
         condition_from_flags(e, cond);
     }
 
@@ -428,7 +428,7 @@ impl Guest for Arm64 {
     }
 
     /// When FPCR is not zero or FPSR's flags are kept.
-    fn float_slow<E: Emitter<Self> + ?Sized>(e: &mut E) {
+    fn float_slow(e: &mut (impl Emitter<Self> + ?Sized)) {
         e.get_control(Control::Fpcr);
         e.get_control(Control::FloatTracking);
         e.sink().i32_or();
@@ -547,7 +547,7 @@ impl Guest for Arm64 {
         MemoryFault::Page
     }
 
-    fn emit<E: Emitter<Self> + ?Sized>(e: &mut E, i: &Instruction) {
+    fn emit(e: &mut (impl Emitter<Self> + ?Sized), i: &Instruction) {
         emit(e, i);
     }
 
@@ -758,7 +758,7 @@ impl Guest for Arm64 {
         untag(sink, local);
     }
 
-    fn branch_target<E: Emitter<Self> + ?Sized>(e: &mut E, local: u32) {
+    fn branch_target(e: &mut (impl Emitter<Self> + ?Sized), local: u32) {
         untag(&mut e.sink(), local);
     }
 

@@ -140,7 +140,7 @@ fn control(m: Mnemonic) -> bool {
 
 /// Stop with the floating point exception when an exception flag is raised and unmasked, as every x87
 /// instruction that waits and every MMX instruction does before anything else.
-pub(crate) fn pending<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
+pub(crate) fn pending(e: &mut (impl Emitter<X86_64> + ?Sized)) {
     let words = e.local(ValType::I32);
     let raised = e.local(ValType::I64);
     e.get_control(Control::X87Words);
@@ -188,7 +188,7 @@ fn format(i: &Instruction) -> Format {
 use crate::simd::{BYTE, DWORD as DOUBLEWORD, WORD};
 
 /// Load `bytes` bytes at `at` plus `offset` as an i64.
-pub(crate) fn load_at<E: Emitter<X86_64> + ?Sized>(e: &mut E, at: u32, offset: u64, bytes: u32) {
+pub(crate) fn load_at(e: &mut (impl Emitter<X86_64> + ?Sized), at: u32, offset: u64, bytes: u32) {
     let m = MemArg { offset, ..memory() };
     let mut s = e.sink();
     s.local_get(at);
@@ -201,8 +201,8 @@ pub(crate) fn load_at<E: Emitter<X86_64> + ?Sized>(e: &mut E, at: u32, offset: u
 }
 
 /// Store the low `bytes` bytes of the i64 local `value` at `at` plus `offset`.
-pub(crate) fn store_at<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn store_at(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     at: u32,
     offset: u64,
     bytes: u32,
@@ -226,8 +226,8 @@ pub(crate) const VALUE_HIGH: u32 = size_of::<u16>() as u32;
 
 /// Call the x87 hook with `code`, the values in these locals (or zeros) and the data address; its two
 /// results into fresh locals.
-pub(crate) fn call<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn call(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     code: Code,
     a: Option<u32>,
     b: Option<u32>,
@@ -248,7 +248,7 @@ pub(crate) fn call<E: Emitter<X86_64> + ?Sized>(
 }
 
 /// The memory value at `at`, `bytes` long, as the hook's two arguments.
-fn read<E: Emitter<X86_64> + ?Sized>(e: &mut E, at: u32, bytes: u32) -> (u32, Option<u32>) {
+fn read(e: &mut (impl Emitter<X86_64> + ?Sized), at: u32, bytes: u32) -> (u32, Option<u32>) {
     let a = e.local(ValType::I64);
     load_at(e, at, 0, bytes.min(VALUE_LOW));
     e.sink().local_set(a);
@@ -301,7 +301,7 @@ pub(crate) fn split(i: &Instruction) -> bool {
 }
 
 /// Check an 80-bit value's memory in its two parts, as the CPU reads and writes it.
-fn check_split<E: Emitter<X86_64> + ?Sized>(e: &mut E, at: u32, access: Access) {
+fn check_split(e: &mut (impl Emitter<X86_64> + ?Sized), at: u32, access: Access) {
     let rest = e.local(ValType::I64);
     e.check(at, VALUE_LOW, access, 0);
     e.sink()
@@ -326,8 +326,8 @@ pub(crate) fn state_probe(i: &Instruction) -> Option<Option<u32>> {
 /// Check the `bytes` at `at` (at most two pages) for the access as the instructions that save and load the
 /// unit's state do on the reference (scratch `x7/probes/faults.c`): the first `first` bytes when given, then
 /// the last byte, then all, so that a fault names the byte where that one met it.
-fn check_ends<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn check_ends(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     at: u32,
     bytes: u32,
@@ -360,7 +360,7 @@ fn check_ends<E: Emitter<X86_64> + ?Sized>(
     e.check(at, bytes, access, 0);
 }
 
-pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+pub fn emit(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let ins = &i.iced;
     if matches!(
@@ -596,7 +596,7 @@ pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic
 }
 
 /// rflags from `fcomi`'s result: ZF, PF and CF as it gives them, OF, SF and AF clear.
-fn compare_flags<E: Emitter<X86_64> + ?Sized>(e: &mut E, result: u32) {
+fn compare_flags(e: &mut (impl Emitter<X86_64> + ?Sized), result: u32) {
     let each = Flag::ALL.map(|_| e.local(ValType::I32));
     for (flag, &local) in Flag::ALL.iter().zip(&each) {
         let bit = match flag {
@@ -696,8 +696,8 @@ fn by_stack_position<E: Emitter<X86_64> + ?Sized>(
 }
 
 /// Store R(n)'s 80 bits at `slot` plus `offset`, its sign and exponent `high` bytes long.
-fn store_register<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn store_register(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     n: u8,
     slot: u32,
     offset: u64,
@@ -713,7 +713,7 @@ fn store_register<E: Emitter<X86_64> + ?Sized>(
 }
 
 /// Load R(n)'s 80 bits from `slot` plus `offset`.
-fn load_register<E: Emitter<X86_64> + ?Sized>(e: &mut E, n: u8, slot: u32, offset: u64) {
+fn load_register(e: &mut (impl Emitter<X86_64> + ?Sized), n: u8, slot: u32, offset: u64) {
     load_at(e, slot, offset, VALUE_LOW);
     e.set(mmx_register(n));
     load_at(e, slot, offset + u64::from(VALUE_LOW), VALUE_HIGH);
@@ -723,8 +723,8 @@ fn load_register<E: Emitter<X86_64> + ?Sized>(e: &mut E, n: u8, slot: u32, offse
 
 /// `fnstenv` and `fnsave`: the registers (for `fnsave`) and the environment as they were before the
 /// instruction masks every exception or initialises the unit.
-fn environment_store<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn environment_store(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     m: Mnemonic,
     at: u32,
@@ -785,7 +785,12 @@ fn environment_store<E: Emitter<X86_64> + ?Sized>(
 }
 
 /// `fldenv` and `frstor`: the environment, then (for `frstor`) the registers by the TOP just loaded.
-fn environment_load<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic, at: u32) {
+fn environment_load(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
+    i: &Instruction,
+    m: Mnemonic,
+    at: u32,
+) {
     let layout = Layout::of(i);
     let words = e.local(ValType::I64);
     e.sink().i64_const(0).local_set(words);
@@ -1014,7 +1019,7 @@ fn image<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
 /// XSTATE_BV bits: x87 with its header (control word, status, tags and opcode), pointers and registers as
 /// `fninit` leaves them and every register zero, SSE with every xmm register zero, AVX with every upper half
 /// zero. MXCSR is in neither (plan 5.10).
-fn components_in_use<E: Emitter<X86_64> + ?Sized>(e: &mut E, set: u32) {
+fn components_in_use(e: &mut (impl Emitter<X86_64> + ?Sized), set: u32) {
     use crate::cpuid::{XSAVE_AVX, XSAVE_SSE, XSAVE_X87};
     e.get_control(Control::X87Header);
     e.sink().i64_const(crate::FCW_AT_START.into()).i64_ne();

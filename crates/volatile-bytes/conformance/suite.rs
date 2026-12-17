@@ -8,7 +8,7 @@ use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytesMut};
 const WRITTEN: u8 = u8::MAX;
 
 /// Returns the number of bytes the subject holds, which the tests need to be more than none.
-fn count_bytes<T: VolatileBytesMut>(subject: &T) -> usize {
+fn count_bytes(subject: &impl VolatileBytesMut) -> usize {
     let length =
         usize::try_from(subject.len()).expect("the bytes are no longer than the host can address");
     assert!(
@@ -27,14 +27,14 @@ fn numbered(count: usize) -> Vec<u8> {
 }
 
 /// Fills the subject with `numbered` bytes and returns them.
-fn fill_numbered<T: VolatileBytesMut>(subject: &mut T, length: usize) -> Vec<u8> {
+fn fill_numbered(subject: &mut impl VolatileBytesMut, length: usize) -> Vec<u8> {
     let bytes = numbered(length);
     subject.write(&bytes);
     bytes
 }
 
 /// Returns all the subject's bytes.
-fn read_all<T: VolatileBytesMut>(subject: &T, length: usize) -> Vec<u8> {
+fn read_all(subject: &impl VolatileBytesMut, length: usize) -> Vec<u8> {
     let mut read = vec![WRITTEN; length];
     subject.read(&mut read);
     read
@@ -46,7 +46,7 @@ fn offset_of(index: usize) -> u64 {
 }
 
 /// Returns how many of the wanted bytes from the index lie inside the subject, as a caller wanting as many as fit counts them.
-fn fitting<T: VolatileBytesMut>(subject: &T, index: usize, wanted: usize) -> usize {
+fn fitting(subject: &impl VolatileBytesMut, index: usize, wanted: usize) -> usize {
     let length =
         usize::try_from(subject.len()).expect("the bytes are no longer than the host can address");
     wanted.min(

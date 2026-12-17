@@ -130,7 +130,7 @@ pub enum Flags {
 }
 
 /// Push whether a condition holds, worked out from the four flags.
-pub fn condition_from_flags<E: Emitter<Arm64> + ?Sized>(e: &mut E, cond: Cond) {
+pub fn condition_from_flags(e: &mut (impl Emitter<Arm64> + ?Sized), cond: Cond) {
     match cond.0 >> 1 {
         0 => e.flag(Flag::Z),
         1 => e.flag(Flag::C),
@@ -410,7 +410,7 @@ macro_rules! op {
     };
 }
 
-pub(crate) fn constant<E: Emitter<Arm64> + ?Sized>(e: &mut E, w: Width, value: u64) {
+pub(crate) fn constant(e: &mut (impl Emitter<Arm64> + ?Sized), w: Width, value: u64) {
     match w {
         Width::W32 => e.sink().i32_const(value as u32 as i32),
         Width::X64 => e.sink().i64_const(value as i64),
@@ -434,13 +434,13 @@ pub(crate) fn set<E: Emitter<Arm64> + ?Sized>(e: &mut E, r: Reg, w: Width) {
 }
 
 /// Pop a value of a width into a fresh local.
-pub(crate) fn save<E: Emitter<Arm64> + ?Sized>(e: &mut E, w: Width) -> u32 {
+pub(crate) fn save(e: &mut (impl Emitter<Arm64> + ?Sized), w: Width) -> u32 {
     let local = e.local(ty(w));
     e.sink().local_set(local);
     local
 }
 
-fn shift_by<E: Emitter<Arm64> + ?Sized>(e: &mut E, w: Width, shift: Shift, amount: u8) {
+fn shift_by(e: &mut (impl Emitter<Arm64> + ?Sized), w: Width, shift: Shift, amount: u8) {
     if amount == 0 {
         return;
     }
@@ -454,7 +454,7 @@ fn shift_by<E: Emitter<Arm64> + ?Sized>(e: &mut E, w: Width, shift: Shift, amoun
 }
 
 /// Push a register widened as `extend` says, as an i64.
-pub(crate) fn extended<E: Emitter<Arm64> + ?Sized>(e: &mut E, r: Reg, extend: Extend) {
+pub(crate) fn extended(e: &mut (impl Emitter<Arm64> + ?Sized), r: Reg, extend: Extend) {
     e.get(r);
     match (extend.signed, extend.from_bits) {
         (_, 64) => {}
@@ -474,7 +474,7 @@ pub(crate) fn extended<E: Emitter<Arm64> + ?Sized>(e: &mut E, r: Reg, extend: Ex
 }
 
 /// Push the second source at a width.
-fn operand<E: Emitter<Arm64> + ?Sized>(e: &mut E, w: Width, operand: Operand) {
+fn operand(e: &mut (impl Emitter<Arm64> + ?Sized), w: Width, operand: Operand) {
     match operand {
         Operand::Imm(v) => constant(e, w, v),
         Operand::Shifted { rm, shift, amount } => {
@@ -492,8 +492,8 @@ fn operand<E: Emitter<Arm64> + ?Sized>(e: &mut E, w: Width, operand: Operand) {
 }
 
 /// `a + b + carry` with flags if asked; `b` is already on the stack, `a` in a local.
-fn add_with<E: Emitter<Arm64> + ?Sized>(
-    e: &mut E,
+fn add_with(
+    e: &mut (impl Emitter<Arm64> + ?Sized),
     w: Width,
     a: u32,
     invert: bool,
@@ -560,8 +560,8 @@ pub fn untag(sink: &mut InstructionSink<'_>, local: u32) {
 
 /// The address of a load or store as the program computed it, in a fresh i64 local for the check to untag,
 /// and the write back to make after the access: the base register and what to add to the tagged address.
-pub(crate) fn address<E: Emitter<Arm64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn address(
+    e: &mut (impl Emitter<Arm64> + ?Sized),
     address: Address,
 ) -> (u32, Option<(Reg, u32, i64)>) {
     let local = e.local(ValType::I64);
@@ -626,7 +626,7 @@ pub(crate) fn address<E: Emitter<Arm64> + ?Sized>(
 }
 
 /// The write back of a pre or post indexed access, after the access itself.
-pub(crate) fn write_back<E: Emitter<Arm64> + ?Sized>(e: &mut E, update: Option<(Reg, u32, i64)>) {
+pub(crate) fn write_back(e: &mut (impl Emitter<Arm64> + ?Sized), update: Option<(Reg, u32, i64)>) {
     if let Some((base, local, offset)) = update {
         e.sink().local_get(local);
         if offset != 0 {
@@ -646,8 +646,8 @@ pub(crate) fn memory(offset: u64) -> MemArg {
 }
 
 /// Load from the address in `local` plus `offset`, leaving an i64.
-pub(crate) fn load<E: Emitter<Arm64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn load(
+    e: &mut (impl Emitter<Arm64> + ?Sized),
     local: u32,
     offset: u64,
     bytes: u8,
@@ -674,8 +674,8 @@ pub(crate) fn load<E: Emitter<Arm64> + ?Sized>(
 }
 
 /// Store the low `bytes` of a register at the address in `local` plus `offset`.
-pub(crate) fn store<E: Emitter<Arm64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn store(
+    e: &mut (impl Emitter<Arm64> + ?Sized),
     local: u32,
     offset: u64,
     bytes: u8,
@@ -697,7 +697,7 @@ pub(crate) fn store<E: Emitter<Arm64> + ?Sized>(
 }
 
 /// Load `bytes` from the address in `local` plus `offset` into the low bytes of a v128, the rest zero.
-fn load_vector<E: Emitter<Arm64> + ?Sized>(e: &mut E, local: u32, offset: u64, bytes: u8) {
+fn load_vector(e: &mut (impl Emitter<Arm64> + ?Sized), local: u32, offset: u64, bytes: u8) {
     if bytes < 4 {
         e.sink().v128_const(0);
     }
@@ -717,7 +717,13 @@ fn load_vector<E: Emitter<Arm64> + ?Sized>(e: &mut E, local: u32, offset: u64, b
 }
 
 /// Store the low `bytes` of vector register `rt` at the address in `local` plus `offset`.
-fn store_vector<E: Emitter<Arm64> + ?Sized>(e: &mut E, local: u32, offset: u64, bytes: u8, rt: u8) {
+fn store_vector(
+    e: &mut (impl Emitter<Arm64> + ?Sized),
+    local: u32,
+    offset: u64,
+    bytes: u8,
+    rt: u8,
+) {
     e.sink().local_get(local);
     if offset != 0 {
         e.sink().i64_const(offset as i64).i64_add();
@@ -735,7 +741,7 @@ fn store_vector<E: Emitter<Arm64> + ?Sized>(e: &mut E, local: u32, offset: u64, 
 }
 
 /// Swap neighbouring groups of `size` bits, in every group of `2 * size`.
-fn swap<E: Emitter<Arm64> + ?Sized>(e: &mut E, w: Width, value: u32, size: u32) {
+fn swap(e: &mut (impl Emitter<Arm64> + ?Sized), w: Width, value: u32, size: u32) {
     let pattern = (0..64)
         .filter(|bit| (bit / size).is_multiple_of(2))
         .fold(0u64, |m, bit| m | 1 << bit);
@@ -816,7 +822,7 @@ fn multiply_high<E: Emitter<Arm64> + ?Sized>(e: &mut E, a: u32, b: u32) {
 }
 
 /// Write the meaning of one instruction.
-pub fn emit<E: Emitter<Arm64> + ?Sized>(e: &mut E, instruction: &Instruction) {
+pub fn emit(e: &mut (impl Emitter<Arm64> + ?Sized), instruction: &Instruction) {
     use Instruction as I;
     match *instruction {
         // Without flags, a plain addition or subtraction; adding zero is a copy.
@@ -1503,8 +1509,8 @@ pub fn emit<E: Emitter<Arm64> + ?Sized>(e: &mut E, instruction: &Instruction) {
 }
 
 /// crc32 and crc32c, bit by bit on the reflected polynomial.
-fn crc32<E: Emitter<Arm64> + ?Sized>(
-    e: &mut E,
+fn crc32(
+    e: &mut (impl Emitter<Arm64> + ?Sized),
     castagnoli: bool,
     bytes: u8,
     rd: Reg,
@@ -1542,7 +1548,7 @@ fn crc32<E: Emitter<Arm64> + ?Sized>(
 }
 
 /// x30 = the address of the next instruction.
-pub(crate) fn link_register<E: Emitter<Arm64> + ?Sized>(e: &mut E) {
+pub(crate) fn link_register(e: &mut (impl Emitter<Arm64> + ?Sized)) {
     e.this_address(crate::INSTRUCTION_BYTES as i64);
     e.set(Reg::X(30));
 }

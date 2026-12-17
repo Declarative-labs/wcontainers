@@ -127,7 +127,7 @@ const BUFFER_USAGE: BufferUsage = BufferUsage::VERTEX
     .union(BufferUsage::READ_BACK);
 
 /// The interface's texture of a Gallium template, if the interface holds its format and shape.
-fn texture_desc<B: Backend>(screen: &Screen<B>, template: &pipe_resource) -> Option<TextureDesc> {
+fn texture_desc(screen: &Screen<impl Backend>, template: &pipe_resource) -> Option<TextureDesc> {
     let format = format::format(template.format())?;
     let uses = screen.caps().formats.get(format);
     let mut usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;

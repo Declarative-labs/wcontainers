@@ -401,7 +401,7 @@ pub fn dxil_views_cached(
 /// Records a state combination a program was drawn with, in the front's own terms (its blocks, the
 /// program's shader keys and variant keys, target layout, topology class and binding layout keys);
 /// its key is the hash of its record. Returns the bytes appended to the file, if any.
-pub fn record_combination<T: Serialize>(cache: &mut Cache, combination: &T) -> Vec<u8> {
+pub fn record_combination(cache: &mut Cache, combination: &impl Serialize) -> Vec<u8> {
     let record = postcard::to_allocvec(combination).expect("a combination serialises");
     let key = *blake3::hash(&record).as_bytes();
     cache.insert(Kind::Combination, key, &record).to_vec()

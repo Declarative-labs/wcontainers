@@ -15,7 +15,7 @@ use wasm_encoder::{BlockType, InstructionSink, ValType};
 
 /// Lanes and bytes of a same-width shape.
 /// Copy a v128 local into a fresh one, applying a float op.
-fn applied<E: Emitter<Arm64> + ?Sized>(e: &mut E, x: u32, o: Op, size: u8) -> u32 {
+fn applied(e: &mut (impl Emitter<Arm64> + ?Sized), x: u32, o: Op, size: u8) -> u32 {
     let y = e.local(ValType::V128);
     let mut s = e.sink();
     s.local_get(x);
@@ -342,7 +342,7 @@ pub(crate) fn emit<E: Emitter<Arm64> + ?Sized>(
 
 /// Push the fast estimate (frecpe, frsqrte, frecpx) of the float of `size` bytes in the i64 local `x`, by
 /// Arm's `FPRecipEstimate`, `FPRSqrtEstimate` and `FPRecpX` with FPCR at its default.
-fn estimate<E: Emitter<Arm64> + ?Sized>(e: &mut E, op_: SimdOp, size: u8, x: u32) {
+fn estimate(e: &mut (impl Emitter<Arm64> + ?Sized), op_: SimdOp, size: u8, x: u32) {
     let (fraction_bits, exponent_bits): (i64, i64) = if size == 8 { (52, 11) } else { (23, 8) };
     let bits = 8 * i64::from(size);
     let sign = 1i64.wrapping_shl(bits as u32 - 1) & if size == 8 { -1 } else { 0xffff_ffff };
@@ -456,8 +456,8 @@ fn estimate<E: Emitter<Arm64> + ?Sized>(e: &mut E, op_: SimdOp, size: u8, x: u32
 }
 
 /// The table part of `FPRecipEstimate` for a finite, non-zero, not tiny float.
-fn recip_table<E: Emitter<Arm64> + ?Sized>(
-    e: &mut E,
+fn recip_table(
+    e: &mut (impl Emitter<Arm64> + ?Sized),
     _x: u32,
     size: u8,
     exponent: u32,
@@ -558,8 +558,8 @@ fn recip_table<E: Emitter<Arm64> + ?Sized>(
 }
 
 /// The table part of `FPRSqrtEstimate` for a positive, finite, non-zero float.
-fn recip_sqrt_table<E: Emitter<Arm64> + ?Sized>(
-    e: &mut E,
+fn recip_sqrt_table(
+    e: &mut (impl Emitter<Arm64> + ?Sized),
     size: u8,
     exponent: u32,
     fraction: u32,

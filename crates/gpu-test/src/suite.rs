@@ -93,11 +93,11 @@ fn pattern(len: usize, seed: u8) -> Vec<u8> {
         .collect()
 }
 
-fn ok<B: Backend>(b: &mut B) {
+fn ok(b: &mut impl Backend) {
     assert_eq!(b.status(), DeviceStatus::Ok, "the device was lost");
 }
 
-fn needs<B: Backend>(b: &B, format: Format, uses: FormatUse) {
+fn needs(b: &impl Backend, format: Format, uses: FormatUse) {
     let has = b.caps().formats.get(format);
     assert!(
         has.contains(uses),

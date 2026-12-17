@@ -913,8 +913,8 @@ fn ours<B: Backend>(
 }
 
 /// [`ours`] with the geometry program `made` makes, where given.
-fn ours_made<B: Backend>(
-    b: &mut B,
+fn ours_made(
+    b: &mut impl Backend,
     case: &Case,
     made: Option<GeometryMade>,
     vertices: &[f32],
@@ -1313,8 +1313,8 @@ fn replayed(case: &Case) -> bool {
 /// `case` through the replay route (`GeometryReplay`), as a front on a back end without compute
 /// draws it: the vertex shader's inputs as drawn, its draw bases from its helper block. With
 /// `stream`, what stream output wrote and the filled block; without, the picture.
-fn ours_replayed<B: Backend>(
-    b: &mut B,
+fn ours_replayed(
+    b: &mut impl Backend,
     case: &Case,
     vertices: &[f32],
     indices: &[u8],

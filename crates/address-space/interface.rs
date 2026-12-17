@@ -364,9 +364,9 @@ pub struct AddressRange {
 }
 
 /// Whether no address is both in a shard that starts at `start` and in one of the ranges.
-pub open spec fn shard_is_outside_ranges<MemoryView: VolatileBytes>(
+pub open spec fn shard_is_outside_ranges(
     start: u64,
-    shard: MemoryShard<MemoryView>,
+    shard: MemoryShard<impl VolatileBytes>,
     ranges: Seq<AddressRange>,
 ) -> bool {
     forall|index: int, address: u64|
@@ -447,8 +447,8 @@ pub open spec fn are_parts_of<MemoryView: VolatileBytes>(
 }
 
 /// Whether every memory shard ends within the first `length` addresses.
-pub open spec fn memory_shards_lie_within<MemoryView: VolatileBytes>(
-    shards: Map<u64, MemoryShard<MemoryView>>,
+pub open spec fn memory_shards_lie_within(
+    shards: Map<u64, MemoryShard<impl VolatileBytes>>,
     length: u64,
 ) -> bool {
     forall|start: u64| #[trigger]
@@ -456,9 +456,7 @@ pub open spec fn memory_shards_lie_within<MemoryView: VolatileBytes>(
             <= length
 }
 
-pub open spec fn shards_are_disjoint<MemoryView: VolatileBytes>(
-    shards: Map<u64, MemoryShard<MemoryView>>,
-) -> bool {
+pub open spec fn shards_are_disjoint(shards: Map<u64, MemoryShard<impl VolatileBytes>>) -> bool {
     forall|first: u64, second: u64|
         #![trigger shards.contains_key(first), shards.contains_key(second)]
         shards.contains_key(first) && shards.contains_key(second) && first != second ==> first
@@ -484,8 +482,8 @@ pub open spec fn placement_failure_is_applicable<MemoryView: VolatileBytes>(
 }
 
 /// The share of the allocation that the memory shards have together.
-pub open spec fn memory_shards_allocation_share<Key, MemoryView: VolatileBytes>(
-    shards: vstd::multiset::Multiset<(Key, MemoryShard<MemoryView>)>,
+pub open spec fn memory_shards_allocation_share<Key>(
+    shards: vstd::multiset::Multiset<(Key, MemoryShard<impl VolatileBytes>)>,
     allocation: wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier,
 ) -> real
     decreases shards.len(),
@@ -500,18 +498,18 @@ pub open spec fn memory_shards_allocation_share<Key, MemoryView: VolatileBytes>(
 }
 
 /// Whether a shard that starts at `start` contains an address.
-pub open spec fn contains_address<MemoryView: VolatileBytes>(
+pub open spec fn contains_address(
     start: u64,
-    shard: MemoryShard<MemoryView>,
+    shard: MemoryShard<impl VolatileBytes>,
     address: u64,
 ) -> bool {
     start <= address < start + shard.backing.spec_view_target().length
 }
 
 /// Whether a shard that starts at `start` holds the `length` bytes from an address and its permissions allow an access.
-pub open spec fn shard_allows_access<MemoryView: VolatileBytes>(
+pub open spec fn shard_allows_access(
     start: u64,
-    shard: MemoryShard<MemoryView>,
+    shard: MemoryShard<impl VolatileBytes>,
     address: u64,
     length: nat,
     access: wcontainers_memory_shard::Access,

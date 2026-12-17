@@ -224,10 +224,10 @@ fn filled_by_draw(format: Format) -> bool {
 
 /// The format a region's texels are in when copied to or from a buffer: the stencil aspect is
 /// 8-bit, a combined format's depth aspect that depth format.
-fn region_format<B>(texture: &crate::TextureObj, region: &TextureRegion<'_, B>) -> Format
-where
-    B: wcontainers_gpu::Backend,
-{
+fn region_format(
+    texture: &crate::TextureObj,
+    region: &TextureRegion<'_, impl wcontainers_gpu::Backend>,
+) -> Format {
     match (region.stencil, texture.held) {
         (true, _) => Format::Stencil8,
         (false, Format::Depth24PlusStencil8) => Format::Depth24Plus,

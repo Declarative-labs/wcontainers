@@ -54,7 +54,7 @@ pub const UAV_SLOTS: usize = 8;
 /// The binding set a stage's program reads its slots from.
 /// The bytes a constant buffer window of `(first, count)` 16-byte constants covers: offset and
 /// length, cut at the buffer's end.
-fn window_of<B: Backend>(c: &Buffer<B>, (first, count): (u32, u32)) -> (u64, u64) {
+fn window_of(c: &Buffer<impl Backend>, (first, count): (u32, u32)) -> (u64, u64) {
     let offset = u64::from(first) * 16;
     let length = (u64::from(count) * 16).min(c.size.get().saturating_sub(offset));
     (offset, length)
@@ -86,7 +86,7 @@ pub(crate) fn set_of(stage: usize) -> u32 {
 
 /// The interpolation the pixel shader `ps` reads its inputs with where it is not the default, by
 /// location: the stage before it writes its outputs so.
-fn interpolation<B: Backend>(ps: Option<&Shader<B>>) -> Vec<(u32, Interpolation)> {
+fn interpolation(ps: Option<&Shader<impl Backend>>) -> Vec<(u32, Interpolation)> {
     let mut interpolation: Vec<(u32, Interpolation)> = ps
         .iter()
         .flat_map(|p| &p.reflection.inputs)
@@ -6175,7 +6175,7 @@ fn pixel_rect([l, t, r, b]: Rect) -> ScissorRect {
 
 /// A target view's clear value of `color`: integer formats take each value as a target clear
 /// converts it.
-fn color_value<B: Backend>(view: &View<B>, color: Color) -> ClearValue {
+fn color_value(view: &View<impl Backend>, color: Color) -> ClearValue {
     ClearValue::Color(if let Some(f) = view.decoded {
         color.map(|c| format::encode_norm(f, c))
     } else if integer_format(view.format) {

@@ -182,8 +182,8 @@ fn with_running(runnable: &Range<u64>, page: u64, permissions: Permissions) -> P
     permissions.difference(Permissions::EXECUTE) | running
 }
 
-fn apply<G: GuestTest>(
-    paused: &mut Paused<'_, '_, G>,
+fn apply(
+    paused: &mut Paused<'_, '_, impl GuestTest>,
     pages: &[(u64, Permissions)],
     runnable: &Range<u64>,
 ) {
@@ -230,7 +230,7 @@ fn end<G: GuestTest>(
 }
 
 /// Every byte of the pages a change may touch.
-fn bytes<G: GuestTest>(machine: &mut Machine<G>, universe: &[Range<u64>]) -> Vec<u8> {
+fn bytes(machine: &mut Machine<impl GuestTest>, universe: &[Range<u64>]) -> Vec<u8> {
     let mut all = Vec::new();
     for pages in universe {
         let mut part = vec![0; ((pages.end - pages.start) * PAGE_SIZE) as usize];

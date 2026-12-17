@@ -120,7 +120,7 @@ impl<B: Backend> Copy<B> {
 }
 
 /// The format a window shows a picture of `format` in.
-fn window_format<B: Backend>(backend: &B, format: Format) -> Option<Format> {
+fn window_format(backend: &impl Backend, format: Format) -> Option<Format> {
     [format, Format::Bgra8Unorm, Format::Rgba8Unorm]
         .into_iter()
         .find(|f| backend.caps().formats.get(*f).contains(FormatUse::PRESENT))

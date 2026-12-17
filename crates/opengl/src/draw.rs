@@ -76,7 +76,7 @@ pub(crate) struct Variant {
 impl Variant {
     /// The variant of a program that only samples what `bound` binds (a compute program), and
     /// whether it rearranges what it samples.
-    pub(crate) fn sampling<B: Backend>(bound: &state::StageState<B>) -> (Variant, bool) {
+    pub(crate) fn sampling(bound: &state::StageState<impl Backend>) -> (Variant, bool) {
         let variant = Variant {
             swizzles: swizzles(bound),
             nearest: nearest_samplers(bound),
@@ -558,8 +558,8 @@ fn second_source_of_alpha(factor: BlendFactor) -> BlendFactor {
 /// block's colour factors read the constant's colour and its alpha, for a constant whose colour is
 /// not its alpha, on a back end with no constant alpha factors but a second source, drawing into
 /// one target (`BlendInShader`).
-fn second_source_alpha<B: Backend>(
-    backend: &B,
+fn second_source_alpha(
+    backend: &impl Backend,
     desc: &BlendDesc,
     framebuffer: &pipe_framebuffer_state,
     constant: [u32; state::COLOR_CHANNELS],
@@ -1981,8 +1981,8 @@ fn draw_ranges<B: Backend>(
 
 /// The inputs the vertex program fetches from their streams itself, by location, and why: those
 /// the elements state named, and those of streams bound at offsets the back end cannot read from.
-fn pulled_inputs<B: Backend>(
-    elements: &state::Elements<B>,
+fn pulled_inputs(
+    elements: &state::Elements<impl Backend>,
     streams: &[state::VertexBuffer],
 ) -> (Vec<u32>, Vec<SlowPath>) {
     let mut pulled = Vec::new();
@@ -2098,7 +2098,7 @@ fn fan_or_loop(topology: Topology) -> FanOrLoop {
 }
 
 /// Whether the back end lacks indices of this width.
-fn needs_widening<B: Backend>(backend: &B, format: IndexFormat) -> bool {
+fn needs_widening(backend: &impl Backend, format: IndexFormat) -> bool {
     format == IndexFormat::U8 && !backend.caps().has(Features::INDEX_U8)
 }
 

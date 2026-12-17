@@ -30,10 +30,7 @@ impl ByteSink for VecDeque<u8> {
         Ok(length)
     }
 
-    fn write_volatile<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<
-        usize,
-        TryReserveError,
-    > {
+    fn write_volatile(&mut self, bytes: &impl VolatileBytes) -> Result<usize, TryReserveError> {
         let held = self.len();
         let free = usize::MAX - held;
         let length = if bytes.len() <= free as u64 {

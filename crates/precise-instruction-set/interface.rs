@@ -42,11 +42,8 @@ pub trait PreciseInstructionSet<Architecture: ProcessorArchitecture>: Sized {
 }
 
 /// The machine state after the next instruction.
-pub open spec fn state_after<
-    Architecture: ProcessorArchitecture,
-    PreciseSet: PreciseInstructionSet<Architecture>,
->(
-    precise_instruction_set: PreciseSet,
+pub open spec fn state_after<Architecture: ProcessorArchitecture>(
+    precise_instruction_set: impl PreciseInstructionSet<Architecture>,
     before: RelativeMachineState<Architecture>,
     // the required deltas to reconstruct the executable memory that contains the instruction that before is going to execute
     instruction_memory: Seq<MemoryDelta<'static, Architecture>>,
@@ -65,11 +62,8 @@ pub open spec fn state_after<
 }
 
 /// The machine state after this many instructions, each read from the same instruction memory.
-pub open spec fn state_after_instructions<
-    Architecture: ProcessorArchitecture,
-    PreciseSet: PreciseInstructionSet<Architecture>,
->(
-    precise_instruction_set: PreciseSet,
+pub open spec fn state_after_instructions<Architecture: ProcessorArchitecture>(
+    precise_instruction_set: impl PreciseInstructionSet<Architecture>,
     before: RelativeMachineState<Architecture>,
     instruction_memory: Seq<MemoryDelta<'static, Architecture>>,
     count: nat,

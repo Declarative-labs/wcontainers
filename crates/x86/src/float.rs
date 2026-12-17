@@ -225,7 +225,7 @@ impl Lanes {
 
 /// Make the not-a-number lanes of `r` what x86 gives: the first operand's not-a-number quieted, else the
 /// next one's, else the default one. Nothing when the host's engine already does.
-fn nans<E: Emitter<X86_64> + ?Sized>(e: &mut E, lanes: &Lanes, r: u32, operands: &[u32]) {
+fn nans(e: &mut (impl Emitter<X86_64> + ?Sized), lanes: &Lanes, r: u32, operands: &[u32]) {
     if e.host().x86_nans {
         return;
     }
@@ -233,8 +233,8 @@ fn nans<E: Emitter<X86_64> + ?Sized>(e: &mut E, lanes: &Lanes, r: u32, operands:
 }
 
 /// `nans` whatever the host's engine does, for operations its probe does not try.
-pub(crate) fn chosen_nans<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn chosen_nans(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     lanes: &Lanes,
     r: u32,
     operands: &[u32],
@@ -259,7 +259,7 @@ pub(crate) fn chosen_nans<E: Emitter<X86_64> + ?Sized>(
 
 /// x86's not-a-number for the lanes of `promoted`, single precision lanes 0 and 1 of `source` made double:
 /// quiet, with the payload kept.
-fn promoted_nans<E: Emitter<X86_64> + ?Sized>(e: &mut E, source: u32, promoted: u32) {
+fn promoted_nans(e: &mut (impl Emitter<X86_64> + ?Sized), source: u32, promoted: u32) {
     if e.host().x86_nans {
         return;
     }
@@ -309,7 +309,7 @@ fn narrow_lanes() -> [u8; XMM_BYTES as usize] {
 }
 
 /// x86's not-a-number for the lanes of `demoted`, double precision lanes of `source` made single.
-fn demoted_nans<E: Emitter<X86_64> + ?Sized>(e: &mut E, source: u32, demoted: u32) {
+fn demoted_nans(e: &mut (impl Emitter<X86_64> + ?Sized), source: u32, demoted: u32) {
     if e.host().x86_nans {
         return;
     }
@@ -717,8 +717,8 @@ pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic
 
 /// The exact path: the hook does the instruction on `a` (the destination's value), `b` and a fused
 /// multiply-add's third operand `c` into `r`, or stops the thread with the unmasked exception it met.
-pub(crate) fn exact<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn exact(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     code: i32,
     [a, b]: [u32; 2],
     c: Option<u32>,
@@ -765,8 +765,8 @@ pub(crate) fn exact<E: Emitter<X86_64> + ?Sized>(
 
 /// The fast path, exact in MXCSR's default mode but for the sticky flags.
 #[allow(clippy::too_many_arguments)]
-fn fast<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn fast(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     op: Operation,
     double: bool,
     scalar: bool,
@@ -1082,8 +1082,8 @@ fn fast<E: Emitter<X86_64> + ?Sized>(
 
 /// Conversion to integers: rounded to nearest (MXCSR's default) or truncated, with x86's "integer
 /// indefinite" (the lowest integer) for not-a-number and out of range where WebAssembly saturates.
-fn to_integer<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn to_integer(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     op: Operation,
     double: bool,
     scalar: bool,
@@ -1189,7 +1189,7 @@ fn to_integer<E: Emitter<X86_64> + ?Sized>(
 
 /// `ldmxcsr`, the program's own write of MXCSR, which keeps its flags exact from then on, and `stmxcsr`,
 /// whose read of the flags while they are not kept is counted.
-fn mxcsr<E: Emitter<X86_64> + ?Sized>(e: &mut E, m: Mnemonic, at: u32) {
+fn mxcsr(e: &mut (impl Emitter<X86_64> + ?Sized), m: Mnemonic, at: u32) {
     let value = e.local(ValType::I64);
     if m == Mnemonic::Ldmxcsr {
         load(e, at, size_of::<u32>() as u32);
@@ -1213,7 +1213,7 @@ fn mxcsr<E: Emitter<X86_64> + ?Sized>(e: &mut E, m: Mnemonic, at: u32) {
 
 /// MXCSR into the i64 local `value`, its exception flags as last written: a counted slow path while they
 /// are not kept (plan 5.8).
-pub(crate) fn read_mxcsr<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32) {
+pub(crate) fn read_mxcsr(e: &mut (impl Emitter<X86_64> + ?Sized), value: u32) {
     e.get_control(Control::MxcsrTracking);
     e.sink().i32_eqz().if_(BlockType::Empty);
     e.warn(Reason::MxcsrFlagsReadNotKept);

@@ -45,7 +45,7 @@ pub trait ByteSink {
     ;
 
     /// Writes bytes from the start of the volatile buffer, once, and returns the number of bytes written.
-    fn write_volatile<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> (written: Result<
+    fn write_volatile(&mut self, bytes: &impl VolatileBytes) -> (written: Result<
         usize,
         Self::Error,
     >)

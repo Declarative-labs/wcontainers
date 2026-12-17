@@ -884,7 +884,7 @@ pub fn a_copy_within_one_depth_or_stencil_subresource_moves_the_region<H: Host>(
 /// As [`copy_within_one_subresource`] for a format whose depth reads back as a value, not its
 /// bytes, and whose one copy moves its stencil too where it has one: depth written and read in
 /// eighths (24-bit depth within one step of 2^-24), stencil any.
-fn copy_within_one_depth_subresource<B: Backend>(b: &mut B, format: Format) {
+fn copy_within_one_depth_subresource(b: &mut impl Backend, format: Format) {
     let has_stencil = format != Format::Depth24Plus;
     let t = texture(
         b,
@@ -955,7 +955,7 @@ fn copy_within_one_depth_subresource<B: Backend>(b: &mut B, format: Format) {
 
 /// Writes a 4 by 2 texture of `format`, copies its left half onto its right half, and reads back
 /// the left half twice.
-fn copy_within_one_subresource<B: Backend>(b: &mut B, format: Format, texel: u32, bytes: Vec<u8>) {
+fn copy_within_one_subresource(b: &mut impl Backend, format: Format, texel: u32, bytes: Vec<u8>) {
     let t = texture(
         b,
         format,

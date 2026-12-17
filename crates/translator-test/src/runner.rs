@@ -890,7 +890,7 @@ impl<G: GuestTest> Machine<G> {
     }
 }
 
-fn set_permissions<G: GuestTest>(host: &mut Host<G>, range: Range<u64>, permissions: Permissions) {
+fn set_permissions(host: &mut Host<impl GuestTest>, range: Range<u64>, permissions: Permissions) {
     let pages = range.start / PAGE_SIZE..range.end.div_ceil(PAGE_SIZE);
     for page in pages.clone() {
         host.permissions[page as usize] = permissions;
@@ -906,7 +906,7 @@ fn set_permissions<G: GuestTest>(host: &mut Host<G>, range: Range<u64>, permissi
 pub const LOCK_CODE: u8 = 1;
 
 /// What the table says a page allows: what the kernel said, without writing while a lock is held.
-fn allowed<G: GuestTest>(host: &Host<G>, page: u64) -> Permissions {
+fn allowed(host: &Host<impl GuestTest>, page: u64) -> Permissions {
     let Some(&permissions) = host.permissions.get(page as usize) else {
         return Permissions::empty();
     };
@@ -918,13 +918,13 @@ fn allowed<G: GuestTest>(host: &Host<G>, page: u64) -> Permissions {
 }
 
 /// Write the permission table's byte for a page from what it and the next page allow.
-fn write_permission_byte<G: GuestTest>(host: &Host<G>, state: &SharedMemory, page: u64) {
+fn write_permission_byte(host: &Host<impl GuestTest>, state: &SharedMemory, page: u64) {
     let byte = contract::permission_byte(allowed(host, page), allowed(host, page + 1));
     write_shared(state, (u64::from(PERMISSIONS_AT) + page) as usize, &[byte]);
 }
 
 /// Take or give back a write lock on a page, and write the table's bytes that show it.
-fn set_lock<G: GuestTest>(host: &mut Host<G>, page: u64, lock: u8, held: bool) {
+fn set_lock(host: &mut Host<impl GuestTest>, page: u64, lock: u8, held: bool) {
     let locks = &mut host.locks[page as usize];
     let before = *locks;
     if held {
@@ -973,7 +973,7 @@ fn lock_code<G: GuestTest>(host: &mut Host<G>, read: &[Range<u64>], sp: Option<u
 
 /// Code was written on a page locked for code: every piece translated from the page is dropped (the lookup
 /// forgets the addresses of every translation made from it), and the lock is given back. Counted.
-fn code_written<G: GuestTest>(host: &mut Host<G>, page: u64) {
+fn code_written(host: &mut Host<impl GuestTest>, page: u64) {
     let bytes = page * PAGE_SIZE..(page + 1) * PAGE_SIZE;
     let touches = |read: &[Range<u64>]| {
         read.iter()
@@ -1008,7 +1008,7 @@ fn code_written<G: GuestTest>(host: &mut Host<G>, page: u64) {
 
 /// Bytes are about to be written past the permission table: every page of them locked for code takes the
 /// step. Whether any did.
-fn code_written_in<G: GuestTest>(host: &mut Host<G>, address: u64, length: usize) -> bool {
+fn code_written_in(host: &mut Host<impl GuestTest>, address: u64, length: usize) -> bool {
     let pages = address / PAGE_SIZE..(address + length as u64).div_ceil(PAGE_SIZE);
     let mut any = false;
     for page in pages {
@@ -1025,7 +1025,7 @@ fn code_written_in<G: GuestTest>(host: &mut Host<G>, address: u64, length: usize
 }
 
 /// Run the pause function, if there is one.
-fn pause<G: GuestTest>(caller: &mut Caller<'_, Host<G>>, at: Pause) {
+fn pause(caller: &mut Caller<'_, Host<impl GuestTest>>, at: Pause) {
     if let Some(mut function) = caller.data_mut().pause.take() {
         function(at, &mut Paused { caller, at });
         caller.data_mut().pause = Some(function);
@@ -1183,7 +1183,7 @@ fn slow_path<G: GuestTest>(host: &mut Host<G>, reason: u32, detail: u64, time: D
 }
 
 /// Record why the thread leaves, with its registers now.
-fn stop<G: GuestTest>(caller: &mut Caller<'_, Host<G>>, stopped: Stopped) {
+fn stop(caller: &mut Caller<'_, Host<impl GuestTest>>, stopped: Stopped) {
     let registers = snapshot(caller);
     let host = caller.data_mut();
     host.snapshot = registers;
@@ -1228,7 +1228,7 @@ fn write_stop<G: GuestTest>(state: &SharedMemory, progress: ProgressCount, limit
 }
 
 /// A u64 of the thread block, at `offset` from its start.
-fn read_u64<G: GuestTest>(caller: &Caller<'_, Host<G>>, offset: usize) -> u64 {
+fn read_u64(caller: &Caller<'_, Host<impl GuestTest>>, offset: usize) -> u64 {
     let state = caller.data().state.clone().unwrap();
     let mut value = [0u8; size_of::<u64>()];
     read_shared(&state, BLOCK_AT as usize + offset, &mut value);
@@ -1544,7 +1544,7 @@ fn hooks<G: GuestTest>(linker: &mut Linker<Host<G>>) {
 }
 
 /// The run of pages around an address that allow running code, if its own page does.
-fn executable_run<G: GuestTest>(host: &Host<G>, address: u64) -> Option<Range<u64>> {
+fn executable_run(host: &Host<impl GuestTest>, address: u64) -> Option<Range<u64>> {
     let executable = |page: u64| {
         host.permissions
             .get(page as usize)
@@ -1568,8 +1568,8 @@ fn executable_run<G: GuestTest>(host: &Host<G>, address: u64) -> Option<Range<u6
 }
 
 /// The thread instance's lookup table.
-fn lookup_table<G: GuestTest>(
-    store: &mut impl wasmtime::AsContextMut<Data = Host<G>>,
+fn lookup_table(
+    store: &mut impl wasmtime::AsContextMut<Data = Host<impl GuestTest>>,
 ) -> wasmtime::Table {
     let thread = store.as_context().data().thread.unwrap();
     let Some(Extern::Table(table)) = thread.get_export(store, contract::LOOKUP) else {
@@ -1601,7 +1601,7 @@ fn slot_entry<G: GuestTest>(host: &Host<G>, address: u64) -> Option<usize> {
 }
 
 /// The lookup table slot of the piece for an address, 0 for none.
-fn slot<G: GuestTest>(host: &Host<G>, address: u64) -> u32 {
+fn slot(host: &Host<impl GuestTest>, address: u64) -> u32 {
     slot_entry(host, address).map_or(0, |at| {
         let mut bytes = [0; SLOT_BYTES];
         read_shared(host.state.as_ref().unwrap(), at, &mut bytes);
@@ -1610,7 +1610,7 @@ fn slot<G: GuestTest>(host: &Host<G>, address: u64) -> u32 {
 }
 
 /// Give an address the piece in a lookup table slot, 0 for none.
-fn set_slot<G: GuestTest>(host: &Host<G>, address: u64, slot: u32) {
+fn set_slot(host: &Host<impl GuestTest>, address: u64, slot: u32) {
     if let Some(at) = slot_entry(host, address) {
         write_shared(host.state.as_ref().unwrap(), at, &slot.to_le_bytes());
     }
@@ -1683,8 +1683,8 @@ fn compile(engine: &Engine, load_address: u64, translation: Translation) -> Load
 /// Translate and instantiate code reached at run time by a thread with stack pointer `sp`: the code bytes at
 /// a load address, from one start. With `exact`, the one piece goes in the exact slot; with `unlocked` too,
 /// its page is not locked for code. Whether a page it locked may lie in a frame of the thread.
-fn instantiate_code<G: GuestTest>(
-    store: &mut impl wasmtime::AsContextMut<Data = Host<G>>,
+fn instantiate_code(
+    store: &mut impl wasmtime::AsContextMut<Data = Host<impl GuestTest>>,
     code: (&[u8], u64),
     start: u64,
     (look_ahead, sp): (LookAhead, u64),
@@ -1706,8 +1706,8 @@ fn instantiate_code<G: GuestTest>(
 
 /// Give each address picked the piece of the load picked for it, from each load's pieces by address and
 /// their slots.
-fn apply_picks<G: GuestTest>(
-    store: &mut impl wasmtime::AsContextMut<Data = Host<G>>,
+fn apply_picks(
+    store: &mut impl wasmtime::AsContextMut<Data = Host<impl GuestTest>>,
     pieces: &[HashMap<u64, u32>],
     picks: &[(u64, usize)],
 ) {
@@ -1853,7 +1853,7 @@ fn thread_instance<G: GuestTest>(store: &mut Store<Host<G>>) -> TypedFunc<(), ()
 }
 
 /// Where the stand-in sends what is written to a file descriptor.
-fn file<G: GuestTest>(host: &mut Host<G>, fd: u64) -> Option<&mut Vec<u8>> {
+fn file(host: &mut Host<impl GuestTest>, fd: u64) -> Option<&mut Vec<u8>> {
     match fd {
         1 => Some(&mut host.stdout),
         2 => Some(&mut host.stderr),

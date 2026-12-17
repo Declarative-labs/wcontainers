@@ -13,10 +13,8 @@ use wcontainers_direct3d_12::{Device, Error, GraphicsPipelineDesc, PipelineId, R
 use wcontainers_directx_graphics_infrastructure::dxgi;
 use wcontainers_gpu::{Backend, ColorWrites};
 
-pub const VS: &[u8] =
-    include_bytes!("../../../graphics-test/shaders/dxil/triangle.vs.dxil");
-pub const PS: &[u8] =
-    include_bytes!("../../../graphics-test/shaders/dxil/triangle.ps.dxil");
+pub const VS: &[u8] = include_bytes!("../../../graphics-test/shaders/dxil/triangle.vs.dxil");
+pub const PS: &[u8] = include_bytes!("../../../graphics-test/shaders/dxil/triangle.ps.dxil");
 pub const RGBA8: u32 = dxgi::R8G8B8A8_UNORM;
 pub const SIZE: u32 = 256;
 /// The scene's clear colour and vertices (crates/graphics-test/src/scene.rs).
@@ -40,7 +38,7 @@ pub fn buffer(size: u64) -> ResourceDesc {
     }
 }
 
-pub fn pipeline<B: Backend>(device: &mut Device<B>, vs: &[u8]) -> Result<PipelineId, Error> {
+pub fn pipeline(device: &mut Device<impl Backend>, vs: &[u8]) -> Result<PipelineId, Error> {
     pipeline_with(
         device,
         vs,
@@ -79,8 +77,8 @@ pub fn element(name: &str, format: u32, offset: u32) -> InputElement {
 }
 
 /// The scene's pipeline with other programs, inputs, rasterising and topology type.
-pub fn pipeline_with<B: Backend>(
-    device: &mut Device<B>,
+pub fn pipeline_with(
+    device: &mut Device<impl Backend>,
     vs: &[u8],
     ps: &[u8],
     inputs: Vec<InputElement>,
@@ -121,7 +119,7 @@ pub struct Scene {
     pub total: u64,
 }
 
-pub fn record<B: Backend>(device: &mut Device<B>) -> Scene {
+pub fn record(device: &mut Device<impl Backend>) -> Scene {
     let pso = pipeline(device, VS).unwrap();
     let data: Vec<u8> = TRIANGLE
         .iter()
@@ -134,8 +132,8 @@ pub fn record<B: Backend>(device: &mut Device<B>) -> Scene {
 
 /// The scene drawn with pipeline `pso` from vertices `data`, `stride` bytes apart, in an upload
 /// buffer of `buffer_bytes`.
-pub fn record_with<B: Backend>(
-    device: &mut Device<B>,
+pub fn record_with(
+    device: &mut Device<impl Backend>,
     pso: PipelineId,
     data: &[u8],
     stride: u32,

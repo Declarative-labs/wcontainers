@@ -147,12 +147,12 @@ pub struct Invocation<'a, R: Resources> {
 
 /// Runs entry point `index` with its arguments; None when the invocation was discarded. Its writes into
 /// storage buffers are added to `writes`, in order; the invocation's own loads see them.
-pub fn run<R: Resources>(
+pub fn run(
     module: &Module,
     info: &naga::valid::ModuleInfo,
     index: usize,
     args: Vec<Value>,
-    resources: &R,
+    resources: &impl Resources,
     writes: &mut Vec<StorageWrite>,
 ) -> Result<Option<Value>, Error> {
     let fun = &module.entry_points[index].function;
@@ -161,13 +161,13 @@ pub fn run<R: Resources>(
 }
 
 /// Runs one function with its arguments; None when the invocation was discarded.
-fn invoke<R: Resources>(
+fn invoke(
     module: &Module,
     module_info: &naga::valid::ModuleInfo,
     fun: &Function,
     info: &naga::valid::FunctionInfo,
     args: Vec<Value>,
-    resources: &R,
+    resources: &impl Resources,
     writes: &mut Vec<StorageWrite>,
 ) -> Result<Option<Value>, Error> {
     let mut inv = Invocation {

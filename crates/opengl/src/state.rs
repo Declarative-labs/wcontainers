@@ -315,7 +315,7 @@ impl<B: Backend> Elements<B> {
 pub const VERTEX_ALIGNMENT: u32 = wgpu::VERTEX_ALIGNMENT as u32;
 
 /// Why the back end cannot read `element` from its stream itself, if it cannot.
-fn pulled_because<B: Backend>(backend: &B, element: &pipe_vertex_element) -> Option<SlowPath> {
+fn pulled_because(backend: &impl Backend, element: &pipe_vertex_element) -> Option<SlowPath> {
     let stride = element.src_stride;
     let offset = u32::from(element.src_offset);
     let bytes = resource::block_bytes(pipe_format::from(element.src_format));

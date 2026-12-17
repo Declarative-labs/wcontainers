@@ -297,7 +297,7 @@ pub use wcontainers_gpu::CUBE_FACES;
 
 /// Whether `backend` makes textures of more than one cube, which `Caps` does not say: a texture of
 /// two cubes of one texel, made and destroyed.
-fn makes_cube_arrays<B: Backend>(backend: &mut B) -> bool {
+fn makes_cube_arrays(backend: &mut impl Backend) -> bool {
     let made = backend.create_texture(&GpuTexture {
         dimension: TextureDimension::D2,
         format: Format::Rgba8Unorm,

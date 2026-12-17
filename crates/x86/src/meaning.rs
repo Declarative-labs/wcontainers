@@ -10,7 +10,7 @@ use iced_x86::{Mnemonic, OpKind};
 use wasm_encoder::{BlockType, ValType};
 use wcontainers_guest_cpu::{Access, Emitter, Target};
 
-pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+pub fn emit(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     if i.too_long {
         e.trap(Trap::GeneralProtection);
         return;
@@ -135,7 +135,7 @@ pub fn is_string(i: &Instruction) -> bool {
     })
 }
 
-fn meaning<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> bool {
+fn meaning(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) -> bool {
     if crate::vex::written(i) {
         crate::vex::emit(e, i, i.iced.mnemonic());
         e.next();
@@ -165,7 +165,7 @@ fn meaning<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> bool {
 }
 
 /// The meaning of an instruction that is not VEX-encoded, or of a lane's legacy form.
-pub(crate) fn legacy_meaning<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> bool {
+pub(crate) fn legacy_meaning(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) -> bool {
     use Mnemonic::*;
     if !written(i) {
         return false;
@@ -475,7 +475,7 @@ fn accumulator(width: u8) -> General {
 }
 
 /// Compute and check the explicit memory operand's address, before anything changes.
-pub(crate) fn checked<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> Option<u32> {
+pub(crate) fn checked(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) -> Option<u32> {
     let kind = memory_use(i)?;
     let at = address(e, i);
     e.check(at, memory_bytes(i), check_kind(kind), 0);
@@ -483,7 +483,7 @@ pub(crate) fn checked<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -
 }
 
 /// The effective address of `lea`: no segment base.
-fn linear_free_address<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> u32 {
+fn linear_free_address(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) -> u32 {
     let unsegmented = Instruction {
         iced: {
             let mut ins = i.iced;
@@ -496,8 +496,8 @@ fn linear_free_address<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) 
 }
 
 /// Operand `n`'s value, zero-extended from its width, into a fresh i64 local.
-pub(crate) fn read<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn read(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     n: u32,
     mem: Option<u32>,
@@ -538,7 +538,7 @@ pub(crate) fn write<E: Emitter<X86_64> + ?Sized>(
 }
 
 /// Sign-extend the i64 in `value` from `width` bits, in place.
-fn sign_extend<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, width: u8) {
+fn sign_extend(e: &mut (impl Emitter<X86_64> + ?Sized), value: u32, width: u8) {
     if width < W64 {
         let shift = i64::from(W64 - width);
         e.sink()
@@ -552,7 +552,7 @@ fn sign_extend<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, width: u8) {
 }
 
 /// Mask the i64 in `value` to `width` bits, in place.
-fn truncate<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, width: u8) {
+fn truncate(e: &mut (impl Emitter<X86_64> + ?Sized), value: u32, width: u8) {
     if width < W64 {
         e.sink()
             .local_get(value)
@@ -563,7 +563,7 @@ fn truncate<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, width: u8) {
 }
 
 /// The flags word with these flags from locals and the rest as they are, into a fresh i32 local.
-fn word_with<E: Emitter<X86_64> + ?Sized>(e: &mut E, new: &[(Flag, u32)]) -> u32 {
+fn word_with(e: &mut (impl Emitter<X86_64> + ?Sized), new: &[(Flag, u32)]) -> u32 {
     let word = e.local(ValType::I32);
     for (k, flag) in Flag::ALL.into_iter().enumerate() {
         match new.iter().find(|(f, _)| *f == flag) {
@@ -583,8 +583,8 @@ fn word_with<E: Emitter<X86_64> + ?Sized>(e: &mut E, new: &[(Flag, u32)]) -> u32
 }
 
 /// Each flag in an i32 local: these from their locals, the rest read as they are.
-pub(crate) fn each_with<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn each_with(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     new: &[(Flag, u32)],
 ) -> [u32; Flag::ALL.len()] {
     Flag::ALL.map(|flag| match new.iter().find(|(f, _)| *f == flag) {
@@ -598,7 +598,7 @@ pub(crate) fn each_with<E: Emitter<X86_64> + ?Sized>(
     })
 }
 
-fn arithmetic<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn arithmetic(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let w = width(i, 0);
     let mem = checked(e, i);
@@ -725,7 +725,7 @@ fn unary<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
 }
 
 /// Push i32 1 when the i64 in `local` is not a canonical address (bits 63 to 47 not all equal).
-fn not_canonical<E: Emitter<X86_64> + ?Sized>(e: &mut E, local: u32) {
+fn not_canonical(e: &mut (impl Emitter<X86_64> + ?Sized), local: u32) {
     e.sink()
         .local_get(local)
         .i64_const(crate::CANONICAL_SHIFT.into())
@@ -738,22 +738,22 @@ fn not_canonical<E: Emitter<X86_64> + ?Sized>(e: &mut E, local: u32) {
 
 /// Stop with general protection, as the CPU does for a branch to it, when the address in `local` is not
 /// canonical.
-pub(crate) fn canonical_target<E: Emitter<X86_64> + ?Sized>(e: &mut E, local: u32) {
+pub(crate) fn canonical_target(e: &mut (impl Emitter<X86_64> + ?Sized), local: u32) {
     not_canonical(e, local);
     e.sink().if_(BlockType::Empty);
     e.trap(Trap::GeneralProtection);
     e.sink().end();
 }
 
-fn push<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn push(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let mem = checked(e, i);
     let value = read(e, i, 0, mem);
     push_value(e, i, mem, value);
 }
 
 /// Push the i64 in `value`, the instruction's operand (read from memory at `mem`) or what it makes.
-pub(crate) fn push_value<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn push_value(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     mem: Option<u32>,
     value: u32,
@@ -845,7 +845,7 @@ fn enter<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
 /// `maskmovdqu`: the bytes of the first register whose byte in the second has its top bit set, stored at
 /// `[rdi]`. The CPU checks the 16 bytes whatever the mask, the upper 8 first; each half's address wraps by
 /// itself under an address-size prefix, so the halves are stored apart.
-fn masked_store<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn masked_store(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let ins = &i.iced;
     let half = crate::XMM_BYTES / 2;
     let [low, high] = [0, half].map(|by| {
@@ -881,7 +881,7 @@ fn masked_store<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
     }
 }
 
-fn pop<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn pop(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let bytes = stack_bytes(i);
     let from = e.local(ValType::I64);
     e.get(RSP);
@@ -912,7 +912,7 @@ fn pop<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
     write(e, i, 0, mem, value);
 }
 
-fn call<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn call(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let ins = &i.iced;
     let through = !matches!(ins.op_kind(0), OpKind::NearBranch64);
     let (target, mem) = if through {
@@ -946,7 +946,7 @@ fn call<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
     });
 }
 
-fn ret<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn ret(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let at = e.local(ValType::I64);
     e.get(RSP);
     e.sink().local_set(at);
@@ -968,7 +968,7 @@ fn ret<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
     e.ret(target);
 }
 
-fn jmp<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn jmp(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let ins = &i.iced;
     if matches!(ins.op_kind(0), OpKind::NearBranch64) {
         e.jump(Target::Relative(ins.near_branch64() as i64));
@@ -980,7 +980,7 @@ fn jmp<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
     e.jump(Target::Address(target));
 }
 
-fn int<E: Emitter<X86_64> + ?Sized>(e: &mut E, vector: u8) {
+fn int(e: &mut (impl Emitter<X86_64> + ?Sized), vector: u8) {
     match vector {
         crate::BREAKPOINT_VECTOR => e.trap(Trap::Int3),
         crate::OVERFLOW_VECTOR => e.trap(Trap::Overflow),
@@ -995,7 +995,7 @@ fn int<E: Emitter<X86_64> + ?Sized>(e: &mut E, vector: u8) {
 }
 
 /// Push rflags as user code sees it.
-fn rflags<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
+fn rflags(e: &mut (impl Emitter<X86_64> + ?Sized)) {
     e.get_control(Control::Rflags);
     for flag in Flag::ALL {
         e.flag(flag);
@@ -1008,7 +1008,7 @@ fn rflags<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
     e.sink().i64_const(ALWAYS as i64).i64_or();
 }
 
-fn syscall<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn syscall(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     // The CPU's part: rcx gets the next instruction's address and r11 rflags.
     e.this_address(i.iced.len() as i64);
     e.set(RCX);
@@ -1057,7 +1057,7 @@ impl StringKind {
 }
 
 /// Movs, stos, lods, cmps and scas: one element, or with a repeat prefix as many as rcx says.
-fn string<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn string(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     let kind = StringKind::of(m);
     if i.iced.has_rep_prefix() || i.iced.has_repne_prefix() {
         repeated_string(e, i, kind);
@@ -1071,8 +1071,8 @@ fn string<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) 
 }
 
 /// The addresses of an element: rsi with its segment base, and rdi.
-fn string_addresses<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn string_addresses(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     kind: StringKind,
 ) -> (Option<u32>, Option<u32>) {
@@ -1090,8 +1090,8 @@ fn string_addresses<E: Emitter<X86_64> + ?Sized>(
 
 /// One element's checks and work, and for cmps and scas the flags it sets; rsi, rdi and rcx are left as
 /// they are.
-fn string_element<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn string_element(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     kind: StringKind,
     source_at: Option<u32>,
@@ -1166,8 +1166,8 @@ fn string_element<E: Emitter<X86_64> + ?Sized>(
 
 /// Move rsi and rdi past one element, or past the count of them in the i64 local `elements`, down when DF
 /// is set; with `ran`, an i32 local, only when it is not zero.
-fn string_advance<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn string_advance(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     kind: StringKind,
     elements: Option<u32>,
@@ -1217,7 +1217,7 @@ fn string_advance<E: Emitter<X86_64> + ?Sized>(
 /// A string instruction with a repeat prefix. Each pass ends on an element boundary with exact rcx, rsi
 /// and rdi and jumps back to the instruction while elements remain, so the stop check runs between passes
 /// and a stop can land between any two elements.
-fn repeated_string<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, kind: StringKind) {
+fn repeated_string(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, kind: StringKind) {
     let count_register = register(RCX, if i.address32 { W32 } else { W64 });
     if i.address32 {
         // With 32-bit addresses the reference writes ecx before anything else, and for movs and stos esi
@@ -1271,8 +1271,8 @@ fn repeated_string<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, kind
 /// `repe` and `repne` `cmps` and `scas`, one element a pass. The flags change only on the pass that ends
 /// the instruction: the reference CPU shows the flags from before it at a fault or a trap-flag stop part
 /// way, and a count of zero keeps them.
-fn repeated_compare<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn repeated_compare(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     kind: StringKind,
     count_register: General,
@@ -1329,8 +1329,8 @@ fn repeated_compare<E: Emitter<X86_64> + ?Sized>(
 /// The bulk pass of `rep movs` and `rep stos` when it gives what elements one at a time would (DF and TF
 /// clear, no copy onto a destination starting inside its source, every byte of both ranges allowed), else
 /// one element counted with the reason. Leaves the elements done in the i64 local `elements`.
-fn bulk_or_element<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn bulk_or_element(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     kind: StringKind,
     elements: u32,
@@ -1524,7 +1524,7 @@ fn count_mask(w: u8) -> u64 {
 }
 
 /// Shifts and rotates. Their flags stay as they were when the masked count is zero.
-fn shift<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn shift(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let w = width(i, 0);
     let wide = i64::from(w);
@@ -1889,8 +1889,8 @@ fn shift<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
 }
 
 /// CF and OF in their i32 locals become the flags as they are where the i64 in `moved` is zero.
-fn kept_when_unmoved<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn kept_when_unmoved(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     moved: u32,
     carry: u32,
     overflow: u32,
@@ -1907,7 +1907,7 @@ fn kept_when_unmoved<E: Emitter<X86_64> + ?Sized>(
 }
 
 /// What a shift by the i64 in `count` keeps for a count of zero: the flags of `KEPT_BY_SHIFT` as they are.
-fn unmoved<E: Emitter<X86_64> + ?Sized>(e: &mut E, count: u32) -> Unmoved {
+fn unmoved(e: &mut (impl Emitter<X86_64> + ?Sized), count: u32) -> Unmoved {
     let kept = KEPT_BY_SHIFT.map(|_| e.local(ValType::I32));
     for (flag, local) in KEPT_BY_SHIFT.into_iter().zip(kept) {
         e.flag(flag);
@@ -1917,7 +1917,7 @@ fn unmoved<E: Emitter<X86_64> + ?Sized>(e: &mut E, count: u32) -> Unmoved {
 }
 
 /// Push the high 64 bits of the unsigned 128-bit product of the i64 locals `a` and `b`.
-fn high_product<E: Emitter<X86_64> + ?Sized>(e: &mut E, a: u32, b: u32, signed: bool) {
+fn high_product(e: &mut (impl Emitter<X86_64> + ?Sized), a: u32, b: u32, signed: bool) {
     let [a_low, a_high, b_low, b_high, t, middle] = [0; 6].map(|_| e.local(ValType::I64));
     let mut s = e.sink();
     for (from, low, high) in [(a, a_low, a_high), (b, b_low, b_high)] {
@@ -1973,7 +1973,7 @@ fn high_product<E: Emitter<X86_64> + ?Sized>(e: &mut E, a: u32, b: u32, signed: 
     }
 }
 
-fn multiply<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn multiply(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     let ins = &i.iced;
     let signed = m == Mnemonic::Imul;
     let mem = checked(e, i);
@@ -2079,13 +2079,13 @@ fn multiply<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic
 }
 
 /// Stop with a divide error when the i32 on the stack is not zero.
-fn divide_error_if<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
+fn divide_error_if(e: &mut (impl Emitter<X86_64> + ?Sized)) {
     e.sink().if_(BlockType::Empty);
     e.trap(Trap::DivideError);
     e.sink().end();
 }
 
-fn divide<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, signed: bool) {
+fn divide(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, signed: bool) {
     let mem = checked(e, i);
     let w = width(i, 0);
     let divisor = read(e, i, 0, mem);
@@ -2169,8 +2169,8 @@ fn divide<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, signed: bool)
 /// rdx:rax divided by the 64-bit divisor, with a divide error when the divisor is zero or the quotient does
 /// not fit. The usual case, rdx the extension of rax, is one WebAssembly division; otherwise a 128-by-64
 /// long division in two 32-bit digit steps (Knuth's algorithm D).
-fn long_divide<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn long_divide(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     divisor: u32,
     signed: bool,
     quotient: u32,
@@ -2308,8 +2308,8 @@ fn long_divide<E: Emitter<X86_64> + ?Sized>(
 /// The unsigned 128-bit `high:low` divided by `divisor`, with `high` below it, into `quotient` and
 /// `remainder`: normalise so the divisor's top bit is set, then two digit steps of 32 bits, each estimating
 /// a digit from the top digits and correcting it at most twice.
-fn divide_128<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn divide_128(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     (high, low): (u32, u32),
     divisor: u32,
     quotient: u32,
@@ -2441,7 +2441,7 @@ fn divide_128<E: Emitter<X86_64> + ?Sized>(
 
 /// `bt`, `bts`, `btr` and `btc`: CF is the bit; the others as the reference CPU leaves them. A register bit
 /// offset with a memory operand reaches whole operands away, the offset read signed.
-fn bit_test<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn bit_test(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     let ins = &i.iced;
     let w = width(i, 0);
     let offset = read(e, i, 1, None);
@@ -2516,7 +2516,7 @@ const ALTERNATE_BYTES: u64 = u64::MAX / u16::MAX as u64 * u8::MAX as u64;
 const ALTERNATE_HALVES: u64 = u64::MAX / u32::MAX as u64 * u16::MAX as u64;
 
 /// Reverse the bytes of the low `width` bits of the i64 in `value`, in place.
-fn byte_swap<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, width: u8) {
+fn byte_swap(e: &mut (impl Emitter<X86_64> + ?Sized), value: u32, width: u8) {
     let mut s = e.sink();
     s.local_get(value)
         .i64_const(W32.into())
@@ -2546,7 +2546,7 @@ fn byte_swap<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, width: u8) {
 
 /// Write the i64 in `value` to a general register where the i32 in `when` is not zero, and leave the whole
 /// register as it was where it is zero.
-fn set_general_when<E: Emitter<X86_64> + ?Sized>(e: &mut E, g: General, value: u32, when: u32) {
+fn set_general_when(e: &mut (impl Emitter<X86_64> + ?Sized), g: General, value: u32, when: u32) {
     let whole = General {
         width: if g.width == W32 { W64 } else { g.width },
         ..g
@@ -2567,7 +2567,7 @@ fn destination(i: &Instruction) -> General {
 }
 
 /// `bswap` and `movbe`: the operand's bytes reversed. `bswap` of 16 bits gives zero on the reference CPU.
-fn byte_reverse<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn byte_reverse(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     let w = width(i, 0);
     let mem = checked(e, i);
     let value = if m == Mnemonic::Bswap {
@@ -2592,7 +2592,7 @@ fn byte_reverse<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnem
 /// destination as it was. Their flags are the reference CPU's: `bsf` and `bsr` ZF for a zero source and
 /// PF from the index (from zero for a zero source), `tzcnt` and `lzcnt` CF for a zero source and ZF for a
 /// zero count, `popcnt` ZF for a zero source; every other flag clear.
-fn bit_count<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn bit_count(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let w = width(i, 0);
     let wide = i64::from(w);
@@ -2675,7 +2675,7 @@ fn bit_count<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemoni
 /// BMI1's `andn`, `bextr`, `blsi`, `blsmsk` and `blsr`. Flags as the reference CPU leaves them: SF from the
 /// result (clear for `bextr`), ZF from the result (clear for `blsmsk`, whose result is never zero), CF from
 /// whether the source is zero for the three `bls`, and OF, AF and PF clear.
-fn bit_manipulation<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn bit_manipulation(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let w = width(i, 0);
     let mem = checked(e, i);
@@ -2806,7 +2806,7 @@ fn bit_manipulation<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: 
 
 /// BMI2's `bzhi`: the source with the bits from the index (the third operand's low byte) up cleared, CF set where
 /// the index is past the operand (the source then kept), ZF and SF from the result, OF, AF and PF clear.
-fn zero_high_bits<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn zero_high_bits(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let w = width(i, 0);
     let mem = checked(e, i);
     let source = read(e, i, 1, mem);
@@ -2860,7 +2860,7 @@ fn zero_high_bits<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
 
 /// BMI2's `mulx`: the unsigned product of rdx or edx and the source, its low half to the second operand and
 /// then its high half to the first (which wins where they are one register), no flags changed.
-fn multiply_flagless<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn multiply_flagless(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let w = width(i, 0);
     let mem = checked(e, i);
     let source = read(e, i, 2, mem);
@@ -2894,7 +2894,7 @@ fn multiply_flagless<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
 /// BMI2's `pdep` and `pext`, one pass for each set bit of the mask (the third operand), counted as software:
 /// `pdep` puts the source's low bits, in order, where the mask has its bits; `pext` gathers the source's bits
 /// under the mask into the low bits. No flags changed.
-fn deposit_or_extract<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn deposit_or_extract(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     e.warn(Reason::BitDepositOrExtractInSoftware);
     let mem = checked(e, i);
     let source = read(e, i, 1, None);
@@ -2949,7 +2949,7 @@ fn deposit_or_extract<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m
 
 /// BMI2's `rorx`, `sarx`, `shlx` and `shrx`: a rotate by an immediate or a shift by a register, the count
 /// masked to the width as the shifts mask it, no flags changed.
-fn shift_flagless<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn shift_flagless(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let w = width(i, 0);
     let mem = checked(e, i);
@@ -2995,7 +2995,7 @@ fn shift_flagless<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mn
 }
 
 /// `xadd`: the destination gets the sum and the source the destination's old value, flags as `add`.
-fn exchange_add<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn exchange_add(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let w = width(i, 0);
     let mem = checked(e, i);
     let a = read(e, i, 0, mem);
@@ -3022,7 +3022,7 @@ fn exchange_add<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
 /// `cmpxchg`: flags as `cmp` of the accumulator with the destination. Where they are equal the destination
 /// gets the source, else the accumulator gets the destination; a register not chosen is not written at all,
 /// and a memory destination is always written.
-fn compare_exchange<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn compare_exchange(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let w = width(i, 0);
     let mem = checked(e, i);
     let dest = read(e, i, 0, mem);
@@ -3072,7 +3072,7 @@ fn compare_exchange<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
 /// `cmpxchg8b` and `cmpxchg16b`: rdx:rax (each half 32 bits for 8 bytes) against memory; equal, memory gets
 /// rcx:rbx, else rdx:rax gets memory, which is written either way. ZF is whether they were equal; no other
 /// flag changes. `cmpxchg16b` needs its operand aligned to 16 bytes.
-fn compare_exchange_pair<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn compare_exchange_pair(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let bytes = memory_bytes(i);
     let half = bytes / 2;
     let w = (half * u8::BITS) as u8;
@@ -3130,7 +3130,7 @@ fn compare_exchange_pair<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction
 /// the shifts. At 16 bits a count above 16 shifts the destination in again after the source, as the
 /// reference CPU does. Flags as the shifts: CF the last bit shifted out, OF what a count of one gives, AF
 /// clear, all six as they were for a count of zero.
-fn double_shift<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn double_shift(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     let left = m == Mnemonic::Shld;
     let w = width(i, 0);
     let wide = i64::from(w);
@@ -3270,7 +3270,7 @@ fn double_shift<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnem
 }
 
 /// `adcx` and `adox`: an unsigned add with CF (or OF) in and out, no other flag touched.
-fn add_with<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, flag: Flag) {
+fn add_with(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, flag: Flag) {
     let w = width(i, 0);
     let mem = checked(e, i);
     let a = read(e, i, 0, mem);
@@ -3319,7 +3319,7 @@ fn add_with<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, flag: Flag)
 
 /// `loop`, `loope` and `loopne`: rcx (ecx with an address-size prefix) less one, and a jump while it is not
 /// zero (and ZF is set, or clear). No flag changes.
-fn loop_<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+fn loop_(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     let g = register(RCX, if i.address32 { W32 } else { W64 });
     let count = e.local(ValType::I64);
     get_general(e, g);
@@ -3348,7 +3348,7 @@ fn loop_<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
 const LOW_FLAGS: u64 = ARITHMETIC_FLAGS & u8::MAX as u64;
 
 /// `lahf`: ah gets SF, ZF, AF, PF and CF at their rflags places, with bit 1 set.
-fn load_flags<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
+fn load_flags(e: &mut (impl Emitter<X86_64> + ?Sized)) {
     let word = word_with(e, &[]);
     let value = e.local(ValType::I64);
     e.sink()
@@ -3375,7 +3375,7 @@ const CRC32C_POLYNOMIAL: i32 = 0x82f6_3b78_u32 as i32;
 
 /// `crc32`: the CRC-32C of the source's bytes, low first, continued from the destination's low 32 bits, a bit
 /// at a time; the destination's upper half cleared.
-fn crc32<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn crc32(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let mem = checked(e, i);
     let value = read(e, i, 1, mem);
     let bits = u32::from(width(i, 1));
@@ -3415,7 +3415,7 @@ fn crc32<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
 /// `xgetbv`: for ecx 0, XCR0 in edx:eax, the state components the kernel enables for what the program is told,
 /// upper halves cleared; any other ecx names no register the CPU presented has (XGETBV1 is not offered),
 /// general protection.
-fn extended_control<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
+fn extended_control(e: &mut (impl Emitter<X86_64> + ?Sized)) {
     let state = crate::cpuid::enabled_state(e.offer());
     get_general(e, register(RCX, W32));
     e.sink().i64_eqz().i32_eqz().if_(BlockType::Empty);
@@ -3519,7 +3519,7 @@ fn cpuid<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
 
 /// `rdtsc`: edx:eax the clock hook's nanoseconds, a 1 GHz counter; `rdtscp` also ecx 0, the processor
 /// number, which a guest thread does not know.
-fn time_stamp<E: Emitter<X86_64> + ?Sized>(e: &mut E, processor: bool) {
+fn time_stamp(e: &mut (impl Emitter<X86_64> + ?Sized), processor: bool) {
     let (time, low, high) = (
         e.local(ValType::I64),
         e.local(ValType::I64),
@@ -3549,7 +3549,7 @@ fn time_stamp<E: Emitter<X86_64> + ?Sized>(e: &mut E, processor: bool) {
 const POPPED_CONTROL: u64 = TF | DF | NT | ID;
 
 /// `popf`: the six flags and TF, DF, NT and ID from the stack, of them only the low 16 bits with 66.
-fn pop_flags<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn pop_flags(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let bytes = stack_bytes(i);
     let from = e.local(ValType::I64);
     e.get(RSP);
@@ -3565,7 +3565,7 @@ fn pop_flags<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
 
 /// Load the flags user mode may write from the i64 in `value`, of `bytes` bytes, as `popf` and `iret` do at
 /// CPL 3.
-pub(crate) fn load_rflags<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, bytes: u32) {
+pub(crate) fn load_rflags(e: &mut (impl Emitter<X86_64> + ?Sized), value: u32, bytes: u32) {
     let written = (POPPED_CONTROL as i64) & mask((bytes * u8::BITS) as u8);
     e.get_control(Control::Rflags);
     e.sink()
@@ -3606,7 +3606,7 @@ pub(crate) fn load_rflags<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, by
 }
 
 /// `sahf`: SF, ZF, AF, PF and CF from ah; OF as it was.
-fn store_flags<E: Emitter<X86_64> + ?Sized>(e: &mut E) {
+fn store_flags(e: &mut (impl Emitter<X86_64> + ?Sized)) {
     if !e.flags_live() {
         return;
     }

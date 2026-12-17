@@ -77,9 +77,9 @@ struct Area {
 }
 
 impl Area {
-    fn of<B: wcontainers_gpu::Backend>(
+    fn of(
         desc: &TextureDesc,
-        region: &TextureRegion<'_, B>,
+        region: &TextureRegion<'_, impl wcontainers_gpu::Backend>,
         extent: Extent,
     ) -> Result<Area, &'static str> {
         let (bw, bh, _) = desc.format.block();

@@ -11,7 +11,7 @@ use crate::resource::{self, Resource};
 use crate::state::{Stage, refuse};
 
 /// The fragment stage's uniform buffer the blitter uses (`cb_slot`), saved with its bytes.
-fn save_constants<B: Backend>(context: &mut Context<B>, blitter: &mut blitter_context) {
+fn save_constants(context: &mut Context<impl Backend>, blitter: &mut blitter_context) {
     let slot = blitter.cb_slot as usize;
     let constants = &context.stages.get(Stage::Fragment).constants[slot];
     context.blit_bytes.clone_from(&constants.bytes);
@@ -30,7 +30,7 @@ fn save_constants<B: Backend>(context: &mut Context<B>, blitter: &mut blitter_co
 }
 
 /// Everything the blitter changes, saved in it so that it puts it back after its draws.
-fn save<B: Backend>(context: &mut Context<B>, blitter: &mut blitter_context) {
+fn save(context: &mut Context<impl Backend>, blitter: &mut blitter_context) {
     let bound = &context.bound;
     blitter.saved_blend_state = bound.blend.cast_mut().cast();
     blitter.saved_dsa_state = bound.depth_stencil.cast_mut().cast();

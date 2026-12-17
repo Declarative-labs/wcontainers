@@ -154,8 +154,8 @@ fn covers<B: Backend>(vs: &Shader<B>, ps: &Shader<B>) -> bool {
 /// Whether the pixel shader's colour outputs are of the kinds (float, unsigned or signed) of
 /// the formats `target` gives for each target: a pipeline with targets of another kind is refused
 /// by the back ends.
-pub(crate) fn writes<B: Backend>(
-    ps: &Shader<B>,
+pub(crate) fn writes(
+    ps: &Shader<impl Backend>,
     target: impl Fn(usize) -> Option<wcontainers_gpu::Format>,
 ) -> bool {
     ps.reflection.outputs.iter().all(|o| {
@@ -177,7 +177,7 @@ pub(crate) fn fits_target(scalar: ScalarKind, format: wcontainers_gpu::Format) -
 }
 
 /// The input layout gives the vertex shader every input it reads, at its location and of its type.
-fn fits<B: Backend>(vs: &Shader<B>, layout: Option<&InputLayout>) -> bool {
+fn fits(vs: &Shader<impl Backend>, layout: Option<&InputLayout>) -> bool {
     vs.reflection
         .inputs
         .iter()

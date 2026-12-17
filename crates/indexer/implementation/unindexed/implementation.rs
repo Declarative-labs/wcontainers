@@ -86,9 +86,9 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
         self.malformed@
     }
 
-    fn receive_malformed<Source: ByteSource>(
+    fn receive_malformed(
         &mut self,
-        _source: Source,
+        _source: impl ByteSource,
         _length: usize,
         _reason: M::MalformedError,
     ) {

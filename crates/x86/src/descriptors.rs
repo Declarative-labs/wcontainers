@@ -88,7 +88,7 @@ pub fn may_vary(m: Mnemonic) -> bool {
     matches!(m, Lsl | Sldt | Str | Smsw | Sgdt | Sidt)
 }
 
-pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+pub fn emit(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let mem = checked(e, i);
     match m {

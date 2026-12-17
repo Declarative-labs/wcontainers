@@ -113,8 +113,8 @@ pub trait ProcessorArchitecture: Sized + Clone {
 }
 
 /// The byte that the memory changes give the address, if one of them assigns it.
-pub open spec fn byte_at<Architecture: ProcessorArchitecture>(
-    memory: Seq<MemoryDelta<'static, Architecture>>,
+pub open spec fn byte_at(
+    memory: Seq<MemoryDelta<'static, impl ProcessorArchitecture>>,
     address: u64,
 ) -> Option<u8>
     decreases memory.len(),
@@ -176,8 +176,8 @@ pub open spec fn no_instruction_byte<Architecture: ProcessorArchitecture>(
 }
 
 /// The bytes from the address on that the processor can run, at most the limit of them.
-pub open spec fn instruction_bytes<Architecture: ProcessorArchitecture>(
-    memory: Seq<MemoryDelta<'static, Architecture>>,
+pub open spec fn instruction_bytes(
+    memory: Seq<MemoryDelta<'static, impl ProcessorArchitecture>>,
     address: u64,
     limit: nat,
 ) -> Seq<u8>
@@ -322,11 +322,11 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
     /// Simulates applying this instruction to the given processor + memory.
     ///
     /// The processor expected afterwards is returned, memory changes are written through the hook.
-    fn simulate<Sink: MemorySink<Architecture>>(
+    fn simulate(
         &self,
         processor: &Architecture::ProcessorState,
         memory: MemorySnapshot<'_, '_, Architecture>,
-        mutation_hook: &mut Sink,
+        mutation_hook: &mut impl MemorySink<Architecture>,
     ) -> (simulated: Result<Architecture::ProcessorStateExpectation, Self::Error>)
         ensures
             old(mutation_hook).received().is_prefix_of(final(mutation_hook).received()),
@@ -504,8 +504,8 @@ impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
 
         /// Records the addresses an unpaired mutation reaches: the bytes it writes, or that it assigns a permission.
         // VERUS: no closure that captures a mutable reference, so what is recorded is passed in.
-        fn add_unpaired<Architecture: ProcessorArchitecture>(
-            mutation: &MemoryDelta<'_, Architecture>,
+        fn add_unpaired(
+            mutation: &MemoryDelta<'_, impl ProcessorArchitecture>,
             written: &mut Vec<Range<u128>>,
             has_unpaired_permission: &mut bool,
         ) {
@@ -530,8 +530,8 @@ impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
         }
 
         /// Writes into `rendered` what the mutations leave at its addresses from `start` on, which is zero where none wrote.
-        fn resolve_bytes<Architecture: ProcessorArchitecture>(
-            mutations: &[MemoryDelta<'_, Architecture>],
+        fn resolve_bytes(
+            mutations: &[MemoryDelta<'_, impl ProcessorArchitecture>],
             start: u64,
             length: usize,
             rendered: &mut Vec<u8>,
