@@ -135,15 +135,16 @@ fn a_stages_samplers_take_its_sixteen_slots_and_no_more() {
     );
 }
 
-/// A constant buffer read as storage (`constants_as_storage`) takes the storage binding past the
-/// highest the program uses, named as added: in `cs_constants_beside_views` the buffer at b0 moves
-/// to the binding after its storage buffer's (u0, the storage range's first), and that storage
-/// buffer and its texture (t0, the texture range's first) keep their kinds and bindings.
+/// Constant buffers read as storage (`constants_as_storage`) take the storage bindings past the
+/// highest the program uses, in slot order, each named as added: in `cs_constants_beside_views` the
+/// buffers at b0 and b1 move to the two bindings after its storage buffer's (u0, the storage range's
+/// first), and that storage buffer and its texture (t0, the texture range's first) keep their kinds
+/// and bindings.
 #[test]
 fn a_constant_buffer_read_as_storage_takes_the_next_storage_binding() {
     use wcontainers_gpu::reflect::{AddedBinding, SLOT_KINDS, SlotKind};
     let key = VariantKey {
-        constants_as_storage: 1,
+        constants_as_storage: 0b11,
         ..Default::default()
     };
     let c = converted_for("cs_constants_beside_views", &key).unwrap_or_else(|e| panic!("{e}"));
@@ -164,6 +165,11 @@ fn a_constant_buffer_read_as_storage_takes_the_next_storage_binding() {
             SlotKind::Storage,
             storage + 1,
             Some(AddedBinding::ConstantsAsStorage(0)),
+        ),
+        (
+            SlotKind::Storage,
+            storage + 2,
+            Some(AddedBinding::ConstantsAsStorage(1)),
         ),
     ];
     assert_eq!(got, want);

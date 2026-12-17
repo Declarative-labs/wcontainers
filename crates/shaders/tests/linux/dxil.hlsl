@@ -402,14 +402,15 @@ float4 ps_seventeen_samplers(float4 p : SV_Position) : SV_Target {
     return sixteen(p.xy) + sampled.Sample(sm16, p.xy);
 }
 
-// Constant buffers read as storage: one beside a storage buffer and a texture, and one past 64 storage
+// Constant buffers read as storage: two beside a storage buffer and a texture, and one past 64 storage
 // buffers, as many as a stage's storage slots.
 cbuffer Moved : register(b0) { float4 moved_value; };
+cbuffer AlsoMoved : register(b1) { float4 also_moved_value; };
 RWByteAddressBuffer moved_into : register(u0);
 Texture2D<float4> beside : register(t0);
 [numthreads(1, 1, 1)]
 void cs_constants_beside_views(uint3 id : SV_DispatchThreadID) {
-    moved_into.Store4(0, asuint(moved_value + beside.Load(int3(id.xy, 0))));
+    moved_into.Store4(0, asuint(moved_value + also_moved_value + beside.Load(int3(id.xy, 0))));
 }
 RWByteAddressBuffer full0 : register(u0); RWByteAddressBuffer full1 : register(u1);
 RWByteAddressBuffer full2 : register(u2); RWByteAddressBuffer full3 : register(u3);
