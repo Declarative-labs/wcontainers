@@ -11,7 +11,7 @@ use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups,
     reflect::SlotKind, reflect::VariantKey, resource::BindingEntry, resource::BindingResource,
     resource::BufferDesc, resource::BufferRange, resource::BufferUsage, resource::MapIntent,
-    resource::ReadSource, resource::WriteMode, shader::Program, shader::StageSet,
+    resource::ReadSource, resource::WriteMode, shader::Program, shader::StageSet, slow::SlowPath,
 };
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::{Source, convert};
@@ -281,4 +281,43 @@ fn group_shared_atomic_operations_compare_as_their_instruction_says() {
     let b = 0x8000_0000u32;
     let got = run("cs_shared_atomics", &[vec![1, 4, 7, b, 0, 0, 0]]).remove(0);
     assert_eq!(got, [1, 4, 7, b, 1, b, i32::MIN.cast_unsigned()]);
+}
+
+/// Whether the conversion of the Linux DXBC program `name` makes an atomic compare-exchange loop.
+fn loops(name: &str) -> bool {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxbc"));
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    convert(Source::Dxbc(&bytes), &VariantKey::default(), None)
+        .unwrap_or_else(|e| panic!("{name} converts: {e}"))
+        .reflection
+        .slow_paths
+        .contains(&SlowPath::AtomicExchangeLoop)
+}
+
+/// A buffer's words take the signedness of the minimums and maximums done on them, so that only a
+/// buffer taking both needs a compare-exchange loop: `cs_extremes_apart`, with signed ones alone on
+/// one buffer and unsigned ones alone on another, needs none and gives -5 for `imin` of -5 into 3
+/// and `imax` into -9, 7 for `umin` of 0x80000000 into 7 and 0x80000000 for `umax`; `cs_atomic_ops`
+/// and `cs_shared_atomics`, each taking both on one buffer, need it.
+#[test]
+fn only_memory_taking_both_signednesses_loops() {
+    let b = 0x8000_0000u32;
+    let got = run(
+        "cs_extremes_apart",
+        &[
+            [-5i32, 3, -9].map(i32::cast_unsigned).to_vec(),
+            vec![b, 7, 7],
+        ],
+    );
+    assert_eq!(
+        got,
+        [
+            [-5i32, -5, -5].map(i32::cast_unsigned).to_vec(),
+            vec![b, 7, b]
+        ]
+    );
+    assert_eq!(
+        ["cs_extremes_apart", "cs_atomic_ops", "cs_shared_atomics"].map(loops),
+        [false, true, true]
+    );
 }
