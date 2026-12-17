@@ -215,13 +215,10 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
             let before = public.len();
             for (name, text) in &declarations {
                 if public.contains(name) {
+                    // Every word it names: only an item's name is ever looked up, so a word that names none changes nothing.
                     let mut named = BTreeMap::new();
                     identifiers(text, &mut named);
-                    for word in named.keys() {
-                        if declarations.iter().any(|(declared, _)| declared == word) {
-                            public.insert(word.clone());
-                        }
-                    }
+                    public.extend(named.into_keys());
                 }
             }
             if public.len() == before {
