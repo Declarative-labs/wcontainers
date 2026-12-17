@@ -1982,8 +1982,9 @@ fn the_line_route_takes_up_to_32_record_slots() {
 }
 
 /// A domain program is drawn on the cull route only when it writes cull distances: `ds_tri`,
-/// `ds_quad` and `ds_line`, which write none, are refused by name there, and `ds_tri_cull`,
-/// `ds_quad_cull` and `ds_line_cull`, which write two, are taken with both.
+/// `ds_quad` and `ds_line`, which write none, are refused by name there, `ds_tri_cull`,
+/// `ds_quad_cull` and `ds_line_cull`, which write two, are taken with both, and `ds_cull_one`
+/// (built on Linux), which writes one, is taken with it.
 #[test]
 fn the_domain_cull_route_takes_exactly_the_programs_writing_cull_distances() {
     for (name, culls) in [
@@ -1993,8 +1994,12 @@ fn the_domain_cull_route_takes_exactly_the_programs_writing_cull_distances() {
         ("ds_tri_cull.dxbc", 2),
         ("ds_quad_cull.dxbc", 2),
         ("ds_line_cull.dxbc", 2),
+        ("ds_cull_one.dxil", 1),
     ] {
-        let ds = program(name);
+        let ds = match name.ends_with(".dxil") {
+            true => linux_program(name),
+            false => program(name),
+        };
         assert_eq!(
             crate::stage::writes_cull_distances(&ds),
             culls > 0,
@@ -2211,6 +2216,89 @@ fn the_compute_form_writes_distances_in_order_after_the_position() {
         .collect();
     read.sort_unstable();
     assert_eq!(read, [0, 1, 2, 3, 4, 5], "the distances read");
+}
+
+/// The result members and elements each of a block's own record stores composes its value of, by
+/// the store's literal slot number: for a distance slot, `(member, element)` of every distance read
+/// whole from the vertex program's result.
+fn stored_distances(
+    e: &naga::Arena<naga::Expression>,
+    block: &naga::Block,
+) -> Vec<(u32, Vec<(u32, u32)>)> {
+    let read = |part: naga::Handle<naga::Expression>| {
+        let naga::Expression::As { expr, .. } = e[part] else {
+            return None;
+        };
+        let naga::Expression::AccessIndex { base, index } = e[expr] else {
+            return None;
+        };
+        match e[base] {
+            naga::Expression::AccessIndex {
+                base: whole,
+                index: member,
+            } if matches!(e[whole], naga::Expression::CallResult(_)) => Some((member, index)),
+            _ => None,
+        }
+    };
+    block
+        .iter()
+        .filter_map(|s| {
+            let naga::Statement::Store { pointer, value } = *s else {
+                return None;
+            };
+            let naga::Expression::Access { index, .. } = e[pointer] else {
+                return None;
+            };
+            let naga::Expression::Binary {
+                op: naga::BinaryOperator::Add,
+                right,
+                ..
+            } = e[index]
+            else {
+                return None;
+            };
+            let naga::Expression::Literal(naga::Literal::U32(slot)) = e[right] else {
+                return None;
+            };
+            let parts = match &e[value] {
+                naga::Expression::Compose { components, .. } => {
+                    components.iter().filter_map(|&c| read(c)).collect()
+                }
+                _ => Vec::new(),
+            };
+            Some((slot, parts))
+        })
+        .collect()
+}
+
+/// A vertex program writing clip and cull distances has its compute form write the clip distances'
+/// slots first, then the cull distances': `vs_clip_two_cull_one` (built on Linux) writes two clip
+/// distances and one cull distance, so after the position's slot 0, slot 1 holds clip distances 0
+/// and 1 and slot 2 cull distance 0, each read from its own member of the vertex program's result.
+#[test]
+fn the_compute_form_writes_clip_distances_before_cull_distances() {
+    let vs = linux_program("vs_clip_two_cull_one.dxil");
+    let module = &vs.modules[0].module;
+    let member_of = |wanted: naga::BuiltIn| {
+        result_members(module)
+            .iter()
+            .position(|m| m.binding == Some(naga::Binding::BuiltIn(wanted)))
+            .and_then(|i| u32::try_from(i).ok())
+            .unwrap_or_else(|| panic!("no {wanted:?} member"))
+    };
+    let clip = member_of(naga::BuiltIn::ClipDistances);
+    let cull = member_of(naga::BuiltIn::CullDistance);
+    let made = crate::stage::vertex_as_compute(module, &[], Some((2, 1))).expect("made");
+    let f = &made.entry_points[0].function;
+    let mut got = stored_distances(&f.expressions, &f.body);
+    got.retain(|(slot, _)| *slot != 0);
+    assert_eq!(
+        got,
+        [
+            (1, alloc::vec![(clip, 0), (clip, 1)]),
+            (2, alloc::vec![(cull, 0)]),
+        ]
+    );
 }
 
 /// A vertex program writing no position is given (0, 0, 0, -1), outside every clip volume: its new
