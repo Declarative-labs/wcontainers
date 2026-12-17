@@ -75,7 +75,7 @@ pub fn run(module: &str, name: &str, body: impl FnOnce()) {
     assert!(status.success() && said.contains(ONE_PASSED), "{path} in its own process: {status}\n{said}");
 }
 
-/// Checks that a body fails its test whenever it does not end, pass and say so within the limits.
+/// Tests of `run`: a body fails its test whenever it does not end, pass and say so within the limits.
 #[cfg(test)]
 mod checks {
     use std::io::Write;
@@ -87,8 +87,7 @@ mod checks {
     /// The time limit as `run` documents it, stated here apart from the constant it reads, which this test checks.
     const DOCUMENTED_LIMIT_SECONDS: u64 = 10;
 
-    /// Seconds after the limit within which the never-ending body's failure must come: the time to start and stop a
-    /// process.
+    /// Seconds after the limit, for starting and stopping a process, within which a never-ending body has failed.
     const GRACE_SECONDS: u64 = 10;
 
     /// Bytes a body asks for beyond the address-space limit (8 GiB, twice the limit).

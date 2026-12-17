@@ -247,7 +247,7 @@ mod against_the_headers {
     fn a_function_pointer_is_a_pointer() {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
-        let read = metadata::read(&index, &["Windows.Win32.UI.WindowsAndMessaging", "Windows.Win32.Foundation", "Windows.Win32.Graphics.Gdi"]);
+        let read = metadata::read(&index, &["Windows.Win32.UI.WindowsAndMessaging", crate::emit::FOUNDATION, "Windows.Win32.Graphics.Gdi"]);
         let layouts = Layouts { read: &read };
         let class = record(&read, "Windows.Win32.UI.WindowsAndMessaging", "WNDCLASSW");
         assert_eq!(layouts.of_record(class), Some((72, 8)));

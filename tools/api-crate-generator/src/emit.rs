@@ -27,7 +27,7 @@ const SERIAL_GUARD: &str = "\nfn serial() -> std::sync::MutexGuard<'static, ()> 
 
 pub const HEADER: &str = "Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.";
 const UNKNOWN: (&str, &str) = ("Windows.Win32.System.Com", "IUnknown");
-const FOUNDATION: &str = "Windows.Win32.Foundation";
+pub(crate) const FOUNDATION: &str = "Windows.Win32.Foundation";
 const GUID: (&str, &str) = ("System", "Guid");
 /// COM's status codes the glue itself answers with, from Windows.Win32.Foundation.
 const STATUS_CODES: &[&str] =

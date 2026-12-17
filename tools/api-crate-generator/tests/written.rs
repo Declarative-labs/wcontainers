@@ -40,9 +40,9 @@ const GALLIUM_HEADERS: [&str; 10] = [
     "source/src/gallium/auxiliary/util/u_transfer_helper.h",
 ];
 
-/// The C file of compile-time assertions `layout-check` writes for the Direct3D set, kept in the tree: check-layout.sh
-/// compiles it against MinGW's headers for 64-bit Windows, which share no code with the generator, and every assertion
-/// holds there.
+/// The C assertions `layout-check` writes for the Direct3D set, which hold against MinGW's headers (check-layout.sh).
+///
+/// MinGW's headers for 64-bit Windows share no code with the generator.
 const LAYOUT_CHECK: &str = "tools/api-crate-generator/tests/layout-direct3d-glue.c";
 /// The records MinGW's headers do not declare, one per line, which that file leaves out.
 const LAYOUT_LEFT_OUT: &str = "tools/api-crate-generator/tests/layout-left-out.txt";
@@ -352,8 +352,9 @@ fn gallium_written_equals_the_tree() {
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
 
-/// Checks the sets a run may name: an unknown one fails with the list of the known, and a trait-layer set writes each
-/// API's traits but no direct crate.
+/// Checks that an unknown set fails with the known ones, and that a trait-layer set writes no direct crate.
+///
+/// The trait layer still writes each API's interface.rs.
 ///
 /// It needs `GAC_WINMD`, and fails when asked for without it.
 #[test]
