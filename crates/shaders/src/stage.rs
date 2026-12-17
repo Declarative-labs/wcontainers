@@ -1390,7 +1390,7 @@ pub mod tess {
     pub const MAX_FACTOR: f32 = 64.0;
     /// Points along an edge past the factor rounded up: a segment more to reach the next odd or even
     /// count, and the closing point.
-    const EDGE_POINTS_PAST_FACTOR: u32 = 3;
+    const EDGE_POINTS_PAST_FACTOR: u32 = 2;
     /// Indices of two triangles, the most a point adds.
     const INDICES_PER_POINT: u32 = 6;
     /// The hull shader's output primitive codes ([`wcontainers_gpu::reflect::StageExtras::Hull`]): points and

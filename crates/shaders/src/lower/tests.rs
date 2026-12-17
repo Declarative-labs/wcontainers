@@ -286,3 +286,128 @@ fn geometry_inputs_counted_past_their_primitive_are_refused() {
         );
     }
 }
+
+/// Each interpolation the variant asks of a vertex output is written with naga's interpolation and
+/// sampling of the same name, both parts of a combined one kept; a location not asked takes none.
+#[test]
+fn each_asked_output_interpolation_is_written_as_asked() {
+    use naga::{Interpolation as I, Sampling as S};
+    let cases = [
+        (
+            Interpolation::Perspective,
+            (Some(I::Perspective), Some(S::Center)),
+        ),
+        (Interpolation::Linear, (Some(I::Linear), Some(S::Center))),
+        (Interpolation::Flat, (Some(I::Flat), None)),
+        (
+            Interpolation::PerspectiveCentroid,
+            (Some(I::Perspective), Some(S::Centroid)),
+        ),
+        (
+            Interpolation::LinearCentroid,
+            (Some(I::Linear), Some(S::Centroid)),
+        ),
+        (
+            Interpolation::PerspectiveSample,
+            (Some(I::Perspective), Some(S::Sample)),
+        ),
+        (
+            Interpolation::LinearSample,
+            (Some(I::Linear), Some(S::Sample)),
+        ),
+    ];
+    for (asked, want) in cases {
+        let modes = output_modes(&[(1, Interpolation::Flat), (3, asked)], 3);
+        assert_eq!(naga_interpolation(modes), want, "{asked:?}");
+    }
+    assert_eq!(output_modes(&[(1, Interpolation::Flat)], 3), 0);
+}
+
+/// The IR's scalar types the common form cannot hold are refused by name: every 8- and 16-bit type
+/// and every minimum precision one, the 64-bit integers and the 64-bit float; a number that names no
+/// type is malformed.
+#[test]
+fn each_scalar_type_without_a_common_form_is_refused_by_name() {
+    let refused = [
+        (scalar::I8, crate::refusal::TYPE_16_BIT),
+        (scalar::I16, crate::refusal::TYPE_16_BIT),
+        (scalar::U8, crate::refusal::TYPE_16_BIT),
+        (scalar::U16, crate::refusal::TYPE_16_BIT),
+        (scalar::F16, crate::refusal::TYPE_16_BIT),
+        (scalar::MIN_I16, crate::refusal::TYPE_16_BIT),
+        (scalar::MIN_U16, crate::refusal::TYPE_16_BIT),
+        (scalar::MIN_F16, crate::refusal::TYPE_16_BIT),
+        (scalar::MIN_F10, crate::refusal::TYPE_16_BIT),
+        (scalar::I64, crate::refusal::TYPE_64_BIT_INTEGER),
+        (scalar::U64, crate::refusal::TYPE_64_BIT_INTEGER),
+        (scalar::F64, crate::refusal::FLOAT_64),
+    ];
+    for (s, name) in refused {
+        assert_eq!(
+            Lowering::scalar(s),
+            Err(ConvertError::Unsupported(name)),
+            "scalar {s}"
+        );
+    }
+    let taken = [
+        (scalar::BOOL, Scalar::BOOL),
+        (scalar::I32, Scalar::I32),
+        (scalar::U32, Scalar::U32),
+        (scalar::UNKNOWN, Scalar::U32),
+        (scalar::F32, Scalar::F32),
+    ];
+    for (s, want) in taken {
+        assert_eq!(Lowering::scalar(s), Ok(want), "scalar {s}");
+    }
+    let named: Vec<u8> = refused
+        .iter()
+        .map(|r| r.0)
+        .chain(taken.iter().map(|t| t.0))
+        .collect();
+    let unnamed = (0..=u8::MAX)
+        .find(|s| !named.contains(s))
+        .expect("a free number");
+    assert!(matches!(
+        Lowering::scalar(unnamed),
+        Err(ConvertError::Malformed(_))
+    ));
+}
+
+/// A comparison asks whether level 0 exists exactly when it is `0 < levels` (`ult`), or
+/// `levels > 0` or `levels != 0` (`ugt`, `ine`), of a texture's level count and the constant 0:
+/// with the operands the other way round, another constant, or another comparison it does not.
+#[test]
+fn only_a_compare_of_zero_with_the_level_count_asks_for_level_zero() {
+    let op = |code, refs: Vec<u32>, lits: Vec<u64>| Op {
+        code,
+        flags: 0,
+        ty: Ty::default(),
+        refs,
+        lits,
+    };
+    // Ids 1, 2 and 3: the constant 0, a level count, the constant 1.
+    let ir = Ir {
+        ops: vec![
+            op(code::CONSTANT, vec![], vec![0]),
+            op(code::IMAGE_QUERY_MIPS, vec![], vec![]),
+            op(code::CONSTANT, vec![], vec![1]),
+        ],
+        spaces: false,
+    };
+    let cases = [
+        (code::U_LT, [1, 2], true),
+        (code::U_GT, [2, 1], true),
+        (code::I_NE, [2, 1], true),
+        (code::U_LT, [2, 1], false),
+        (code::U_GT, [1, 2], false),
+        (code::I_NE, [1, 2], false),
+        (code::U_LT, [3, 2], false),
+        (code::U_GT, [2, 3], false),
+        (code::U_LT, [1, 1], false),
+        (code::F_EQ, [2, 1], false),
+    ];
+    for (c, refs, want) in cases {
+        let compare = op(c, refs.to_vec(), vec![]);
+        assert_eq!(level_zero_check(&ir, &compare), want, "{c} {refs:?}");
+    }
+}

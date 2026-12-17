@@ -1685,3 +1685,29 @@ fn a_vertex_program_is_exactly_one_vertex_entry_point() {
         );
     }
 }
+
+/// A patch's bound is a square grid of n points a side, n the most segments any partitioning makes
+/// of a factor up to the largest one asked, plus one: the factor rounded up, one more to reach the
+/// next odd or even count (a factor below 1, or NaN for the largest, taken as 1 or 64), and at
+/// most 64 segments (64 is even and 63 the largest odd count); two triangles, 6 indices, a point.
+#[test]
+fn a_patchs_bound_is_the_grid_of_its_most_segments() {
+    for (max_factor, n) in [
+        (0.5f32, 3u32),
+        (1.0, 3),
+        (2.0, 4),
+        (2.5, 5),
+        (3.0, 5),
+        (62.5, 65),
+        (63.0, 65),
+        (64.0, 65),
+        (1000.0, 65),
+        (f32::NAN, 65),
+    ] {
+        assert_eq!(
+            tess::patch_bounds(max_factor),
+            (n * n, 6 * n * n),
+            "max factor {max_factor}"
+        );
+    }
+}
