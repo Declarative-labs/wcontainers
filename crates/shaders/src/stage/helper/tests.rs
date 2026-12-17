@@ -2141,3 +2141,101 @@ fn captured_distances_fill_their_slots_in_order() {
     read.sort_unstable();
     assert_eq!(read, [0, 1, 2, 3, 4, 5]);
 }
+
+/// The record slot numbers of a block's own stores (each store's index the record's first word plus
+/// a literal slot number), in order.
+fn stored_slots(e: &naga::Arena<naga::Expression>, block: &naga::Block) -> Vec<u32> {
+    block
+        .iter()
+        .filter_map(|s| {
+            let naga::Statement::Store { pointer, .. } = *s else {
+                return None;
+            };
+            let naga::Expression::Access { index, .. } = e[pointer] else {
+                return None;
+            };
+            let naga::Expression::Binary {
+                op: naga::BinaryOperator::Add,
+                right,
+                ..
+            } = e[index]
+            else {
+                return None;
+            };
+            match e[right] {
+                naga::Expression::Literal(naga::Literal::U32(slot)) => Some(slot),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// A vertex program's compute form writes its record's position in slot 0 and its distances four a
+/// slot in order after it: six clip distances, each read once (elements of the vertex program's
+/// result member 1), fill the slots 1 and 2. An invocation past the listed total writes the same
+/// three slots in a block of its own (outside every clip volume).
+#[test]
+fn the_compute_form_writes_distances_in_order_after_the_position() {
+    let module = naga::front::wgsl::parse_str(
+        "enable clip_distances;
+         struct Out { @builtin(position) p: vec4<f32>, @builtin(clip_distances) c: array<f32, 6> }
+         @vertex fn main() -> Out { return Out(vec4<f32>(1.0), array<f32, 6>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)); }",
+    )
+    .expect("parses");
+    let made = crate::stage::vertex_as_compute(&module, &[], Some((6, 0))).expect("made");
+    let f = &made.entry_points[0].function;
+    let e = &f.expressions;
+    assert_eq!(stored_slots(e, &f.body), [0, 1, 2], "the record's slots");
+    let beyond: Vec<Vec<u32>> = f
+        .body
+        .iter()
+        .filter_map(|s| match s {
+            naga::Statement::If { accept, .. } => Some(stored_slots(e, accept)),
+            _ => None,
+        })
+        .filter(|slots| !slots.is_empty())
+        .collect();
+    assert_eq!(beyond, [[0, 1, 2]], "past the listed total");
+    let mut read: Vec<u32> = e
+        .iter()
+        .filter_map(|(_, x)| match *x {
+            naga::Expression::AccessIndex { base, index } => match e[base] {
+                naga::Expression::AccessIndex {
+                    base: whole,
+                    index: 1,
+                } => matches!(e[whole], naga::Expression::CallResult(_)).then_some(index),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    read.sort_unstable();
+    assert_eq!(read, [0, 1, 2, 3, 4, 5], "the distances read");
+}
+
+/// A vertex program writing no position is given (0, 0, 0, -1), outside every clip volume: its new
+/// entry point writes its output and that position.
+#[test]
+fn a_vertex_program_without_a_position_is_placed_outside_every_clip_volume() {
+    let mut module = naga::front::wgsl::parse_str(
+        "@vertex fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }",
+    )
+    .expect("parses");
+    crate::stage::clip_unpositioned(&mut module).expect("positioned");
+    let f = &module.entry_points[0].function;
+    let literal = |h| match f.expressions[h] {
+        naga::Expression::Literal(naga::Literal::F32(x)) => Some(x),
+        _ => None,
+    };
+    let placed: Vec<Vec<Option<f32>>> = f
+        .expressions
+        .iter()
+        .filter_map(|(_, x)| match x {
+            naga::Expression::Compose { components, .. } if components.len() == 4 => {
+                Some(components.iter().map(|&c| literal(c)).collect())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(placed, [[Some(0.0), Some(0.0), Some(0.0), Some(-1.0)]]);
+}
