@@ -81,18 +81,24 @@ pub trait DirectChannel<
     Order: DeliveryOrder<Written<M>>,
     Index: Indexer<M>,
     Source: ByteSource,
->: Channel<M, Count, Order, Index, Source> where
-    <<Self as Channel<M, Count, Order, Index, Source>>::Reader as ChannelReader<
+>: Channel<
+    M,
+    Count,
+    Order,
+    Index,
+    Source,
+    Reader: ChannelReader<
         M,
         Count,
         Order,
         Index,
-    >>::View: TagReader<M, Count, Order, ReadError = Infallible, PeekError = Infallible>,
- {
-    /// Transfers every write of the writer that the view reads to the view.
-    fn transfer(
-        writer: &Self::Writer,
-        view: &mut <Self::Reader as ChannelReader<M, Count, Order, Index>>::View,
+        View: TagReader<M, Count, Order, ReadError = Infallible, PeekError = Infallible>,
+    >,
+> {
+    /// Brings the view's tag history up to date with every write of the writer that the view reads.
+    proof fn observe_writes(
+        tracked writer: &Self::Writer,
+        tracked view: &mut <Self::Reader as ChannelReader<M, Count, Order, Index>>::View,
     )
         requires
             writer.history().channel_identifier == old(view).tag_history().channel_identifier,
@@ -109,7 +115,29 @@ pub trait DirectChannel<
             ),
             final(view).tag_history().deliveries == old(view).tag_history().deliveries,
             old(view).tag_history().dropped.is_prefix_of(final(view).tag_history().dropped),
-        no_unwind
+    ;
+
+    /// Brings the tag history of each tag with no view up to date with every write of the writer.
+    proof fn observe_writes_without_view(tracked writer: &Self::Writer, tracked reader: &mut Self::Reader)
+        requires
+            writer.history().channel_identifier == old(reader).channel_identifier(),
+        ensures
+            final(reader).indexer() == old(reader).indexer(),
+            final(reader).channel_identifier() == old(reader).channel_identifier(),
+            final(reader).viewed_tags() == old(reader).viewed_tags(),
+            forall|tag: Index::Tag|
+                if final(reader).viewed_tags().contains(tag) {
+                    #[trigger] final(reader).tag_history(tag) == old(reader).tag_history(tag)
+                } else {
+                    #[trigger] final(reader).tag_history(tag) == (ChannelHistory {
+                        written: entries_tagged::<M, Index>(
+                            old(reader).indexer().config(),
+                            writer.history().written,
+                            tag,
+                        ),
+                        ..old(reader).tag_history(tag)
+                    })
+                },
     ;
 
     /// Relates the reader to its writer: the indexer receives nothing malformed, since what the writer wrote never is.
@@ -143,22 +171,7 @@ pub trait ChannelReader<
     broadcast proof fn lemma_always_true(&self, tag: Index::Tag)
         ensures
             #![trigger self.tag_history(tag)]
-            !self.viewed_tags().contains(tag) ==> forall|position: nat|
-                position < self.tag_history(tag).written.len() && is_read_without_view::<M, Index>(
-                    #[trigger] self.tag_history(tag).written[position as int],
-                    tag,
-                ) ==> is_delivered::<Count>(self.tag_history(tag).deliveries, position)
-                    || self.tag_history(tag).dropped.contains(position),
-            !self.viewed_tags().contains(tag) ==> forall|position: nat|
-                position < self.tag_history(tag).written.len() && #[trigger] self.tag_history(
-                    tag,
-                ).written[position as int] is Message && !is_delivered::<Count>(
-                    self.tag_history(tag).deliveries,
-                    position,
-                ) && !self.tag_history(tag).dropped.contains(position)
-                    ==> self.indexer().received_without_view().contains(
-                    (self.tag_history(tag).written[position as int]->0, tag),
-                ),
+            Count::minimum() == 0 || self.tag_history(tag).dropped.len() == 0,
     ;
 
     /// Opens the view of the tag, which continues the tag's history.
@@ -245,6 +258,16 @@ pub trait ChannelReader<
                         ),
                     )
                 },
+            forall|tag: Index::Tag|
+                !final(self).viewed_tags().contains(tag) ==> is_settled_without_view::<
+                    M,
+                    Count,
+                    Index,
+                >(
+                    #[trigger] final(self).tag_history(tag),
+                    tag,
+                    final(self).indexer().received_without_view(),
+                ),
             polled matches Poll::Ready(tag) ==> {
                 &&& !final(self).viewed_tags().contains(tag)
                 &&& has_waiting_message::<M, Count>(final(self).tag_history(tag))
@@ -732,6 +755,26 @@ pub open spec fn has_grown_without_view<M: Message, Index: Indexer<M>>(
             Written::Message(#[trigger] received[index]),
         )
     &&& earlier.dropped.is_prefix_of(later.dropped)
+}
+
+/// Whether each message that the indexer reads is delivered or dropped, and the indexer has received each one that waits.
+pub open spec fn is_settled_without_view<M: Message, Count: DeliveryCount, Index: Indexer<M>>(
+    history: ChannelHistory<M>,
+    tag: Index::Tag,
+    received: Seq<(M, Index::Tag)>,
+) -> bool {
+    &&& forall|position: nat|
+        position < history.written.len() && is_read_without_view::<M, Index>(
+            #[trigger] history.written[position as int],
+            tag,
+        ) ==> is_delivered::<Count>(history.deliveries, position) || history.dropped.contains(
+            position,
+        )
+    &&& forall|position: nat|
+        position < history.written.len() && #[trigger] history.written[position as int] is Message
+            && !is_delivered::<Count>(history.deliveries, position) && !history.dropped.contains(
+            position,
+        ) ==> received.contains((history.written[position as int]->0, tag))
 }
 
 /// Whether a message of the history has been neither delivered nor dropped.
