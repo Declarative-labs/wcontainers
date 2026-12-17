@@ -85,10 +85,9 @@ fn signature(lines: &[&str], at: usize) -> String {
 fn named_through(text: &str, paths: &[String], into: &mut BTreeSet<String>) {
     for path in paths {
         let prefix = format!("{path}::");
-        let mut rest = text;
-        while let Some(at) = rest.find(&prefix) {
-            let before = rest[..at].chars().next_back();
-            rest = &rest[at + prefix.len()..];
+        for (at, _) in text.match_indices(&prefix) {
+            let before = text[..at].chars().next_back();
+            let rest = &text[at + prefix.len()..];
             if before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
                 continue;
             }
