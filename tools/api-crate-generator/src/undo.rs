@@ -150,14 +150,11 @@ fn marks_under(folder: &Path, marks: &mut Vec<(String, String)>) -> Result<(), S
             marks_under(&path, marks)?;
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             let text = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-            let mut rest = text.as_str();
-            while let Some(at) = rest.find("unsafe_code,") {
-                rest = &rest[at + "unsafe_code,".len()..];
-                let trimmed = rest.trim_start();
-                let Some(after) = trimmed.strip_prefix("reason = \"") else { continue };
+            // The text after each `unsafe_code,`: a mark when its reason follows.
+            for after_lint in text.split("unsafe_code,").skip(1) {
+                let Some(after) = after_lint.trim_start().strip_prefix("reason = \"") else { continue };
                 let Some(end) = after.find('"') else { continue };
                 marks.push((after[..end].to_string(), path.display().to_string()));
-                rest = &after[end..];
             }
         }
     }
