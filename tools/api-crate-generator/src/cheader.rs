@@ -665,6 +665,19 @@ mod continued {
         let names: Vec<&str> = header.functions.iter().map(|function| function.name.as_str()).collect();
         assert_eq!(names, ["after", "later"]);
     }
+
+    /// Checks that a block comment inside a define is one space and the define goes on after it.
+    ///
+    /// C11 5.1.1.2 phase 3: each comment becomes one space, before the defines are read, so a comment over two lines
+    /// ends no define either.
+    #[test]
+    fn a_block_comment_inside_a_define_is_one_space() {
+        let header = read(&["#define NAME 1/* c */+ 2\n#define OTHER 3/* a\n b */+ 4\nint after(void);\n".to_string()]);
+        assert_eq!(header.define_texts.get("NAME").map(String::as_str), Some("1 + 2"));
+        assert_eq!(header.define_texts.get("OTHER").map(String::as_str), Some("3 + 4"));
+        let names: Vec<&str> = header.functions.iter().map(|function| function.name.as_str()).collect();
+        assert_eq!(names, ["after"]);
+    }
 }
 
 #[cfg(test)]

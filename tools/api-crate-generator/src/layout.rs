@@ -254,4 +254,28 @@ mod against_the_headers {
         let names = ["style", "lpfnWndProc", "cbClsExtra", "cbWndExtra", "hInstance", "hIcon", "hCursor", "hbrBackground", "lpszMenuName", "lpszClassName"].map(str::to_string);
         assert_eq!(layouts.offsets(class), names.into_iter().zip([0, 8, 16, 20, 24, 32, 40, 48, 56, 64]).collect::<Vec<(String, u64)>>());
     }
+
+    /// Checks that only `System.Guid` is a GUID, which guiddef.h makes 16 bytes aligned to 4.
+    ///
+    /// The type of d3d11.h's `D3D11_VIDEO_DECODER_DESC::Guid` is one; the same type renamed `Made.Guid` or `System.Made`
+    /// names nothing the metadata holds, so it has no layout.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn only_the_system_guid_is_a_guid() {
+        let read = read();
+        let layouts = Layouts { read: &read };
+        let decoder = record(&read, "Windows.Win32.Graphics.Direct3D11", "D3D11_VIDEO_DECODER_DESC");
+        let guid = &decoder.fields.iter().find(|field| field.name == "Guid").expect("the field Guid").ty;
+        let renamed = |namespace: &str, name: &str| {
+            let mut ty = guid.clone();
+            if let windows_metadata::Type::Name(type_name) = &mut ty {
+                type_name.namespace = namespace.to_string();
+                type_name.name = name.to_string();
+            }
+            ty
+        };
+        assert_eq!(layouts.of_type(guid, decoder), Some((16, 4)));
+        assert_eq!(layouts.of_type(&renamed("Made", "Guid"), decoder), None);
+        assert_eq!(layouts.of_type(&renamed("System", "Made"), decoder), None);
+    }
 }

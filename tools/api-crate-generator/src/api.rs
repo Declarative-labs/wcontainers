@@ -1256,3 +1256,16 @@ pub const SUITE_EXTRA_CALLS: &[(&str, &str, &str)] = &[
     ("D3D11CreateDevice", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),
     ("D3D11CreateDeviceAndSwapChain", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),
 ];
+
+/// Which sets write glue, as each set's line in `SETS` says.
+#[cfg(test)]
+mod sets {
+    use super::{names, writes_glue};
+
+    /// Checks that the two trait layers write no glue and the two glue sets do.
+    #[test]
+    fn only_the_glue_sets_write_glue() {
+        let written: Vec<(&str, bool)> = names().into_iter().map(|name| (name, writes_glue(name))).collect();
+        assert_eq!(written, [("direct3d-11", false), ("direct3d-11-glue", true), ("direct3d-12", false), ("direct3d-glue", true)]);
+    }
+}
