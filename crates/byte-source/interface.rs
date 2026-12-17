@@ -24,6 +24,9 @@ pub trait ByteSource {
     /// The values that each byte the source will produce may have, in order and with no byte after them, if it has an expectation.
     spec fn will_produce(&self) -> Option<Seq<Set<u8>>>;
 
+    /// Whether a read of the source as it is now may fail with the error.
+    spec fn is_applicable(&self, error: Self::Error) -> bool;
+
     /// Reads bytes into the start of the buffer, once, and returns the number of bytes read.
     fn read(&mut self, into: &mut [u8]) -> (read: Result<usize, Self::Error>)
         ensures
@@ -42,6 +45,8 @@ pub trait ByteSource {
                 &&& final(into)@.skip(count as int) == old(into)@.skip(count as int)
             },
             old(self).will_produce() matches Some(expected) && expected.len() > 0 ==> read is Ok,
+            old(self).will_produce() matches Some(expected) && expected.len() == 0 ==> read is Err,
+            read matches Err(error) ==> old(self).is_applicable(error),
             read is Err ==> final(into)@ == old(into)@,
             read is Err ==> final(self).will_produce() == old(self).will_produce(),
         no_unwind
@@ -81,6 +86,8 @@ pub trait ByteSource {
                     )
                 },
             old(self).will_produce() matches Some(expected) && expected.len() > 0 ==> read is Ok,
+            old(self).will_produce() matches Some(expected) && expected.len() == 0 ==> read is Err,
+            read matches Err(error) ==> old(self).is_applicable(error),
             read is Err ==> final(into).write_log_sequence() == old(into).write_log_sequence(),
             read is Err ==> final(self).will_produce() == old(self).will_produce(),
         no_unwind

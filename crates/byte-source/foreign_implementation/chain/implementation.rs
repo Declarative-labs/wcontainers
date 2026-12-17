@@ -2,28 +2,40 @@ use vstd::prelude::*;
 use wcontainers_chain::Chain;
 use wcontainers_volatile_bytes::VolatileBytesMut;
 
-use crate::ByteSource;
+use crate::{BoundedSourceError, ByteSource};
 
 verus! {
 
-/// Reads the bytes of the first source and then those of the second, and takes a failure of the first as its end.
-impl<First: ByteSource, Second: ByteSource> ByteSource for Chain<First, Second> {
-    type Error = Second::Error;
+/// Reads the bytes of the first source and, once the first answers `Closed`, those of the second.
+impl<
+    Failure,
+    First: ByteSource<Error = BoundedSourceError<Failure>>,
+    Second: ByteSource<Error = BoundedSourceError<Failure>>,
+> ByteSource for Chain<First, Second> {
+    type Error = BoundedSourceError<Failure>;
 
     open spec fn will_produce(&self) -> Option<Seq<Set<u8>>> {
         match (self.0.will_produce(), self.1.will_produce()) {
-            (Some(first), Some(second)) => Some(first + second),
+            (Some(first), Some(second)) if forall|source: First, error: BoundedSourceError<Failure>|
+
+                source.will_produce() is Some && #[trigger] source.is_applicable(error)
+                    ==> error is Closed => Some(first + second),
             _ => None,
         }
     }
 
-    fn read(&mut self, into: &mut [u8]) -> (read: Result<usize, Second::Error>) {
+    open spec fn is_applicable(&self, error: BoundedSourceError<Failure>) -> bool {
+        ||| !(error is Closed) && self.0.is_applicable(error)
+        ||| self.1.is_applicable(error)
+    }
+
+    fn read(&mut self, into: &mut [u8]) -> (read: Result<usize, BoundedSourceError<Failure>>) {
         let ghost before = into@;
         let ghost first_expected = self.0.will_produce();
         let ghost second_expected = self.1.will_produce();
         let first = match self.0.read(into) {
             Ok(count) => count,
-            Err(_) => {
+            Err(BoundedSourceError::Closed) => {
                 let read_second = self.1.read(into);
                 proof {
                     if let (Some(head), Some(tail)) = (first_expected, second_expected) {
@@ -34,6 +46,9 @@ impl<First: ByteSource, Second: ByteSource> ByteSource for Chain<First, Second> 
                     }
                 }
                 return read_second;
+            },
+            Err(error) => {
+                return Err(error);
             },
         };
         proof {
@@ -57,11 +72,39 @@ impl<First: ByteSource, Second: ByteSource> ByteSource for Chain<First, Second> 
         let ghost middle = into@;
         let (_, rest) = into.split_at_mut(first);
         let ghost rest_before = rest@;
+        proof {
+            assert(rest_before =~= middle.skip(first as int));
+            if let Some(expected) = first_expected {
+                assert(expected.skip(first as int).len() == 0);
+            }
+        }
+        match self.0.read(rest) {
+            Err(BoundedSourceError::Closed) => {},
+            Err(_) => {
+                proof {
+                    assert(into@ =~= middle.take(first as int) + rest@);
+                    assert(into@ =~= middle);
+                }
+                return Ok(first);
+            },
+            Ok(more) => {
+                proof {
+                    let rest_after = rest@;
+                    assert(into@ =~= middle.take(first as int) + rest_after);
+                    assert(middle.skip(first as int) == before.skip(first as int));
+                    assert(rest_after.skip(more as int) == rest_before.skip(more as int));
+                    assert(into@.skip(first + more) =~= rest_after.skip(more as int));
+                    assert(before.skip(first + more) =~= before.skip(first as int).skip(
+                        more as int,
+                    ));
+                }
+                return Ok(first + more);
+            },
+        }
         let read_second = self.1.read(rest);
         let ghost rest_after = rest@;
         proof {
             assert(into@ =~= middle.take(first as int) + rest_after);
-            assert(rest_before =~= middle.skip(first as int));
             if let Some(expected) = second_expected {
                 assert(expected.skip(0) =~= expected);
             }
@@ -128,7 +171,7 @@ impl<First: ByteSource, Second: ByteSource> ByteSource for Chain<First, Second> 
         &mut self,
         into: &mut Bytes,
         into_offset: u64,
-    ) -> (read: Result<u64, Second::Error>) {
+    ) -> (read: Result<u64, BoundedSourceError<Failure>>) {
         let ghost target = into.spec_view_target();
         let ghost log = into.write_log_sequence();
         let ghost first_expected = self.0.will_produce();
@@ -136,7 +179,7 @@ impl<First: ByteSource, Second: ByteSource> ByteSource for Chain<First, Second> 
         let room = into.len() - into_offset;
         let first = match self.0.read_volatile(into, into_offset) {
             Ok(count) => count,
-            Err(_) => {
+            Err(BoundedSourceError::Closed) => {
                 let read_second = self.1.read_volatile(into, into_offset);
                 proof {
                     if let (Some(head), Some(tail)) = (first_expected, second_expected) {
@@ -147,6 +190,9 @@ impl<First: ByteSource, Second: ByteSource> ByteSource for Chain<First, Second> 
                     }
                 }
                 return read_second;
+            },
+            Err(error) => {
+                return Err(error);
             },
         };
         let ghost head_bytes: Seq<u8> = choose|bytes: Seq<u8>|
@@ -176,6 +222,37 @@ impl<First: ByteSource, Second: ByteSource> ByteSource for Chain<First, Second> 
             return Ok(first);
         }
         let second_offset = into_offset + first;
+        proof {
+            if let Some(expected) = first_expected {
+                assert(expected.skip(first as int).len() == 0);
+            }
+        }
+        match self.0.read_volatile(into, second_offset) {
+            Err(BoundedSourceError::Closed) => {},
+            Err(_) => {
+                return Ok(first);
+            },
+            Ok(more) => {
+                let ghost more_bytes: Seq<u8> = choose|bytes: Seq<u8>|
+                    {
+                        &&& bytes.len() == more
+                        &&& into.write_log_sequence() == log
+                            + wcontainers_volatile_bytes::writes_to(target, into_offset, head_bytes)
+                            + #[trigger] wcontainers_volatile_bytes::writes_to(
+                            target,
+                            second_offset,
+                            bytes,
+                        )
+                    };
+                proof {
+                    let bytes = head_bytes + more_bytes;
+                    assert(wcontainers_volatile_bytes::writes_to(target, into_offset, head_bytes)
+                        + wcontainers_volatile_bytes::writes_to(target, second_offset, more_bytes)
+                        =~= wcontainers_volatile_bytes::writes_to(target, into_offset, bytes));
+                }
+                return Ok(first + more);
+            },
+        }
         let read_second = self.1.read_volatile(into, second_offset);
         proof {
             if let Some(expected) = second_expected {
@@ -259,9 +336,9 @@ mod tests {
     use alloc::vec::Vec;
     use core::cell::RefCell;
 
+    use core::convert::Infallible;
+
     use super::*;
-    use crate::BoundedSourceError;
-    use thiserror::Error;
 
     const HEADER: &[u8] = b"head";
     const PAYLOAD: &[u8] = b"the payload";
@@ -272,27 +349,26 @@ mod tests {
 
     verus! {
 
-#[derive(Debug, Error, PartialEq)]
-#[verifier::external_derive]
-#[error("the source has given all of its bytes")]
-struct Exhausted;
-
-/// A source of one repeated value, with an error type of its own.
+/// A source of one repeated value.
 struct Repeated {
     value: u8,
     left: usize,
 }
 
 impl ByteSource for Repeated {
-    type Error = Exhausted;
+    type Error = BoundedSourceError<Infallible>;
+
+    open spec fn is_applicable(&self, error: BoundedSourceError<Infallible>) -> bool {
+        error is Closed && self.left == 0
+    }
 
     open spec fn will_produce(&self) -> Option<Seq<Set<u8>>> {
         Some(Seq::new(self.left as nat, |index: int| set![self.value]))
     }
 
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Exhausted> {
+    fn read(&mut self, into: &mut [u8]) -> Result<usize, BoundedSourceError<Infallible>> {
         if self.left == usize::MIN {
-            return Err(Exhausted);
+            return Err(BoundedSourceError::Closed);
         }
         let count = self.left.min(into.len());
         into[..count].fill(self.value);
@@ -304,9 +380,9 @@ impl ByteSource for Repeated {
         &mut self,
         into: &mut Bytes,
         into_offset: u64,
-    ) -> Result<u64, Exhausted> {
+    ) -> Result<u64, BoundedSourceError<Infallible>> {
         if self.left == usize::MIN {
-            return Err(Exhausted);
+            return Err(BoundedSourceError::Closed);
         }
         let room = usize::try_from(into.len() - into_offset).unwrap_or(usize::MAX);
         let count = self.left.min(room);
@@ -316,11 +392,6 @@ impl ByteSource for Repeated {
     }
 }
 
-#[derive(Debug, Error, PartialEq)]
-#[verifier::external_derive]
-#[error("the bytes of the source are not there yet")]
-struct NotYet;
-
 /// Bytes that are not there at the first read, which fails, and are there after it.
 struct FailsFirst {
     bytes: &'static [u8],
@@ -328,30 +399,34 @@ struct FailsFirst {
 }
 
 impl ByteSource for FailsFirst {
-    type Error = NotYet;
+    type Error = BoundedSourceError<Infallible>;
+
+    open spec fn is_applicable(&self, error: BoundedSourceError<Infallible>) -> bool {
+        error is Empty || error is Closed
+    }
 
     open spec fn will_produce(&self) -> Option<Seq<Set<u8>>> {
         None
     }
 
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, NotYet> {
+    fn read(&mut self, into: &mut [u8]) -> Result<usize, BoundedSourceError<Infallible>> {
         if !self.failed {
             self.failed = true;
-            return Err(NotYet);
+            return Err(BoundedSourceError::Empty);
         }
-        self.bytes.read(into).map_err(|_| NotYet)
+        self.bytes.read(into)
     }
 
     fn read_volatile<Bytes: VolatileBytesMut>(
         &mut self,
         into: &mut Bytes,
         into_offset: u64,
-    ) -> Result<u64, NotYet> {
+    ) -> Result<u64, BoundedSourceError<Infallible>> {
         if !self.failed {
             self.failed = true;
-            return Err(NotYet);
+            return Err(BoundedSourceError::Empty);
         }
-        self.bytes.read_volatile(into, into_offset).map_err(|_| NotYet)
+        self.bytes.read_volatile(into, into_offset)
     }
 }
 
@@ -529,7 +604,7 @@ impl ByteSource for FailsFirst {
     }
 
     #[test]
-    fn halves_with_different_error_types_fail_with_the_second_error() {
+    fn a_second_of_another_type_is_read_after_the_first() {
         let repeated = size_of::<u64>();
         for room in &rooms()[1..] {
             for form in READ_FORMS {
@@ -540,17 +615,17 @@ impl ByteSource for FailsFirst {
                         left: repeated,
                     },
                 );
-                let (bytes, error): (Vec<u8>, Exhausted) = read_to_failure(chain, *room, form);
+                let (bytes, error) = read_to_failure(chain, *room, form);
                 let mut expected = HEADER.to_vec();
                 expected.extend(core::iter::repeat_n(UNWRITTEN, repeated));
                 assert_eq!(bytes, expected, "{form:?}");
-                assert_eq!(error, Exhausted, "{form:?}");
+                assert_eq!(error, BoundedSourceError::Closed, "{form:?}");
             }
         }
     }
 
     #[test]
-    fn a_first_that_fails_before_its_bytes_lets_the_second_be_read_first() {
+    fn a_first_with_no_bytes_yet_holds_the_second_back() {
         for form in READ_FORMS {
             let mut chain = Chain(
                 FailsFirst {
@@ -561,13 +636,14 @@ impl ByteSource for FailsFirst {
             );
             let room = rooms()[4];
             assert_eq!(
-                read_once(&mut chain, room, form).as_deref(),
-                Ok(PAYLOAD),
+                read_once(&mut chain, room, form),
+                Err(BoundedSourceError::Empty),
                 "{form:?}"
             );
+            assert_eq!(chain.1, PAYLOAD, "{form:?}");
             assert_eq!(
-                read_once(&mut chain, room, form).as_deref(),
-                Ok(HEADER),
+                read_once(&mut chain, room, form),
+                Ok([HEADER, PAYLOAD].concat()),
                 "{form:?}"
             );
             assert_eq!(
@@ -579,13 +655,13 @@ impl ByteSource for FailsFirst {
     }
 
     #[test]
-    fn an_empty_queue_first_lets_the_second_be_read_before_what_is_pushed_later() {
+    fn an_empty_queue_first_holds_the_second_back_until_the_queue_ends() {
         for form in READ_FORMS {
             let mut chain = Chain(VecDeque::new(), PAYLOAD);
             let room = rooms()[4];
             assert_eq!(
-                read_once(&mut chain, room, form).as_deref(),
-                Ok(PAYLOAD),
+                read_once(&mut chain, room, form),
+                Err(BoundedSourceError::Empty),
                 "{form:?}"
             );
             chain.0.extend(HEADER);
@@ -594,6 +670,12 @@ impl ByteSource for FailsFirst {
                 Ok(HEADER),
                 "{form:?}"
             );
+            assert_eq!(
+                read_once(&mut chain, room, form),
+                Err(BoundedSourceError::Empty),
+                "{form:?}"
+            );
+            assert_eq!(chain.1, PAYLOAD, "{form:?}");
         }
     }
 }
