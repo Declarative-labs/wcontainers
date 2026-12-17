@@ -102,6 +102,13 @@ const COMMENT_SPACE: char = ' ';
 /// The end of a line, which ends a line comment and a preprocessor line.
 const LINE_END: char = '\n';
 
+/// The text after `keyword` and the white space that ends it, if `text` starts with that word: C separates words by
+/// any white space, a line end as well as a space or a tab (C11 6.4).
+fn after_keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
+    let rest = text.strip_prefix(keyword)?;
+    rest.starts_with(char::is_whitespace).then(|| rest.trim_start())
+}
+
 /// The text without comments, preprocessor lines (the defines kept apart) and `extern "C"` braces.
 fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut BTreeMap<String, String>) -> String {
     let mut out = String::new();
@@ -127,12 +134,12 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
     for line in out.lines() {
         let trimmed = line.trim();
         let outer = branches.iter().all(|(kept, _)| *kept);
-        if let Some(condition) = trimmed.strip_prefix("#ifdef ").or_else(|| trimmed.strip_prefix("#if ")).or_else(|| trimmed.strip_prefix("#ifndef ").map(|_| "1")) {
+        if let Some(condition) = after_keyword(trimmed, "#ifdef").or_else(|| after_keyword(trimmed, "#if")).or_else(|| after_keyword(trimmed, "#ifndef").map(|_| "1")) {
             let holds = condition_holds(condition.trim());
             branches.push((holds, holds));
             continue;
         }
-        if let Some(condition) = trimmed.strip_prefix("#elif ") {
+        if let Some(condition) = after_keyword(trimmed, "#elif") {
             if let Some((kept, taken)) = branches.last_mut() {
                 let holds = !*taken && condition_holds(condition.trim());
                 *kept = holds;
@@ -267,14 +274,14 @@ pub fn read(texts: &[String]) -> Header {
             let (statement, after) = rest.split_once(';').unwrap_or((rest, ""));
             let Some(open) = statement.find('{') else {
                 rest = after;
-                if let Some(name) = statement.trim_end().strip_prefix("struct ")
+                if let Some(name) = after_keyword(statement.trim_end(), "struct")
                     && name.starts_with("wc_")
                     && !name.contains(char::is_whitespace)
                 {
                     header.handles.push(name.to_string());
                     continue;
                 }
-                if let Some(typedef) = statement.strip_prefix("typedef ") {
+                if let Some(typedef) = after_keyword(statement, "typedef") {
                     if let Some(function) = function_pointer(typedef) {
                         header.function_types.insert(function.name.clone(), function);
                     }
@@ -301,8 +308,8 @@ pub fn read(texts: &[String]) -> Header {
             // its brace.
             let defines_a_type = ["struct", "union", "enum", "typedef"].iter().any(|word| head.starts_with(word));
             rest = if defines_a_type { rest[close..].split_once(';').map_or("", |(_, after)| after) } else { rest.get(close + 1..).unwrap_or("") };
-            let enum_head = head.strip_prefix("typedef ").unwrap_or(&head);
-            if enum_head == "enum" || enum_head.starts_with("enum ") {
+            let enum_head = after_keyword(&head, "typedef").unwrap_or(&head);
+            if enum_head == "enum" || after_keyword(enum_head, "enum").is_some() {
                 let enumerators: Vec<(String, Option<String>)> = body
                     .split(',')
                     .filter_map(|item| {
@@ -313,7 +320,7 @@ pub fn read(texts: &[String]) -> Header {
                     .collect();
                 // The tag, else the typedef's name (between the closing brace and the semicolon), else its place.
                 let tag = enum_head.trim_start_matches("enum").split_whitespace().last().map(str::to_string);
-                let typedef = if head.starts_with("typedef ") {
+                let typedef = if after_keyword(&head, "typedef").is_some() {
                     rest_before.get(close + 1..).and_then(|after| after.split(';').next()).map(|name| name.trim().to_string()).filter(|name| !name.is_empty())
                 } else {
                     None
@@ -321,10 +328,10 @@ pub fn read(texts: &[String]) -> Header {
                 let name = tag.or(typedef).unwrap_or_else(|| format!("anonymous {}", header.enumerators.len()));
                 header.enumerators.push((name, enumerators));
             }
-            if let Some(name) = head.strip_prefix("enum ") {
+            if let Some(name) = after_keyword(&head, "enum") {
                 let values = body.split(',').map(|v| v.split('=').next().unwrap_or_default().trim().to_string()).filter(|v| !v.is_empty()).collect();
                 header.enumerations.insert(name.trim().to_string(), values);
-            } else if let Some((union, name)) = head.strip_prefix("struct ").map(|name| (false, name)).or_else(|| head.strip_prefix("union ").map(|name| (true, name))) {
+            } else if let Some((union, name)) = after_keyword(&head, "struct").map(|name| (false, name)).or_else(|| after_keyword(&head, "union").map(|name| (true, name))) {
                 if union {
                     header.unions.push(name.trim().to_string());
                 }
@@ -336,6 +343,9 @@ pub fn read(texts: &[String]) -> Header {
     header
 }
 
+/// The keywords the scan for fields' values reads: the two that open a named body and the type of such a field.
+const SCANNED_KEYWORDS: [&str; 3] = ["struct", "union", "unsigned"];
+
 /// The `unsigned` fields of the text whose comment names the values they hold, by a scan of its lines before the
 /// comments are dropped: the structure each sits in (the innermost named one around it), its name, and the prefix the
 /// comment names (`PIPE_FUNC_` of `/**< PIPE_FUNC_x */`).
@@ -343,10 +353,17 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
     let mut stack: Vec<Option<String>> = Vec::new();
     let mut named: Option<String> = None;
+    // A keyword alone on its line (`struct` with its tag on the next): C reads it with the next line's words (C11 6.4).
+    let mut alone: Option<&str> = None;
     for line in text.lines() {
         let trimmed = line.trim();
         let (code, comment) = trimmed.split_once("/*").map_or((trimmed, ""), |(code, comment)| (code.trim(), comment));
-        if let Some(name) = code.strip_prefix("struct ").or_else(|| code.strip_prefix("union ")).map(|rest| rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or_default()) {
+        if SCANNED_KEYWORDS.contains(&code) {
+            alone = Some(code);
+            continue;
+        }
+        let code = &alone.take().map_or_else(|| code.to_string(), |keyword| format!("{keyword} {code}"));
+        if let Some(name) = after_keyword(code, "struct").or_else(|| after_keyword(code, "union")).map(|rest| rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or_default()) {
             named = (!name.is_empty() && !code.ends_with(';')).then(|| name.to_string());
         }
         for character in code.chars() {
@@ -358,7 +375,7 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
                 _ => {}
             }
         }
-        let Some(declared) = code.strip_prefix("unsigned ").and_then(|rest| rest.strip_suffix(';')) else { continue };
+        let Some(declared) = after_keyword(code, "unsigned").and_then(|rest| rest.strip_suffix(';')) else { continue };
         let name = declared.split(':').next().unwrap_or_default().trim();
         let Some(at) = comment.find("PIPE_") else { continue };
         let prefix: String = comment[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
@@ -877,6 +894,28 @@ mod made_up_headers {
         assert_eq!(header.unions, ["either"]);
         assert_eq!(header.structures.keys().collect::<Vec<_>>(), ["either", "spaced", "twice", "twice.inner"]);
         assert_eq!(header.field_families, vec![("spaced".to_string(), "func".to_string(), "PIPE_FUNC_".to_string())]);
+    }
+
+    /// Checks that a keyword ending its line, or followed by a tab, is read as one followed by a space (C11 6.4: any
+    /// white space separates words).
+    ///
+    /// The `__cplusplus` and Windows branches are dropped and the GNU one read; a body-less `struct` is a handle; an
+    /// enumeration, a typedef'd enumeration, a structure, a union and a typedef'd function pointer are each read.
+    #[test]
+    fn a_keyword_ending_its_line_is_read_as_one_followed_by_a_space() {
+        let text = "#ifdef\t__cplusplus\nint cpp_only(void);\n#endif\n#if\tdefined(_WIN32)\nint windows(void);\n#elif\tdefined(__GNUC__)\nint gnu(void);\n#endif\nstruct\nwc_made;\nenum\nflags { FLAG_A = 1 };\ntypedef\nenum\n{ TYPED_A } typed;\nstruct\npoint { int x; };\nunion\tvalue { int i; float f; };\ntypedef\tvoid (*callback)(int);\nint after(void);\n";
+        let header = read(&[text.to_string()]);
+        assert_eq!(header.functions.iter().map(|function| function.name.as_str()).collect::<Vec<_>>(), ["gnu", "after"]);
+        assert_eq!(header.handles, ["wc_made"]);
+        assert_eq!(header.enumerations.keys().collect::<Vec<_>>(), ["flags"]);
+        let expected_enumerators = vec![("flags".to_string(), vec![("FLAG_A".to_string(), Some("1".to_string()))]), ("typed".to_string(), vec![("TYPED_A".to_string(), None)])];
+        assert_eq!(header.enumerators, expected_enumerators);
+        assert_eq!(header.structures.keys().collect::<Vec<_>>(), ["point", "value"]);
+        assert_eq!(header.unions, ["value"]);
+        assert_eq!(header.function_types.keys().collect::<Vec<_>>(), ["callback"]);
+        let fields = "struct\nouter {\n   union\tinner {\n      unsigned\tlogic:4; /**< PIPE_LOGICOP_x */\n   } in;\n   unsigned\n   func:3; /**< PIPE_FUNC_x */\n};\n";
+        let family = |structure: &str, name: &str, prefix: &str| (structure.to_string(), name.to_string(), prefix.to_string());
+        assert_eq!(read(&[fields.to_string()]).field_families, vec![family("inner", "logic", "PIPE_LOGICOP_"), family("outer", "func", "PIPE_FUNC_")]);
     }
 
     /// Checks that a handle is found by its type with or without `const`, and a structure that is no handle is not.
