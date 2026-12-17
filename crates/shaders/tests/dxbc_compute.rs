@@ -459,3 +459,25 @@ fn a_float_storage_texture_through_its_buffer_takes_its_values_bits() {
     );
     assert_eq!(got, [1.5f32, 5.0, 6.0, 3.0].map(f32::to_bits));
 }
+
+/// A storage texture taking atomic operations through its buffer stores a plain write as one too,
+/// whole: in a 2 by 2 view of unsigned words seeded 10, 20, 30, 40, (0, 0) takes an atomic
+/// addition of 5 and (1, 0) the store of 9; of signed words, -5 and -9; the rest stay.
+#[test]
+fn a_storage_texture_taking_atomics_through_its_buffer_keeps_its_stores() {
+    let seeded = vec![10, 20, 30, 40];
+    let unsigned = run_through(
+        "cs_through_atomic",
+        Format::R32Uint,
+        &seeded,
+        [2, 2, 2, 2, 1],
+    );
+    assert_eq!(unsigned, [15, 9, 30, 40]);
+    let signed = run_through(
+        "cs_through_signed",
+        Format::R32Sint,
+        &seeded,
+        [2, 2, 2, 2, 1],
+    );
+    assert_eq!(signed, [5, (-9i32).cast_unsigned(), 30, 40]);
+}
