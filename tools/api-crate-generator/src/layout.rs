@@ -13,6 +13,8 @@ use crate::metadata::{self, Namespaces, Record, RecordKind};
 /// Pointers, handles and interface pointers on the 64-bit Windows targets the glue is built for.
 const POINTER: (u64, u64) = (8, 8);
 const GUID: (u64, u64) = (16, 4);
+/// The metadata's namespace and name of guiddef.h's `GUID`.
+const GUID_NAME: (&str, &str) = ("System", "Guid");
 
 /// The headers the assertions are compiled against, each only where the compiler has it.
 const HEADERS: &[&str] = &[
@@ -62,7 +64,7 @@ impl Layouts<'_> {
                 let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
                 self.of_record(nested)
             }
-            Type::Name(name) if (name.namespace.as_str(), name.name.as_str()) == ("System", "Guid") => Some(GUID),
+            Type::Name(name) if (name.namespace.as_str(), name.name.as_str()) == GUID_NAME => Some(GUID),
             Type::Name(name) => {
                 let key = (name.namespace.clone(), name.name.clone());
                 if self.read.interfaces.contains_key(&key) || name.name == "IUnknown" {

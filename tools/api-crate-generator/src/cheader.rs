@@ -96,6 +96,12 @@ impl Header {
     }
 }
 
+/// What a block comment becomes, as the C preprocessor makes it (C11 5.1.1.2 phase 3).
+const COMMENT_SPACE: char = ' ';
+
+/// The end of a line, which ends a line comment and a preprocessor line.
+const LINE_END: char = '\n';
+
 /// The text without comments, preprocessor lines (the defines kept apart) and `extern "C"` braces.
 fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut BTreeMap<String, String>) -> String {
     let mut out = String::new();
@@ -103,10 +109,10 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
     while let Some(character) = rest.chars().next() {
         // As the C preprocessor does, a comment becomes one space; a line comment's line end, kept, is that space.
         if let Some(after) = rest.strip_prefix("/*") {
-            out.push(' ');
+            out.push(COMMENT_SPACE);
             rest = after.split_once("*/").map_or("", |(_, after)| after);
         } else if let Some(after) = rest.strip_prefix("//") {
-            rest = after.find('\n').map_or("", |end| &after[end..]);
+            rest = after.find(LINE_END).map_or("", |end| &after[end..]);
         } else {
             out.push(character);
             rest = &rest[character.len_utf8()..];
@@ -165,7 +171,7 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
             continue;
         }
         kept.push_str(line);
-        kept.push('\n');
+        kept.push(LINE_END);
     }
     kept
 }
