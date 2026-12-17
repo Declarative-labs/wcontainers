@@ -5154,3 +5154,28 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   arm, AGS's subgroup barrier, `outline` with a read in the entry point beside other functions, `placed_value`'s
   own mask 3). variant.rs's 63 left: 5 with a reason (Uniform's first binding is 0, twice; three function names)
   and 58 open, nearly all arithmetic of the programs a variant writes, which only the Windows draw suites run.
+
+## Run 75 (2026-12-17)
+- His main 118263972 was already in the tip; eca4c8ffc merged at the end (a27175da3; one Cargo.lock conflict, both
+  sides kept). Every interface file of his main (44), AGENTS.md and reviewable-answers.toml byte-identical.
+- The check's three survivors are caught (shaders suite on lavapipe, fresh clones of the pushed commits, MEASURED):
+  T3 (the frame threshold at 1.5) by `fractional_odd_raises_the_inner_factors_for_any_one_edge_past_one` (an edge at
+  1.25) and `fractional_odd_raises_the_other_inner_factor_for_one_just_past_one` (an inner factor at 1.25: the ring
+  at 0xaab from either end); T8 (the all-ones quad under fractional odd) by `a_quad_at_one_is_two_triangles_over_its_corners`;
+  V5 (one linked distance) by `a_pixel_program_reads_a_single_linked_distance`.
+- Siblings, each run as a plant: the frame rule per edge and per inner factor of quad and triangle at 1.5 (6), the
+  corner case's partitioning guard both ways for quad and triangle (4), each factor its guard compares (6, with
+  `a_quad_with_one_factor_past_one_is_not_two_triangles` and the triangle's), the second triangle's corner, and the
+  one-distance rule of the DXIL and DXBC routes (`clip_distances_a_pixel_program_reads_come_from_the_linked_values`
+  now keys one distance): all CAUGHT; `> 0` to `>= 0` does not compile (u32).
+- dxil.rs's 6 open misses are caught by four unit tests (the result structure's built-ins, a subgroup barrier in
+  any function, a 1D read in the entry point beside another function, a value the signature does not name).
+- stage.rs: 12 of its 43 misses caught (the line route's slot bits by `line_records_take_each_slot_by_its_interpolation`,
+  the one-vertex-entry checks, the patch bound). The patch bound was one row and column past the most points a patch
+  makes (n = factor rounded up + 3): it is now + 2, 65 a side at 64; one point fewer fails the tessellator's own tests.
+- cargo-mutants 27.1.0 over crates/shaders/src/lower.rs whole (at e45ad48b5, four shards, each mutant in its own copy
+  and target folder): 1199 mutants, 597 caught, 220 missed, 372 unviable, 10 timeouts. Of the 220: 8 caught since
+  by new unit tests (the scalar refusals, a combined interpolation, the level-zero check), 3 removed with an unread
+  list in `functions`, 4 equivalent (two `|` to `^` of disjoint bits, `f + 1` to `f * 1` in `call_order`, a
+  function's name), 205 open.
+- Open misses as one number: 145 to 127 on last run's set; 332 with lower.rs measured for the first time.
