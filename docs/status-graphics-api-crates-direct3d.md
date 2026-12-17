@@ -11,6 +11,28 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-17: the check's six survivors closed; the backlog measured past Gallium
+
+His main is 800d759c7, merged (e2d8f95a9); all 43 interface files of his, the root manifest, reviewable-answers.toml
+and his channel, byte-source, internet-protocol-datagram and volatile-bytes crates are byte-identical to it. Evidence:
+d3d/evidence/run-1247/.
+
+- The loop guards of the five walks (handles, kinds, keys, define lengths, define values) are tested from above each
+  loop, not only from inside it, so a guard that looks only at the walk's start no longer passes. Each loop test runs in
+  a process of its own (src/own_process.rs: a time limit and a memory limit), so a walk that never ends, overflows its
+  stack or grows without end fails that test by name instead of ending the test binary.
+- The serving slice check is tested with a slice pointer the same as another. A count's own list now decides whether
+  the count stays a parameter (`counted_list`), not any later pointer; a made-up plan states both cases.
+- Every or-pattern of the Gallium files got a plant per alternative. Alternatives no input reaches are removed (the
+  `int` mapping row, the colour arm of a whole-array copy, the recording's number returns but `u64`, the bracket pair
+  of the parameter splitter); the parameter splitter is tested with text after a closing bracket. The define-length
+  walk no longer records its start (that changed no answer); its test now holds a nine-define chain and a loop two
+  defines down.
+- Hangs removed: the C reader's comment loop and the mark reader now end on any text by their form.
+- Backlog tests with an independent reference: layout offsets and sizes against d3d11.h, d3d12.h and wingdi.h (a
+  packed record), and the export narrowing's line rules on made-up lines. The mark check counts distinct reasons as a
+  set.
+
 ## Run of 2026-12-16 (third): the check's three survivors closed; the Gallium backlog closed
 
 His main is b3d5106df, merged (1f9bba280 for f144a82fe, df8cba948 for 769dd5b9b, 997434309 for b3d5106df); all 42
