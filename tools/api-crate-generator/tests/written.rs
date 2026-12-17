@@ -351,3 +351,27 @@ fn gallium_written_equals_the_tree() {
     assert!(!written.is_empty(), "no file written");
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
+
+/// Checks the sets a run may name: an unknown one fails with the list of the known, and a trait-layer set writes each
+/// API's traits but no direct crate.
+///
+/// It needs `GAC_WINMD`, and fails when asked for without it.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn a_set_is_known_and_a_trait_layer_writes_no_glue() {
+    let Some(winmd) = std::env::var_os("GAC_WINMD") else {
+        panic!("GAC_WINMD (the pinned metadata) must be set");
+    };
+    let generate = |set: &str, out: &Path| Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("generate").arg(&winmd).arg(set).arg(out).output().expect("the generator runs");
+    let out = std::env::temp_dir().join(format!("gac-sets-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let unknown = generate("no-such-set", &out);
+    assert!(!unknown.status.success(), "an unknown set is refused");
+    assert_eq!(String::from_utf8_lossy(&unknown.stderr), "api-crate-generator: no API named no-such-set; known: direct3d-11, direct3d-11-glue, direct3d-12, direct3d-glue\n");
+    let traits = generate("direct3d-11", &out);
+    let api = out.join("crates").join("direct3d-11");
+    let written = (api.join("interface.rs").is_file(), api.join("implementation").join("direct").exists());
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(traits.status.success(), "the trait layer is written: {}", String::from_utf8_lossy(&traits.stderr));
+    assert_eq!(written, (true, false), "the trait layer writes interface.rs and no direct crate");
+}
