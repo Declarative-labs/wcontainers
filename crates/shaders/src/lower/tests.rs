@@ -536,3 +536,47 @@ fn a_resource_arrays_length_is_bounded_by_its_kinds_slots() {
         ))
     );
 }
+
+/// A pixel program's helper constants are bound at the pixel stage's helper binding (12, where a
+/// vertex or compute program's are at 0) whatever helper it needs: the view of a typed buffer read
+/// through storage words (`ps_texel_read`) and the layout of a storage texture read through a buffer
+/// of its texels (`ps_texel_image`), both built on Linux.
+#[test]
+fn a_pixel_programs_texel_helpers_are_at_its_helper_binding() {
+    extern crate std;
+    use wcontainers_gpu::{format::Format, reflect::HelperValue, reflect::TexelBufferRoute};
+    let typed = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        texel_formats: vec![(0, Format::Rgba32Float)],
+        ..Default::default()
+    };
+    let image = VariantKey {
+        texels_through_buffer: 0b10,
+        storage_formats: vec![(1, Format::Rgba32Float)],
+        ..Default::default()
+    };
+    for (name, key) in [("ps_texel_read", typed), ("ps_texel_image", image)] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/linux")
+            .join(format!("{name}.dxbc"));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let c = crate::convert(crate::Source::Dxbc(&bytes), &key, None)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let texel_helper = c.reflection.helpers.iter().any(|h| {
+            matches!(
+                h.value,
+                HelperValue::TexelBufferView { .. } | HelperValue::TexelLayout { slot: 1 }
+            )
+        });
+        assert!(texel_helper, "{name}: {:?}", c.reflection.helpers);
+        let bindings: Vec<u32> = c.modules[0]
+            .module
+            .global_variables
+            .iter()
+            .filter_map(|(_, g)| g.binding.as_ref())
+            .filter(|b| b.group == wcontainers_gpu::reflect::HELPER_SET)
+            .map(|b| b.binding)
+            .collect();
+        assert_eq!(bindings, [12], "{name}'s helper bindings");
+    }
+}
