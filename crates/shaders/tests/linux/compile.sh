@@ -32,7 +32,7 @@ done
 "$DXC" -T cs_6_0 -E cs_texture_kinds -Gis -Fo cs_texture_kinds.dxil kinds.hlsl
 "$DXC" -T ps_6_0 -E ps_no_resources -Gis -Fo ps_no_resources.dxil kinds.hlsl
 "$VKD3D" -x hlsl -b dxbc-tpf -p ps_4_1 -e ps_lone_texture -o ps_lone_texture.dxbc dxbc.hlsl
-for e in ps_position_and_clip ps_front_then_centroid; do
+for e in ps_position_and_clip ps_front_then_centroid ps_texel_read ps_texel_image; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p ps_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
 for e in gs_two_streams gs_layer_first; do

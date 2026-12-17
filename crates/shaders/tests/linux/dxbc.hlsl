@@ -208,3 +208,9 @@ void cs_extremes_apart(uint3 id : SV_DispatchThreadID) {
     InterlockedMin(unsigned_extremes[1], b);
     InterlockedMax(unsigned_extremes[2], b);
 }
+
+// A pixel program reading a typed buffer, and one reading a storage texture.
+Buffer<float4> pixel_texels : register(t0);
+float4 ps_texel_read(float4 p : SV_Position) : SV_Target { return pixel_texels.Load(uint(p.x)); }
+RWTexture2D<float4> pixel_image : register(u1);
+float4 ps_texel_image(float4 p : SV_Position) : SV_Target { return pixel_image[uint2(p.xy)]; }
