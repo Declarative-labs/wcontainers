@@ -1980,3 +1980,36 @@ fn the_line_route_takes_up_to_32_record_slots() {
         assert_eq!(got, want, "{outputs} outputs");
     }
 }
+
+/// A domain program is drawn on the cull route only when it writes cull distances: `ds_tri`,
+/// `ds_quad` and `ds_line`, which write none, are refused by name there, and `ds_tri_cull`,
+/// `ds_quad_cull` and `ds_line_cull`, which write two, are taken with both.
+#[test]
+fn the_domain_cull_route_takes_exactly_the_programs_writing_cull_distances() {
+    for (name, culls) in [
+        ("ds_tri.dxbc", 0),
+        ("ds_quad.dxbc", 0),
+        ("ds_line.dxbc", 0),
+        ("ds_tri_cull.dxbc", 2),
+        ("ds_quad_cull.dxbc", 2),
+        ("ds_line_cull.dxbc", 2),
+    ] {
+        let ds = program(name);
+        assert_eq!(
+            crate::stage::writes_cull_distances(&ds),
+            culls > 0,
+            "{name} writes cull distances"
+        );
+        let want = match culls {
+            0 => Err(ConvertError::Malformed(
+                crate::stage::NO_CULL_DISTANCES.into(),
+            )),
+            n => Ok(n),
+        };
+        assert_eq!(
+            crate::stage::domain_cull_programs(&ds).map(|p| p.cull_distances),
+            want,
+            "{name} on the cull route"
+        );
+    }
+}
