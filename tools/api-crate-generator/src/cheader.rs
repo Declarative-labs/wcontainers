@@ -101,12 +101,11 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
     let mut out = String::new();
     let mut rest = text;
     while let Some(character) = rest.chars().next() {
-        // As the C preprocessor does, a comment becomes one space, and a line comment ends before its line's end.
+        // As the C preprocessor does, a comment becomes one space; a line comment's line end, kept, is that space.
         if let Some(after) = rest.strip_prefix("/*") {
             out.push(' ');
             rest = after.split_once("*/").map_or("", |(_, after)| after);
         } else if let Some(after) = rest.strip_prefix("//") {
-            out.push(' ');
             rest = after.find('\n').map_or("", |end| &after[end..]);
         } else {
             out.push(character);
