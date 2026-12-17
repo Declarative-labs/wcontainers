@@ -92,7 +92,7 @@ pub trait Guest: Personality {
         cond: Self::Cond,
     ) -> bool;
     /// Push whether a condition holds, from the flags one by one.
-    fn condition_from_flags<E: Emitter<Self> + ?Sized>(e: &mut E, cond: Self::Cond);
+    fn condition_from_flags(e: &mut (impl Emitter<Self> + ?Sized), cond: Self::Cond);
     /// Marks "the caller reads the flags" in a piece's expected-return parameter: a bit no return address
     /// can have. 0 for a CPU without flags.
     const FLAGS_WANTED: i64;
@@ -105,7 +105,7 @@ pub trait Guest: Personality {
 
     // --- floating point modes ---
     /// Push an i32 not zero when floating point must take the exact path now.
-    fn float_slow<E: Emitter<Self> + ?Sized>(e: &mut E);
+    fn float_slow(e: &mut (impl Emitter<Self> + ?Sized));
     /// Controls whose write makes an earlier `float_slow` answer stale.
     const FLOAT_CONTROLS: &'static [Self::Control];
 
@@ -168,7 +168,7 @@ pub trait Guest: Personality {
     }
 
     // --- meanings ---
-    fn emit<E: Emitter<Self> + ?Sized>(e: &mut E, i: &Self::Instruction);
+    fn emit(e: &mut (impl Emitter<Self> + ?Sized), i: &Self::Instruction);
 
     // --- facts about one instruction, for the analyses ---
     fn flow(i: &Self::Instruction) -> Flow<Self::Reg>;
@@ -216,7 +216,7 @@ pub trait Guest: Personality {
     fn data_address(sink: &mut InstructionSink<'_>, local: u32);
     /// Push the target a jump through a register goes to, from the address in this i64 local, on the
     /// translator's own slow paths for such a jump (ARM64 untags it).
-    fn branch_target<E: Emitter<Self> + ?Sized>(e: &mut E, local: u32);
+    fn branch_target(e: &mut (impl Emitter<Self> + ?Sized), local: u32);
     /// The return address the bottom loop passes. No target a meaning hands to `Emitter::ret` equals
     /// `UNREACHABLE_RETURN & !FLAGS_WANTED`.
     const UNREACHABLE_RETURN: i64;

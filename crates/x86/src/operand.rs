@@ -106,7 +106,7 @@ pub fn mask(width: u8) -> i64 {
 }
 
 /// Push a general register's value zero-extended from its width.
-pub fn get_general<E: Emitter<X86_64> + ?Sized>(e: &mut E, g: General) {
+pub fn get_general(e: &mut (impl Emitter<X86_64> + ?Sized), g: General) {
     e.get(g.number);
     let mut s = e.sink();
     if g.high {
@@ -119,7 +119,7 @@ pub fn get_general<E: Emitter<X86_64> + ?Sized>(e: &mut E, g: General) {
 
 /// Write the i64 in `value` to a general register: a 32-bit write clears the upper half, an 8- or 16-bit one
 /// keeps the rest.
-pub fn set_general<E: Emitter<X86_64> + ?Sized>(e: &mut E, g: General, value: u32) {
+pub fn set_general(e: &mut (impl Emitter<X86_64> + ?Sized), g: General, value: u32) {
     match g.width {
         64 => {
             e.sink().local_get(value);
@@ -155,7 +155,7 @@ pub fn memory() -> MemArg {
 }
 
 /// Push the i64 of `bytes` bytes at the data address in `at`, zero-extended.
-pub fn load<E: Emitter<X86_64> + ?Sized>(e: &mut E, at: u32, bytes: u32) {
+pub fn load(e: &mut (impl Emitter<X86_64> + ?Sized), at: u32, bytes: u32) {
     let mut s = e.sink();
     s.local_get(at);
     match bytes {
@@ -167,7 +167,7 @@ pub fn load<E: Emitter<X86_64> + ?Sized>(e: &mut E, at: u32, bytes: u32) {
 }
 
 /// Store the low `bytes` bytes of the i64 in `value` at the data address in `at`.
-pub fn store<E: Emitter<X86_64> + ?Sized>(e: &mut E, at: u32, bytes: u32, value: u32) {
+pub fn store(e: &mut (impl Emitter<X86_64> + ?Sized), at: u32, bytes: u32, value: u32) {
     let mut s = e.sink();
     s.local_get(at).local_get(value);
     match bytes {
@@ -188,14 +188,14 @@ pub fn segment(i: &Instruction) -> Option<u8> {
 }
 
 /// Wrap the i64 address on the stack to 32 bits when the instruction has an address-size prefix.
-fn wrap<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+fn wrap(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     if i.address32 {
         e.sink().i64_const(0xffff_ffff).i64_and();
     }
 }
 
 /// The address of the instruction's memory operand, into a fresh i64 local.
-pub fn address<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> u32 {
+pub fn address(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) -> u32 {
     let ins = &i.iced;
     let at = e.local(ValType::I64);
     match ins.memory_base() {
@@ -229,8 +229,8 @@ pub fn address<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> u32 {
 }
 
 /// The address `register + by`, wrapped as the instruction's address size says, into a fresh i64 local.
-pub fn register_address<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub fn register_address(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     register: u8,
     by: i64,

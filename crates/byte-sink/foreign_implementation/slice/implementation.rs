@@ -45,7 +45,7 @@ impl ByteSink for Slice<&mut [u8]> {
         Ok(count)
     }
 
-    fn write_volatile<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<
+    fn write_volatile(&mut self, bytes: &impl VolatileBytes) -> Result<
         usize,
         BoundedSinkError<Infallible>,
     > {

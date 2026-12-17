@@ -144,7 +144,7 @@ pub fn may_vary(i: &Instruction) -> bool {
 }
 
 /// Emit the meaning; true when control carries on with the next instruction.
-pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> bool {
+pub fn emit(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) -> bool {
     use Mnemonic::*;
     let ins = &i.iced;
     match ins.mnemonic() {
@@ -220,7 +220,7 @@ pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> bool {
 }
 
 /// Keep the low 16 bits of the i64 in `value`, in place: a selector.
-fn low_selector<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32) {
+fn low_selector(e: &mut (impl Emitter<X86_64> + ?Sized), value: u32) {
     e.sink()
         .local_get(value)
         .i64_const(u16::MAX.into())
@@ -230,7 +230,7 @@ fn low_selector<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32) {
 
 /// A fresh i64 local with the selector in segment register `r`: cs and ss always Linux's 64-bit user
 /// segments, the others from the block.
-fn selector<E: Emitter<X86_64> + ?Sized>(e: &mut E, r: Register) -> u32 {
+fn selector(e: &mut (impl Emitter<X86_64> + ?Sized), r: Register) -> u32 {
     let value = e.local(ValType::I64);
     match kept(r) {
         Some(at) => {
@@ -254,7 +254,7 @@ fn selector<E: Emitter<X86_64> + ?Sized>(e: &mut E, r: Register) -> u32 {
 /// tables give user mode no segment it may load there: a null selector or a readable segment for ds, es, fs and
 /// gs, the data segment at privilege level 3 alone for ss. Loading fs or gs makes its base 0, every user
 /// segment's base, and Intel's for a null selector.
-fn load_segment<E: Emitter<X86_64> + ?Sized>(e: &mut E, r: Register, value: u32) {
+fn load_segment(e: &mut (impl Emitter<X86_64> + ?Sized), r: Register, value: u32) {
     let allowed = e.local(ValType::I32);
     let mut s = e.sink();
     if r == Register::SS {
@@ -304,7 +304,7 @@ fn load_segment<E: Emitter<X86_64> + ?Sized>(e: &mut E, r: Register, value: u32)
 }
 
 /// The offset of `offset_bytes` bytes at `at` and the selector after it, into fresh i64 locals.
-fn far_pointer<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) -> (u32, u32) {
+fn far_pointer(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) -> (u32, u32) {
     let [offset, value] = pointer_pieces(i).map(|(by, bytes)| {
         // The selector's address wraps by itself under an address-size prefix.
         let mut piece = *i;
@@ -365,7 +365,7 @@ fn far_selector<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, transfer: Tr
 
 /// The rest of a far `call` once its selector is tested: push the old cs and the return address, each of the
 /// operand size, test the offset is canonical, then call it.
-fn far_call<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, target: u32) {
+fn far_call(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, target: u32) {
     let size = operand_bytes(i);
     let stack = Instruction {
         address32: false,
@@ -390,7 +390,7 @@ fn far_call<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, target: u32
 }
 
 /// Read a slot of the frame at `from` (`frame_slots`' offset and bytes), zero-extended, into a fresh i64 local.
-fn frame_slot<E: Emitter<X86_64> + ?Sized>(e: &mut E, from: u32, (by, bytes): (i64, u32)) -> u32 {
+fn frame_slot(e: &mut (impl Emitter<X86_64> + ?Sized), from: u32, (by, bytes): (i64, u32)) -> u32 {
     let (at, value) = (e.local(ValType::I64), e.local(ValType::I64));
     e.sink()
         .local_get(from)

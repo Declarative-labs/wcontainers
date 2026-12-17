@@ -131,8 +131,8 @@ fn extension(m: Mnemonic) -> Option<(u32, u32, bool)> {
 
 /// Operand `n`'s halves in fresh locals: an xmm register's upper one zero, and the bytes past a memory
 /// operand's size zero; `at` is the checked memory operand's data address.
-pub(crate) fn halves<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn halves(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     n: u32,
     at: Option<u32>,
@@ -193,8 +193,8 @@ fn upper() -> MemArg {
 
 /// Write the result's halves to operand 0: both to a ymm register, the lower to an xmm register with its
 /// upper half cleared, or the operand's bytes to memory.
-pub(crate) fn put<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+pub(crate) fn put(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     at: Option<u32>,
     [low, high]: [u32; HALVES],
@@ -230,8 +230,8 @@ fn wide_destination(i: &Instruction) -> bool {
 
 /// A vector of bytes of the vectors in `from`, into a fresh local: byte k is byte b of `from[h]` where
 /// `pick(k)` is `Some((h, b))`, zero where it is `None`.
-fn pick<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn pick(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     from: &[u32],
     pick: impl Fn(u8) -> Option<(usize, u8)>,
 ) -> u32 {
@@ -272,8 +272,8 @@ fn each_half<E: Emitter<X86_64> + ?Sized>(
 }
 
 /// Of the vectors in `from`, each result half by `pick_byte(half, byte)` as `pick` takes it.
-fn pick_halves<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn pick_halves(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     i: &Instruction,
     from: &[u32],
     pick_byte: impl Fn(usize, u8) -> Option<(usize, u8)>,
@@ -281,7 +281,7 @@ fn pick_halves<E: Emitter<X86_64> + ?Sized>(
     each_half(e, i, |e, h| pick(e, from, |k| pick_byte(h, k)))
 }
 
-pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
+pub fn emit(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, m: Mnemonic) {
     use Mnemonic::*;
     let ins = &i.iced;
     if m == Vmaskmovdqu {
@@ -592,8 +592,8 @@ fn extend(s: &mut InstructionSink<'_>, bits: u32, high: bool, signed: bool) {
 
 /// `vpsllvd` and its kin on one half: each element shifted by the count in the same element of `count`, a
 /// count of the element's width or more giving zero (or the sign in every bit, for `vpsravd`).
-fn shift_each<E: Emitter<X86_64> + ?Sized>(
-    e: &mut E,
+fn shift_each(
+    e: &mut (impl Emitter<X86_64> + ?Sized),
     m: Mnemonic,
     quad: bool,
     value: u32,

@@ -1639,7 +1639,7 @@ const RING_PLACES: u64 = 12;
 /// Leaves the data ring `parts` parts short of its end, so that the next writes into it wrap at
 /// the `parts`th part: one write fills a ring of [`PLACED_RING_BYTES`], the next refills it from
 /// the start.
-fn place_data_ring<B: Backend>(b: &mut B, parts: u64) {
+fn place_data_ring(b: &mut impl Backend, parts: u64) {
     let align = b.caps().limits.min_uniform_offset_alignment;
     let mut offsets = [0u64];
     let full = vec![0u8; PLACED_RING_BYTES as usize];

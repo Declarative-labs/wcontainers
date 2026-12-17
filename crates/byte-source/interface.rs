@@ -53,11 +53,8 @@ pub trait ByteSource {
     ;
 
     /// Reads bytes into the volatile buffer from the offset on, once, and returns the number of bytes read.
-    fn read_volatile<Bytes: VolatileBytesMut>(
-        &mut self,
-        into: &mut Bytes,
-        into_offset: u64,
-    ) -> (read: Result<u64, Self::Error>)
+    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> (read:
+        Result<u64, Self::Error>)
         requires
             into_offset <= old(into).spec_view_target().length,
         ensures

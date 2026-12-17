@@ -102,17 +102,17 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
 }
 
 /// Whether an address lies in the address space that a capability reaches, placed at `start`.
-pub open spec fn spans_address<Capability: wcontainers_address_space::AddressSpaceCapability>(
+pub open spec fn spans_address(
     start: u64,
-    capability: Capability,
+    capability: impl wcontainers_address_space::AddressSpaceCapability,
     address: u64,
 ) -> bool {
     start <= address < start + capability.length()
 }
 
-pub open spec fn address_spaces_are_disjoint<
-    Capability: wcontainers_address_space::AddressSpaceCapability,
->(capabilities: Map<u64, Capability>) -> bool {
+pub open spec fn address_spaces_are_disjoint(
+    capabilities: Map<u64, impl wcontainers_address_space::AddressSpaceCapability>,
+) -> bool {
     forall|first: u64, second: u64|
         #![trigger capabilities.contains_key(first), capabilities.contains_key(second)]
         capabilities.contains_key(first) && capabilities.contains_key(second) && first != second

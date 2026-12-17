@@ -3,7 +3,7 @@
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_executor::Executor;
 use wcontainers_processor_architecture::{
-    ExecutionState, MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator,
+    ExecutionState, MemoryDelta, PreciseInstructionSimulator, ProcessorArchitecture,
 };
 
 #[cfg(test)]
@@ -71,15 +71,13 @@ impl<Architecture: ProcessorArchitecture + Clone + Eq> PreciseInstructionSimulat
 }
 
 /// Runs the instruction on the chip from every state the generator gives for it.
-pub fn record<Architecture, Chip, Generator>(
-    chip: &mut Chip,
-    generator: &Generator,
+pub fn record<Architecture>(
+    chip: &mut impl Executor<Architecture = Architecture>,
+    generator: &impl DistinguishingStateGenerator<Architecture>,
     instruction: Architecture::Instruction,
 ) -> Recording<Architecture>
 where
     Architecture: ProcessorArchitecture + Clone + Eq,
-    Chip: Executor<Architecture = Architecture>,
-    Generator: DistinguishingStateGenerator<Architecture>,
 {
     let cases = generator
         .generate_states(instruction)

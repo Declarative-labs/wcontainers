@@ -11,7 +11,7 @@ use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_executor::Executor;
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
 use wcontainers_processor_architecture::{
-    ExecutionState, MemoryDelta, ProcessorArchitecture, PreciseInstructionSimulator,
+    ExecutionState, MemoryDelta, PreciseInstructionSimulator, ProcessorArchitecture,
 };
 use wcontainers_processor_architecture_conformance::leave_same_memory;
 
@@ -54,15 +54,11 @@ impl<Architecture: ProcessorArchitecture + Clone + Eq> MeasuredInstructionSet<Ar
     /// what the chip's recordings check, once.
     ///
     /// TODO: temporary placeholder until the interface says how a precise instruction set is built.
-    pub fn measure<Chip, Generator>(
-        chip: &mut Chip,
+    pub fn measure(
+        chip: &mut impl Executor<Architecture = Architecture>,
         known: &[&dyn PreciseInstructionSet<Architecture>],
-        generator: &Generator,
-    ) -> Result<Self, MeasurementFailure<Architecture>>
-    where
-        Chip: Executor<Architecture = Architecture>,
-        Generator: DistinguishingStateGenerator<Architecture>,
-    {
+        generator: &impl DistinguishingStateGenerator<Architecture>,
+    ) -> Result<Self, MeasurementFailure<Architecture>> {
         let behaviors = Architecture::list_instructions()
             .map(|instruction| {
                 let mut candidates = Vec::new();
@@ -187,16 +183,14 @@ fn agree<Architecture: ProcessorArchitecture>(
         )
 }
 
-fn measure_instruction<Architecture, Chip, Generator>(
-    chip: &mut Chip,
-    generator: &Generator,
+fn measure_instruction<Architecture>(
+    chip: &mut impl Executor<Architecture = Architecture>,
+    generator: &impl DistinguishingStateGenerator<Architecture>,
     instruction: Architecture::Instruction,
     mut candidates: Vec<Architecture::PreciseInstruction>,
 ) -> Result<Architecture::PreciseInstruction, MeasurementFailure<Architecture>>
 where
     Architecture: ProcessorArchitecture + Clone + Eq,
-    Chip: Executor<Architecture = Architecture>,
-    Generator: DistinguishingStateGenerator<Architecture>,
 {
     let mut states = generator.generate_states(instruction);
     while candidates.len() > 1

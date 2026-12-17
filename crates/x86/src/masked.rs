@@ -171,7 +171,7 @@ fn place(n: u32, bytes: u32) -> (usize, u32) {
     )
 }
 
-pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction) {
+pub fn emit(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction) {
     let shape = shape(i).expect("a masked access");
     if shape.index.is_some() {
         gather(e, i, &shape);
@@ -188,7 +188,7 @@ fn lane_memory(offset: u32) -> MemArg {
     }
 }
 
-fn masked_move<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, shape: &Shape) {
+fn masked_move(e: &mut (impl Emitter<X86_64> + ?Sized), i: &Instruction, shape: &Shape) {
     let ins = &i.iced;
     let load = ins.op_kind(0) == OpKind::Register;
     let element = shape.element;

@@ -83,22 +83,17 @@ pub trait GuestCodeTranslator<
     ;
 
     /// Translates whole guest instructions from the starting point on, and returns the bytes written and the next starting point, if code is left.
-    fn translate<
-        GuestSet: PreciseInstructionSet<GuestArchitecture>,
-        HostSet: PreciseInstructionSet<HostArchitecture>,
-        GuestCode: VolatileBytes,
-        Records: TranslationRecords,
-    >(
+    fn translate(
         &self,
-        guest_precise_instruction_set: &GuestSet,
-        host_precise_instruction_set: &HostSet,
-        guest_code: &GuestCode,
+        guest_precise_instruction_set: &impl PreciseInstructionSet<GuestArchitecture>,
+        host_precise_instruction_set: &impl PreciseInstructionSet<HostArchitecture>,
+        guest_code: &impl VolatileBytes,
         guest_code_address: u64,
         starting_point_address: u64,
         limit: TranslationLimit,
         host_code: &mut [u8],
         host_code_address: u64,
-        translation_records: &Records,
+        translation_records: &impl TranslationRecords,
         exit_handler_address: u64,
     ) -> (translated: (
         usize,
@@ -214,16 +209,14 @@ pub ghost struct Translation {
 pub open spec fn is_translation<
     GuestArchitecture: ProcessorArchitecture,
     HostArchitecture: ProcessorArchitecture,
-    GuestSet: PreciseInstructionSet<GuestArchitecture>,
-    HostSet: PreciseInstructionSet<HostArchitecture>,
 >(
     holds_guest_state: spec_fn(
         RelativeMachineState<HostArchitecture>,
         RelativeMachineState<GuestArchitecture>,
     ) -> bool,
     writable_host_memory: Set<u64>,
-    guest_precise_instruction_set: GuestSet,
-    host_precise_instruction_set: HostSet,
+    guest_precise_instruction_set: impl PreciseInstructionSet<GuestArchitecture>,
+    host_precise_instruction_set: impl PreciseInstructionSet<HostArchitecture>,
     translation: Translation,
     limit: TranslationLimit,
     translation_records: Map<u64, u64>,
@@ -332,11 +325,8 @@ pub open spec fn is_at_code<Architecture: ProcessorArchitecture>(
 }
 
 /// Whether no machine state after the first and before the given number of instructions has raised an exception.
-pub open spec fn raises_no_exception_before<
-    Architecture: ProcessorArchitecture,
-    PreciseSet: PreciseInstructionSet<Architecture>,
->(
-    precise_instruction_set: PreciseSet,
+pub open spec fn raises_no_exception_before<Architecture: ProcessorArchitecture>(
+    precise_instruction_set: impl PreciseInstructionSet<Architecture>,
     state: RelativeMachineState<Architecture>,
     instruction_memory: Seq<MemoryDelta<'static, Architecture>>,
     count: nat,
@@ -352,11 +342,8 @@ pub open spec fn raises_no_exception_before<
 }
 
 /// Whether the machine state runs an instruction inside the code at the address before each of the given number of instructions.
-pub open spec fn stays_in_code_before<
-    Architecture: ProcessorArchitecture,
-    PreciseSet: PreciseInstructionSet<Architecture>,
->(
-    precise_instruction_set: PreciseSet,
+pub open spec fn stays_in_code_before<Architecture: ProcessorArchitecture>(
+    precise_instruction_set: impl PreciseInstructionSet<Architecture>,
     state: RelativeMachineState<Architecture>,
     instruction_memory: Seq<MemoryDelta<'static, Architecture>>,
     count: nat,

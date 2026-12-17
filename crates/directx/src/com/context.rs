@@ -111,12 +111,12 @@ pub struct Context {
 }
 
 /// Whether `h` holds the object at `address`.
-fn holds<O: Counted>(h: &Option<Held<O>>, address: usize) -> bool {
+fn holds(h: &Option<Held<impl Counted>>, address: usize) -> bool {
     h.as_ref().is_some_and(|h| h.address() == address)
 }
 
 /// The slots of `list` holding the object at `address`.
-fn slots<O: Counted>(list: &[Option<Held<O>>], address: usize) -> Vec<u32> {
+fn slots(list: &[Option<Held<impl Counted>>], address: usize) -> Vec<u32> {
     (0..list.len() as u32)
         .filter(|&i| holds(&list[i as usize], address))
         .collect()
@@ -241,13 +241,13 @@ fn store<T: Clone>(slots: &mut Vec<Option<T>>, start: u32, items: Vec<Option<T>>
 }
 
 /// An object bound, with a reference of the program's.
-fn public<O: Counted + ComObjectInterface<I>, I: Interface>(held: &Option<Held<O>>) -> Option<I> {
+fn public<I: Interface>(held: &Option<Held<impl Counted + ComObjectInterface<I>>>) -> Option<I> {
     held.as_ref().map(Held::public)
 }
 
 /// Writes `count` slots from `start` of `slots` (unbound past its end) to the program's array `out`.
-fn load<O: Counted + ComObjectInterface<I>, I: Interface>(
-    slots: &[Option<Held<O>>],
+fn load<I: Interface>(
+    slots: &[Option<Held<impl Counted + ComObjectInterface<I>>>],
     start: u32,
     count: u32,
     out: *mut Option<I>,

@@ -461,7 +461,7 @@ pub fn prepare(b: &mut B, which: Scene, twist: Twist) -> Result<Prepared> {
     })
 }
 
-fn bytes<T: bytemuck::Pod>(v: &[T]) -> &[u8] {
+fn bytes(v: &[impl bytemuck::Pod]) -> &[u8] {
     bytemuck::cast_slice(v)
 }
 

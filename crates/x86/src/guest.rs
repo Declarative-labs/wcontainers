@@ -377,7 +377,7 @@ impl Guest for X86_64 {
         crate::flags::condition_direct(sink, flags, cond)
     }
 
-    fn condition_from_flags<E: Emitter<Self> + ?Sized>(e: &mut E, cond: Condition) {
+    fn condition_from_flags(e: &mut (impl Emitter<Self> + ?Sized), cond: Condition) {
         crate::flags::condition_from_flags(e, cond);
     }
 
@@ -415,7 +415,7 @@ impl Guest for X86_64 {
     }
 
     /// The exact path when MXCSR's mode is not the default or its flags are kept.
-    fn float_slow<E: Emitter<Self> + ?Sized>(e: &mut E) {
+    fn float_slow(e: &mut (impl Emitter<Self> + ?Sized)) {
         e.get_control(Control::Mxcsr);
         e.sink()
             .i32_const(MXCSR_MODE as i32)
@@ -834,7 +834,7 @@ impl Guest for X86_64 {
         MemoryFault::Page
     }
 
-    fn emit<E: Emitter<Self> + ?Sized>(e: &mut E, i: &Instruction) {
+    fn emit(e: &mut (impl Emitter<Self> + ?Sized), i: &Instruction) {
         crate::meaning::emit(e, i);
     }
 
@@ -1343,7 +1343,7 @@ impl Guest for X86_64 {
 
     /// The meanings stop with general protection before handing a non-canonical target on, so the target is
     /// the address itself.
-    fn branch_target<E: Emitter<Self> + ?Sized>(e: &mut E, local: u32) {
+    fn branch_target(e: &mut (impl Emitter<Self> + ?Sized), local: u32) {
         e.sink().local_get(local);
     }
 

@@ -261,7 +261,7 @@ impl Whole {
     }
 
     /// A stretch knows no function's bounds, so all of its code may be its own.
-    fn stretch<G: Guest>(stretch: &Function, code: &Code<'_, G>) -> Whole {
+    fn stretch(stretch: &Function, code: &Code<'_, impl Guest>) -> Whole {
         Whole {
             entry: stretch.entry,
             span: code.range.clone(),

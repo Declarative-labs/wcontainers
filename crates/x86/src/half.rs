@@ -134,7 +134,7 @@ pub fn emit<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic
 /// The four halves of `b`'s low 64 bits as singles into `r`, exactly: a finite one's magnitude moved to
 /// single precision's places and scaled by the difference of the biases, infinity and not-a-number (quieted)
 /// by their bits.
-fn single<E: Emitter<X86_64> + ?Sized>(e: &mut E, b: u32, r: u32) {
+fn single(e: &mut (impl Emitter<X86_64> + ?Sized), b: u32, r: u32) {
     let (wide, magnitude) = (e.local(ValType::V128), e.local(ValType::V128));
     let scale = 2f32.powi(BIAS_SHIFT);
     let mut s = e.sink();

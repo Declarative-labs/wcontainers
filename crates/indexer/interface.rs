@@ -91,9 +91,9 @@ pub trait Indexer<M: Message> {
     spec fn received_malformed(&self) -> Seq<Seq<u8>>;
 
     /// Receives a run of bytes that arrived malformed, with the reason, which no view reads.
-    fn receive_malformed<Source: ByteSource>(
+    fn receive_malformed(
         &mut self,
-        source: Source,
+        source: impl ByteSource,
         length: usize,
         reason: M::MalformedError,
     )

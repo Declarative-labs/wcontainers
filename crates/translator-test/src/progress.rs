@@ -62,7 +62,7 @@ pub struct Counted {
 }
 
 /// Run `machine` to its end, giving the program's results and the count at the end.
-pub fn finish<G: GuestTest>(blob: &Blob, machine: &mut Machine<G>) -> (Ran, u64) {
+pub fn finish(blob: &Blob, machine: &mut Machine<impl GuestTest>) -> (Ran, u64) {
     let (stopped, registers) = machine.run();
     (
         ran(blob, machine, stopped, &registers),

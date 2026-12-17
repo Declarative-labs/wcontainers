@@ -516,8 +516,8 @@ fn ours<B: Backend>(
 /// [`GeometryReplay::primitive_numbered`]), as a front on a back end without compute draws it: the
 /// vertex shader's inputs as drawn, its clip depth rewritten where the back end lacks clip depth from
 /// zero.
-fn ours_replayed<B: Backend>(
-    b: &mut B,
+fn ours_replayed(
+    b: &mut impl Backend,
     case: &Case,
     (vertices, indices): (&[f32], &[u8]),
     dxil: bool,
@@ -1467,8 +1467,8 @@ fn direct3d_stored(gpu: &Gpu, case: &Case, (vertices, indices): (&[f32], &[u8]))
 
 /// The same through the stage helper's storage route ([`Stages::stored`]) on the WebGPU back end, from
 /// the fxc or the dxc build; asserts the route counts its slow path once.
-fn ours_stored<B: Backend>(
-    b: &mut B,
+fn ours_stored(
+    b: &mut impl Backend,
     case: &Case,
     (vertices, indices): (&[f32], &[u8]),
     dxil: bool,
@@ -1916,8 +1916,8 @@ fn direct3d_geometry(
 
 /// The same through the stage helper on the WebGPU back end, a typed buffer read through a storage
 /// buffer (`TexelBufferRoute::Storage`), from the fxc or the dxc build.
-fn ours_geometry<B: Backend>(
-    b: &mut B,
+fn ours_geometry(
+    b: &mut impl Backend,
     geometry: &str,
     case: &Case,
     (vertices, indices): (&[f32], &[u8]),
