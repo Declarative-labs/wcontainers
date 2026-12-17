@@ -672,6 +672,15 @@ mod made_up_fields {
         assert_eq!(number("u64", 63, None), "within(self.x, 63)?");
     }
 
+    /// Checks that only an array of plain numbers is copied whole; a width or a declared type is applied to each element.
+    #[test]
+    fn only_an_array_of_plain_numbers_is_copied_whole() {
+        let array = |bits: Option<u32>, value: Option<&str>| owned_value(&field("x", Kind::Number { rust: "u32", bits, value: value.map(str::to_string) }, vec![4]), "self.x", &[], 0);
+        assert_eq!(array(None, None), "self.x");
+        assert_eq!(array(Some(3), None), "each(&self.x, |element0| within(*element0, 3))?");
+        assert_eq!(array(None, Some("values::Kind")), "each(&self.x, |element0| Some(wcontainers_gallium::values::Kind(*element0)))?");
+    }
+
     /// Checks that a structure's owned form names its `held` where it lists keys or holds a structure, and only then.
     #[test]
     fn held_is_named_only_where_it_is_read() {

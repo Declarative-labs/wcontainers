@@ -652,6 +652,15 @@ mod continued {
         assert!(header.enumerators.iter().any(|(name, values)| name == "flags" && values.len() == 1));
         assert_eq!(header.field_families, vec![("s".to_string(), "func".to_string(), "PIPE_FUNC_".to_string())]);
     }
+
+    /// Checks that a character of several bytes outside a comment is kept, with all the text after it.
+    #[test]
+    fn a_character_of_several_bytes_is_kept_with_the_text_after_it() {
+        let header = read(&["/* c */\n#define NAME \"\u{e9}\" // \u{fc}\nint after(void);\n".to_string()]);
+        assert_eq!(header.define_texts.get("NAME").map(String::as_str), Some("\"\u{e9}\""));
+        let names: Vec<&str> = header.functions.iter().map(|function| function.name.as_str()).collect();
+        assert_eq!(names, ["after"]);
+    }
 }
 
 #[cfg(test)]

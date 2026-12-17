@@ -223,7 +223,7 @@ mod against_the_headers {
     /// Checks that a record's packing is kept.
     ///
     /// wingdi.h's `BITMAPFILEHEADER`, packed to 2 (`WORD`, `DWORD`, two `WORD`s, `DWORD`), is 14 bytes aligned to 2, not
-    /// the 16 aligned to 4 its fields alone would make.
+    /// the 16 aligned to 4 its fields alone would make; its `DWORD`s sit at 2 and 10, not at 4 and 12.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_packed_record_keeps_its_packing() {
@@ -231,6 +231,10 @@ mod against_the_headers {
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
         let read = metadata::read(&index, &["Windows.Win32.Graphics.Gdi"]);
         let layouts = Layouts { read: &read };
-        assert_eq!(layouts.of_record(record(&read, "Windows.Win32.Graphics.Gdi", "BITMAPFILEHEADER")), Some((14, 2)));
+        let header = record(&read, "Windows.Win32.Graphics.Gdi", "BITMAPFILEHEADER");
+        assert_eq!(layouts.of_record(header), Some((14, 2)));
+        let names = ["bfType", "bfSize", "bfReserved1", "bfReserved2", "bfOffBits"].map(str::to_string);
+        assert_eq!(layouts.offsets(header), names.into_iter().zip([0, 2, 6, 8, 10]).collect::<Vec<(String, u64)>>());
+        assert_eq!(layouts.field_places(header), Some(vec![(0, 2), (2, 4), (6, 2), (8, 2), (10, 4)]));
     }
 }

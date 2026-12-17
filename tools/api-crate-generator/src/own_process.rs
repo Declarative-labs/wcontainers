@@ -37,6 +37,11 @@ const ONLY_THAT_TEST: [&str; 3] = ["--exact", "--include-ignored", "--test-threa
 /// give them, and there `body` itself runs. This fails unless that one test runs and passes within the time and memory
 /// limits.
 pub fn run(module: &str, name: &str, body: impl FnOnce()) {
+    run_within(module, name, Duration::from_secs(LIMIT_SECONDS), body);
+}
+
+/// Runs `body` as [`run`] does, failing unless it ends within `limit`.
+fn run_within(module: &str, name: &str, limit: Duration, body: impl FnOnce()) {
     // The harness names a test by its path without the crate's name.
     let path = module.split_once(PATH_SEPARATOR).map_or(String::new(), |(_, inside)| format!("{inside}{PATH_SEPARATOR}")) + name;
     if std::env::var(BODY_OF).is_ok_and(|of| of == path) {
@@ -58,10 +63,10 @@ pub fn run(module: &str, name: &str, body: impl FnOnce()) {
         if let Some(status) = child.try_wait().expect("the state of the test's process") {
             break status;
         }
-        if start.elapsed() > Duration::from_secs(LIMIT_SECONDS) {
+        if start.elapsed() > limit {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("{path}: its process did not end within {LIMIT_SECONDS} s");
+            panic!("{path}: its process did not end within {limit:?}");
         }
         std::thread::sleep(Duration::from_millis(POLL_MILLISECONDS));
     };
@@ -73,4 +78,60 @@ pub fn run(module: &str, name: &str, body: impl FnOnce()) {
         let _ = err.read_to_string(&mut said);
     }
     assert!(status.success() && said.contains(ONE_PASSED), "{path} in its own process: {status}\n{said}");
+}
+
+/// Checks that a body fails its test whenever it does not end, pass and say so within the limits.
+#[cfg(test)]
+mod checks {
+    use std::io::Write;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::time::Duration;
+
+    use super::{ONE_PASSED, run, run_within};
+
+    /// Seconds the never-ending body is given.
+    const SHORT_LIMIT_SECONDS: u64 = 1;
+
+    /// Bytes a body asks for beyond the address-space limit (8 GiB, twice the limit).
+    const BEYOND_THE_LIMIT_BYTES: usize = 8 << 30;
+
+    /// Returns the message the call failed with; fails when the call does not fail.
+    fn failure(call: impl FnOnce()) -> String {
+        let failed = catch_unwind(AssertUnwindSafe(call)).expect_err("the call fails");
+        failed.downcast_ref::<String>().cloned().unwrap_or_default()
+    }
+
+    /// Checks that a body that never ends fails at the limit given.
+    #[test]
+    fn a_body_that_never_ends_fails_at_the_limit() {
+        let limit = Duration::from_secs(SHORT_LIMIT_SECONDS);
+        let message = failure(|| run_within(module_path!(), "a_body_that_never_ends_fails_at_the_limit", limit, || loop { std::thread::sleep(limit) }));
+        assert!(message.ends_with("its process did not end within 1s"), "{message}");
+    }
+
+    /// Checks that a name that is no test fails, though its process ends well, since no test passed.
+    #[test]
+    fn a_name_that_is_no_test_fails() {
+        let message = failure(|| run(module_path!(), "no_test_has_this_name", || {}));
+        assert!(message.contains("no_test_has_this_name in its own process: exit status: 0"), "{message}");
+    }
+
+    /// Checks that a process that ends badly fails, though it wrote the harness's line of one test passed.
+    #[test]
+    fn a_process_that_ends_badly_fails() {
+        let message = failure(|| {
+            run(module_path!(), "a_process_that_ends_badly_fails", || {
+                let _ = std::io::stdout().write_all(ONE_PASSED.as_bytes());
+                std::process::exit(1)
+            });
+        });
+        assert!(message.contains("a_process_that_ends_badly_fails in its own process: exit status: 1"), "{message}");
+    }
+
+    /// Checks that a body asking for more memory than the limit fails.
+    #[test]
+    fn a_body_beyond_the_memory_limit_fails() {
+        let message = failure(|| run(module_path!(), "a_body_beyond_the_memory_limit_fails", || drop(std::hint::black_box(vec![0_u8; BEYOND_THE_LIMIT_BYTES]))));
+        assert!(message.contains("a_body_beyond_the_memory_limit_fails in its own process"), "{message}");
+    }
 }
