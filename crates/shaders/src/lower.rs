@@ -1397,12 +1397,6 @@ impl<'a> Lowering<'a> {
     // Functions.
 
     fn functions(&mut self) -> Result<()> {
-        let mut starts = Vec::new();
-        for (i, op) in self.ir.ops.iter().enumerate() {
-            if op.code == code::FUNCTION {
-                starts.push(i as u32 + 1);
-            }
-        }
         // Callees come before callers in naga's arena: lower in reverse order of first call.
         let mut order = Vec::new();
         let mut seen = HashSet::default();
