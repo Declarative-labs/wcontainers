@@ -370,15 +370,4 @@ pub ghost struct MemoryWrite {
     pub value: u8,
 }
 
-/// The log of the writes made through one view of an allocation, which only a write adds to.
-pub tracked struct MemoryWriteLog(
-    #[allow(dead_code, reason = "only Verus reads a ghost field")]
-    ghost Seq<MemoryWrite>,
-);
-
-/// The writes in the log, in order.
-pub closed spec fn write_log_as_sequence(log: MemoryWriteLog) -> Seq<MemoryWrite> {
-    log.0
-}
-
 } // verus!

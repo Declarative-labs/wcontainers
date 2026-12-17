@@ -17,6 +17,9 @@ pub trait VolatileBytes {
     /// Which memory the bytes are a view of.
     spec fn spec_view_target(&self) -> MemoryViewTarget;
 
+    /// Who writes to memory through these bytes.
+    spec fn writer(&self) -> crate::memory_allocation::MemoryWriter;
+
     /// The writes that the owner of these bytes has made to the allocation that backs this instance, in chronological order.
     spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite>;
 
@@ -117,10 +120,10 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                 == self.write_log_sequence(),
     ;
 
-    proof fn borrow_write_log(tracked &self) -> (tracked log:
-        &crate::memory_allocation::MemoryWriteLog)
+    proof fn borrow_writer_log(tracked &self) -> (tracked log: &crate::memory_allocation::WriterLog)
         ensures
-            crate::memory_allocation::write_log_as_sequence(*log) == self.write_log_sequence(),
+            log.writer() == self.writer(),
+            log.writes() == self.write_log_sequence(),
     ;
 
     /// Stores the bytes by value at the offset.
