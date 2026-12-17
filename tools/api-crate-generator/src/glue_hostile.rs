@@ -2625,7 +2625,9 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     for other in g.apis.iter() {
         let _ = writeln!(manifest, "{} = {{ path = \"../../../{}\" }}", package(other), other.folder);
         let _ = writeln!(manifest, "{}-direct = {{ path = \"../../../{}/implementation/direct\" }}", package(other), other.folder);
-        if other.folder != spec.folder && out.contains(&format!("{}::", hostile_alias(other.folder))) {
+        // Every other API's hostile crate; the ones this crate's code does not name are dropped with the other unused
+        // dependencies (src/emit.rs `drop_unused_dependencies`).
+        if other.folder != spec.folder {
             let _ = writeln!(manifest, "{}-hostile = {{ path = \"../../../{}/implementation/hostile\" }}", package(other), other.folder);
         }
     }
