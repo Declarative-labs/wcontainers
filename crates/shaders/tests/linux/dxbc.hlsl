@@ -156,3 +156,22 @@ void cs_atomic_ops(uint3 id : SV_DispatchThreadID) {
     InterlockedMin(signed_atomics[6], b);
     InterlockedMax(unsigned_atomics[10], a);
 }
+
+// Parts of structured buffer elements read and written: vectors' components from the first and from
+// within, a struct's members, at constant elements and at one read from the buffer.
+struct Parts { float4 v; uint2 w; float s; };
+RWStructuredBuffer<Parts> parts : register(u0);
+RWStructuredBuffer<float4> quads : register(u1);
+[numthreads(1, 1, 1)]
+void cs_components(uint3 id : SV_DispatchThreadID) {
+    uint i = parts[0].w.x;
+    float2 a = quads[i].yz;
+    float2 c = quads[0].xy;
+    quads[2].yz = a;
+    quads[3].zw = c;
+    quads[4] = float4(parts[i].v.w, parts[i].s, asfloat(parts[i].w.y), quads[i].w);
+    parts[2].v.yzw = quads[i].xyz;
+    parts[2].w.y = i;
+    parts[2].s = quads[0].z;
+    quads[i + 4].x = a.y;
+}
