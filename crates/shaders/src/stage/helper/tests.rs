@@ -2106,3 +2106,38 @@ fn the_line_pass_through_writes_every_output_and_the_coverage() {
     outputs.push(crate::stage::line_coverage_location(&pixel));
     assert_eq!(written, outputs);
 }
+
+/// A captured vertex program's distances fill their slots four a slot in order: six clip distances
+/// are read whole, each of the six once, into two slots after the position's.
+#[test]
+fn captured_distances_fill_their_slots_in_order() {
+    let vs = vertex_of(
+        "enable clip_distances;
+         struct Out { @builtin(position) p: vec4<f32>, @builtin(clip_distances) c: array<f32, 6> }
+         @vertex fn main() -> Out { return Out(vec4<f32>(1.0), array<f32, 6>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)); }",
+    );
+    let made = crate::stage::capture_program_for(&vs, &[], (6, 0), b"test").expect("captured");
+    assert_eq!(
+        result_members(&made.module).len(),
+        4,
+        "three slots and the position"
+    );
+    let f = &made.module.entry_points[0].function;
+    let mut read: Vec<u32> =
+        f.expressions
+            .iter()
+            .filter_map(|(_, e)| match *e {
+                naga::Expression::AccessIndex { base, index } => match f.expressions[base] {
+                    naga::Expression::AccessIndex {
+                        base: whole,
+                        index: 1,
+                    } => matches!(f.expressions[whole], naga::Expression::CallResult(_))
+                        .then_some(index),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+    read.sort_unstable();
+    assert_eq!(read, [0, 1, 2, 3, 4, 5]);
+}
