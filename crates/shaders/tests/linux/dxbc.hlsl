@@ -230,3 +230,17 @@ RWTexture2D<float> through_float : register(u0);
 void cs_through_float(uint3 id : SV_DispatchThreadID) {
     through_float[uint2(1, 1)] = through_float[uint2(0, 0)] * 2.0;
 }
+
+// 2D storage textures of unsigned and of signed words taking an atomic addition and a plain store.
+RWTexture2D<uint> through_atomic : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_atomic(uint3 id : SV_DispatchThreadID) {
+    InterlockedAdd(through_atomic[uint2(0, 0)], 5);
+    through_atomic[uint2(1, 0)] = 9;
+}
+RWTexture2D<int> through_signed : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_signed(uint3 id : SV_DispatchThreadID) {
+    InterlockedAdd(through_signed[uint2(0, 0)], -5);
+    through_signed[uint2(1, 0)] = -9;
+}
