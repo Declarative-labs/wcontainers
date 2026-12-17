@@ -214,3 +214,12 @@ Buffer<float4> pixel_texels : register(t0);
 float4 ps_texel_read(float4 p : SV_Position) : SV_Target { return pixel_texels.Load(uint(p.x)); }
 RWTexture2D<float4> pixel_image : register(u1);
 float4 ps_texel_image(float4 p : SV_Position) : SV_Target { return pixel_image[uint2(p.xy)]; }
+
+// A 2D storage texture read and written in place, inside its view and outside it.
+RWTexture2D<uint> through : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_2d(uint3 id : SV_DispatchThreadID) {
+    through[uint2(2, 1)] = through[uint2(1, 2)] + 1;
+    through[uint2(3, 3)] = through[uint2(9, 0)] + 7;
+    through[uint2(5, 1)] = 99;
+}
