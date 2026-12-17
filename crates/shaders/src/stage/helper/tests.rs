@@ -1815,19 +1815,30 @@ fn linux_program(name: &str) -> Converted {
         .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-/// The line routes and stream output take no cull distance: a vertex program writing one or two is
-/// refused by name by the line programs, their capture form and the streamed programs, while one
-/// writing a clip distance is made by all three.
+/// Each route without a cull program takes no cull distance and the cull routes need one: a vertex
+/// program writing one or two is refused by name by the line programs and their capture form, the
+/// streamed programs and the primitive programs and their capture form, and taken by the cull
+/// programs and their capture form with as many; one writing a clip distance alone is taken by the
+/// first five and refused by the cull routes. A record is its position's slot, a slot per output
+/// location (none here) and one for up to four distances: 2 slots streamed, 3 drawn on the primitive
+/// route (its number's slot after), and 1 drawn on the cull route (the cull distances are not drawn).
 #[test]
-fn line_routes_and_stream_output_refuse_any_cull_distance() {
+fn each_route_takes_cull_distances_by_its_rule() {
+    use crate::stage::{
+        LINE_CULL_DISTANCE, NO_CULL_DISTANCES, PRIMITIVE_CULL_DISTANCE, STREAMED_CULL_DISTANCE,
+    };
     let pixel = VariantKey {
         flags: VariantFlags::LINE_COVERAGE,
         ..Default::default()
     };
-    for name in ["vs_cull_one.dxil", "vs_cull_two.dxil", "vs_clip_one.dxil"] {
+    for (name, culls) in [
+        ("vs_cull_one.dxil", 1),
+        ("vs_cull_two.dxil", 2),
+        ("vs_clip_one.dxil", 0),
+    ] {
         let vs = linux_program(name);
-        let culls = name.starts_with("vs_cull");
-        let line = culls.then_some(ConvertError::Unsupported(crate::stage::LINE_CULL_DISTANCE));
+        let refused = |what| (culls > 0).then_some(ConvertError::Unsupported(what));
+        let line = refused(LINE_CULL_DISTANCE);
         assert_eq!(
             crate::stage::line_programs(&vs, &pixel).err(),
             line,
@@ -1838,15 +1849,101 @@ fn line_routes_and_stream_output_refuse_any_cull_distance() {
             line,
             "{name} line capture"
         );
-        let streamed = culls.then_some(ConvertError::Unsupported(
-            crate::stage::STREAMED_CULL_DISTANCE,
-        ));
         assert_eq!(
-            crate::stage::streamed_programs(&vs).err(),
-            streamed,
+            crate::stage::streamed_programs(&vs).map(|p| p.slots).err(),
+            refused(STREAMED_CULL_DISTANCE),
             "{name} streamed programs"
         );
+        let numbered = refused(PRIMITIVE_CULL_DISTANCE);
+        assert_eq!(
+            crate::stage::primitive_programs(&vs, &pixel).err(),
+            numbered,
+            "{name} primitive programs"
+        );
+        assert_eq!(
+            crate::stage::primitive_capture_programs(&vs, &pixel).err(),
+            numbered,
+            "{name} primitive capture"
+        );
+        let no_cull = (culls == 0).then(|| ConvertError::Malformed(NO_CULL_DISTANCES.into()));
+        assert_eq!(
+            crate::stage::cull_programs(&vs).map(|p| p.cull_distances),
+            no_cull.clone().map_or(Ok(culls), Err),
+            "{name} cull programs"
+        );
+        assert_eq!(
+            crate::stage::cull_capture_programs(&vs).map(|p| (p.drawn_slots, p.cull_distances)),
+            no_cull.map_or(Ok((1, culls)), Err),
+            "{name} cull capture"
+        );
+        if culls == 0 {
+            let streamed = crate::stage::streamed_programs(&vs).expect("streamed");
+            assert_eq!(streamed.slots, 2, "{name} streamed slots");
+            let numbered = crate::stage::primitive_capture_programs(&vs, &pixel).expect("numbered");
+            assert_eq!(numbered.drawn_slots, 3, "{name} primitive route slots");
+        }
     }
+}
+
+/// Where a pixel program reads what the stage helper passes after the linked values: the layer at
+/// the first location past them (four distances and the depth clamp's value a location), then the
+/// line coverage values or ends if the stage names a layer, then the primitive's number past those if
+/// a line route passes them, then the cull distances past the number if it is passed. From location
+/// 3 with 5 clip distances and the depth clamp's value, two locations: the layer at 5, the coverage at
+/// 6, the number at 7 and the cull distances at 8.
+#[test]
+fn the_helpers_values_follow_the_linked_values() {
+    let linked = LinkedValues {
+        location: 3,
+        clip_distances: 5,
+    };
+    let key = |flags| VariantKey {
+        flags,
+        linked,
+        ..Default::default()
+    };
+    let all = VariantFlags::CLIP_DISTANCE
+        | VariantFlags::DEPTH_CLAMP
+        | VariantFlags::LAYER_FROM_STAGE
+        | VariantFlags::PRIMITIVE_ID_FROM_STAGE;
+    for line in [VariantFlags::LINE_COVERAGE, VariantFlags::LINE_DIAMOND] {
+        let pixel = key(all | line);
+        let got = (
+            crate::stage::named_layer_location(&pixel),
+            crate::stage::line_coverage_location(&pixel),
+            crate::stage::primitive_id_location(&pixel),
+            crate::stage::cull_distance_location(&pixel),
+        );
+        assert_eq!(got, (5, 6, 7, 8), "{line:?}");
+    }
+    let plain = key(VariantFlags::CLIP_DISTANCE);
+    let got = (
+        crate::stage::named_layer_location(&plain),
+        crate::stage::line_coverage_location(&plain),
+        crate::stage::primitive_id_location(&plain),
+        crate::stage::cull_distance_location(&plain),
+    );
+    assert_eq!(got, (5, 5, 5, 5), "nothing passed");
+}
+
+/// The front fills the pass-through's run block (the layer, the viewport and the layer count, one
+/// word each in that order) at the offsets the helper slots name: 0, 4 and 8.
+#[test]
+fn the_pass_throughs_helper_slots_are_its_run_blocks_words() {
+    let offsets: Vec<u32> = crate::stage::PASSTHROUGH_HELPERS
+        .iter()
+        .chain([&crate::stage::PASSTHROUGH_LAYER_COUNT])
+        .map(|s| s.offset)
+        .collect();
+    assert_eq!(offsets, [0, 4, 8]);
+}
+
+/// A patch header's word for the control points' positions lies after the slots of the 32 control
+/// point locations and the 32 patch constant locations (words 4 to 67), within the header's 72
+/// words: word 68.
+#[test]
+fn a_patch_headers_position_slot_follows_the_location_slots() {
+    assert_eq!((tess::POSITION_SLOT, tess::HEADER_WORDS), (68, 72));
 }
 
 /// The line route's interpolation masks hold a bit for each of 32 record slots after the position:
