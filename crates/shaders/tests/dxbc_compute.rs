@@ -548,3 +548,24 @@ fn an_atomic_on_a_group_shared_structure_is_refused() {
         ))
     );
 }
+
+/// A compute program's invocations read their place in the group as Direct3D gives it, here as two
+/// of its three components, and the group's size is reflected: `cs_thread_ids`, of 2 by 2 by 1
+/// invocations dispatched once, writes x | y << 8 of its place (its group being 0) at its index in
+/// the group, y * 2 + x.
+#[test]
+fn a_compute_programs_invocations_read_their_place_in_the_group() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_thread_ids.dxbc");
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let c = convert(Source::Dxbc(&bytes), &VariantKey::default(), None).expect("converts");
+    assert_eq!(
+        c.reflection.extras,
+        wcontainers_gpu::reflect::StageExtras::Compute {
+            workgroup_size: [2, 2, 1]
+        }
+    );
+    assert_eq!(
+        run("cs_thread_ids", &[vec![0; 4]]),
+        [[0x000, 0x001, 0x100, 0x101]]
+    );
+}
