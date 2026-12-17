@@ -272,3 +272,13 @@ fn structured_buffer_parts_are_read_and_written_in_place() {
         "worked out"
     );
 }
+
+/// Atomic operations on group shared words compare as their instruction says too: with
+/// b = 0x80000000, `umin` of b into 1 keeps 1, `umax` of b into 4 gives b, and `imin` of b's bits as
+/// a signed integer (the least) into 7 gives them; the words are copied out after a barrier.
+#[test]
+fn group_shared_atomic_operations_compare_as_their_instruction_says() {
+    let b = 0x8000_0000u32;
+    let got = run("cs_shared_atomics", &[vec![1, 4, 7, b, 0, 0, 0]]).remove(0);
+    assert_eq!(got, [1, 4, 7, b, 1, b, i32::MIN.cast_unsigned()]);
+}
