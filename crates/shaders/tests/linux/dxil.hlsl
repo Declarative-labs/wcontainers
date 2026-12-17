@@ -234,6 +234,18 @@ float4 ds_factors_none(NoneFactors f, float3 uvw : SV_DomainLocation) : SV_Posit
     return float4(uvw * f.edges[1], f.inside);
 }
 
+// A domain program writing one cull distance, and a vertex program writing two clip distances and
+// one cull distance.
+struct DomainCullOne { float4 pos : SV_Position; float cull : SV_CullDistance0; };
+[domain("tri")]
+DomainCullOne ds_cull_one(NoneFactors f, float3 uvw : SV_DomainLocation) {
+    DomainCullOne o; o.pos = float4(uvw, 1); o.cull = uvw.x - 0.5; return o;
+}
+struct ClipTwoCullOne { float4 pos : SV_Position; float2 clip : SV_ClipDistance0; float cull : SV_CullDistance0; };
+ClipTwoCullOne vs_clip_two_cull_one(uint v : SV_VertexID) {
+    ClipTwoCullOne o; o.pos = float4(v, 0, 0, 1); o.clip = float2(v, 2); o.cull = 3; return o;
+}
+
 // An array of 1D storage textures beside a typed buffer, which the reader also takes as a 1D image.
 RWBuffer<float4> line_texels : register(u0);
 RWTexture1D<float4> lines[2] : register(u1);

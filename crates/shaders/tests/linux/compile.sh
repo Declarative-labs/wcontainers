@@ -14,7 +14,7 @@ for e in ps_sample_position ps_sparse_load ps_component_of_second ps_pairs ps_sh
   "$DXC" -T ps_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 "$DXC" -T ps_6_2 -enable-16bit-types -D SIXTEEN -E ps_half_to_int -Gis -Fo ps_half_to_int.dxil dxil.hlsl
-for e in vs_clip_two vs_cull_two vs_clip_one vs_cull_one vs_viewport vs_modes; do
+for e in vs_clip_two vs_cull_two vs_clip_one vs_cull_one vs_viewport vs_modes vs_clip_two_cull_one; do
   "$DXC" -T vs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 for e in gs_clip_two gs_cull_two gs_two_streams gs_streams_apart gs_both_streams gs_clip_cull_apart \
@@ -26,7 +26,9 @@ for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_im
     cs_float_to_int cs_constants_beside_views cs_constants_past_storage; do
   "$DXC" -T cs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
-"$DXC" -T ds_6_0 -E ds_factors_none -Gis -Fo ds_factors_none.dxil dxil.hlsl
+for e in ds_factors_none ds_cull_one; do
+  "$DXC" -T ds_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
+done
 "$DXC" -T cs_6_0 -E cs_texture_kinds -Gis -Fo cs_texture_kinds.dxil kinds.hlsl
 "$DXC" -T ps_6_0 -E ps_no_resources -Gis -Fo ps_no_resources.dxil kinds.hlsl
 "$VKD3D" -x hlsl -b dxbc-tpf -p ps_4_1 -e ps_lone_texture -o ps_lone_texture.dxbc dxbc.hlsl
