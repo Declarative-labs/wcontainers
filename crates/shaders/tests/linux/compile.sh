@@ -10,7 +10,7 @@ VKD3D=${VKD3D:-vkd3d-compiler}
 for e in ps_sample_position ps_sparse_load ps_component_of_second ps_pairs ps_shapes ps_float_and_uint \
     ps_colour_and_depth ps_front_then_centroid ps_centroid_uv ps_plain ps_store_in_branch ps_discard_in_loop \
     ps_image_in_switch ps_atomic ps_infinity ps_texel_atomic ps_sample_index ps_sample_input \
-    ps_modes ps_clip_read; do
+    ps_modes ps_clip_read ps_sixteen_samplers ps_seventeen_samplers; do
   "$DXC" -T ps_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 "$DXC" -T ps_6_2 -enable-16bit-types -D SIXTEEN -E ps_half_to_int -Gis -Fo ps_half_to_int.dxil dxil.hlsl

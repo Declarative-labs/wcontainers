@@ -2,7 +2,9 @@
 //! Linux (tests/linux/dxil.hlsl): a constant buffer's component picked at run time
 //! (`cs_constant_component`) is read through the buffer's rows of 16 bytes, an infinite constant
 //! (`ps_infinity`) is made at run time, and clip distances are written by a vertex program with no
-//! link asked (`vs_clip_two`), and read by a pixel program only from linked values (`ps_clip_read`).
+//! link asked (`vs_clip_two`), and read by a pixel program only from linked values (`ps_clip_read`);
+//! a stage's samplers take its 16 sampler slots and no more (`ps_sixteen_samplers`,
+//! `ps_seventeen_samplers`).
 
 use naga::{AddressSpace, Expression, Literal, TypeInner};
 use std::path::Path;
@@ -105,4 +107,30 @@ fn a_pixel_program_reads_clip_distances_only_when_they_are_linked() {
     assert!(refused(&key(VariantFlags::empty(), 2)), "two not linked");
     let linked = converted_for("ps_clip_read", &key(VariantFlags::CLIP_DISTANCE, 2));
     assert!(linked.is_ok(), "{:?}", linked.err());
+}
+
+/// A stage has 16 sampler slots (`SLOT_KINDS`), taken by the samplers its resource list declares in
+/// register order: `ps_sixteen_samplers` binds its samplers s0 to s15 at bindings 16 to 31, the
+/// sampler range; `ps_seventeen_samplers`, which also uses s16, is refused by name.
+#[test]
+fn a_stages_samplers_take_its_sixteen_slots_and_no_more() {
+    use wcontainers_gpu::reflect::{SLOT_KINDS, SlotKind};
+    let c = converted("ps_sixteen_samplers").unwrap_or_else(|e| panic!("{e}"));
+    let mut samplers: Vec<(u32, u32)> = c
+        .reflection
+        .bindings
+        .iter()
+        .filter(|b| b.kind == SlotKind::Sampler)
+        .map(|b| (b.register, b.binding))
+        .collect();
+    samplers.sort_unstable();
+    let first = SLOT_KINDS[SlotKind::Sampler as usize].first_binding;
+    let want: Vec<(u32, u32)> = (0..16).map(|s| (s, first + s)).collect();
+    assert_eq!(samplers, want, "s0 to s15 and their bindings");
+    assert_eq!(
+        converted("ps_seventeen_samplers").map(|_| ()),
+        Err(ConvertError::Unsupported(
+            wcontainers_shaders::refusal::BINDINGS_BEYOND_LIMIT
+        ))
+    );
 }

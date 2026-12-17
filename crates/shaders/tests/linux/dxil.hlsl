@@ -380,3 +380,24 @@ Modes vs_modes(float4 p : POSITION, uint instance : SV_InstanceID) {
 float4 ps_clip_read(float4 pos : SV_Position, float2 clip : SV_ClipDistance0) : SV_Target {
     return pos + clip.xyxy;
 }
+
+// Sixteen samplers, as many as a stage's sampler slots, then seventeen: each is used, so dxc keeps it.
+Texture2D<float4> sampled : register(t0);
+SamplerState sm0 : register(s0); SamplerState sm1 : register(s1); SamplerState sm2 : register(s2);
+SamplerState sm3 : register(s3); SamplerState sm4 : register(s4); SamplerState sm5 : register(s5);
+SamplerState sm6 : register(s6); SamplerState sm7 : register(s7); SamplerState sm8 : register(s8);
+SamplerState sm9 : register(s9); SamplerState sm10 : register(s10); SamplerState sm11 : register(s11);
+SamplerState sm12 : register(s12); SamplerState sm13 : register(s13); SamplerState sm14 : register(s14);
+SamplerState sm15 : register(s15); SamplerState sm16 : register(s16);
+float4 sixteen(float2 uv) {
+    return sampled.Sample(sm0, uv) + sampled.Sample(sm1, uv) + sampled.Sample(sm2, uv)
+        + sampled.Sample(sm3, uv) + sampled.Sample(sm4, uv) + sampled.Sample(sm5, uv)
+        + sampled.Sample(sm6, uv) + sampled.Sample(sm7, uv) + sampled.Sample(sm8, uv)
+        + sampled.Sample(sm9, uv) + sampled.Sample(sm10, uv) + sampled.Sample(sm11, uv)
+        + sampled.Sample(sm12, uv) + sampled.Sample(sm13, uv) + sampled.Sample(sm14, uv)
+        + sampled.Sample(sm15, uv);
+}
+float4 ps_sixteen_samplers(float4 p : SV_Position) : SV_Target { return sixteen(p.xy); }
+float4 ps_seventeen_samplers(float4 p : SV_Position) : SV_Target {
+    return sixteen(p.xy) + sampled.Sample(sm16, p.xy);
+}
