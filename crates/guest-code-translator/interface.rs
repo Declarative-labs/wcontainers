@@ -119,7 +119,11 @@ pub trait GuestCodeTranslator<
             old(host_code)@.len() >= self.longest_instruction_host_code(),
             guest_code_address <= starting_point_address < guest_code_address
                 + guest_code.spec_view_target().length,
-            guest_code_address + guest_code.spec_view_target().length <= u64::MAX,
+            is_within_addressable::<GuestArchitecture>(
+                guest_code_address,
+                guest_code.spec_view_target().length as nat,
+            ),
+            is_within_addressable::<HostArchitecture>(host_code_address, old(host_code)@.len()),
             ({
                 let layout = |
                     host: RelativeMachineState<HostArchitecture>,
@@ -157,7 +161,7 @@ pub trait GuestCodeTranslator<
         ensures
             final(host_code)@.len() == old(host_code)@.len(),
             translated.0 <= final(host_code)@.len(),
-            translated.1 matches Some(next) ==> guest_code_address <= next < guest_code_address
+            translated.1 matches Some(next) ==> starting_point_address < next < guest_code_address
                 + guest_code.spec_view_target().length,
             exists|guest_bytes: Seq<u8>|
                 {
@@ -225,7 +229,15 @@ pub open spec fn is_translation<
     GuestArchitecture::PreciseInstruction: InstructionBehavior<GuestArchitecture>,
     HostArchitecture::PreciseInstruction: InstructionBehavior<HostArchitecture>,
  {
-    forall|
+    &&& is_within_addressable::<GuestArchitecture>(
+        translation.guest_address,
+        translation.guest_bytes.len(),
+    )
+    &&& is_within_addressable::<HostArchitecture>(
+        translation.host_address,
+        translation.host_bytes.len(),
+    )
+    &&& forall|
         guest: RelativeMachineState<GuestArchitecture>,
         host: RelativeMachineState<HostArchitecture>,
         guest_instruction_memory: Seq<MemoryDelta<'static, GuestArchitecture>>,
@@ -268,6 +280,7 @@ pub open spec fn is_translation<
                     host_count,
                 );
                 &&& guest_count > 0
+                &&& host_count > 0
                 &&& limit matches TranslationLimit::Instructions(most) ==> guest_count <= most.get()
                 &&& raises_no_exception_before(
                     guest_precise_instruction_set,
@@ -307,6 +320,14 @@ pub open spec fn is_translation<
                     writable_host_memory,
                 )
             }
+}
+
+/// Whether the bytes from the address on lie within the addresses a program can use.
+pub open spec fn is_within_addressable<Architecture: ProcessorArchitecture>(
+    address: u64,
+    length: nat,
+) -> bool {
+    Architecture::ADDRESSABLE.start <= address && address + length <= Architecture::ADDRESSABLE.end
 }
 
 /// Whether the machine state runs the code next, which its instruction memory has at the address.

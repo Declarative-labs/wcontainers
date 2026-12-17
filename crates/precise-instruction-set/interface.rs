@@ -33,6 +33,12 @@ pub trait PreciseInstructionSet<Architecture: ProcessorArchitecture>: Sized {
         no_unwind
     ;
 
+    broadcast proof fn lemma_always_true(&self, instruction: Architecture::Instruction)
+        ensures
+            Architecture::instruction_of(#[trigger] self.pinned_behavior(instruction))
+                == instruction,
+    ;
+
     fn to_precise(&self, instruction: Architecture::Instruction) -> (precise_instruction:
         Architecture::PreciseInstruction)
         ensures
@@ -82,6 +88,11 @@ pub open spec fn state_after_instructions<Architecture: ProcessorArchitecture>(
             (count - 1) as nat,
         )
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
+pub broadcast group group_precise_instruction_set_default {
+    PreciseInstructionSet::lemma_always_true,
 }
 
 } // verus!
