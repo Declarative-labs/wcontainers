@@ -1942,30 +1942,69 @@ mod tests {
         );
     }
 
+    /// Only a pixel program reads the primitive number: a compute program taking it as an argument
+    /// is refused by name, as a vertex program is, and a pixel program taking it is not.
+    #[test]
+    fn only_a_pixel_program_takes_the_primitive_number() {
+        let texts = [
+            (
+                "@compute @workgroup_size(1) fn main(@builtin(local_invocation_index) i: u32) {}",
+                false,
+            ),
+            (
+                "@fragment fn main(@builtin(sample_index) i: u32) -> @location(0) vec4<f32> {
+                     return vec4<f32>(f32(i));
+                 }",
+                true,
+            ),
+        ];
+        for (text, taken) in texts {
+            let mut module = naga::front::wgsl::parse_str(text).expect("parses");
+            assert_eq!(
+                unconverted(&module, &VariantKey::default()),
+                Ok(()),
+                "{text}"
+            );
+            module.entry_points[0].function.arguments[0].binding =
+                Some(Binding::BuiltIn(BuiltIn::PrimitiveIndex));
+            let want = match taken {
+                true => Ok(()),
+                false => Err(ConvertError::Unsupported(crate::refusal::PRIMITIVE_ID)),
+            };
+            assert_eq!(unconverted(&module, &VariantKey::default()), want, "{text}");
+        }
+    }
+
     /// A subgroup barrier anywhere in the program, in the entry point or in a function it calls, is
-    /// refused by name (WebGPU has none); the same program without it is taken.
+    /// refused by name (WebGPU has none), whether a control barrier or a memory barrier of subgroup
+    /// memory; the same program without it is taken.
     #[test]
     fn a_subgroup_barrier_in_any_function_is_refused() {
         let text = "fn other(x: f32) -> f32 { return x * 2.0; }
              @fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(other(0.5)); }";
         let plain = naga::front::wgsl::parse_str(text).expect("parses");
         assert_eq!(unconverted(&plain, &VariantKey::default()), Ok(()));
-        let barrier = Statement::ControlBarrier(naga::Barrier::SUB_GROUP);
-        let mut in_function = plain.clone();
-        let (h, _) = in_function.functions.iter().next().expect("a function");
-        in_function.functions[h]
-            .body
-            .push(barrier.clone(), Span::UNDEFINED);
-        let mut in_entry = plain;
-        in_entry.entry_points[0]
-            .function
-            .body
-            .push(barrier, Span::UNDEFINED);
-        for module in [in_function, in_entry] {
-            assert_eq!(
-                unconverted(&module, &VariantKey::default()),
-                Err(ConvertError::Unsupported(crate::refusal::SUBGROUP_BARRIER))
-            );
+        for barrier in [
+            Statement::ControlBarrier(naga::Barrier::SUB_GROUP),
+            Statement::MemoryBarrier(naga::Barrier::SUB_GROUP),
+        ] {
+            let mut in_function = plain.clone();
+            let (h, _) = in_function.functions.iter().next().expect("a function");
+            in_function.functions[h]
+                .body
+                .push(barrier.clone(), Span::UNDEFINED);
+            let mut in_entry = plain.clone();
+            in_entry.entry_points[0]
+                .function
+                .body
+                .push(barrier.clone(), Span::UNDEFINED);
+            for module in [in_function, in_entry] {
+                assert_eq!(
+                    unconverted(&module, &VariantKey::default()),
+                    Err(ConvertError::Unsupported(crate::refusal::SUBGROUP_BARRIER)),
+                    "{barrier:?}"
+                );
+            }
         }
     }
 

@@ -1656,13 +1656,18 @@ fn an_isoline_detail_is_clamped() {
 }
 
 /// A program that is not exactly one vertex entry point is refused by name where a vertex program is
-/// captured or run as compute: `vs_patch` with its entry point twice, or with none.
+/// captured or run as compute: `vs_patch` with its entry point twice, or with none, or its one entry
+/// point taken as a pixel or a compute entry point.
 #[test]
 fn a_vertex_program_is_exactly_one_vertex_entry_point() {
     let vs = program("vs_patch.dxbc");
     let mut two = vs.clone();
     let entry = two.modules[0].module.entry_points[0].clone();
     two.modules[0].module.entry_points.push(entry);
+    let mut pixel = vs.clone();
+    pixel.modules[0].module.entry_points[0].stage = naga::ShaderStage::Fragment;
+    let mut compute = vs.clone();
+    compute.modules[0].module.entry_points[0].stage = naga::ShaderStage::Compute;
     let mut none = vs;
     none.modules[0].module.entry_points.clear();
     let refused = |r: Result<(), ConvertError>, what: &str| {
@@ -1674,7 +1679,12 @@ fn a_vertex_program_is_exactly_one_vertex_entry_point() {
             "{what}"
         );
     };
-    for (c, what) in [(&two, "two entry points"), (&none, "none")] {
+    for (c, what) in [
+        (&two, "two entry points"),
+        (&none, "none"),
+        (&pixel, "one pixel entry point"),
+        (&compute, "one compute entry point"),
+    ] {
         refused(
             crate::stage::vertex_as_compute(&c.modules[0].module, &[], None).map(|_| ()),
             what,
@@ -1695,7 +1705,9 @@ fn a_patchs_bound_is_the_grid_of_its_most_segments() {
     for (max_factor, n) in [
         (0.5f32, 3u32),
         (1.0, 3),
+        (1.25, 4),
         (2.0, 4),
+        (2.25, 5),
         (2.5, 5),
         (3.0, 5),
         (62.5, 65),
@@ -1709,5 +1721,165 @@ fn a_patchs_bound_is_the_grid_of_its_most_segments() {
             (n * n, 6 * n * n),
             "max factor {max_factor}"
         );
+    }
+}
+
+/// A patch whose largest factor is not whole fits the bound of that factor: under fractional even
+/// partitioning a factor of 2.25 is taken up to 4 segments, so a quad at 2.25 everywhere is the grid
+/// of a quad at 4, 5 * 5 = 25 points and 32 triangles, 96 indices, and a triangle its three rings of
+/// 12 and 6 points around the centre, 19 points and 18 + 6 triangles, 72 indices, both within the
+/// bound of 2.25 (25 points), each read from buffers the bound sizes.
+#[test]
+fn a_patch_at_a_largest_factor_between_whole_numbers_fits_its_bound() {
+    let f = 2.25f32;
+    assert_eq!(tess::patch_bounds(f).0, 25, "the bound at {f}");
+    for (domain, points, indices) in [(1, 25, 96), (0, 19, 72)] {
+        let made = tessellated_under(domain, 3, f.to_bits(), f, 1, points, indices);
+        assert_eq!(made.0[0], indices, "indices drawn, domain {domain}");
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            points,
+            "points made, domain {domain}"
+        );
+    }
+}
+
+/// The `n` indices one patch of `domain` with the factor words `factors` makes drawn as points or
+/// lines (`output`) under `partitioning`, from its first, once the drawn total is checked as `n`.
+fn drawn_as(domain: u8, partitioning: u8, output: u8, factors: [u32; 8], n: u32) -> Vec<u32> {
+    let declared = Tessellation {
+        domain,
+        partitioning,
+        output,
+        max_factor: 64.0,
+    };
+    let made = tessellated_as(&declared, factors, 1, 64, n);
+    assert_eq!(made.0[0], n, "indices drawn");
+    made.2[tess::INDEX_HEADER as usize..][..n as usize].to_vec()
+}
+
+/// A triangle or quad patch drawn as points names each point once in the order it was made, and
+/// drawn as lines joins each point to the next (Direct3D's reference tessellator dumps them so):
+/// at every factor 1 (integer and fractional odd, where the corners alone are made) a quad's 4
+/// corners and a triangle's 3; at factor 2 (integer) a quad's grid of 9 points and a triangle's 6
+/// border points and its centre, 7. An isoline patch at density 2 and detail 1 drawn as points
+/// names its two lines' 4 ends.
+#[test]
+fn points_and_lines_take_each_point_in_order() {
+    let (one, two) = (1f32.to_bits(), 2f32.to_bits());
+    let quad = |f| [f, f, f, f, f, f, 0, 0];
+    let triangle = |f| [f, f, f, 0, f, 0, 0, 0];
+    let cases = [
+        (1, 0, quad(one), 4, "quad at 1"),
+        (1, 2, quad(one), 4, "quad at 1, fractional odd"),
+        (0, 0, triangle(one), 3, "triangle at 1"),
+        (0, 2, triangle(one), 3, "triangle at 1, fractional odd"),
+        (1, 0, quad(two), 9, "quad at 2"),
+        (0, 0, triangle(two), 7, "triangle at 2"),
+    ];
+    for (domain, partitioning, factors, points, what) in cases {
+        let in_order: Vec<u32> = (0..points).collect();
+        assert_eq!(
+            drawn_as(domain, partitioning, tess::OUTPUT_POINT, factors, points),
+            in_order,
+            "{what} as points"
+        );
+        let joined: Vec<u32> = (1..points).flat_map(|p| [p - 1, p]).collect();
+        assert_eq!(
+            drawn_as(
+                domain,
+                partitioning,
+                tess::OUTPUT_LINE,
+                factors,
+                2 * (points - 1)
+            ),
+            joined,
+            "{what} as lines"
+        );
+    }
+    let isoline = [two, one, 0, 0, 0, 0, 0, 0];
+    assert_eq!(
+        drawn_as(2, 0, tess::OUTPUT_POINT, isoline, 4),
+        [0, 1, 2, 3],
+        "isolines as points"
+    );
+}
+
+/// One of the programs built on Linux (`tests/linux`), converted with the default key.
+fn linux_program(name: &str) -> Converted {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/linux")
+        .join(name);
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    convert(Source::Dxil(&bytes), &VariantKey::default(), None)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// The line routes and stream output take no cull distance: a vertex program writing one or two is
+/// refused by name by the line programs, their capture form and the streamed programs, while one
+/// writing a clip distance is made by all three.
+#[test]
+fn line_routes_and_stream_output_refuse_any_cull_distance() {
+    let pixel = VariantKey {
+        flags: VariantFlags::LINE_COVERAGE,
+        ..Default::default()
+    };
+    for name in ["vs_cull_one.dxil", "vs_cull_two.dxil", "vs_clip_one.dxil"] {
+        let vs = linux_program(name);
+        let culls = name.starts_with("vs_cull");
+        let line = culls.then_some(ConvertError::Unsupported(crate::stage::LINE_CULL_DISTANCE));
+        assert_eq!(
+            crate::stage::line_programs(&vs, &pixel).err(),
+            line,
+            "{name} line programs"
+        );
+        assert_eq!(
+            crate::stage::line_capture_programs(&vs, &pixel).err(),
+            line,
+            "{name} line capture"
+        );
+        let streamed = culls.then_some(ConvertError::Unsupported(
+            crate::stage::STREAMED_CULL_DISTANCE,
+        ));
+        assert_eq!(
+            crate::stage::streamed_programs(&vs).err(),
+            streamed,
+            "{name} streamed programs"
+        );
+    }
+}
+
+/// The line route's interpolation masks hold a bit for each of 32 record slots after the position:
+/// a vertex program writing 32 float outputs is made with every slot interpolated and none linear,
+/// and one writing 33 is refused by name.
+#[test]
+fn the_line_route_takes_up_to_32_record_slots() {
+    let base = linux_program("vs_clip_one.dxil");
+    for (outputs, made) in [(32u32, true), (33, false)] {
+        let pixel = VariantKey {
+            flags: VariantFlags::LINE_COVERAGE,
+            linked: LinkedValues {
+                location: outputs,
+                clip_distances: 0,
+            },
+            ..Default::default()
+        };
+        let members: String = (0..outputs)
+            .map(|l| format!("@location({l}) v{l}: vec4<f32>,\n"))
+            .collect();
+        let text = format!(
+            "struct Out {{ @builtin(position) p: vec4<f32>,\n{members}}}
+             @vertex fn main() -> Out {{ var o: Out; return o; }}"
+        );
+        let module = naga::front::wgsl::parse_str(&text).expect("parses");
+        let mut vs = base.clone();
+        vs.modules[0].info = crate::validate(&module).expect("validates");
+        vs.modules[0].module = module;
+        let got = crate::stage::line_programs(&vs, &pixel).map(|p| (p.interpolated, p.linear));
+        let want = match made {
+            true => Ok((u32::MAX, 0)),
+            false => Err(ConvertError::Unsupported(crate::stage::LINE_SLOTS)),
+        };
+        assert_eq!(got, want, "{outputs} outputs");
     }
 }
