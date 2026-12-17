@@ -39,9 +39,6 @@ pub trait ProcessorArchitecture: Sized + Clone {
     // VERUS: no trait that refers back to itself, so code that simulates states `PreciseInstructionSimulator` itself.
     type PreciseInstruction: Copy + Eq;
 
-    /// The instruction whose behavior the precise instruction pins.
-    spec fn instruction_of(precise_instruction: Self::PreciseInstruction) -> Self::Instruction;
-
     // VERUS: no `impl Trait` in a trait, so each returned iterator is a named type.
     type Instructions: Iterator<Item = Self::Instruction>;
 
@@ -176,7 +173,7 @@ pub open spec fn no_instruction_byte<Architecture: ProcessorArchitecture>(
 }
 
 /// The bytes from the address on that the processor can run, at most the limit of them.
-pub open spec fn instruction_bytes(
+pub open spec fn executable_bytes(
     memory: Seq<MemoryDelta<'static, impl ProcessorArchitecture>>,
     address: u64,
     limit: nat,
@@ -186,7 +183,7 @@ pub open spec fn instruction_bytes(
     if limit == 0 || address == u64::MAX || no_instruction_byte(memory, address) is Some {
         Seq::empty()
     } else {
-        seq![byte_at(memory, address).unwrap()] + instruction_bytes(
+        seq![byte_at(memory, address).unwrap()] + executable_bytes(
             memory,
             (address + 1) as u64,
             (limit - 1) as nat,
@@ -194,12 +191,12 @@ pub open spec fn instruction_bytes(
     }
 }
 
-/// The instruction that the processor runs next in the machine state, or why it has none.
+/// The instruction that the processor runs next in the machine state and its instruction bytes, or why it has none.
 pub open spec fn next_instruction<Architecture: ProcessorArchitecture>(
     state: RelativeMachineState<Architecture>,
-) -> Result<Architecture::Instruction, NoInstruction> {
+) -> Result<(Architecture::Instruction, Seq<u8>), NoInstruction> {
     let address = Architecture::next_instruction_address(state.processor);
-    let bytes = instruction_bytes(
+    let bytes = executable_bytes(
         state.memory_mutations,
         address,
         (Architecture::ADDRESSABLE.end - address) as nat,
@@ -207,7 +204,9 @@ pub open spec fn next_instruction<Architecture: ProcessorArchitecture>(
     match no_instruction_byte(state.memory_mutations, address) {
         Some(reason) => Err(reason),
         None => match Architecture::decode_instruction(bytes) {
-            Decoded::Instruction { instruction, .. } => Ok(instruction),
+            Decoded::Instruction { instruction, length } => Ok(
+                (instruction, bytes.take(length as int)),
+            ),
             Decoded::NotAnInstruction => Err(NoInstruction::NotAnInstruction),
             // The instruction goes on into the first byte that the processor cannot run.
             Decoded::Incomplete => match no_instruction_byte(
@@ -218,6 +217,17 @@ pub open spec fn next_instruction<Architecture: ProcessorArchitecture>(
                 None => Err(NoInstruction::OutOfRange),
             },
         },
+    }
+}
+
+/// Whether the bytes are the instruction bytes of the instruction, with no byte left over.
+pub open spec fn are_instruction_bytes_of<Architecture: ProcessorArchitecture>(
+    bytes: Seq<u8>,
+    instruction: Architecture::Instruction,
+) -> bool {
+    Architecture::decode_instruction(bytes) == Decoded::Instruction {
+        instruction,
+        length: bytes.len(),
     }
 }
 
@@ -305,8 +315,13 @@ pub enum MemoryDelta<'memory, Architecture: ProcessorArchitecture> {
 }
 
 pub trait InstructionBehavior<Architecture: ProcessorArchitecture>: Sized {
-    spec fn behavior(self, before: RelativeMachineState<Architecture>) -> (after:
-        RelativeMachineState<Architecture>);
+    spec fn instruction(self) -> Architecture::Instruction;
+
+    spec fn behavior(
+        self,
+        before: RelativeMachineState<Architecture>,
+        instruction_bytes: Seq<u8>,
+    ) -> (after: RelativeMachineState<Architecture>);
 }
 
 /// The code that computes what one precise instruction does, as its behavior says.
@@ -326,8 +341,11 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
         &self,
         processor: &Architecture::ProcessorState,
         memory: MemorySnapshot<'_, '_, Architecture>,
+        instruction_bytes: &[u8],
         mutation_hook: &mut impl MemorySink<Architecture>,
     ) -> (simulated: Result<Architecture::ProcessorStateExpectation, Self::Error>)
+        requires
+            are_instruction_bytes_of::<Architecture>(instruction_bytes@, self.instruction()),
         ensures
             old(mutation_hook).received().is_prefix_of(final(mutation_hook).received()),
             simulated matches Ok(expectation) ==> {
@@ -336,6 +354,7 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
                         processor: *processor,
                         memory_mutations: memory.mutations@,
                     },
+                    instruction_bytes@,
                 );
                 &&& Architecture::is_expected(after.processor, expectation)
                 &&& exists|other: Architecture::ProcessorState|
@@ -353,7 +372,10 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
     fn simulate_state<'memory>(
         &self,
         mut before: ExecutionState<'memory, Architecture>,
+        instruction_bytes: &[u8],
     ) -> (simulated: Result<ExecutionStateExpectation<'memory, Architecture>, Self::Error>)
+        requires
+            are_instruction_bytes_of::<Architecture>(instruction_bytes@, self.instruction()),
         ensures
             simulated matches Ok(expectation) ==> {
                 let after = self.behavior(
@@ -361,6 +383,7 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
                         processor: before.processor,
                         memory_mutations: before.memory_mutations@,
                     },
+                    instruction_bytes@,
                 );
                 &&& Architecture::is_expected(after.processor, expectation.processor)
                 &&& exists|other: Architecture::ProcessorState|
@@ -373,6 +396,7 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
         let processor = self.simulate(
             &before.processor,
             MemorySnapshot { mutations: before.memory_mutations.as_slice() },
+            instruction_bytes,
             &mut mutations,
         )?;
         let ghost made = mutations@;
