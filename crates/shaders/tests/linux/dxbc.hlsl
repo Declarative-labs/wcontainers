@@ -278,3 +278,11 @@ void cs_struct_atomic(uint3 id : SV_DispatchThreadID) {
     GroupMemoryBarrierWithGroupSync();
     pair_out[2] = shared_pairs[0].a + uint(shared_pairs[0].b);
 }
+
+// Each invocation of a 2 by 2 group writes its place in the group, read as two components of the
+// three Direct3D gives, at its index in the group.
+RWStructuredBuffer<uint> thread_ids : register(u0);
+[numthreads(2, 2, 1)]
+void cs_thread_ids(uint2 local : SV_GroupThreadID, uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
+    thread_ids[index] = local.x | (local.y << 8) | (group.x << 16) | (group.z << 24);
+}
