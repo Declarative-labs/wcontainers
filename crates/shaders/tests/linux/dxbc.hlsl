@@ -195,3 +195,16 @@ void cs_shared_atomics(uint3 id : SV_DispatchThreadID) {
     shared_out[5] = shared_words[1];
     shared_out[6] = shared_words[2];
 }
+
+// Signed extremes alone on one buffer and unsigned ones alone on another, operands in word 0.
+RWStructuredBuffer<int> signed_extremes : register(u0);
+RWStructuredBuffer<uint> unsigned_extremes : register(u1);
+[numthreads(1, 1, 1)]
+void cs_extremes_apart(uint3 id : SV_DispatchThreadID) {
+    int a = signed_extremes[0];
+    uint b = unsigned_extremes[0];
+    InterlockedMin(signed_extremes[1], a);
+    InterlockedMax(signed_extremes[2], a);
+    InterlockedMin(unsigned_extremes[1], b);
+    InterlockedMax(unsigned_extremes[2], b);
+}
