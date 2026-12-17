@@ -49,7 +49,7 @@ pub open spec fn state_after<
 ) -> RelativeMachineState<Architecture> where
     Architecture::PreciseInstruction: InstructionBehavior<Architecture>,
  {
-    match Architecture::next_instruction(
+    match wcontainers_processor_architecture::next_instruction(
         RelativeMachineState { processor: before.processor, memory_mutations: instruction_memory },
     ) {
         Ok(instruction) => precise_instruction_set.pinned_behavior(instruction).behavior(before),

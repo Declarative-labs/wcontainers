@@ -59,11 +59,20 @@ pub trait ProcessorArchitecture: Sized + Clone {
         no_unwind
     ;
 
-    /// The instruction that the processor runs next in the machine state, or why it has none.
-    spec fn next_instruction(state: RelativeMachineState<Self>) -> Result<
-        Self::Instruction,
-        NoInstruction,
-    >;
+    /// The address of the instruction that the processor runs next.
+    spec fn next_instruction_address(processor: Self::ProcessorState) -> u64;
+
+    /// The instruction that the bytes start with and its length in bytes, if they start with one.
+    spec fn decode_instruction(bytes: Seq<u8>) -> Option<(Self::Instruction, nat)>;
+
+    /// Establishes that an instruction is decoded from its own bytes alone, whatever bytes come after them.
+    proof fn lemma_decode_instruction_reads_a_prefix(bytes: Seq<u8>, later: Seq<u8>)
+        ensures
+            Self::decode_instruction(bytes) matches Some((_, length)) ==> {
+                &&& 0 < length <= bytes.len()
+                &&& Self::decode_instruction(bytes + later) == Self::decode_instruction(bytes)
+            },
+    ;
 
     /// A mapping function from the generic MemoryPermissions concept (what our kernel uses) to the architecture specific PagePermission.
     spec fn page_permission(permissions: MemoryPermissions) -> Self::PagePermission;
@@ -81,6 +90,108 @@ pub trait ProcessorArchitecture: Sized + Clone {
             met == Self::is_expected(*observed, *expectation),
         no_unwind
     ;
+}
+
+/// The byte that the memory changes give the address, if one of them assigns it.
+pub open spec fn byte_at<Architecture: ProcessorArchitecture>(
+    memory: Seq<MemoryDelta<'static, Architecture>>,
+    address: u64,
+) -> Option<u8>
+    decreases memory.len(),
+{
+    if memory.len() == 0 {
+        None
+    } else {
+        match memory.last() {
+            MemoryDelta::ValueAssignment { start, bytes } => if start <= address < start
+                + bytes@.len() {
+                Some(bytes@[address - start])
+            } else {
+                byte_at(memory.drop_last(), address)
+            },
+            MemoryDelta::PermissionAssignment { .. } => byte_at(memory.drop_last(), address),
+        }
+    }
+}
+
+/// The permission that the memory changes give the address, which is the default one if none of them assigns it.
+pub open spec fn permission_at<Architecture: ProcessorArchitecture>(
+    memory: Seq<MemoryDelta<'static, Architecture>>,
+    address: u64,
+) -> Architecture::PagePermission
+    decreases memory.len(),
+{
+    if memory.len() == 0 {
+        Architecture::DEFAULT_PERMISSION
+    } else {
+        match memory.last() {
+            MemoryDelta::PermissionAssignment { addresses, permission } => if addresses.start
+                <= address < addresses.end {
+                permission
+            } else {
+                permission_at(memory.drop_last(), address)
+            },
+            MemoryDelta::ValueAssignment { .. } => permission_at(memory.drop_last(), address),
+        }
+    }
+}
+
+/// Why the processor cannot run the byte at the address, if it cannot.
+pub open spec fn no_instruction_byte<Architecture: ProcessorArchitecture>(
+    memory: Seq<MemoryDelta<'static, Architecture>>,
+    address: u64,
+) -> Option<NoInstruction> {
+    if !(Architecture::ADDRESSABLE.start <= address < Architecture::ADDRESSABLE.end) {
+        Some(NoInstruction::OutOfRange)
+    } else if byte_at(memory, address) is None {
+        Some(NoInstruction::NotKnown)
+    } else if !exists|data: wcontainers_memory_shard::DataPermission|
+        permission_at(memory, address) == Architecture::page_permission(
+            MemoryPermissions { data, execute: true },
+        ) {
+        Some(NoInstruction::NotExecutable)
+    } else {
+        None
+    }
+}
+
+/// The bytes from the address on that the processor can run, at most the limit of them.
+pub open spec fn instruction_bytes<Architecture: ProcessorArchitecture>(
+    memory: Seq<MemoryDelta<'static, Architecture>>,
+    address: u64,
+    limit: nat,
+) -> Seq<u8>
+    decreases limit,
+{
+    if limit == 0 || address == u64::MAX || no_instruction_byte(memory, address) is Some {
+        Seq::empty()
+    } else {
+        seq![byte_at(memory, address).unwrap()] + instruction_bytes(
+            memory,
+            (address + 1) as u64,
+            (limit - 1) as nat,
+        )
+    }
+}
+
+/// The instruction that the processor runs next in the machine state, or why it has none.
+pub open spec fn next_instruction<Architecture: ProcessorArchitecture>(
+    state: RelativeMachineState<Architecture>,
+) -> Result<Architecture::Instruction, NoInstruction> {
+    let address = Architecture::next_instruction_address(state.processor);
+    match no_instruction_byte(state.memory_mutations, address) {
+        Some(reason) => Err(reason),
+        None => match Architecture::decode_instruction(
+            instruction_bytes(
+                state.memory_mutations,
+                address,
+                (Architecture::ADDRESSABLE.end - address) as nat,
+            ),
+        ) {
+            Some((instruction, _)) => Ok(instruction),
+            None => Err(NoInstruction::NotAnInstruction),
+        },
+    }
 }
 
 /// Why the processor has no instruction to run next.

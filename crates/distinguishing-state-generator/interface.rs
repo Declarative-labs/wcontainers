@@ -17,7 +17,8 @@ pub trait DistinguishingStateGenerator<Architecture: ProcessorArchitecture> {
         ensures
             states.remaining().len() > 0,
             forall|index: int|
-                0 <= index < states.remaining().len() ==> Architecture::next_instruction(
+                0 <= index < states.remaining().len()
+                    ==> wcontainers_processor_architecture::next_instruction(
                     #[trigger] states.remaining()[index]@,
                 ) == Ok(instruction),
         no_unwind
