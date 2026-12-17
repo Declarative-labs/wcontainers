@@ -1862,4 +1862,159 @@ mod tests {
             .collect();
         assert_eq!(slots, used);
     }
+
+    /// A value the signature does not name (a container with no signature chunk, as a guest may
+    /// give) takes the components its own type covers from its first component, a bit each (x = 1):
+    /// a two-float value at y takes y and z (0b0110), a three-float one at x takes x to z (0b0111) and
+    /// one float at w takes w (0b1000). A value the signature names takes the signature's mask.
+    #[test]
+    fn a_value_the_signature_does_not_name_takes_its_own_components() {
+        let mut module = naga::front::wgsl::parse_str(
+            "@fragment fn main(@location(2) v: vec2<f32>) -> @location(0) vec4<f32> {
+                 return vec4<f32>(v, 0.0, 1.0);
+             }",
+        )
+        .expect("parses");
+        let vec2 = module.entry_points[0].function.arguments[0].ty;
+        let mut ty = |inner| {
+            module
+                .types
+                .insert(Type { name: None, inner }, Span::UNDEFINED)
+        };
+        let vec3 = ty(TypeInner::Vector {
+            size: naga::VectorSize::Tri,
+            scalar: Scalar::F32,
+        });
+        let float = ty(TypeInner::Scalar(Scalar::F32));
+        let placed = |ty, component| registers::Placed {
+            output: false,
+            register: 2,
+            component,
+            ty,
+        };
+        for (ty, component, mask) in [(vec2, 1, 0b0110), (vec3, 0, 0b0111), (float, 3, 0b1000)] {
+            let value = placed_value(&module, &placed(ty, component), false, &[]);
+            assert_eq!(value.mask, mask, "component {component}");
+        }
+        let named = Element {
+            semantic: "TEXCOORD".into(),
+            index: 0,
+            system: crate::ir::sysval::NONE,
+            component: 3,
+            register: 2,
+            mask: 0b1110,
+            stream: 0,
+        };
+        let value = placed_value(&module, &placed(vec2, 1), false, &[named]);
+        assert_eq!(value.mask, 0b1110);
+    }
+
+    /// The entry point of a vertex program writing the primitive number in its result structure is
+    /// refused by name, as one writing it alone would be.
+    #[test]
+    fn a_vertex_result_structure_writing_the_primitive_number_is_refused() {
+        let mut module = naga::front::wgsl::parse_str(
+            "struct Out { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) n: u32 }
+             @vertex fn main() -> Out { return Out(vec4<f32>(0.0), 0u); }",
+        )
+        .expect("parses");
+        assert_eq!(unconverted(&module, &VariantKey::default()), Ok(()));
+        let out = module.entry_points[0]
+            .function
+            .result
+            .as_ref()
+            .expect("a result")
+            .ty;
+        let TypeInner::Struct { mut members, span } = module.types[out].inner.clone() else {
+            panic!("the result is a structure")
+        };
+        members[1].binding = Some(Binding::BuiltIn(BuiltIn::PrimitiveIndex));
+        module.types.replace(
+            out,
+            Type {
+                name: Some("Out".into()),
+                inner: TypeInner::Struct { members, span },
+            },
+        );
+        assert_eq!(
+            unconverted(&module, &VariantKey::default()),
+            Err(ConvertError::Unsupported(crate::refusal::PRIMITIVE_ID))
+        );
+    }
+
+    /// A subgroup barrier anywhere in the program, in the entry point or in a function it calls, is
+    /// refused by name (WebGPU has none); the same program without it is taken.
+    #[test]
+    fn a_subgroup_barrier_in_any_function_is_refused() {
+        let text = "fn other(x: f32) -> f32 { return x * 2.0; }
+             @fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(other(0.5)); }";
+        let plain = naga::front::wgsl::parse_str(text).expect("parses");
+        assert_eq!(unconverted(&plain, &VariantKey::default()), Ok(()));
+        let barrier = Statement::ControlBarrier(naga::Barrier::SUB_GROUP);
+        let mut in_function = plain.clone();
+        let (h, _) = in_function.functions.iter().next().expect("a function");
+        in_function.functions[h]
+            .body
+            .push(barrier.clone(), Span::UNDEFINED);
+        let mut in_entry = plain;
+        in_entry.entry_points[0]
+            .function
+            .body
+            .push(barrier, Span::UNDEFINED);
+        for module in [in_function, in_entry] {
+            assert_eq!(
+                unconverted(&module, &VariantKey::default()),
+                Err(ConvertError::Unsupported(crate::refusal::SUBGROUP_BARRIER))
+            );
+        }
+    }
+
+    /// A 1D texture read in the entry point of a program that has other functions becomes a call, from
+    /// the entry point, of a helper reading the texture as 2D, and the module validates.
+    #[test]
+    fn a_one_d_read_in_the_entry_point_beside_other_functions_is_outlined() {
+        let mut module = naga::front::wgsl::parse_str(
+            "@group(0) @binding(0) var t: texture_1d<f32>;
+             fn other(x: f32) -> f32 { return x * 2.0; }
+             @fragment fn main() -> @location(0) vec4<f32> {
+                 return textureLoad(t, 3, 0) * other(0.5);
+             }",
+        )
+        .expect("parses");
+        one_d::as_two_d(&mut module, &[]).expect("made 2D");
+        let (_, t) = module.global_variables.iter().next().expect("the texture");
+        assert!(matches!(
+            module.types[t.ty].inner,
+            TypeInner::Image {
+                dim: naga::ImageDimension::D2,
+                ..
+            }
+        ));
+        let mut called = Vec::new();
+        each_block(
+            &mut module.entry_points[0].function.body.clone(),
+            &mut |b| {
+                for s in b.iter() {
+                    if let Statement::Call { function, .. } = s {
+                        called.push(*function);
+                    }
+                }
+            },
+        );
+        let reads = |f: &Function| {
+            f.expressions
+                .iter()
+                .any(|(_, e)| matches!(e, Expression::ImageLoad { .. }))
+        };
+        let readers: Vec<_> = called
+            .iter()
+            .filter(|&&h| reads(&module.functions[h]))
+            .collect();
+        assert_eq!(readers.len(), 1, "helpers called that read the texture");
+        assert!(
+            !reads(&module.entry_points[0].function),
+            "the entry point reads it itself"
+        );
+        crate::validate(&module).expect("the module validates");
+    }
 }

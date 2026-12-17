@@ -1280,44 +1280,123 @@ fn fractional_odd_raises_a_triangles_inner_factor_past_one_once_an_edge_is() {
     }
 }
 
-/// Any one edge past 1 raises the inner factors (fractional odd): a quad with that edge at 3, the
-/// others at 1 (6 points on its border) and both inner factors 0.5 makes 10 points, its last four
-/// at the corners; a triangle with one edge at 3 and the others at 1 (5 border points) makes 8, its
-/// last three at its corners.
+/// Any one edge past 1 raises the inner factors (fractional odd), however little past 1.5 or 3 it
+/// is: a quad with that edge at 1.25 or 3 (3 segments either way), the others at 1 (6 points on its
+/// border) and both inner factors 0.5 makes 10 points, its last four at the corners; a triangle with
+/// one edge at 1.25 or 3 and the others at 1 (5 border points) makes 8, its last three at its
+/// corners.
 #[test]
 fn fractional_odd_raises_the_inner_factors_for_any_one_edge_past_one() {
-    let (one, three, half) = (1f32.to_bits(), 3f32.to_bits(), 0.5f32.to_bits());
-    for e in 0..4 {
-        let mut factors = [one, one, one, one, half, half, 0, 0];
-        factors[e] = three;
-        let made = tessellated_with(1, 2, factors, 64.0, 1, 10, 0);
-        assert_eq!(
-            made.0[tess::POINT_TOTAL as usize],
-            10,
-            "quad points, edge {e} at 3"
-        );
-        let corners = [(0, 0), (0x10000, 0), (0, 0x10000), (0x10000, 0x10000)];
-        assert_eq!(
-            points_from(&made, 6, 4),
-            sorted_at(&corners),
-            "quad, edge {e} at 3"
-        );
+    let (one, half) = (1f32.to_bits(), 0.5f32.to_bits());
+    for past in [1.25f32, 3.0] {
+        for e in 0..4 {
+            let mut factors = [one, one, one, one, half, half, 0, 0];
+            factors[e] = past.to_bits();
+            let made = tessellated_with(1, 2, factors, 64.0, 1, 10, 0);
+            assert_eq!(
+                made.0[tess::POINT_TOTAL as usize],
+                10,
+                "quad points, edge {e} at {past}"
+            );
+            let corners = [(0, 0), (0x10000, 0), (0, 0x10000), (0x10000, 0x10000)];
+            assert_eq!(
+                points_from(&made, 6, 4),
+                sorted_at(&corners),
+                "quad, edge {e} at {past}"
+            );
+        }
+        for e in 0..3 {
+            let mut factors = [one, one, one, 0, half, 0, 0, 0];
+            factors[e] = past.to_bits();
+            let made = tessellated_with(0, 2, factors, 64.0, 1, 8, 0);
+            assert_eq!(
+                made.0[tess::POINT_TOTAL as usize],
+                8,
+                "triangle points, edge {e} at {past}"
+            );
+            let corners = [(0, 0x10000), (0, 0), (0x10000, 0)];
+            assert_eq!(
+                points_from(&made, 5, 3),
+                sorted_at(&corners),
+                "triangle, edge {e} at {past}"
+            );
+        }
     }
-    for e in 0..3 {
-        let mut factors = [one, one, one, 0, half, 0, 0, 0];
-        factors[e] = three;
-        let made = tessellated_with(0, 2, factors, 64.0, 1, 8, 0);
+}
+
+/// An inner factor of a quad just past 1 raises the other too (fractional odd): with edges at 1 (4
+/// border points), inner factors 1.25 and 0.5 make 8 points. On the axis at 1.25 the ring lies at
+/// the odd counts 1 and 3 blended by its half fraction 1/8: the third 0x5555 times 1/8, rounded, is
+/// 0xaab from either end; on the axis raised to 1 + 2^-16 it lies at 0 and 1.
+#[test]
+fn fractional_odd_raises_the_other_inner_factor_for_one_just_past_one() {
+    let (one, past, half) = (1f32.to_bits(), 1.25f32.to_bits(), 0.5f32.to_bits());
+    let (near, far) = (0xaab, 0x10000 - 0xaab);
+    let cases = [
+        (
+            [past, half],
+            [(near, 0), (near, 0x10000), (far, 0), (far, 0x10000)],
+        ),
+        (
+            [half, past],
+            [(0, near), (0, far), (0x10000, near), (0x10000, far)],
+        ),
+    ];
+    for (inner, want) in cases {
+        let made = tessellated_with(
+            1,
+            2,
+            [one, one, one, one, inner[0], inner[1], 0, 0],
+            64.0,
+            1,
+            8,
+            0,
+        );
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
             8,
-            "triangle points, edge {e} at 3"
+            "points for {inner:x?}"
         );
-        let corners = [(0, 0x10000), (0, 0), (0x10000, 0)];
         assert_eq!(
-            points_from(&made, 5, 3),
-            sorted_at(&corners),
-            "triangle, edge {e} at 3"
+            points_from(&made, 4, 4),
+            sorted_at(&want),
+            "the ring for {inner:x?}"
         );
+    }
+}
+
+/// A quad whose every factor is 1 is two triangles over its four corners, under integer and
+/// fractional odd partitioning, a factor below 1 taken up to 1 (Direct3D's reference tessellator):
+/// 4 points and 6 indices, one triangle (0, 0), (1, 0), (0, 1) and the other (1, 0), (1, 1), (0, 1).
+#[test]
+fn a_quad_at_one_is_two_triangles_over_its_corners() {
+    let (one, half) = (1f32.to_bits(), 0.5f32.to_bits());
+    let cases = [
+        (0, [one, one, one, one, one, one, 0, 0]),
+        (2, [one, one, one, one, one, one, 0, 0]),
+        (2, [one, one, one, one, half, half, 0, 0]),
+        (2, [half, half, half, half, half, half, 0, 0]),
+    ];
+    let mut want = [
+        sorted_at(&[(0, 0), (0x10000, 0), (0, 0x10000)]),
+        sorted_at(&[(0x10000, 0), (0x10000, 0x10000), (0, 0x10000)]),
+    ];
+    want.sort_unstable();
+    for (partitioning, factors) in cases {
+        let made = tessellated_with(1, partitioning, factors, 64.0, 1, 4, 6);
+        let case = format!("partitioning {partitioning}, {factors:x?}");
+        assert_eq!(made.0[0], 6, "indices drawn, {case}");
+        assert_eq!(made.0[tess::POINT_TOTAL as usize], 4, "points made, {case}");
+        let mut got: Vec<Vec<(u32, u32)>> = patch_points(&made, 0, 6)
+            .chunks(3)
+            .map(|t| {
+                let mut t: Vec<_> = t.iter().map(|&(u, v)| (u.to_bits(), v.to_bits())).collect();
+                t.sort_unstable();
+                t
+            })
+            .collect();
+        got.sort_unstable();
+        assert_eq!(got, want, "the triangles, {case}");
     }
 }
 
@@ -1413,6 +1492,61 @@ fn integer_partitioning_takes_a_quads_inner_factor_of_one_as_even() {
             points_from(&made, 12, 1),
             [at(0x8000, 0x8000)],
             "the centre, inner {inner}"
+        );
+    }
+}
+
+/// A quad whose factors are all 1 but one at 2 (integer partitioning) is no longer the two triangles
+/// over its corners: an inner factor at 2 adds the centre, 5 points and a triangle from it to each
+/// edge, 12 indices; an edge at 2 adds that edge's middle and the centre (the inner factor of 1
+/// counting as even), 6 points and a triangle from the centre to each of the 5 edge segments, 15
+/// indices. Edge 0 lies at u = 0, edge 1 at v = 0, edge 2 at u = 1 and edge 3 at v = 1.
+#[test]
+fn a_quad_with_one_factor_past_one_is_not_two_triangles() {
+    let (one, two) = (1f32.to_bits(), 2f32.to_bits());
+    let corners = [(0, 0), (0x10000, 0), (0, 0x10000), (0x10000, 0x10000)];
+    let centre = (0x8000, 0x8000);
+    let middles = [(0, 0x8000), (0x8000, 0), (0x10000, 0x8000), (0x8000, 0x10000)];
+    for at in 0..6 {
+        let mut factors = [one, one, one, one, one, one, 0, 0];
+        factors[at] = two;
+        let mut want = corners.to_vec();
+        want.push(centre);
+        if at < 4 {
+            want.push(middles[at]);
+        }
+        let (points, indices) = (want.len() as u32, 3 * (want.len() as u32 - 1));
+        let made = tessellated_with(1, 0, factors, 64.0, 1, points, indices);
+        assert_eq!(made.0[0], indices, "indices drawn, factor {at} at 2");
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            points,
+            "points made, factor {at} at 2"
+        );
+        assert_eq!(
+            point_bits(&made, points as usize),
+            sorted_at(&want),
+            "the points, factor {at} at 2"
+        );
+    }
+}
+
+/// As for a quad, a triangle whose factors are all 1 but one at 2 (integer partitioning) is no longer
+/// the one triangle over its corners: its inner factor at 2 adds the centre, 4 points and 3
+/// triangles, 9 indices; an edge at 2 adds that edge's middle and the centre (the inner factor of 1
+/// counting as even), 5 points and 4 triangles, 12 indices.
+#[test]
+fn a_triangle_with_one_factor_past_one_is_not_one_triangle() {
+    let (one, two) = (1f32.to_bits(), 2f32.to_bits());
+    for (at, points, indices) in [(4, 4, 9), (0, 5, 12), (1, 5, 12), (2, 5, 12)] {
+        let mut factors = [one, one, one, 0, one, 0, 0, 0];
+        factors[at] = two;
+        let made = tessellated_with(0, 0, factors, 64.0, 1, points, indices);
+        assert_eq!(made.0[0], indices, "indices drawn, factor {at} at 2");
+        assert_eq!(
+            made.0[tess::POINT_TOTAL as usize],
+            points,
+            "points made, factor {at} at 2"
         );
     }
 }
@@ -1514,4 +1648,35 @@ fn an_isoline_detail_is_clamped() {
         2,
         "points made at detail 0.5"
     );
+}
+
+/// A program that is not exactly one vertex entry point is refused by name where a vertex program is
+/// captured or run as compute: `vs_patch` with its entry point twice, or with none.
+#[test]
+fn a_vertex_program_is_exactly_one_vertex_entry_point() {
+    let vs = program("vs_patch.dxbc");
+    let mut two = vs.clone();
+    let entry = two.modules[0].module.entry_points[0].clone();
+    two.modules[0].module.entry_points.push(entry);
+    let mut none = vs;
+    none.modules[0].module.entry_points.clear();
+    let refused = |r: Result<(), ConvertError>, what: &str| {
+        assert_eq!(
+            r,
+            Err(ConvertError::Malformed(
+                crate::stage::NOT_A_VERTEX_PROGRAM.into()
+            )),
+            "{what}"
+        );
+    };
+    for (c, what) in [(&two, "two entry points"), (&none, "none")] {
+        refused(
+            crate::stage::vertex_as_compute(&c.modules[0].module, &[], None).map(|_| ()),
+            what,
+        );
+        refused(
+            crate::stage::capture_program_for(c, &[], (0, 0), b"test").map(|_| ()),
+            what,
+        );
+    }
 }

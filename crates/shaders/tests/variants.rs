@@ -2953,3 +2953,38 @@ fn a_pixel_program_reads_linked_distances_only_when_asked_and_named() {
         }
     }
 }
+
+/// One named distance is enough: `ps_textured` keyed with `CLIP_DISTANCE`, one distance at location
+/// 3 and one sample reads one four-float input at location 3 (the linked values, four to a location),
+/// on both routes.
+#[test]
+fn a_pixel_program_reads_a_single_linked_distance() {
+    let code = own_pair("ps_textured");
+    let key = VariantKey {
+        flags: VariantFlags::CLIP_DISTANCE,
+        linked: LinkedValues {
+            location: 3,
+            clip_distances: 1,
+        },
+        samples: 1,
+        ..Default::default()
+    };
+    for (c, route) in both(&code, &key).iter().zip(["dxbc", "dxil"]) {
+        let module = &c.modules[0].module;
+        let at_three: Vec<_> = module.entry_points[0]
+            .function
+            .arguments
+            .iter()
+            .filter(|a| matches!(a.binding, Some(naga::Binding::Location { location: 3, .. })))
+            .map(|a| module.types[a.ty].inner.clone())
+            .collect();
+        assert_eq!(
+            at_three,
+            [naga::TypeInner::Vector {
+                size: naga::VectorSize::Quad,
+                scalar: naga::Scalar::F32,
+            }],
+            "{route}"
+        );
+    }
+}

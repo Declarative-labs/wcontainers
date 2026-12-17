@@ -680,6 +680,87 @@ fn antialiased_lines_take_the_stage_helpers_route() {
     }
 }
 
+/// The line route takes each record slot along the line by its output's own interpolation (bit i
+/// for slot 1 + i), by both routes: `vs_evaluate`'s colour (perspective), uv and value read at a
+/// sample (perspective) are all taken along the line (0b111); `vs_clip`'s uv and its two clip
+/// distances' one slot (after its two outputs) are, and its flat number is taken from the first
+/// vertex (0b101). Neither route's vertex outputs carry `noperspective` (Direct3D takes it from the
+/// pixel program), so none is linear; `vs_evaluate`'s uv output marked linear in its module is taken
+/// without perspective (0b010).
+#[test]
+fn line_records_take_each_slot_by_its_interpolation() {
+    let key = VariantKey {
+        pulled: vec![(0, VertexFormat::Float32x3), (1, VertexFormat::Float32x2)],
+        ..Default::default()
+    };
+    let lines = |vs: &Converted| {
+        let location = stage::locations(&vs.reflection.outputs)
+            .last()
+            .map_or(0, |l| l + 1);
+        let ps_key = VariantKey {
+            flags: VariantFlags::LINE_COVERAGE,
+            linked: LinkedValues {
+                location,
+                clip_distances: 0,
+            },
+            ..Default::default()
+        };
+        let programs = stage::line_programs(vs, &ps_key).unwrap_or_else(|e| panic!("{e}"));
+        (programs.interpolated, programs.linear)
+    };
+    let mut got = Vec::new();
+    for name in ["vs_evaluate", "vs_clip"] {
+        for (route, dxil) in [("dxbc", false), ("dxil", true)] {
+            let code = own(&format!("{name}.{route}"));
+            let source = match dxil {
+                false => Source::Dxbc(&code),
+                true => Source::Dxil(&code),
+            };
+            let mut vs =
+                convert(source, &key, None).unwrap_or_else(|e| panic!("{name} {route}: {e}"));
+            got.push((name, route, lines(&vs)));
+            if name == "vs_clip" {
+                continue;
+            }
+            let uv = vs
+                .reflection
+                .outputs
+                .iter()
+                .find(|o| o.semantic == "TEXCOORD" && o.semantic_index == 1)
+                .expect("the uv output")
+                .location;
+            let module = &mut vs.modules[0].module;
+            let result = module.entry_points[0].function.result.as_ref().unwrap().ty;
+            let mut ty = module.types[result].clone();
+            let naga::TypeInner::Struct { members, .. } = &mut ty.inner else {
+                panic!("{route}: the result is a structure")
+            };
+            for m in members.iter_mut() {
+                if let Some(naga::Binding::Location {
+                    location,
+                    interpolation,
+                    ..
+                }) = &mut m.binding
+                    && *location == uv
+                {
+                    *interpolation = Some(naga::Interpolation::Linear);
+                }
+            }
+            module.types.replace(result, ty);
+            got.push(("vs_evaluate linear uv", route, lines(&vs)));
+        }
+    }
+    let want = [
+        ("vs_evaluate", "dxbc", (0b111, 0)),
+        ("vs_evaluate linear uv", "dxbc", (0b111, 0b010)),
+        ("vs_evaluate", "dxil", (0b111, 0)),
+        ("vs_evaluate linear uv", "dxil", (0b111, 0b010)),
+        ("vs_clip", "dxbc", (0b101, 0)),
+        ("vs_clip", "dxil", (0b101, 0)),
+    ];
+    assert_eq!(got, want);
+}
+
 /// The same lines drawn by Direct3D's aliased rule into a multisampled target: the pass-through
 /// writes the line's ends flat at the coverage location, where the pixel program made with
 /// `LINE_DIAMOND` reads them and discards the pixels the rule leaves; a pixel program keyed for both
